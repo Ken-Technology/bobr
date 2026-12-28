@@ -43,17 +43,27 @@
 // others is never cut. A narrower one wraps, and keeps its names whole; so does one that explains its lines (a
 // dashed step, a threshold), whose names are not cut to make room for that.
 //
-// With open the last bucket still runs: each line's step into it is dashed, and a bar there is lighter. Buckets
-// that are times say how long one is, so the reading names it: "Today so far, Nov 24", or an hour by its own time,
-// "Nov 24, 10:00, so far". A chart told by its strokes (one series, or one beside its comparison) names the dashed
-// step in its legend too: "Today so far", "This hour so far". So does a chart told by its colors, with a dashed
-// swatch in no series' color: every line's last step is dashed.
+// The last bucket may still run (today, this hour): it holds a part of what it will hold, so it is drawn apart
+// from the closed ones and never reads as a drop. Each line is solid, with its area, up to the last closed bucket
+// and dashed from there, and a bar there is lighter. The chart decides it by itself where its buckets are times an
+// hour, a day or a week apart: the last one runs while now is inside it, a minute after midnight as at noon. now is
+// when the values were read, the clock's time when not told. open is the caller's own say, and wins: false for a
+// range that was cut before now, true for buckets that are no times.
+// Buckets that are times say how long one is, so the reading names the one that runs and says how far it has run:
+// "Today so far, 00:30", "This hour so far, 10:20", "This week so far, Nov 25, 14:05"; a day that began at 00:00 UTC
+// and not at the browser's midnight has its time in UTC, "Today so far, 00:30 UTC". Read at a time that is not in
+// the bucket (a caller's open), it is named by its date, "Today so far, Nov 24", and an hour by its own time,
+// "Nov 24, 10:00, so far". The legend explains it too, as its last names: "Today so far" after a dashed swatch in
+// the line's own color where the chart is told by its strokes (one series, or one beside its comparison), in no
+// series' color where every line has the step, and after a lighter bar in a bar chart. legend "running" draws that
+// entry alone, and no legend when no bucket runs: for a lone line that its card's title names.
 //
 // A threshold's label sits over the end of its line and clear of the series (place.ts). Its line is red, or amber
 // with tone warn: for a limit that warns and stops nothing. With legend the label leaves the plot and is the
 // legend's last entry, after a dashed swatch of the line's color: for a label too long to sit over a busy line, and
 // a chart that names its lines under the plot anyway.
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { dateTime, timeOfDay, utcStamp, utcTime } from '../../lib/format';
 import { Icon } from '../Icon';
 import { roomOf } from '../Popover';
 import { onAxis } from './axis';
@@ -100,10 +110,14 @@ export interface PlotProps {
   axis?(v: number): string;
   tick?(bucket: string): string;
   when?(bucket: string): string;
+  // Whether the last bucket still runs. Not said, the chart decides it from its buckets and now.
   open?: boolean;
+  // When the values were read: the clock's time when not told.
+  now?: Date;
   selected?: string;
   onPoint?(seriesKey: string, bucket: string): void;
-  legend?: boolean;
+  // "running" draws only the entry that explains the bucket that still runs, and nothing when none does.
+  legend?: boolean | 'running';
   // Where the reading's first line leads (the calls of that bucket), and its words: "View calls" when not told.
   tooltipHref?(point: ChartPoint): string | undefined;
   tooltipLabel?(point: ChartPoint): string;
@@ -222,13 +236,26 @@ function cut(text: string, width: number): string {
   return text.length > room ? `${text.slice(0, room - 1)}…` : text;
 }
 
-// nowOf names the bucket that still runs, by how far apart the last two buckets are: undefined when they are no
-// times, or no hour, day or week apart.
+// lastOf is the last bucket of buckets that are times: when it starts, how many hours one is (by how far apart the
+// last two are) and its name while it runs. undefined when they are no times, or no hour, day or week apart.
 const TIME = /^\d{4}-\d\d-\d\dT/;
+const HOUR = 3_600_000;
 const LASTS: Record<number, string> = { 1: 'This hour', 24: 'Today', 168: 'This week' };
-function nowOf(buckets: string[]): string | undefined {
+function lastOf(buckets: string[]): { from: number; hours: number; name: string } | undefined {
   const [a, b] = buckets.slice(-2);
-  return b !== undefined && TIME.test(a) && TIME.test(b) ? LASTS[(Date.parse(b) - Date.parse(a)) / 3_600_000] : undefined;
+  if (b === undefined || !TIME.test(a) || !TIME.test(b)) return undefined;
+  const from = Date.parse(b);
+  const hours = (from - Date.parse(a)) / HOUR;
+  return LASTS[hours] === undefined ? undefined : { from, hours, name: LASTS[hours] };
+}
+
+// reach is how far a bucket that began at from has run by at: the time of day, with its date for a week. A day or
+// a week that began at 00:00 UTC and not at the browser's own midnight is a UTC one, and has its time in UTC.
+function reach(from: number, hours: number, at: number): string {
+  const [start, iso] = [new Date(from), new Date(at).toISOString()];
+  const utc = hours > 1 && (start.getHours() !== 0 || start.getMinutes() !== 0) && start.getUTCHours() === 0 && start.getUTCMinutes() === 0;
+  if (utc) return `${hours > 24 ? utcStamp(iso) : utcTime(iso, false)} UTC`;
+  return hours > 24 ? dateTime(iso) : timeOfDay(iso).slice(0, 5);
 }
 
 // One chart shows a pinned or keyboard reading at a time, the chart touched last: latest clears that chart's reading
@@ -236,7 +263,7 @@ function nowOf(buckets: string[]): string | undefined {
 let latest: (() => void) | null = null;
 
 export function Plot({
-  marks, series: given, buckets, format, threshold, height, label, axis = format, tick = (b) => b, when = tick, open, selected, onPoint, legend = true,
+  marks, series: given, buckets, format, threshold, height, label, axis = format, tick = (b) => b, when = tick, open: said, now: readAt, selected, onPoint, legend = true,
   tooltipHref, tooltipLabel, table, links: linked = true, band: zone, flags, bandsLabel,
 }: PlotProps & { marks: 'lines' | 'bars'; band?: ChartBand; flags?: ChartMark[] }): ReactElement | null {
   const root = useRef<HTMLDivElement>(null);
@@ -330,6 +357,12 @@ export function Plot({
   const H = framed ? Math.max(asked, room) : asked;
   const n = buckets.length;
   const bars = marks === 'bars';
+  // The bucket that still runs: the last one, while the time the values were read at is inside it. The caller's own
+  // say (open) wins over the chart's.
+  const final = lastOf(buckets);
+  const clock = (readAt ?? new Date()).getTime();
+  const inside = final !== undefined && clock >= final.from && clock < final.from + final.hours * HOUR;
+  const open = said ?? inside;
   // A value that is no number is a gap, and a point past the last bucket is not drawn. A bar has no depth under zero.
   const pts = series.map((s) => buckets.map((_, i) => {
     const v = s.points[i] ?? null;
@@ -400,7 +433,8 @@ export function Plot({
   const onTop = ({ s }: { s: LineSeries }) => (has && s.key === selected ? 2 : fold && s.tone === 'other' ? 0 : 1);
   const drawn = bars ? ranked : [...ranked].sort((a, b) => onTop(a) - onTop(b));
   const classOf = (key: string, cls: string, mark = 'ch-line') => `${mark} ${cls}${has ? (key === selected ? ' ch-selected' : ' ch-faded') : ''}`;
-  // With the last bucket open, each line is solid up to the bucket before it and dashed from there.
+  // With the last bucket open, each line is solid up to the bucket before it and dashed from there; the area under
+  // a line ends with its solid part.
   const tail = open && n > 1 ? n - 1 : n;
   // One series, or one beside its comparison, is told by its stroke: the legend shows lines, not dots.
   const strokes = !bars && (series.length === 1 || series.some((s) => s.tone === 'compare'));
@@ -411,15 +445,25 @@ export function Plot({
   const flat = ranked.filter((r) => r.p.every((v) => v === null || v === 0));
   const folded = rest || flat.length === ranked.length ? [] : flat.filter((r) => r.s.tone !== 'compare' && r.s.value === undefined && !(has && r.s.key === selected));
   const named = ranked.filter((r) => !folded.includes(r) && !(fold?.apart && r.s.tone === 'other'));
-  // The bucket that still runs, by name, and the line whose dashed step into it the legend explains.
-  const now = open ? nowOf(buckets) : undefined;
-  const stepped = !bars && now !== undefined ? ranked.find((r) => r.s.tone !== 'compare' && r.p[n - 1] !== null && r.p[n - 2] !== null) : undefined;
-  // What the legend says after its names: how to read a dashed step, the bands and a threshold. The dashed step's
-  // swatch is the one line's own color in a chart told by its strokes, and no series' color (ch-any) where every
-  // color has a dashed step.
-  const how = (stepped || (banded && bandsLabel) || threshold?.legend) && (
+  // The bucket that still runs, by name, and what the legend explains of it: the line with a dashed step into it,
+  // or the series with a lighter bar in it.
+  const now = open ? final?.name : undefined;
+  const stepped = now === undefined ? undefined
+    : bars ? ranked.find((r) => (r.p[n - 1] ?? 0) > 0)
+      : ranked.find((r) => r.s.tone !== 'compare' && r.p[n - 1] !== null && r.p[n - 2] !== null);
+  // The entry of the bucket that runs. A dashed step's swatch is the one line's own color in a chart told by its
+  // strokes, and no series' color (ch-any) where every color has the step; a lighter bar's is the one series' color,
+  // or no series' where several are stacked.
+  const running = stepped && (
+    <li className="ch-key">
+      {bars ? <i className={`${series.length === 1 ? stepped.cls : 'ch-any'} ch-open-k`} /> : <i className={`${strokes ? stepped.cls : 'ch-any'} ch-ln`} style={DASHED} />}
+      <span>{now} so far</span>
+    </li>
+  );
+  // What the legend says after its names: how to read the bucket that runs, the bands and a threshold.
+  const how = (running || (banded && bandsLabel) || threshold?.legend) && (
     <>
-      {stepped && <li className="ch-key"><i className={`${strokes ? stepped.cls : 'ch-any'} ch-ln`} style={DASHED} /><span>{now} so far</span></li>}
+      {running}
       {banded && bandsLabel && <li className="ch-key"><i className="ch-rib-k" /><span>{bandsLabel}</span></li>}
       {threshold?.legend && <li className="ch-key"><i className={threshold.tone === 'warn' ? 'ch-thr-k warn' : 'ch-thr-k'} /><span>{threshold.label}</span></li>}
     </>
@@ -454,9 +498,12 @@ export function Plot({
   // A comparison follows the series it is compared with, and the folded rest is last, whatever their values.
   const late = (r: { s: LineSeries }) => (r.s.tone === 'other' ? 2 : r.s.tone === 'compare' ? 1 : 0);
   if (!bars) rows.sort((a, b) => late(a) - late(b) || b.v - a.v);
-  // The day or the week that still runs is read by its name; an hour by its own time, which says it better.
-  const running = at !== null && open && at === n - 1;
-  const heading = at === null ? '' : !running ? when(buckets[at]) : now === undefined || now === LASTS[1] ? `${when(buckets[at])}, so far` : `${now} so far, ${when(buckets[at])}`;
+  // The bucket that still runs is read by its name and how far it has run. Read at a time that is not in it, a day
+  // or a week is named by its date, and an hour by its own time, which says it better.
+  const soFar = at !== null && open && at === n - 1;
+  const heading = at === null ? '' : !soFar ? when(buckets[at])
+    : inside ? `${final.name} so far, ${reach(final.from, final.hours, clock)}`
+      : now === undefined || now === LASTS[1] ? `${when(buckets[at])}, so far` : `${now} so far, ${when(buckets[at])}`;
   const all = at === null || !linked ? undefined : tooltipHref?.({ bucket: buckets[at], index: at });
   const allText = at === null || all === undefined ? '' : tooltipLabel?.({ bucket: buckets[at], index: at }) ?? 'View calls';
   const links = all !== undefined || rows.some((r) => r.href !== undefined);
@@ -624,7 +671,7 @@ export function Plot({
                 <path key={s.key} data-band={s.key} className={classOf(s.key, cls, 'ch-rib')} d={ribbon(e, x, y)} />
               ))}
               {drawn.filter(({ s }) => s.fill).map(({ s, cls, p }) => (
-                <path key={s.key} data-area={s.key} className={classOf(s.key, cls, 'ch-area')} d={area(p, x, y)} />
+                <path key={s.key} data-area={s.key} className={classOf(s.key, cls, 'ch-area')} d={area(p.map((v, j) => (j < tail ? v : null)), x, y)} />
               ))}
               {drawn.map(({ s, cls, p }) => (
                 <path key={s.key} data-series={s.key} className={classOf(s.key, cls)} d={path(p.map((v, j) => (j < tail ? v : null)), x, y)} />
@@ -677,7 +724,7 @@ export function Plot({
         {!pinned && reading}
       </div>
       {pinned && <div className="ch-pin">{reading}</div>}
-      {legend && (
+      {legend === 'running' ? running && <ul className="ch-legend" aria-label="Legend">{running}</ul> : legend && (
         <ul className="ch-legend" aria-label="Legend" style={row ? IN_ROW : undefined}>
           {named.map((r) => (
             <li key={r.s.key} className={has && r.s.key !== selected ? 'ch-faded' : undefined} title={!fold ? undefined : r.s.tone === 'other' ? fold.names.join(', ') || undefined : r.s.label} style={shrink(r)}>
