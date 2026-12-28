@@ -45,6 +45,21 @@ const callsOf = (rows: CallRow[]) => new Set(rows.map((r) => r.call_id)).size;
 const costOf = (rows: { cost_usd?: number }[]) => rows.reduce((a, r) => a + (r.cost_usd ?? 0), 0);
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
+// A query writes dollars to the millionth: its number is the sum of its rows, rounded. A row, the spend report, a
+// quota and a budget hold their dollars as they added them up. So a query's number and the same rows added up here
+// are one sum when they are no further apart than the rounding leaves them: half a millionth. On some days a sum
+// ends exactly on that half, where toBeCloseTo at six places fails, since it asks for less than half; so no
+// comparison with a query's dollars counts decimal places. The rest of the tolerance is what adding the same rows in
+// another order can move a sum of floats by: an ulp a row at the most, for as many rows as the demo's longest window
+// holds (under 2^17), which is the sum times 2^-36. Two sums nobody rounded (a quota's, a job's, a trace's) are
+// apart by that alone, far from any half: they stay toBeCloseTo.
+const WRITTEN_TO = 1e-6;
+function isWritten(added: number, written: number, what: string): void {
+  const apart = Math.abs(added - written);
+  const most = WRITTEN_TO / 2 + Math.max(1, Math.abs(added)) * 2 ** -36;
+  expect(apart <= most, `${what}: ${added} added up, ${written} written, ${apart} apart where ${most} is the most`).toBe(true);
+}
+
 describe('the demo is one project on every page', () => {
   it('answers the spend report and a query with the same calls, dollars and errors, grouped or not', async () => {
     const whole = await query({ measures: ['calls', 'cost_usd'], since: week });
@@ -57,12 +72,12 @@ describe('the demo is one project on every page', () => {
       for (const row of report.rows) {
         const q = asked.rows.find((r) => r.keys[0] === row.key)!;
         expect(valueOf(asked, q.values, 'calls'), `${by} ${row.key} calls`).toBe(row.calls);
-        expect(valueOf(asked, q.values, 'cost_usd'), `${by} ${row.key} cost`).toBeCloseTo(row.cost_usd, 6);
+        isWritten(row.cost_usd, valueOf(asked, q.values, 'cost_usd'), `${by} ${row.key} cost`);
         expect(errors.rows.find((r) => r.keys[0] === row.key)?.values[0] ?? 0, `${by} ${row.key} errors`).toBe(row.errors);
       }
       // The same total whatever it is grouped by, and the rows add up to it.
       expect(report.total.calls, by).toBe(valueOf(whole, whole.totals.values, 'calls'));
-      expect(report.total.cost_usd, by).toBeCloseTo(valueOf(whole, whole.totals.values, 'cost_usd'), 6);
+      isWritten(report.total.cost_usd, valueOf(whole, whole.totals.values, 'cost_usd'), `the total by ${by}`);
       expect(sum(report.rows.map((r) => r.calls)), by).toBe(report.total.calls);
       expect(sum(asked.rows.map((r) => valueOf(asked, r.values, 'calls'))), by).toBe(valueOf(asked, asked.totals.values, 'calls'));
     }
@@ -79,14 +94,12 @@ describe('the demo is one project on every page', () => {
       expect(sum(ops.rows.map((r) => r.calls)), name).toBe(calls);
       const days = await spend({ by: 'caller', caller: name, interval: 'day', since: twoWeeksStart(now) });
       const thisWeek = days.rows.filter((r) => r.day! >= week.slice(0, 10));
-      expect(costOf(thisWeek), name).toBeCloseTo(valueOf(tiles, tiles.totals.values, 'cost_usd'), 6);
+      isWritten(costOf(thisWeek), valueOf(tiles, tiles.totals.values, 'cost_usd'), `${name}, spend by day`);
       // The tile's link: the caller's calls of the week on the Calls page.
       const range = { since: week, until: new Date(Math.floor(now.getTime() / DAY) * DAY + DAY).toISOString() };
       const rows = await listed({ q: callerTerm(name), ...range });
       expect(callsOf(rows), name).toBe(calls);
-      // The query writes dollars to the millionth, so its total is within half of one of the rows' own sum, and
-      // on some days exactly half: five places hold on every day, where six fail on the half.
-      expect(costOf(rows), name).toBeCloseTo(valueOf(tiles, tiles.totals.values, 'cost_usd'), 5);
+      isWritten(costOf(rows), valueOf(tiles, tiles.totals.values, 'cost_usd'), `${name}, the calls its tile lists`);
       // Errors by vendor, and the failed attempts its total opens.
       const errors = await query(errorsSpec(name, week));
       const failed = await listed({ q: `${callerTerm(name)} -status:ok`, ...range });
@@ -237,14 +250,14 @@ describe('the demo is one project on every page', () => {
       const split = b.spec.split_by ?? [];
       const r = await query({ measures, by: split, where: terms.join(' '), since: b.window_start, limit: 50 });
       const total = (values: (number | null)[] | undefined) => sum(measures.map((m) => valueOf(r, values, m)));
-      expect(b.spent, b.name).toBeCloseTo(total(r.totals.values), 6);
+      isWritten(b.spent, total(r.totals.values), `budget ${b.name}`);
       if (!split.length) continue;
       // A split budget: each bucket its page lists is the split's own row.
       const page = await api.get<{ buckets: { bucket: string; spent: number }[] }>(`/admin/v1/budgets/${b.name}`, { limit: '100' });
       expect(page.buckets.length, b.name).toBe(r.rows.length);
       for (const bucket of page.buckets) {
         const key = bucket.bucket.slice(bucket.bucket.indexOf('=') + 1);
-        expect(bucket.spent, bucket.bucket).toBeCloseTo(total(r.rows.find((x) => x.keys[0] === key)?.values), 6);
+        isWritten(bucket.spent, total(r.rows.find((x) => x.keys[0] === key)?.values), `budget ${b.name}, ${bucket.bucket}`);
       }
     }
   });
@@ -286,7 +299,7 @@ describe('the demo is one project on every page', () => {
     const tiles = await query(spec);
     const day = await listed({ since: spec.since!, until: spec.until! });
     expect(callsOf(day)).toBe(valueOf(tiles, tiles.totals.values, 'calls'));
-    expect(costOf(day)).toBeCloseTo(valueOf(tiles, tiles.totals.values, 'cost_usd'), 6);
+    isWritten(costOf(day), valueOf(tiles, tiles.totals.values, 'cost_usd'), "Home's cost tile");
     // The same day by caller, as a dashboard grouped by caller draws it.
     const byCaller = await query({ measures: ['calls'], by: ['caller'], since: spec.since, until: spec.until, limit: 50 });
     for (const row of byCaller.rows) expect(callsOf(day.filter((r) => (r.caller ?? '') === row.keys[0])), `caller ${row.keys[0]}`).toBe(row.values[0]);
