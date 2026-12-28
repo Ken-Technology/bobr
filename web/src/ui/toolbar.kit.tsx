@@ -21,6 +21,7 @@ import { Select } from './form';
 import { Button, Segmented } from './kit';
 import { ListBody } from './ListBody';
 import { type ListField, useListTools } from './listTools';
+import { MenuChip } from './MenuChip';
 import { RangeChip } from './RangeChip';
 import { SEARCH_FORMS, SearchField } from './SearchField';
 import { StatusIcon } from './StatusIcon';
@@ -58,7 +59,7 @@ function Bar({ start = '', error, filters = '', view, dirty, peek }: {
   const [density, setDensity] = useDensity('kit-toolbar');
   return (
     <div className="kit-frame" data-peek={beside ? '' : undefined} style={{ overflow: 'visible', width: peek ? 304 : undefined, maxWidth: '100%' }}>
-      <Toolbar label="Traces" pageSwitch end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
+      <Toolbar label="Traces" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
         summary={`${current ? viewWords(current) : 'All traces'} · ${RANGES.find((r) => r.value === range)?.label}`}
         onSummary={() => setBeside(false)}>
         <ViewPicker views={VIEWS} me="ana" canChange current={current} dirty={dirty} defaultLabel="All traces" onDefault={() => setCurrent(undefined)}
@@ -66,6 +67,23 @@ function Bar({ start = '', error, filters = '', view, dirty, peek }: {
         <RangeChip value={range} options={RANGES} onChange={setRange} />
         <Segmented className="pk-hide" label="Scope" value={scope} options={SCOPES} onChange={setScope} />
         <SearchField value={q} onChange={setQ} placeholder="Search traces" error={error} fields={SEARCH_IN} field={searchIn} onField={setSearchIn} help={TYPED} />
+        <FilterBuilder fields={FIELDS} value={filter} onChange={setFilter} />
+      </Toolbar>
+    </div>
+  );
+}
+
+// NoSearch is a bar with no search, as a dashboard's: one range, one Group by and one filter. Asked to (phoneFold),
+// a phone's row keeps the range and folds the rest into Filters; a wide row is whole.
+function NoSearch() {
+  const [range, setRange] = useState('24h');
+  const [by, setBy] = useState('operation');
+  const [filter, setFilter] = useState('status:error');
+  return (
+    <div className="kit-frame" style={{ overflow: 'visible' }}>
+      <Toolbar label="Dashboard" phoneFold>
+        <RangeChip value={range} options={RANGES} onChange={setRange} />
+        <MenuChip label="Group by" value={by} options={[{ value: 'operation', label: 'Operation' }, { value: 'model', label: 'Model' }, { value: 'vendor', label: 'Vendor' }]} onChange={setBy} />
         <FilterBuilder fields={FIELDS} value={filter} onChange={setFilter} />
       </Toolbar>
     </div>
@@ -176,7 +194,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <div className="kit-row">
           <div className="kit-it grow">
             <Bar filters="status:error cost:>0.01" />
-            <small>One order on every list, whatever order the page wrote: scope, saved view, time range, search, Add filter, then columns and row height at the right; the chips take the next line. On a phone: the search and Filters, which opens the rest in a sheet; a switch between pages, as this one is (pageSwitch), stays on the page, in a row over the search</small>
+            <small>One order on every list, whatever order the page wrote: scope, saved view, time range, search, Add filter, then columns and row height at the right; the chips take the next line. On a phone: the search and Filters, which opens the rest in a sheet, the switch too</small>
           </div>
         </div>
         <div className="kit-row">
@@ -186,6 +204,17 @@ export const kit: { title: string; render(): ReactNode }[] = [
           </div>
         </div>
       </>
+    ),
+  },
+  {
+    title: 'Toolbar with no search: on a phone it folds around its first part when asked',
+    render: () => (
+      <div className="kit-row">
+        <div className="kit-it grow">
+          <NoSearch />
+          <small>phoneFold: a phone&apos;s row is the range and Filters, with Group by and Add filter in the sheet. A wide row is whole, the group menu at its right edge. Without phoneFold a row with no search wraps</small>
+        </div>
+      </div>
     ),
   },
   {

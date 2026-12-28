@@ -82,11 +82,11 @@ div.tb > .tb-p > :is(.btn,.input,.numf),div.tb > .tb-p > .combo > .combo-box,div
 /* A toolbar with a search folds where it has no room for its parts, on a phone (below) and beside an open peek
    (Toolbar sets the class fold): the search, which takes the room, and the Filters button with the count of what
    is set. Every other part is in the sheet the button opens, and is drawn by nothing until then (the filter's
-   chips are still counted from it). A switch between pages (Toolbar pageSwitch) is navigation and stays on the
-   page: its box takes a whole line over the search. A row that does not fold has no button. */
+   chips are still counted from it). A phone's row folded without a search (Toolbar phoneFold) keeps its first
+   part where the search would be, which the toolbar marks tb-k. A row that does not fold has no button. */
 .tb-f{display:none}
 .tb.fold > .tb-p:not([data-slot="search"]){display:none}
-.tb.fold > .tb-p[data-slot="pages"]{display:flex;flex:1 1 100%;min-width:0}
+.tb.fold > .tb-p.tb-k{display:contents}
 .tb.fold > .tb-f{display:inline-flex;flex:none}
 .tb-fn{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-right:-4px;padding:0 5px;border-radius:99px;background:var(--fill);color:var(--on-fill);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
 /* The Filters sheet: each part under its name, the parts 18px apart. A part's box is a row here, which wraps; the
@@ -111,7 +111,7 @@ div.tb > .tb-p > :is(.btn,.input,.numf),div.tb > .tb-p > .combo > .combo-box,div
 
 /* A phone's toolbar with a search is the folded row (above). Each control is 36px high: a scope switch too, with
    32px segments in its 2px rim, and one wider than its line scrolls sideways inside itself. A toolbar with no
-   search wraps as a wide one does, in the same order. */
+   search wraps as a wide one does, in the same order, unless its page asked it to fold (phoneFold). */
 @media (max-width:767px){
   .tb{padding:10px 12px 10px 16px}
   .tb > .tb-p > .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
