@@ -162,8 +162,10 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
     {
       // The vendors its calls go to, in route order: the live route of the model it runs (a family's current model),
       // narrowed to its own vendor order when it sets one, as the operation's Model card says it. A route stays on
-      // one line on a wide screen (registry.css), so a row is one line high; a phone row wraps it.
-      key: 'vendors', header: 'Vendors', nowrap: true, phone: 'line', phoneLabel: false,
+      // one line on a wide screen (registry.css), so a row is one line high; a phone row wraps it. It is the widest
+      // column and the one the operation's page says whole, so a window under 1280px, where the list would else
+      // scroll sideways beside the sidebar, leaves it out (the kit's Column.from) and keeps every number.
+      key: 'vendors', header: 'Vendors', nowrap: true, from: 1280, phone: 'line', phoneLabel: false,
       cell: (v) => {
         const model = v.settings.model;
         const spec = model ? served(r, String(model.value)).spec : undefined;

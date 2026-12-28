@@ -166,13 +166,22 @@ export const SPENDER_COLUMNS = (opts: {
     },
     sort: (a, b) => num(opts.quotas?.get(a.name)?.share) - num(opts.quotas?.get(b.name)?.share),
   };
+  // The two counts of the last 7 days are the first a narrow window leaves out (the kit's Column.from), where the
+  // list would else scroll sideways beside the sidebar: on Agents the error rate under 1280px and the calls under
+  // 1152px, and on API keys, which has no Client column, the error rate alone under 1152px. The row's page says
+  // both, in its tiles. People fits, and keeps both. A sort by either still orders the rows.
+  const narrow: Partial<Record<KeysTab, { calls?: number; errors: number }>> = { agents: { calls: 1152, errors: 1280 }, keys: { errors: 1152 } };
+  const from = (key: 'calls' | 'errors'): Pick<Column<Spender>, 'from'> => {
+    const width = narrow[opts.tab]?.[key];
+    return width === undefined ? {} : { from: width };
+  };
   const calls: Column<Spender> = {
-    key: 'calls', header: 'Calls, 7 days', align: 'right', phone: 'line', phoneLabel: false, sortFirst: 'desc',
+    key: 'calls', header: 'Calls, 7 days', align: 'right', ...from('calls'), phone: 'line', phoneLabel: false, sortFirst: 'desc',
     cell: (r) => (r.calls_7d === undefined ? '-' : <span className="ky-n" data-unit={r.calls_7d === 1 ? 'call, 7 days' : 'calls, 7 days'}>{count(r.calls_7d)}</span>),
     sort: (a, b) => num(a.calls_7d) - num(b.calls_7d),
   };
   const errors: Column<Spender> = {
-    key: 'errors', header: 'Error rate, 7 days', align: 'right', phone: 'hide', sortFirst: 'desc',
+    key: 'errors', header: 'Error rate, 7 days', align: 'right', ...from('errors'), phone: 'hide', sortFirst: 'desc',
     cell: (r) => {
       const rate = opts.rates?.get(r.name);
       return rate ? <ErrorCell rate={rate} /> : '-';

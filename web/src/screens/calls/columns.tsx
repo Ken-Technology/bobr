@@ -96,6 +96,7 @@ export interface CallColumnsOptions {
   costDigits?: number;             // the digits after the point of every cost in the column (digitsOf the rows shown). Without it each cost has its own
   phone?: boolean;                 // the list is drawn on a phone: a card is two lines, the operation with how the call ended and who called, then the model, the vendor, the duration and the cost, none with a label
   beside?: boolean;                // the window has the room for two more columns beside an open call: Duration and Cost stay there too
+  fit?: boolean;                   // the call list, which has the sidebar beside it: a window under 1280px leaves out Tokens and one under 1152px the Caller too (the kit's Column.from), so the list does not scroll sideways. The call's panel says both
 }
 
 // Ended is how a call ended, in chips: why it did not answer, and that it fell back or tried again. Beside the
@@ -126,7 +127,7 @@ function Ended({ g, open, onToggle }: { g: CallGroup; open?: ReadonlySet<string>
 // ended says whether Ended draws anything for a call.
 const ended = (g: CallGroup, onToggle?: unknown): boolean => !!whyOf(g.latest) || !!triesOf(g.latest) || (!!onToggle && g.rows.length > 1);
 
-export function callColumns({ href, days, sortable, open, onToggle, nowrap, costDigits, phone, beside }: CallColumnsOptions): Column<CallGroup>[] {
+export function callColumns({ href, days, sortable, open, onToggle, nowrap, costDigits, phone, beside, fit }: CallColumnsOptions): Column<CallGroup>[] {
   const sorts = (key: 'started' | 'duration' | 'cost'): Pick<Column<CallGroup>, 'sort' | 'sortFirst'> => (sortable ? { sort: compareCalls(key), sortFirst: 'desc' } : {});
   // On a phone a card's second line holds every cell without its label; a cell that takes a label there keeps it
   // on every other page that draws these columns.
@@ -166,7 +167,7 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap, cost
     cell: (g) => <DurationChip ms={span(g.first, g.latest)} slowMs={SLOW_MS} />,
   };
   const tokens: Column<CallGroup> = {
-    key: 'tokens', header: 'Tokens', align: 'right', phone: 'hide', phoneLabel: false, cell: (g) => (callTokens(g.latest) ? <TokensChip n={callTokens(g.latest)} /> : null),
+    key: 'tokens', header: 'Tokens', align: 'right', ...(fit ? { from: 1280 } : {}), phone: 'hide', phoneLabel: false, cell: (g) => (callTokens(g.latest) ? <TokensChip n={callTokens(g.latest)} /> : null),
   };
   const cost: Column<CallGroup> = {
     key: 'cost', header: 'Cost', align: 'right', keep: beside, phone: 'line', phoneLabel: false, ...sorts('cost'),
@@ -205,7 +206,7 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap, cost
   // list's phone card it is on the first line, after the call's name, where the room is (the kit's phone
   // 'first'): the part of the line that gives way, cut with an ellipsis. Another page's phone row leaves it off.
   const caller: Column<CallGroup> = {
-    key: 'caller', header: 'Caller', phone: phone ? 'first' : 'hide',
+    key: 'caller', header: 'Caller', ...(fit ? { from: 1152 } : {}), phone: phone ? 'first' : 'hide',
     cell: (g) => (g.latest.caller ? <span className="calls-who"><CallerLink name={g.latest.caller} /></span> : null),
   };
   const rest: Column<CallGroup>[] = [

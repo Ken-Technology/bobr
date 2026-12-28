@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { renderWithApp } from '../../test/render';
+import { windowOf } from '../../test/window';
 import { type ApiRequest, setTransport } from '../../api/client';
 import { baseFixtures } from '../../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
@@ -152,6 +153,23 @@ describe('calls', () => {
     vi.setSystemTime(new Date('2026-11-23T12:00:00Z'));
   });
   afterEach(() => vi.useRealTimers());
+
+  it('leaves out what the call\'s panel says where the window has no room: the tokens under 1280px, the caller under 1152px', async () => {
+    const w = windowOf(1280);
+    try {
+      renderWithApp({ routes, hash: '#/calls' });
+      await rowOf(/support\.reply/);
+      expect(heads()).toEqual(['Status', 'Operation', 'Started (UTC)', 'Duration', 'Tokens', 'Cost', 'Model', 'Vendor', 'Caller']);
+      w.resize(1279);
+      expect(heads()).toEqual(['Status', 'Operation', 'Started (UTC)', 'Duration', 'Cost', 'Model', 'Vendor', 'Caller']);
+      w.resize(1152);
+      expect(heads()).toEqual(['Status', 'Operation', 'Started (UTC)', 'Duration', 'Cost', 'Model', 'Vendor', 'Caller']);
+      w.resize(1024);
+      expect(heads()).toEqual(['Status', 'Operation', 'Started (UTC)', 'Duration', 'Cost', 'Model', 'Vendor']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it('draws a call as the trace list draws a trace: under its day, the status first, a plain name, chips', async () => {
     const { user } = renderWithApp({ routes, hash: '#/calls' });

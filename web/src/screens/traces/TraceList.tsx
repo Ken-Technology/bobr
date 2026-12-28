@@ -386,14 +386,18 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
     // where; a red count would say it a third time. Its header orders the list by it: the column is shown from
     // the start, so the traces with the most failed steps are one press away. A phone row holds it by name
     // ("Errors 2") and leaves it out for none, and the phone's sort row offers it.
-    { key: 'errors', header: 'Errors', align: 'right', sort: noSort, phone: 'line', phoneLabel: true, phoneInline: true, cell: (t) => (t.errors > 0 ? count(t.errors) : null) },
-    { key: 'steps', header: 'Steps', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, cell: (t) => count(t.spans) },
+    // A window under 1280px has no room for every column beside the sidebar, so the table leaves out what the
+    // trace's panel says anyway (the kit's Column.from): the user and the session first, the two chips under the
+    // panel's name, then under 1152px the two counts, as the panel lists every step and marks the failed ones.
+    // The name, the mark, the start, the duration, the tokens and the cost stay at every width.
+    { key: 'errors', header: 'Errors', align: 'right', from: 1152, sort: noSort, phone: 'line', phoneLabel: true, phoneInline: true, cell: (t) => (t.errors > 0 ? count(t.errors) : null) },
+    { key: 'steps', header: 'Steps', align: 'right', from: 1152, phone: 'line', phoneLabel: true, phoneInline: true, cell: (t) => count(t.spans) },
     // Calls, Tags and Environment start hidden: nine named columns fit a 1280px window with the table's own room
     // between them, and these three wait in the columns menu.
     { key: 'calls', header: 'Calls', align: 'right', phone: 'hide', hidden: true, cell: (t) => count(t.calls) },
     // A trace with no user, session or tag gives the table nothing, so the cell reads as no value.
-    { key: 'user', header: 'User', phone: 'hide', cell: (t) => (t.user_id ? <IdLink kind="users" id={t.user_id} /> : null) },
-    { key: 'session', header: 'Session', phone: 'hide', cell: (t) => (t.session_id ? <IdLink kind="sessions" id={t.session_id} /> : null) },
+    { key: 'user', header: 'User', from: 1280, phone: 'hide', cell: (t) => (t.user_id ? <IdLink kind="users" id={t.user_id} /> : null) },
+    { key: 'session', header: 'Session', from: 1280, phone: 'hide', cell: (t) => (t.session_id ? <IdLink kind="sessions" id={t.session_id} /> : null) },
     { key: 'tags', header: 'Tags', phone: 'hide', hidden: true,
       cell: (t) => (t.tags.length ? <span className="tl-tags">{t.tags.map((g) => <Chip key={g} size="sm" outline>{g}</Chip>)}</span> : null) },
     { key: 'environment', header: 'Environment', phone: 'hide', hidden: true, cell: (t) => <span className="tl-muted">{t.environment || 'default'}</span> },

@@ -7,6 +7,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { costDecimals, duration, money, NONE, oneCost, utcStamp, utcTime } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
+import { windowOf } from '../../test/window';
 import { dayOf } from '../traces/list';
 import type { RunVerdict } from './evals';
 import { calibrationRoute, fixtures, listRuns, runs } from './fixtures';
@@ -89,6 +90,24 @@ const onPhone = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q =
 afterEach(() => vi.unstubAllGlobals());
 
 describe('evals list', () => {
+  it('leaves out what the run\'s page says where the window has no room: the kind under 1280px, the operation under 1152px', async () => {
+    const w = windowOf(1280);
+    try {
+      at('#/evals');
+      await screen.findByRole('table', { name: 'Runs' });
+      await waitFor(() => expect(runIds().length).toBeGreaterThan(0));
+      expect(runHeaders()).toEqual(['Status', 'Run', 'Suite', 'Operation', 'Kind', 'Result', 'Cost', 'Duration', STARTED]);
+      w.resize(1279);
+      expect(runHeaders()).toEqual(['Status', 'Run', 'Suite', 'Operation', 'Result', 'Cost', 'Duration', STARTED]);
+      w.resize(1152);
+      expect(runHeaders()).toEqual(['Status', 'Run', 'Suite', 'Operation', 'Result', 'Cost', 'Duration', STARTED]);
+      w.resize(1024);
+      expect(runHeaders()).toEqual(['Status', 'Run', 'Suite', 'Result', 'Cost', 'Duration', STARTED]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('shows the empty state: Start a run for a person who may, who may for one who may only read', async () => {
     at('#/evals', [answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
     const empty = (await screen.findByText('No runs yet')).closest('.empty') as HTMLElement;

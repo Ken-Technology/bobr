@@ -46,5 +46,6 @@
 .cols-row.fixed{color:var(--muted);cursor:default}
 .cols-row.fixed:hover{background:transparent}
 .cols-row input:disabled{opacity:.4;cursor:default}
+.cols-row .cols-why{flex:none;font-size:12px;color:var(--muted)}
 .cols-none{margin:0;padding:8px 10px;font-size:13px;color:var(--muted)}
 .cols-foot{display:flex;justify-content:flex-end;margin:6px -6px -6px;padding:6px;border-top:1px solid var(--line)}

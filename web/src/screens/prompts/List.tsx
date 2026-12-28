@@ -21,13 +21,13 @@ import { lookup } from '../../lib/lookup';
 import { editRole } from '../../lib/objects';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
+import { useMedia } from '../../lib/useMedia';
 import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { findScreen } from '../../shell/screens';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
-import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -35,11 +35,11 @@ import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Button } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
+import { MoreChip } from '../../ui/MoreChip';
 import { SearchField } from '../../ui/SearchField';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { health, type OpUse, RANGE } from '../registry/opsUse';
-import { useMedia } from '../registry/useMedia';
 import { Bound } from './Bound';
 import { detailHref, labelNames, LabelPills } from './Detail';
 import { PromptParts } from './PromptParts';
@@ -57,13 +57,10 @@ function RowLabels({ p, most }: { p: PromptSummary; most: number }) {
   const labels = p.labels ?? {};
   const all = labelNames(labels).map((l) => [l, labels[l]] as const);
   if (!all.length) return null;
-  const rest = all.slice(most).map(([l, v]) => `${l} v${v}`).join(', ');
   return (
     <span className="pr-badges">
       <LabelPills labels={Object.fromEntries(all.slice(0, most))} />
-      {all.length > most && (
-        <Chip outline href={detailHref(p.name, { tab: 'labels' })} title={rest} aria-label={`${all.length - most} more: ${rest}. Open Labels`}>+{all.length - most}</Chip>
-      )}
+      <MoreChip hidden={all.slice(most).map(([l, v]) => `${l} v${v}`)} href={detailHref(p.name, { tab: 'labels' })} opens="Labels" />
     </span>
   );
 }
@@ -226,7 +223,9 @@ export function List() {
       cell: (p) => <span className="pr-ell">{ago(p.updated_at)} <span className="muted">by {p.updated_by}</span></span>,
     },
     // One line whatever binds the prompt: as many of its first two tags as the cell has room for, then the count.
-    { key: 'bound', header: 'Used by', phoneLabel: true, cell: (p) => (p.bindings.length ? <Bound name={p.name} bindings={p.bindings} fit /> : null) },
+    // A window under 1152px, where the list would else scroll sideways beside the sidebar, leaves the column out
+    // (the kit's Column.from): the prompt's Used by tab lists them all.
+    { key: 'bound', header: 'Used by', from: 1152, phoneLabel: true, cell: (p) => (p.bindings.length ? <Bound name={p.name} bindings={p.bindings} fit /> : null) },
     {
       // The header names the range in the words every list of stored things does ("Calls, 24 hours"), in one piece:
       // a right-aligned header draws its pieces in reverse.
