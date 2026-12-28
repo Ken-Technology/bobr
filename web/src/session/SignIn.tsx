@@ -16,8 +16,8 @@ const LIMIT = 5000;
 
 // SignIn is the only screen before signing in. At the left it says what bobr is, each point with a row as the app
 // draws it; at the right is the sign-in: single sign-on in oidc mode, an API key in key mode. On a phone the sign-in
-// is first, and each row is one line: the two rows too long for it leave out a chip (hide-phone). Its theme switch reads the theme, so the page follows the device when its setting changes, as the app
-// does once signed in.
+// is first, and each row is one line: the two rows too long for it leave out a chip (hide-phone). Its theme switch
+// reads the theme, so the page follows the device when its setting changes, as the app does once signed in.
 export function SignIn() {
   const s = useSession();
   return (

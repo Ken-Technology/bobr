@@ -1,8 +1,9 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Home's four summary tables: at most five rows each, under a heading with a link to the whole list. Every table starts with the
-// row's status, then its name, a linked name with a card, and a row that is not green says why in a pill after it.
+// Home's four summary tables: at most five rows each, under a heading with a link to the whole list. Every table
+// starts with the row's status, then its name, a linked name with a card, and a row that is not green says why in a
+// pill after it.
 // The keys and the budgets are the get-started row's reads; the other reads are made here, after the row's.
 import { type ReactElement, type ReactNode, useCallback } from 'react';
 import type { APIKey, SpendReport } from '../../api/types';

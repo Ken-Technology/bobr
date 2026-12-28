@@ -55,7 +55,8 @@ export interface ConnectClient {
   icon: IconName;
   role: Role4Key; // the role the sheet starts on
   where?: string; // the sentence over the config; a client without one has no Config section
-  tabs: { value: string; label: string; filename?: string; code: string }[]; // after the first tab
+  // The tabs after the first. filename is the file's path, only where the tab's label is not the whole of it.
+  tabs: { value: string; label: string; filename?: string; code: string }[];
   // The client's own command that adds the server, on one line, for a client that has one. The first tab is then
   // "Command": the line that sets the key, then this, joined as one command, so one copy connects the client. It
   // never holds the key.
@@ -93,7 +94,7 @@ export const CLIENTS: ConnectClient[] = [
     hint: 'A key and the MCP server, as one command or in .mcp.json.',
     where: 'Run the command at the project root, or put the file there. The address and the key are filled in.',
     command: "claude mcp add --transport http --scope project bobr {{mcp}} --header 'Authorization: Bearer ${BOBR_KEY}'",
-    tabs: [{ value: 'file', label: '.mcp.json', filename: '.mcp.json', code: json({ mcpServers: { bobr: { type: 'http', url: '{{mcp}}', headers: { Authorization: 'Bearer ${BOBR_KEY}' } } } }) }],
+    tabs: [{ value: 'file', label: '.mcp.json', code: json({ mcpServers: { bobr: { type: 'http', url: '{{mcp}}', headers: { Authorization: 'Bearer ${BOBR_KEY}' } } } }) }],
     start: ask('Claude Code'),
   },
   // https://developers.openai.com/codex/mcp
@@ -118,7 +119,7 @@ export const CLIENTS: ConnectClient[] = [
     hint: 'A key and the MCP server, in opencode.json.',
     where: 'Set the key where opencode runs, and put the file in the project.',
     tabs: [{
-      value: 'file', label: 'opencode.json', filename: 'opencode.json',
+      value: 'file', label: 'opencode.json',
       code: json({ $schema: 'https://opencode.ai/config.json', mcp: { servers: { bobr: { type: 'remote', url: '{{mcp}}', oauth: false, headers: { Authorization: 'Bearer {env:BOBR_KEY}' } } } } }),
     }],
     start: ask('opencode'),

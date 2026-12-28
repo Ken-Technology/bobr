@@ -23,7 +23,8 @@ const SKILL_DOCS = {
 
 // Skills is the skills the server carries and the command that installs them, starting on the client's preset. The
 // agent is picked as the quickstart picks how you call, with the kit's pills, from the agents the command knows: that
-// list is not the grid's, and the line beside the heading says whose it is. It draws no box of its own: the section it sits in gives it its place and its gaps.
+// list is not the grid's, and the line beside the heading says whose it is. It draws no box of its own: the section it
+// sits in gives it its place and its gaps.
 export function Skills({ preset: first = 'claude' }: { preset?: Preset }) {
   const { data, error, reload } = useApi<SkillList>('/admin/v1/skills');
   const [preset, setPreset] = useState<Preset>(first);

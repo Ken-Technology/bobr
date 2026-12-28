@@ -207,6 +207,17 @@ describe('connect an agent: the sheet', () => {
     expect(within(sheet).getByText('Run the command at the project root, or put the file there. The address and the key are filled in.')).toBeTruthy();
   });
 
+  it.each([
+    ['claude-code', 'Connect Claude Code', '.mcp.json', undefined], ['opencode', 'Connect opencode', 'opencode.json', undefined],
+    ['codex', 'Connect Codex', 'config.toml', '~/.codex/config.toml'], ['cursor', 'Connect Cursor', 'mcp.json', '.cursor/mcp.json'],
+  ])("%s's config names its file once, by the tab, and shows a path beside it only where the tab leaves one out", async (slug, title, tab, path) => {
+    const { user } = await renderSettled({ routes: routes(), hash: `#/agents?connect=${slug}` });
+    const snippet = within(await screen.findByRole('dialog', { name: title })).getByRole('group', { name: 'Config' });
+    await user.click(within(snippet).getByRole('tab', { name: tab }));
+    expect(within(snippet).getAllByText(tab)).toEqual([within(snippet).getByRole('tab', { name: tab })]);
+    expect(snippet.querySelector('.snip-file')?.textContent).toBe(path);
+  });
+
   it('gives Claude Code one command of two lines to copy: it sets the key and adds the server, and the key is never an argument of claude', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=claude-code' });
     const sheet = await screen.findByRole('dialog', { name: 'Connect Claude Code' });
