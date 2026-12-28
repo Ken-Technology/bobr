@@ -170,8 +170,8 @@ const BUDGETS: Column<BudgetStatus>[] = [
 
 // all is a brief table's last line (the kit's briefFooter): how many the whole list holds, as a link to that list.
 // The table shows the five that spent most; "All 8 operations" says there are more and where. While the number is not
-// read it is the words alone. So it is for the agents: the Agents list also holds the keys with a role that were made
-// for no client, which are no rows of Home's table.
+// read it is the words alone. The agents' line always is: the Agents list also holds keys with a role that were made
+// for no client, which are no rows of Home's table, so its number is not theirs.
 function all(n: number | undefined, [one, many]: [string, string], to: string): ReactElement {
   return <a className="link" href={to}>{n === undefined ? `All ${many}` : n === 1 ? `1 ${one}` : `All ${count(n)} ${many}`}</a>;
 }

@@ -137,7 +137,7 @@ describe('FirstCall', () => {
       Element.prototype.scrollIntoView = before;
     });
 
-    it('brings the arrived call into view once, with no motion of its own, and again only for another call', () => {
+    it('brings the arrived call into view once, with no motion of its own, and once more for the call that goes through after a failed one', () => {
       const scrolled = vi.fn<(this: Element, how?: boolean | ScrollIntoViewOptions) => void>();
       Element.prototype.scrollIntoView = scrolled;
       const { container, rerender } = render(<FirstCall wait={{}} />);
@@ -150,6 +150,8 @@ describe('FirstCall', () => {
       // Later polls answer the same call in rows of their own.
       rerender(<FirstCall wait={{ call: { ...refused } }} />);
       rerender(<FirstCall wait={{ call: { ...refused }, error: new Error('ledger is down') }} />);
+      // And another call may fail while the person reads the snippet again.
+      rerender(<FirstCall wait={{ call: { ...refused, id: 'c-3', call_id: 'c-3', status: 'error' } }} />);
       expect(scrolled).toHaveBeenCalledTimes(1);
       rerender(<FirstCall wait={{ call: CALL }} />);
       expect(scrolled).toHaveBeenCalledTimes(2);

@@ -24,7 +24,8 @@ const EMPTY: FirstCallWait = {};
 // With a caller, the name of a key just made, it asks for that caller's newest call: a new name has no earlier
 // rows, so the first row is the call. With none it reads the ledger's newest row once, then asks for the rows
 // since that one's start and leaves that row out; in a project with no call yet, any row is the call. A row is one
-// attempt: of a call with several the last one is taken, which says how the call ended. off asks nothing. A new caller, or off and on again, is a new wait.
+// attempt: of a call with several the last one is taken, which says how the call ended. off asks nothing. A new
+// caller, or off and on again, is a new wait.
 export function useFirstCall(opts: { caller?: string; off?: boolean } = {}): FirstCallWait {
   const { caller, off = false } = opts;
   // key names one wait, so an answer is shown only for the wait that asked.
