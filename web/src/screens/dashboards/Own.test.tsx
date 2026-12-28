@@ -869,7 +869,7 @@ describe("the project's own dashboards", () => {
     // "Shared" does when a view is saved.
     const everyone = dialog.getByRole('switch', { name: 'Everyone in the project sees it' });
     expect(everyone.getAttribute('aria-checked')).toBe('false');
-    expect(document.getElementById(everyone.getAttribute('aria-describedby')!)!.textContent).toBe('On, everyone in the project sees it.');
+    expect(document.getElementById(everyone.getAttribute('aria-describedby')!)!.textContent).toBe('Off, it is yours alone.');
     await user.click(create);
     await waitFor(() => expect(location.hash).toBe('#/dashboards/support-team'));
     expect(writes(calls)).toEqual([['PUT', '/admin/v1/views/support-team', '', []]]);
