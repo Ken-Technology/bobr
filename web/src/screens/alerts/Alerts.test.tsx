@@ -1157,7 +1157,7 @@ describe('alert panel', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/alerts?state=muted'));
   });
 
-  it('a new filter keeps the alert open: beside it the toolbar keeps Filters, and the footer alone counts the rows', async () => {
+  it('a new filter keeps the alert open: beside it the toolbar keeps Add filter and the status as a select, and the footer alone counts the rows', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/cost-spike' });
     await panel('cost-spike');
     const bar = within(screen.getByRole('toolbar', { name: 'Alerts' }));
@@ -1167,13 +1167,14 @@ describe('alert panel', () => {
     // The count is said once, in the footer: the toolbar has no line of its own for it.
     expect(screen.getByRole('toolbar', { name: 'Alerts' }).querySelector('.tb-sum')).toBeNull();
     expect(foot()).toEqual(['1 of 7 alerts']);
-    // A filter can still be added without closing the alert: Filters opens the list's own filter.
-    await user.click(bar.getByRole('button', { name: 'Filters' }));
-    const sheet = within(screen.getByRole('dialog', { name: 'Filters' }));
-    expect(sheet.getByRole('button', { name: 'Add filter' })).toBeTruthy();
-    // The status switch is there too: beside an alert it leaves the row, and the sheet keeps it.
-    expect(sheet.getByRole('group', { name: 'Filter by status' })).toBeTruthy();
-    await user.click(sheet.getByRole('button', { name: 'Done' }));
+    // A filter can still be added without closing the alert, by the list's own button: the row does not fold.
+    expect(bar.queryByRole('button', { name: /^Filters/ })).toBeNull();
+    await user.click(bar.getByRole('button', { name: 'Add filter' }));
+    expect(screen.getByRole('dialog', { name: 'Add filter' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    // The status switch stays in the row too: beside an alert it is a select, with each state's count.
+    const status = bar.getByRole('combobox', { name: 'Filter by status' }) as HTMLSelectElement;
+    expect([...status.options].map((o) => o.textContent)[0]).toMatch(/^All \(\d+\)$/);
     expect(window.location.hash).toBe('#/alerts/cost-spike?q=cost');
   });
 

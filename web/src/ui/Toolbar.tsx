@@ -4,7 +4,7 @@
 import { Children, createContext, Fragment, type HTMLAttributes, isValidElement, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { count as n } from '../lib/format';
 import { usePhone } from '../lib/usePhone';
-import { Button, Icon } from './kit';
+import { Button, Icon, SegmentedAsSelect } from './kit';
 import { useListSorts } from './listSort';
 import { Sheet } from './Sheet';
 import '../styles/toolbar.css';
@@ -13,13 +13,13 @@ import '../styles/toolbar.css';
 // controls. The row wraps, so a search error and the filter chips sit on a line of their own under the controls.
 // An end that holds nothing draws no box. Extra props go to the element.
 //
-// Its parts stand in one order on every page, whatever order the page wrote them: the scope switch, the saved
-// view, the time range, the page's quick filters, the search, Add filter, a button of the page's own, and at
+// Its parts stand in one order on every page, whatever order the page wrote them: the saved view, the time
+// range, the scope switch, the page's quick filters, the search, Add filter, a button of the page's own, and at
 // the right edge the group menu, then end: the columns menu and the row height. The toolbar puts each child in a box of its own (tb-p,
 // which takes no room: its content is laid out as the row's own), reads what the child drew and moves the boxes,
 // so the order of the page, of Tab and of a screen reader is the order seen. A part is known by what it draws:
-// the search by SearchField's field, Add filter by FilterBuilder's button or chips, the scope by a Segmented,
-// the view and the range by their pickers' names ("View", "Time range"), the group menu by a picker whose words
+// the search by SearchField's field, Add filter by FilterBuilder's button or chips, the scope by a Segmented
+// (the switch, or the select it is beside a peek), the view and the range by their pickers' names ("View", "Time range"), the group menu by a picker whose words
 // start with "Group" (or the class tb-group), and a plain button or link is an action of the page's, which
 // stays after the search and Add filter. Anything else is a quick filter, and keeps its place among them.
 // Each box says what it holds in data-slot. A page that wrote its parts in this order is drawn once: the toolbar
@@ -28,7 +28,7 @@ import '../styles/toolbar.css';
 // A phone's toolbar is one row when it has a search: the search field and one button, Filters, with the count
 // of the filter's chips after the word (plus filters, for what a page counts itself: a scope off its default).
 // The button opens the kit's Sheet with every other part, each under its name and each applied as it changes:
-// the scope, the view, the range, the quick filters, Add filter with its chips, then Sort (the columns the
+// the view, the range, the scope, the quick filters, Add filter with its chips, then Sort (the columns the
 // list's table sorts by, ui/listSort.ts: the table with the toolbar's label, or the one table beside it) and
 // end, where the row height draws itself for a sheet (ui/ColumnsMenu.tsx reads InFilters). The sheet's bar has
 // Clear filters, which calls onClear or, without it, presses the filter's own Clear all, and Done. It is disabled
@@ -40,24 +40,22 @@ import '../styles/toolbar.css';
 // range, Group by and filter): the row keeps its first part, in the toolbar's order and never the filter, then
 // Filters, and the sheet holds the rest. It folds only when the sheet would hold two parts or more: one part
 // beside the kept one wraps under it as before. The sheet of such a bar sorts a table only when the table has
-// the toolbar's label: the one table beside a dashboard's bar is a chart's. Beside an open peek on a wide
-// screen a row still folds only around a search. phoneFold "all" keeps no part: the row is Filters alone and the
+// the toolbar's label: the one table beside a dashboard's bar is a chart's. phoneFold "all" keeps no part: the
+// row is Filters alone and the
 // sheet holds every part, also when it is one, for a bar whose first part is itself too wide for a phone (the
 // inbox's switch of six groups, which wraps in the sheet).
 //
-// Beside an open peek, which is under any ancestor marked data-peek, the search stays: the end box and
-// every part with the class pk-hide are gone (the view picker, the range chip, the search field's picker and
-// help, Add filter and its chips mark themselves; a screen marks its scope switch), and summary, a muted line
-// under the search, says what the hidden parts are set to: "All traces · Last 24 hours". With onSummary the
-// line is a button that closes the peek, which brings the whole toolbar back. Without a peek the line is not
-// drawn, and is not in the page at all. The fold is for the list side: a toolbar, a range chip or a filter inside
-// the peek's own panel stays whole. The line never says how many rows the list holds: the list's footer says
-// that, once.
-//
-// A toolbar with a search folds there as it does on a phone: the search and the Filters button, which opens the
-// same sheet with every other part, so a filter can be added, changed or cleared without closing the peek. On a
-// wide screen the sheet has no Sort (the table's heads sort) and no end (the columns and the row height are
-// the full list's). The toolbar reads the mark after each draw, as it reads its parts.
+// Beside an open peek on a wide screen, which is under any ancestor marked data-peek, the row keeps the controls
+// it has without one, fewer of them and in one row: the scope switch as a compact select (a Segmented draws
+// itself so under SegmentedAsSelect), the search, and Add filter with its chips on their line, so a filter is
+// added, changed or cleared with the peek open, by the button it always is. The end box and every part with the
+// class pk-hide are gone (the view picker, the range chip, the search field's picker and help mark themselves; a
+// screen marks what else has no room), and summary, a muted line under the row, says what the hidden parts are
+// set to: "All traces · Last 24 hours". With onSummary the line is a button that closes the peek, which brings
+// the whole toolbar back. Without a peek the line is not drawn, and is not in the page at all. All of this is for
+// the list side: a toolbar, a range chip or a filter inside the peek's own panel stays whole. The line never
+// says how many rows the list holds: the list's footer says that, once. The row does not fold there: the Filters
+// button and its sheet are a phone's. The toolbar reads the mark after each draw, as it reads its parts.
 //
 // The line hides itself as the peek closes, and would take the focus with it to the page's body. So a press on
 // it gives the focus to the row that was open, the one the list marks with aria-current or data-active (its
@@ -89,7 +87,8 @@ function blank(node: ReactNode): boolean {
 export const InFilters = createContext(false);
 
 type Slot = 'scope' | 'view' | 'range' | 'quick' | 'search' | 'filter' | 'act' | 'group';
-const RANK: Record<Slot, number> = { scope: 1, view: 2, range: 3, quick: 4, search: 5, filter: 6, act: 7, group: 8 };
+// RANK is the one order: what the list shows (a saved view, then its time range), then how it is narrowed.
+const RANK: Record<Slot, number> = { view: 1, range: 2, scope: 3, quick: 4, search: 5, filter: 6, act: 7, group: 8 };
 // NAMES is what the sheet writes over a part; a quick filter and a group menu say what they are themselves.
 const NAMES: Partial<Record<Slot, string>> = { scope: 'Show', view: 'View', range: 'Time range', filter: 'Filters' };
 
@@ -100,7 +99,7 @@ function slotOf(box: Element): Slot {
   if (has('.fbld-wrap') || has('.tb-chips')) return 'filter';
   if (has('.pop-wrap > .pick[aria-label^="View"]')) return 'view';
   if (has('.pop-wrap > .pick[aria-label^="Time range"]')) return 'range';
-  if (has('.seg')) return 'scope';
+  if (has('.seg') || has('.seg-sel')) return 'scope';
   if (has('.tb-group') || /^group/i.test(box.querySelector(':scope > .pop-wrap > .btn')?.textContent ?? '')) return 'group';
   if (has(':is(button,a).btn')) return 'act';
   return 'quick';
@@ -114,8 +113,8 @@ function placed(parts: Part[], slots: Record<string, Slot>): Placed[] {
   return parts.map((p, at) => ({ ...p, at, slot: slots[p.key] ?? 'quick' })).sort((a, b) => RANK[a.slot] - RANK[b.slot] || a.at - b.at);
 }
 
-// Fold is where a row folds: narrow is a phone or the list side of an open peek, and lead is a phone's row that
-// was asked to fold without a search (phoneFold): around its first part, or whole ("all").
+// Fold is where a row folds: narrow is a phone, and lead is a phone's row that was asked to fold without a search
+// (phoneFold): around its first part, or whole ("all").
 interface Fold { narrow: boolean; lead: boolean | 'all' }
 
 // keptOf is what a folded row keeps on the page, or nothing for a row that does not fold: the search, and with
@@ -167,7 +166,7 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
   // beside: the toolbar is on the list side of an open peek, under the mark and in no panel.
   const [beside, setBeside] = useState(false);
   const sorts = useListSorts(phone);
-  const narrow = phone || beside;
+  const narrow = phone;
 
   const written = partsOf(children);
   const parts = placed(written, slots);
@@ -186,7 +185,7 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
     const el = bar.current;
     const marked = !!el && el.closest('[data-peek]') !== null && el.closest('.panel') === null;
     if (marked !== beside) setBeside(marked);
-    const folds = phone || marked;
+    const folds = phone;
     const fold = { narrow: folds, lead: phone && phoneFold };
     if (drawn(written, slots, fold) !== drawn(written, next, fold)) setSlots(next);
     const found = !folds ? 0 : (bar.current?.querySelectorAll('.fchip').length ?? 0) + (sheet.current?.querySelectorAll('.fchip').length ?? 0);
@@ -238,26 +237,29 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
 
   return (
     <>
-      <div {...rest} ref={bar} className={['tb', folded && 'fold', className].filter(Boolean).join(' ')} role="toolbar" aria-label={label}>
-        {inRow.map((p) => (p !== FILTERS ? box(p) : (
-          <button key="tb-f" type="button" className="btn out tb-f" aria-haspopup="dialog" aria-expanded={open}
-            aria-label={set ? `Filters, ${n(set)} set` : 'Filters'} onClick={() => setOpen(true)}>
-            <Icon name="filter" size={14} />
-            Filters
-            {set > 0 && <span className="tb-fn">{n(set)}</span>}
-          </button>
-        )))}
-        {!folded && (groups.length > 0 || !blank(end)) && <div className="tb-r pk-hide">{groups.map(box)}{end}</div>}
-        {beside && !blank(summary) && (onSummary
-          ? (
-            <button type="button" className="tb-sum" title="Close the peek and show the full toolbar" onClick={(e) => {
-              const to = afterClose(e.currentTarget);
-              onSummary();
-              to?.focus();
-            }}>{summary}</button>
-          )
-          : <div className="tb-sum">{summary}</div>)}
-      </div>
+      {/* Beside an open peek a wide row's scope switch is a compact select; a phone's is whole, in its sheet. */}
+      <SegmentedAsSelect.Provider value={beside && !phone}>
+        <div {...rest} ref={bar} className={['tb', folded && 'fold', className].filter(Boolean).join(' ')} role="toolbar" aria-label={label}>
+          {inRow.map((p) => (p !== FILTERS ? box(p) : (
+            <button key="tb-f" type="button" className="btn out tb-f" aria-haspopup="dialog" aria-expanded={open}
+              aria-label={set ? `Filters, ${n(set)} set` : 'Filters'} onClick={() => setOpen(true)}>
+              <Icon name="filter" size={14} />
+              Filters
+              {set > 0 && <span className="tb-fn">{n(set)}</span>}
+            </button>
+          )))}
+          {!folded && (groups.length > 0 || !blank(end)) && <div className="tb-r pk-hide">{groups.map(box)}{end}</div>}
+          {beside && !blank(summary) && (onSummary
+            ? (
+              <button type="button" className="tb-sum" title="Close the peek and show the full toolbar" onClick={(e) => {
+                const to = afterClose(e.currentTarget);
+                onSummary();
+                to?.focus();
+              }}>{summary}</button>
+            )
+            : <div className="tb-sum">{summary}</div>)}
+        </div>
+      </SegmentedAsSelect.Provider>
       {shown && (
         <Sheet title="Filters" className="tbs" done="Done" initialFocus="title" onClose={() => setOpen(false)}
           more={<Button disabled={!(canClear ?? set > 0)} onClick={clear}>Clear filters</Button>}>
@@ -283,7 +285,7 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
                   </div>
                 </div>
               )}
-              {phone && !blank(end) && <div className="tbs-row tbs-end">{end}</div>}
+              {!blank(end) && <div className="tbs-row tbs-end">{end}</div>}
             </div>
           </InFilters.Provider>
         </Sheet>

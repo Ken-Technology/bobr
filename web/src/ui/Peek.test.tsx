@@ -276,29 +276,28 @@ describe('Peek', () => {
     expect(document.querySelector('.peek .ph .pk-meta')).toBeNull();
   });
 
-  it('keeps the id chip whole and puts the facts that do not fit on a second line; what gives way on the first is the keys, then action labels, then the title', async () => {
+  it('keeps the id chip whole and puts it and the facts on a second line where one has no room; what gives way on the first is the keys, then action labels, then the title', async () => {
     const css = await sheet('peek.css');
     // The title's place is a size container: what goes follows the peek's own width, not the window's. It wraps:
     // its first line is the moves, the status, the title and the id, and the facts are its second when they do
     // not stand after those.
-    expect(css).toMatch(/\.peek \.ph-t\{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;flex:1 1 0;min-width:min\(240px,50%\);height:auto;min-height:28px;[^}]*container-type:inline-size/);
-    expect(css).toContain('.pk-head{display:flex;align-items:center;gap:2px;flex:0 1 auto;min-width:0;max-width:100%;height:28px}');
+    expect(css).toMatch(/\.peek \.ph-t\{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;flex:1 1 0;min-width:min\(240px,50%\);height:auto;min-height:30px;[^}]*container-type:inline-size/);
+    expect(css).toContain('.pk-head{display:flex;align-items:center;gap:2px;flex:0 1 auto;min-width:0;max-width:100%;height:30px}');
     // The bar is as tall as its lines, 44px with one, and its buttons stay on the first.
     expect(css).toContain('.peek .ph{align-items:flex-start;height:auto;min-height:44px;gap:2px;padding:7px 8px 6px 10px;min-width:0}');
-    // Under 720px of room the facts are always the second line, whatever the title's length, so the bar keeps
-    // one height as J and K move through a list; a line with an id chip draws no keys under 480px, where the
-    // whole id leaves them no room. The facts and the id chip go under 340px, the position only under 280px.
+    // Under 720px of room the bar always has two lines, whatever the title's length, so it keeps one height as J
+    // and K move through a list: the first line's box is no box, the title takes the rest of that line, and a
+    // break after it starts the line of the id chip, whole, and the facts. No width hides the id or a fact. The
+    // position goes only under 280px.
     const wide = css.slice(css.indexOf('@media (min-width:768px){\n  @container'));
     expect(wide.slice(0, wide.indexOf('\n}\n') + 2)).toBe([
       '@media (min-width:768px){',
       '  @container (max-width:719px){',
-      '    .pk-meta{flex-basis:100%}',
-      '  }',
-      '  @container (max-width:479px){',
-      '    .pk-head:has(> .pk-id) .pk-keys{display:none}',
-      '  }',
-      '  @container (max-width:339px){',
-      '    .pk-meta,.pk-id{display:none}',
+      '    .pk-head{display:contents}',
+      '    .pk-t{flex:1 1 0}',
+      '    .pk-brk{display:block;flex-basis:100%;height:0}',
+      '    .pk-id > *{order:1;max-width:100%}',
+      '    .pk-meta{order:1}',
       '  }',
       '  @container (max-width:279px){',
       '    .pk-pos{display:none}',
@@ -961,7 +960,7 @@ describe('PeekLayout', () => {
     expect(await sheet('datatable.css')).toContain('.peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > tr > :not([data-keep]){display:none}');
     const css = await sheet('peek.css');
     // The fold is for the list side: a marked part inside the peek's own panel stays.
-    expect(css).toContain('.peek-layout[data-peek] .pk-hide:not(.panel *){display:none !important}');
+    expect(css).toContain('.peek-layout[data-peek] .pk-hide:not(.panel *,.seg-sel,.tb > .tb-p > .fbld-wrap,.tb > .tb-p > .tb-chips){display:none !important}');
     expect(css).toContain('.peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-list{flex:0 0 304px}');
     expect(css).toContain('.peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-side{flex:0 0 304px}');
   });

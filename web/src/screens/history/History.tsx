@@ -194,10 +194,9 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
   ];
   const cols = useColumns('history', columns);
 
-  const scope = upstream ? 'Made by bobr' : 'All changes';
+  // No summary line beside an open change: the one part it named, whose changes, stays in the row as a select.
   const toolbar = (
-    <Toolbar label="History" filters={upstream ? 1 : 0} onClear={() => navigate(href('history'))} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
-      summary={scope} onSummary={() => navigate(hrefWith())}>
+    <Toolbar label="History" filters={upstream ? 1 : 0} onClear={() => navigate(href('history'))} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
       <Segmented className="pk-hide" label="Whose changes" value={upstream ? 'upstream' : 'all'}
         options={[{ value: 'all', label: 'All changes' }, { value: 'upstream', label: 'Made by bobr', title: 'What bobr changed by itself, under the upstream rules' }]}
         onChange={(v) => {

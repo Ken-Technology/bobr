@@ -67,14 +67,13 @@ const InLayout = createContext(false);
 // onCopyLink), the link to the full page (with expandHref) and Close. meta is one fact or several: each
 // element in it, and each run of text, is a part of the bar of its own, the one that matters most first.
 // Every peek's bar is this one, at every width: K and J stand beside previous and next wherever the bar has
-// room for them, a 452px peek beside its list included. The moves, the status, the title and the id are one
-// line (pk-head), and the facts stand after it in a bar with room for them (styles/peek.css: a title's place of
-// 720px or more); in a narrower bar, and whenever they do not fit, they are a second line of the bar, all of
-// them, under the first, so none is dropped and the id is never cut to make room for them. The id
-// chip is as wide as its id, or as its screen holds it, and no narrower. When the first line alone is too
-// narrow the keys go first, then the title is cut, with an ellipsis; a bar too narrow for an id beside a title
-// draws neither the id nor the facts; and only then the position goes, so a narrow peek still says "2 of 46".
-// The labels of the actions are cut before the title is. Close never leaves the bar.
+// room for them, a 452px peek beside its list included. In a bar with room (styles/peek.css: a title's place of
+// 720px or more) the moves, the status, the title and the id are one line (pk-head) and the facts stand after
+// it. In a narrower bar the id chip and the facts are a second line of the bar, under the moves and the title,
+// so the title has the first line, no fact is dropped and the id is never cut to make room: the chip is as wide
+// as its id, or as its screen holds it, and no narrower. When the first line is too narrow the keys go first,
+// then the labels of the actions are cut, then the title, with an ellipsis; the position goes only in a very
+// narrow bar, so a narrow peek still says "2 of 46". Close never leaves the bar.
 // menu is the peek's own actions as data (Edit, Revert, Undo): each is a small button in the bar, before Copy
 // link, and on a phone a row of the More menu at the end of the bar, before Copy link's row, so no action
 // stands alone on a line under the title. actions is for what is no plain action, a picker or a menu of the

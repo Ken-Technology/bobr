@@ -15,8 +15,9 @@
 .peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-side{flex:0 0 304px}
 @keyframes peek-in{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
 /* the fold is for the list side (the toolbar's slot and the list): a marked part inside a panel stays, the peek's
-   own and one drawn inside the layout (a sheet, a drawer, a peek that floats over the list) */
-.peek-layout[data-peek] .pk-hide:not(.panel *){display:none !important}
+   own and one drawn inside the layout (a sheet, a drawer, a peek that floats over the list), and so do the two
+   parts a toolbar keeps beside a peek (toolbar.css): its scope as a select, its Add filter and chips */
+.peek-layout[data-peek] .pk-hide:not(.panel *,.seg-sel,.tb > .tb-p > .fbld-wrap,.tb > .tb-p > .tb-chips){display:none !important}
 /* A peek that floats (outside a PeekLayout, or inside its list) lies over a scrim: the page area dimmed, its header
    too, at half the strength of a sheet's, as the page stays readable beside the peek. A press on it closes the
    peek. The peek itself keeps kit.css's floating panel, from the top of the page area: a side panel starts under
@@ -24,31 +25,29 @@
 .panel.peek:not(.modal){top:10px}
 .pk-scrim{position:absolute;inset:0;z-index:9;background:var(--scrim);opacity:.5;animation:pfade 200ms var(--ease) backwards}
 
-/* The peek's bar. At the left, in the title's place (.ph-t): one line (.pk-head) of back (only where the peek
-   covers its list), previous and next with their keys, the position, the status, the title and the id chip; then
-   the meta's facts (when it started, whose it is). At the right: the caller's actions, Copy link, the link to the
-   full page and close, which stay on the first line.
-   The facts stand after the first line's parts where the title's place is 720px or wider (a wide peek from
-   1440px): room for the moves, a title, an id and three facts. Under that they are a second line of the bar,
-   under the first and as wide as the title's place, whatever the title's length, so the bar keeps one height
-   from row to row as J and K move through a list. Facts that do not fit their line wrap as words do, also a
-   wide bar's with a long title: every fact is shown, and a single fact wider than the line is cut inside it.
-   The bar is as tall as its lines.
-   The id chip is never cut to make room: it is as wide as its id, or as its screen holds it (168px at most, a
-   page header's too), and no narrower.
-   What gives way when the first line alone is too narrow, in this order: the keys, K and J, each whole or gone
-   (the list's footer says them too), and one that is gone leaves no gap: its box takes back the bar's 2px before
-   it; then the title is cut, with an ellipsis; the id chip and the facts are not drawn where the title's place is
-   narrower than 340px, which has no room for an id beside a title (it is a size container, so this follows the
-   peek's own width, not the window's); the position goes only under 280px; the labels of text actions are cut
-   before the title is. The keys show in every peek whose first line has room for them; only a line that holds an
-   id chip draws none where the title's place is under 480px (a 452px peek), where the whole id leaves them no
-   room beside a title. A key's box is 1px wider than its key (20px and its 4px margin), which the bar's rounding cannot take, and it
-   gives way a million times before the title does. The parts stand 8px apart, the bar's 2px gap counted in. The
-   title's place keeps 240px or half the bar, so close and the other icons never leave it. */
+/* The peek's bar. At the left, in the title's place (.ph-t): back (only where the peek covers its list),
+   previous and next with their keys, the position, the status and the title, then the id chip and the meta's
+   facts (when it started, whose it is). At the right: the caller's actions, Copy link, the link to the full page
+   and close, which stay on the first line.
+   Where the title's place is 720px or wider (a wide peek from 1440px) there is room for one line: the moves, a
+   title, an id of 168px at most (a page header's width for one) and three facts after it. The parts before the
+   facts are one box there (.pk-head), so facts that still do not fit, after a long title, go under it whole.
+   Under 720px the bar has two lines, whatever the title's length, so it keeps one height from row to row as J
+   and K move through a list: the first is the moves, the status and the title, which takes the rest of it, and
+   the second is the id chip, as wide as its id, then the facts. The id chip is never cut to make room, and no
+   width hides it or a fact: facts that do not fit their line wrap as words do, and a single fact wider than the
+   line is cut inside it. The bar is as tall as its lines.
+   What gives way when the first line is too narrow, in this order: the keys, K and J, each whole or gone (the
+   list's footer says them too), and one that is gone leaves no gap: its box takes back the bar's 2px before it;
+   the labels of text actions are cut; then the title is cut, with an ellipsis; the position goes only under
+   280px (the title's place is a size container, so this follows the peek's own width, not the window's). No
+   width takes the keys: they show in every peek whose first line has room for them. A key's box is 1px wider
+   than its key (20px and its 4px margin), which the bar's rounding cannot take, and it gives way a million
+   times before the title does. The parts stand 8px apart, the bar's 2px gap counted in. The title's place keeps
+   240px or half the bar, so close and the other icons never leave it. */
 .peek .ph{align-items:flex-start;height:auto;min-height:44px;gap:2px;padding:7px 8px 6px 10px;min-width:0}
-.peek .ph-t{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;flex:1 1 0;min-width:min(240px,50%);height:auto;min-height:28px;margin:1px 0 0;overflow:visible;container-type:inline-size;font-size:13.5px;font-weight:500;line-height:28px}
-.pk-head{display:flex;align-items:center;gap:2px;flex:0 1 auto;min-width:0;max-width:100%;height:28px}
+.peek .ph-t{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;flex:1 1 0;min-width:min(240px,50%);height:auto;min-height:30px;margin:0;overflow:visible;container-type:inline-size;font-size:13.5px;font-weight:500;line-height:28px}
+.pk-head{display:flex;align-items:center;gap:2px;flex:0 1 auto;min-width:0;max-width:100%;height:30px}
 .pk-back{display:none}
 .peek .pk-nav{display:contents}
 .pk-prev svg{transform:rotate(180deg)}
@@ -74,16 +73,15 @@
 .pk-meta > span > *{flex:none;max-width:calc(100% - 8px);margin-left:8px;overflow:hidden;text-overflow:ellipsis}
 .pk-brk,.pk-ab{display:none}
 /* not on a phone, where the id and the facts have lines of their own under the title. The bar is 44px with one
-   line: its 30px buttons and its line under them, and the title's 28px line centred on the buttons */
+   line: its 30px buttons, the title centred on them, and its line under them. Under 720px
+   the first line's box is no box, and a break after the title starts the line of the id and the facts */
 @media (min-width:768px){
   @container (max-width:719px){
-    .pk-meta{flex-basis:100%}
-  }
-  @container (max-width:479px){
-    .pk-head:has(> .pk-id) .pk-keys{display:none}
-  }
-  @container (max-width:339px){
-    .pk-meta,.pk-id{display:none}
+    .pk-head{display:contents}
+    .pk-t{flex:1 1 0}
+    .pk-brk{display:block;flex-basis:100%;height:0}
+    .pk-id > *{order:1;max-width:100%}
+    .pk-meta{order:1}
   }
   @container (max-width:279px){
     .pk-pos{display:none}
