@@ -32,7 +32,7 @@ import { EntityLink, type EntityKind } from '../../ui/EntityLink';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Section } from '../../ui/form';
 import { Button, Segmented, Status } from '../../ui/kit';
-import { Meter as KitMeter } from '../../ui/Meter';
+import { Meter as KitMeter, MeterKey } from '../../ui/Meter';
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { SearchField } from '../../ui/SearchField';
@@ -143,7 +143,7 @@ export function Budgets({ query }: { query: URLSearchParams }) {
     // was spent under it on a line of its own, each saying what it is without its header.
     { key: 'scope', header: 'Scope', phone: 'line', phoneLabel: false, cell: (b) => <Scope spec={b.spec} /> },
     { key: 'window', header: 'Window', phone: 'line', phoneLabel: false, cell: (b) => <Window b={b} /> },
-    { key: 'used', header: 'Used', phone: 'line', phoneLabel: false, cell: (b) => <Used b={b} /> },
+    { key: 'used', header: <>Used<MeterKey /></>, label: 'Used', phone: 'line', phoneLabel: false, cell: (b) => <Used b={b} /> },
     // What it does when spent is a kind of budget: plain words in the secondary tone, as a type column is.
     { key: 'type', header: 'Type', phone: 'end', cell: (b) => <span className="bud-type">{TYPE_WORD[badge(b.spec)]}</span> },
   ];

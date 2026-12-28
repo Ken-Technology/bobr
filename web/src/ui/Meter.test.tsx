@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { Meter } from './Meter';
+import { Meter, MeterKey } from './Meter';
 
 // sheet reads meter.css without its comments: jsdom applies no stylesheet, so a test of the look reads the rules.
 async function sheet(): Promise<string> {
@@ -143,5 +143,27 @@ describe('Meter', () => {
     expect(css).toContain('.mtr-tick[title]::after,.mtr-cap::after{content:"";position:absolute;top:-4px;bottom:-4px;left:-5px;right:-5px}');
     // The limit's mark is the text's own color, a little taller and wider than a tick, so it reads on any fill.
     expect(css).toContain('.mtr-cap{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:1px;background:var(--text)}');
+  });
+
+  it('has a key to its marks, for a header or a page to show once: a thin tick is an alert, the thick one the limit', async () => {
+    const { container, rerender } = render(<MeterKey />);
+    const key = container.querySelector('.mtr-key')!;
+    // The key explains shapes to an eye: a screen reader has each bar's share in words and each mark's tooltip.
+    expect(key.getAttribute('aria-hidden')).toBe('true');
+    expect([...key.children].map((c) => [c.tagName, c.className, c.getAttribute('data-word')])).toEqual([['I', 'mtr-ka', 'alert'], ['I', 'mtr-kl', 'limit']]);
+    // Its words are drawn by the stylesheet, so a header that holds the key still reads as its own word alone.
+    expect(key.textContent).toBe('');
+    const css = await sheet();
+    expect(css).toContain('.mtr-key > i::after{content:attr(data-word)}');
+    // The marks of the key are the bar's: the tick's width and strength, and the limit's.
+    expect(css).toContain('.mtr-ka::before{width:1.5px;height:12px;opacity:.45}');
+    expect(css).toContain('.mtr-kl::before{width:2px;height:14px}');
+    // A caller words a mark its own way, or leaves one out; a class of its own is kept.
+    rerender(<MeterKey alert="alert at 80%" limit={false} className="mine" />);
+    const own = container.querySelector('.mtr-key')!;
+    expect(own.className).toBe('mtr-key mine');
+    expect([...own.children].map((c) => c.getAttribute('data-word'))).toEqual(['alert at 80%']);
+    // A table writes a column's header before a phone card's value too: the key is the head's alone.
+    expect(css).toContain('.dtbl-lbl .mtr-key{display:none}');
   });
 });

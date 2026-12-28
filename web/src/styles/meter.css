@@ -15,3 +15,14 @@
 .mtr-tick{position:absolute;top:-3px;bottom:-3px;width:1.5px;margin-left:-.75px;border-radius:1px;background:var(--text);opacity:.45}
 .mtr-cap{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:1px;background:var(--text)}
 .mtr-tick[title]::after,.mtr-cap::after{content:"";position:absolute;top:-4px;bottom:-4px;left:-5px;right:-5px}
+/* MeterKey: the key to a bar's marks, in a header or beside a page's label. Each part is the mark as the bar
+   draws it (the tick's width and strength, the limit's), then its word, small and muted in the text face whatever
+   the header's is. It stands 10px after the word before it. A table writes a column's header before a phone
+   card's value too: the key is the head's alone. */
+.mtr-key{display:inline-flex;align-items:center;gap:10px;margin-left:10px;font-family:var(--sans);font-size:11.5px;font-weight:400;letter-spacing:normal;text-transform:none;color:var(--muted);white-space:nowrap;vertical-align:baseline}
+.mtr-key > i{display:inline-flex;align-items:center;gap:5px;font-style:normal}
+.mtr-key > i::before{content:"";flex:none;border-radius:1px;background:var(--text)}
+.mtr-ka::before{width:1.5px;height:12px;opacity:.45}
+.mtr-kl::before{width:2px;height:14px}
+.mtr-key > i::after{content:attr(data-word)}
+.dtbl-lbl .mtr-key{display:none}

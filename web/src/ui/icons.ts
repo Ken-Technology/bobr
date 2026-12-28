@@ -6,7 +6,8 @@ export const ICONS = {
   spend: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m7 15 4-4 3 3 6-6"/>',
   ops: '<path d="m12 3 9 4.5-9 4.5-9-4.5z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>',
   model: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>',
-  vendor: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  // A vendor is a company: a building with its annex, on its ground line.
+  vendor: '<path d="M4 21V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v15"/><path d="M16 9h2a2 2 0 0 1 2 2v10"/><path d="M2.5 21h19"/><path d="M8 8.5h4M8 13h4"/><path d="M10 21v-3.5"/>',
   calls: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
   prompt: '<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 8h8M8 12h5"/>',
   eval: '<path d="M9 3h6M10 3v6.5L4.6 18.4A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.4-2.6L14 9.5V3"/><path d="M7 15h10"/>',
@@ -51,7 +52,8 @@ export const ICONS = {
   // The refreshed kit's icons: the home page, the measure chips, a list's toolbar, the peek and the kit page.
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  coin: '<ellipse cx="12" cy="7.5" rx="8" ry="3.5"/><path d="M4 7.5v9c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5v-9"/><path d="M4 12c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5"/>',
+  // A cost is one coin with its sign. A pile of coins read as the vendor's and the operation's piles beside it.
+  coin: '<circle cx="12" cy="12" r="9"/><path d="M14.7 9.6c-.4-.9-1.4-1.5-2.7-1.5-1.6 0-2.7.8-2.7 1.9 0 2.4 5.4 1.3 5.4 3.9 0 1.2-1.1 2-2.7 2-1.3 0-2.3-.6-2.7-1.5"/><path d="M12 6v2.1M12 15.9V18"/>',
   columns: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',
   filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
   expand: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>',
@@ -66,7 +68,8 @@ export const ICONS = {
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   warn: '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>',
   tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/>',
-  tokens: '<circle cx="9" cy="9" r="6"/><path d="M14.6 9.4A6 6 0 1 1 9.4 14.6"/>',
+  // Tokens are pieces of text: a letter in square brackets.
+  tokens: '<path d="M8 4H5v16h3M16 4h3v16h-3"/><path d="M9.5 9h5M12 9v7"/>',
   rows: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18"/>',
   inbox: '<path d="M3 13h5l1.5 3h5l1.5-3h5"/><path d="M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/>',
   // The icons of a trace's page: a step tree's three views, a link to copy, the way back from a peek that covers
