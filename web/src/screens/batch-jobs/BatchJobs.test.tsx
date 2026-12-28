@@ -278,8 +278,9 @@ describe('batch jobs', () => {
 
   it("the demo serves its three jobs on one page, with no next cursor: nothing more exists, so no Load more stands under them", async () => {
     const { calls } = renderWithApp({ routes: fixtures, hash: '#/batch' });
-    expect(await screen.findByText('docs.summarize')).toBeTruthy();
-    expect(screen.getByText('catalog.tag')).toBeTruthy();
+    // The demo's jobs run operations of its registry, so each job's link opens an operation that is there.
+    expect(await screen.findByText('support.draft')).toBeTruthy();
+    expect(screen.getByText('support.classify')).toBeTruthy();
     // The footer counts them as the whole list, not as the part loaded so far.
     expect(document.querySelector('.lbody-foot')!.textContent).toBe('3 batch jobs');
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
@@ -502,7 +503,12 @@ describe('batch jobs', () => {
     const bare: FixtureRoute = { method: 'GET', path: `/admin/v1/batch/jobs/${id}/explain`, reply: () => ({ body: { ...d.running, chunks: [] } }) };
     renderWithApp({ routes: [bare, ...batchRoutes(d)], hash: `#/batch/${id}` });
     const card = await screen.findByRole('region', { name: 'Timeline' });
-    expect(card.textContent).toContain('No chunks yet: the job has not sent any rows.');
+    // The kit's empty state: only the job sending rows fills the chart, so it offers no step.
+    expect([...card.querySelector('.empty')!.children].map((el) => [el.className, el.textContent])).toEqual([
+      ['empty-i', ''],
+      ['empty-t', 'No chunks yet'],
+      ['empty-b', 'Each chunk shows here from submit to end once the job has sent its first rows.'],
+    ]);
     expect(card.querySelector('svg[role="img"]')).toBeNull();
   });
 

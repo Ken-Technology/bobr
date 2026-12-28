@@ -45,6 +45,7 @@ export const TIME_FILLED: Record<string, string> = {
   'No candidates': "an eval run's sides: the run was started without one, and a run is not edited once it is started",
   'No results yet': "an eval run's cases: the run scores them, and no button of the page scores one",
   'No metrics in this report': "an experiment's metrics: bobr computes them from the phase's calls, and no button of the page makes a call",
+  'No chunks yet': "a batch job's timeline: the job makes a chunk as it sends rows, and no button of the page sends one",
   'No plan yet': "a cached operation's plan history: bobr's planner writes a plan, and nothing a person presses does",
 };
 
