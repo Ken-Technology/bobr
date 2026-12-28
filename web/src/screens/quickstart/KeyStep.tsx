@@ -79,10 +79,12 @@ const OWN_KEY = 'A key you already have works too: the snippet reads it from $BO
 // reads again. It gets no secret: only a step that is still open shows one. note adds the optional note under the
 // name: what is typed there is the reason the key's history keeps, and an empty one sends none. tenant binds a
 // call key to that tenant. form makes the step a form of that id with no button of its own: the sheet that holds
-// it draws CreateKeyButton in its bar, and hears through onState what that button needs to know. primary fills
+// it draws CreateKeyButton in its bar, and hears through onState what that button needs to know. keyField false
+// leaves the field of the made key out, for a sheet that shows the key in a place of its own (Connect an agent, in
+// the command to copy): the done card still copies it, and the warning stays. primary fills
 // the step's own button, where making the key is the next thing to do on the surface that holds the step and that
 // surface has no other filled button meanwhile.
-export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call', client, ownKeyLine = OWN_KEY, onCreated, note: noted = false, tenant, form, onState, primary = false }: {
+export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call', client, ownKeyLine = OWN_KEY, onCreated, note: noted = false, tenant, form, onState, keyField = true, primary = false }: {
   made?: MadeKey;
   onMade(key: MadeKey): void;
   defaultName?: string;
@@ -94,6 +96,7 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
   tenant?: string;
   form?: string;
   onState?(state: KeyStepState): void;
+  keyField?: boolean;
   primary?: boolean;
 }): ReactElement {
   const session = useSession();
@@ -135,7 +138,7 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
           <span className="qs-made-t"><b>{made.name}</b><small>Created just now</small></span>
           <Button size="sm" icon="copy" onClick={() => void copyKey(made.secret)}>Copy key</Button>
         </div>
-        <ShownOnce value={made.secret} button={false} />
+        <ShownOnce value={made.secret} button={false} field={keyField} />
       </div>
     );
   }

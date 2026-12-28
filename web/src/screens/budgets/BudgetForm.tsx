@@ -901,7 +901,7 @@ export function BudgetEditor({ object, name, start: asked, onStart, onClose, onS
   }
   if (start === undefined) {
     return (
-      <TemplateStart title="New budget" question="What should it limit?"
+      <TemplateStart title="New budget" icon="budget" question="What should it limit?"
         lede="A template fills the limit, the window and what happens when it is spent. Everything stays editable before you create it."
         templates={BUDGET_TEMPLATES} onPick={pick} scratch="Empty budget" onScratch={() => pick(EMPTY_START)} onClose={onClose} />
     );

@@ -132,7 +132,7 @@ export function SuiteEditor({ object, onClose, onSaved, onDeleted }: {
   const [start, setStart] = useState<SuiteTemplate | 'scratch' | undefined>(object ? 'scratch' : undefined);
   if (start === undefined) {
     return (
-      <TemplateStart title="New suite" question="What should it check?"
+      <TemplateStart title="New suite" icon="suite" question="What should it check?"
         lede="A template fills the checks and the gate. You pick what it tests, and everything stays editable before you create it."
         templates={SUITE_TEMPLATES} onPick={(key) => setStart(SUITE_TEMPLATES.find((t) => t.key === key))}
         scratch="Empty suite" onScratch={() => setStart('scratch')} onClose={onClose} />

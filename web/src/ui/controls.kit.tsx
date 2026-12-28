@@ -254,6 +254,20 @@ export const kit: { title: string; render(): ReactNode }[] = [
     ),
   },
   {
+    title: 'Tabs with counts: an exact one, and one that is at least that many',
+    render: () => (
+      <div className="kit-row">
+        <It note="a page's tab takes a count, drawn faint after its label; a count that is the rows read so far of a longer list says so with a plus, and reads '50 or more'">
+          <Tabs value="runs" style={{ height: 36, margin: 0 }} tabs={[
+            { value: 'runs', label: 'Runs', href: '#/kit/controls', count: 50, atLeast: true },
+            { value: 'suites', label: 'Suites', href: '#/kit/controls', count: 12 },
+            { value: 'judges', label: 'Judges', href: '#/kit/controls', count: 0 },
+          ]} />
+        </It>
+      </div>
+    ),
+  },
+  {
     title: 'ButtonTabs with counts',
     render: () => (
       <div className="kit-row">

@@ -53,7 +53,10 @@ describe("a judge's recent verdicts", () => {
     expect(within(all[0]).getByRole('link', { name: 'c12' }).getAttribute('href')).toBe('#/evals/runs/run-q2?case=c12');
     // The case is the kit's tag of a linked record.
     expect(within(all[0]).getByRole('link', { name: 'c12' }).className).toBe('chip ol');
-    expect(within(all[0]).getByRole('link', { name: 'run-q2' }).getAttribute('href')).toBe('#/evals/runs/run-q2');
+    // The run under it is the run's own tag, as the case over it and the rest of the judge's page: no mono link.
+    const run = within(all[0]).getByRole('link', { name: 'run-q2' });
+    expect([run.getAttribute('href'), run.className, run.querySelector('svg') !== null]).toEqual(['#/evals/runs/run-q2', 'chip ol', true]);
+    expect(card.querySelector('.jgv-run a.ent.mono')).toBeNull();
     // The UTC time is the relative time's title.
     expect(within(all[0]).getByText('4 h ago').getAttribute('title')).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2} UTC$/);
     // c12 on variant:default: the judge said no.

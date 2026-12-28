@@ -22,7 +22,7 @@ import { RolePicker } from '../keys/NewKey';
 import { FirstCall } from '../quickstart/FirstCall';
 import { CreateKeyButton, KeyStep, type KeyStepState, type MadeKey, toastKeyCreated } from '../quickstart/KeyStep';
 import { POLL_MS, useFirstCall } from '../quickstart/useFirstCall';
-import { KeyShownInConfig, Skills } from './Agents';
+import { Skills } from './Agents';
 import { clientOf, CLIENTS, type ConnectClient, ENV_TAB, firstTab, JUST_A_KEY, suggestName } from './clients';
 import './agents.css';
 
@@ -96,10 +96,8 @@ function ConnectSheet({ client: c }: { client: ConnectClient }) {
             A key whose create outlives the sheet is in the list at once: the list reads again (keyMade). The note
             typed under the name is the reason the key's history keeps. With a Config the made key is in its
             command, shown once there, so the step draws no field of the key: its card copies it. */}
-        <KeyShownInConfig.Provider value={!!c.where}>
-          <KeyStep form={form} onState={setStep} made={made} defaultName={suggestName(c.slug, session.principal?.name ?? '')} role={role} client={client} note
-            ownKeyLine={c.where ? OWN_KEY : null} onCreated={keyMade} onMade={(key) => setMade({ ...key, role: key.role ?? role })} />
-        </KeyShownInConfig.Provider>
+        <KeyStep form={form} onState={setStep} made={made} defaultName={suggestName(c.slug, session.principal?.name ?? '')} role={role} client={client} note
+          keyField={!c.where} ownKeyLine={c.where ? OWN_KEY : null} onCreated={keyMade} onMade={(key) => setMade({ ...key, role: key.role ?? role })} />
       </Section>
       {admin && (
         <Section number title="Role" hint={agent ? "What the agent's key may do." : 'What the key may do.'}>

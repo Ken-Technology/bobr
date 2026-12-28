@@ -226,8 +226,7 @@ export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: P
     <>
       <Card className="cs-card" style={{ '--cs-n': cands.length } as CSSProperties}>
         {/* The card's header: its title, what pass and fail read when that is the code checks, and the filter. */}
-        <CardHeader title="Cases" className="cs-head">
-          {measure === 'code_score' && <span className="cs-measure muted">Pass and fail on the code checks</span>}
+        <CardHeader title="Cases" className="cs-head" beside={measure === 'code_score' && <span className="cs-measure muted">Pass and fail on the code checks</span>}>
           {counts && counts.all > 0 && (
             <Segmented<Show>
               label="Show cases"

@@ -63,11 +63,13 @@ export function tilesOf(r: QueryResult | undefined): Tile[] {
     const before = at(r.totals.previous, t.measure);
     const d = at(r.totals.delta, t.measure);
     if (callsBefore > 0 && before !== undefined && d !== undefined && (t.change || before > 0)) {
-      const text = t.change ? delta(d, t.change) : delta(d / before);
-      // A change that rounds to nothing is written without a sign, and has no color either.
-      const moved = /^\d/.test(text) ? 0 : d;
-      tile.delta = { text, tone: !t.worseUp || moved === 0 ? 'neutral' : moved > 0 ? 'fail' : 'ok' };
-      tile.hint = `vs ${t.write(before)}`;
+      // A rate's and a time's change is the one between the two values as they are written (lib/format.ts delta,
+      // between), so the line agrees with its tile, in the color of its sign. A change of nothing is not written:
+      // a value written as the one before reads "No change vs 3.9 s", and two written apart the earlier one alone.
+      const text = delta(t.change ? d : d / before, t.change, { now: v, before });
+      const was = t.write(before);
+      if (text) tile.delta = { text, tone: !t.worseUp ? 'neutral' : text.startsWith('+') ? 'fail' : 'ok' };
+      tile.hint = !text && tile.value === was ? `No change vs ${was}` : `vs ${was}`;
     }
     return tile;
   });

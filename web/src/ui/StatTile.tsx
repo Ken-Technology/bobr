@@ -25,7 +25,9 @@ function digits(value: string): number {
 // is itself the news: fail is red (a saving that is a loss), warn amber and ok green; with none it is the text's.
 // noteTitle is the note's tooltip: a second fact about what the link holds, which then needs no line of its own
 // ("587 calls with a failed attempt" over "2.6% before"). It is in the tile's name too, and is said only with a note.
-export function StatTile({ label, value, tone, delta, hint, note, noteTitle, href, loading }: {
+// noteBeside draws the note on the change's line, a dot between the two: "\u22123.5% \u00b7 13,040 before". The note
+// takes a line of its own again only in a tile too narrow for both (cards.css). Without it nothing changes.
+export function StatTile({ label, value, tone, delta, hint, note, noteTitle, noteBeside, href, loading }: {
   label: string;
   value: string;
   tone?: 'ok' | 'warn' | 'fail';
@@ -33,6 +35,7 @@ export function StatTile({ label, value, tone, delta, hint, note, noteTitle, hre
   hint?: string;
   note?: string;
   noteTitle?: string;
+  noteBeside?: boolean;
   href?: string;
   loading?: boolean;
 }): ReactElement {
@@ -54,7 +57,7 @@ export function StatTile({ label, value, tone, delta, hint, note, noteTitle, hre
     </>
   );
   // Not "empty": that class is the kit's empty state, which centers what it holds.
-  const cls = !loading && value === NONE ? 'tile blank' : 'tile';
+  const cls = `${!loading && value === NONE ? 'tile blank' : 'tile'}${noteBeside ? ' beside' : ''}`;
   return href
     ? <a className={cls} href={href} aria-label={name} aria-busy={loading || undefined}>{body}</a>
     : <div className={cls} role="group" aria-label={name} aria-busy={loading || undefined}>{body}</div>;

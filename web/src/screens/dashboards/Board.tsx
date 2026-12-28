@@ -50,8 +50,8 @@ const EARLIER: Record<string, string> = { '24h': 'the 24 hours before', '7d': 't
 const ENDED_FAILED = new Set(['error_rate', 'failed_calls']);
 
 // DashTile is one tile over the grid, a link to the calls behind its number (drill). before is the tile's value in
-// the window before, in words ("13,040 before"): its note, which the row draws on the change's line (dashboards.css,
-// dash-noted), so a tile says its comparison once. Which window that is (against) is the note's tooltip and a part of
+// the window before, in words ("13,040 before"): its note, which the tile draws on the change's line (StatTile
+// noteBeside, which the row gives every tile of it alike), so a tile says its comparison once. Which window that is (against) is the note's tooltip and a part of
 // the tile's name. An error rate also says there how many calls its link lists, since those are more than the rate
 // counts: "Opens 96 calls with a failed attempt". The count is asked with the dashboard's
 // own questions and the tile waits for it, so the row does not grow after it is drawn. A row where a tile has no
@@ -199,7 +199,7 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
           : (
             <>
               {d.tiles.length > 0 && (
-                <div className={noted ? 'tiles dash-tiles dash-noted' : 'tiles dash-tiles'}>
+                <div className="tiles dash-tiles">
                   {tiles.map(({ m, c, res, t }) => {
                     const unit = res?.data ? columnOf(res.data, m).unit : undefined;
                     // The change against the window before, when that window had a value to compare with. Without
@@ -208,7 +208,7 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
                     return (
                       <DashTile key={m} measure={m} label={c?.title ?? m} loading={!res || res.loading}
                         value={t && unit ? formatValue(t.value, unit) : NONE}
-                        before={noted && t && unit ? `${formatValue(t.previous!, unit)} before` : undefined}
+                        before={noted && t && unit ? `${formatValue(t.previous!, unit)} before` : undefined} noteBeside={noted}
                         delta={change ? { text: change, tone: 'neutral' } : undefined}
                         hint={change && !noted ? `vs ${against}` : undefined} against={against}
                         drill={drillQuery({ where, by: [], keys: [], measure: m, since: scope.since, until: scope.until })} />

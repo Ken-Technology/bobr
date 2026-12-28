@@ -379,6 +379,8 @@ export function Evals(): ReactElement {
         // The tab's number is the runs loaded, of every run: a filter's runs are not the tab's, and the shell then
         // reads the number itself.
         counts={filtered ? undefined : { evals: pages.runs?.length }}
+        // While older runs are not loaded the number is how many there are at least: the tab says "50+".
+        atLeast={filtered ? undefined : { evals: pages.next !== undefined }}
         actions={<><Button size="sm" href={href('drift')}>Verdict drift</Button>{!firstUse && <StartRunButton variant="primary" />}</>}
       />
       {!firstUse && (

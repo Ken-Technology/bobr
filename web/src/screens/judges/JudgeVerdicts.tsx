@@ -56,9 +56,9 @@ export function caseHref(run: string, caseId: string): string {
 const hiddenHeldOut = (v: Verdict) => Boolean(v.held_out) && !v.case && !v.call;
 
 // where links the verdict's case, with the candidate it judged when the list holds several (cand) and its run on
-// one line under it; or its call; or its run alone.
+// one line under it; or its call; or its run alone. The run is the run's record tag, as the case over it is.
 function where(v: Verdict, cand: boolean): ReactNode {
-  const run = v.run && <a className="ent mono" href={href('evals', 'runs', v.run)}>{v.run}</a>;
+  const run = v.run && <EntityLink kind="run" name={v.run} variant="tag" />;
   if (v.run && v.case) {
     return (
       <span className="jgv-where">

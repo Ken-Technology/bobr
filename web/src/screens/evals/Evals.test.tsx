@@ -324,24 +324,42 @@ describe('evals list', () => {
     expect(cell(again, 'Result').textContent).toBe(NONE);
   });
 
-  it('counts on the Runs tab the runs the list has loaded, as its footer does, and the shell reads them for a filtered list', async () => {
-    const tab = () => within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: /^Runs/ }).textContent;
+  it('counts on the Runs tab the runs the list has loaded, "50+" while older ones are not, and the shell reads them for a filtered list', async () => {
+    const link = () => within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: /^Runs/ });
+    // tab is what the tab shows: its label and its count, without the words only a screen reader hears.
+    const tab = () => {
+      const shown = link().cloneNode(true) as HTMLElement;
+      shown.querySelectorAll('.sr').forEach((e) => e.remove());
+      return shown.textContent;
+    };
+    const named = (name: string) => within(screen.getByRole('navigation', { name: 'Evals' })).queryByRole('link', { name });
     at('#/evals');
     await runRow('run-q2');
+    // Every run is loaded: the number is exact.
     await waitFor(() => expect(tab()).toBe('Runs 9'));
+    expect(named('Runs 9')).toBeTruthy();
     cleanup();
-    // The server gives no total: with older runs still to load, the tab says what the list holds, and follows Load more.
+    // The server gives no total: with older runs still to load, the tab says at least what the list holds, and
+    // follows Load more until the last page makes the number exact.
     const { user } = at('#/evals', [paged(many)]);
     await runRow('run-001');
-    await waitFor(() => expect(tab()).toBe('Runs 50'));
+    await waitFor(() => expect(tab()).toBe('Runs 50+'));
+    expect(named('Runs 50 or more')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Load more' }));
-    await waitFor(() => expect(tab()).toBe('Runs 100'));
+    await waitFor(() => expect(tab()).toBe('Runs 100+'));
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(tab()).toBe('Runs 120'));
+    expect(named('Runs 120')).toBeTruthy();
     cleanup();
     // A filtered list is not the tab's: the shell reads the first page of every run for the number.
     const filtered = at('#/evals?suite=support-smoke');
     await runRow('run-smoke-1');
     await waitFor(() => expect(tab()).toBe('Runs 9'));
     expect(listCalls(filtered.calls).map((c) => c.query.get('suite'))).toEqual(['support-smoke', null]);
+    cleanup();
+    // And says "50+" for it too, while that first page is not the last.
+    at('#/evals?suite=support-smoke', [paged(many)]);
+    await waitFor(() => expect(tab()).toBe('Runs 50+'));
   });
 
   it('answers "did it pass" with how many cases failed, where the run counts them', async () => {

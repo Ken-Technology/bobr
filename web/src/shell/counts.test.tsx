@@ -87,6 +87,28 @@ describe('the count on a tab', () => {
     SLOW * 2,
   );
 
+  // GET /admin/v1/eval/runs answers a page and a cursor, with no total: while a page follows the one the shell read,
+  // the number is how many runs there are at least, and the tab says so.
+  it('says "50+" on Runs, on every tab of Evals, while the runs it read are not all of them', async () => {
+    const run = (i: number) => ({ id: `run-${String(i).padStart(3, '0')}`, kind: 'run', status: 'done', suite: 'support-smoke', operation: 'support.reply', created_at: '2026-11-23T12:00:00Z' });
+    const runs = (n: number, next?: string): FixtureRoute => ({
+      method: 'GET', path: '/admin/v1/eval/runs', reply: () => ({ body: { runs: Array.from({ length: n }, (_, i) => run(i + 1)), next_cursor: next } }),
+    });
+    const tab = () => within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: /^Runs/ });
+    renderWithApp({ routes: [runs(50, 'run-050'), ...demo()], hash: '#/suites' });
+    await waitFor(() => expect(tab().querySelector('.n')).toBeTruthy(), { timeout: WAIT });
+    // What is drawn is "50+", and what is read is the words for it.
+    expect(tab().querySelector('.n [aria-hidden="true"]')!.textContent).toBe('50+');
+    expect(within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: 'Runs 50 or more' })).toBe(tab());
+    // The other tabs' numbers are exact, as they were.
+    expect(screen.getByRole('navigation', { name: 'Evals' }).querySelectorAll('.n .sr')).toHaveLength(1);
+    cleanup();
+    // A first page that is the last one is the whole number.
+    renderWithApp({ routes: [runs(50), ...demo()], hash: '#/suites' });
+    await waitFor(() => expect(tab().querySelector('.n')).toBeTruthy(), { timeout: WAIT });
+    expect(tab().innerHTML).toBe('Runs <span class="n">50</span>');
+  }, SLOW);
+
   it('is not drawn in a project with nothing in it: no tab says 0', async () => {
     for (const [tab, section, list] of [['agents', 'Agents', '/admin/v1/keys'], ['budgets', 'Spend', '/admin/v1/budgets'], ['dashboards', 'Monitoring', '/admin/v1/alerts']]) {
       const { calls } = await renderSettled({ routes: demo(), search: 'fixture=empty', hash: `#/${tab}` });

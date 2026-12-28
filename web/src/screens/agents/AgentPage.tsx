@@ -143,15 +143,18 @@ function Charts({ name, former, since, now }: { name: string; former: string[]; 
           call the next vendor answered still had one. Its total opens those attempts in the call list. A bar is the
           neutral fill, as the operations' beside it: red is for a vendor that is failing for this caller, more
           than a twentieth of its attempts (agent.ts, failingVendors), not for every vendor the card lists. The
-          card says so under its bars whenever one of them is red: the red swatch, then the rule in a line. */}
+          card says so under its bars whenever one of them is red: the red swatch, then the rule in a line. An
+          attempt that failed before it reached a vendor has none: its bar says "No vendor", leads nowhere and is
+          never the red of a vendor that is failing. */}
       <ChartCard title="Failed attempts by vendor" subtitle="Last 7 days" total={errors.data ? count(sum(failed.map((r) => r.value))) : undefined}
         totalHref={callsHref(name, former, now, { week: true, failed: true })} expandHref={chartHref(name, former, now, 'errors')}
         loading={errors.loading && !errors.data} error={errors.error} onRetry={errors.reload} empty={!failed.length && 'No failed attempts in the last 7 days'}
-        legend={failed.some((r) => failing.has(r.key)) && (
+        caption={failed.some((r) => r.key && failing.has(r.key)) && (
           <span className="agp-key"><i className="ch-sw ch-fail" aria-hidden="true" />Over {percent(FAILING_SHARE)} of the vendor's attempts failed</span>
         )}>
-        <BarList tall label="Failed attempts by vendor" format={count}
-          rows={failed.map((r) => ({ key: r.key, label: r.key, value: r.value, tone: failing.has(r.key) ? 'fail' as const : undefined, href: entityHref('vendor', r.key) }))} />
+        <BarList tall label="Failed attempts by vendor" format={count} rows={failed.map((r) => (!r.key
+          ? { key: '\u0000none', label: 'No vendor', value: r.value }
+          : { key: r.key, label: r.key, value: r.value, tone: failing.has(r.key) ? 'fail' as const : undefined, href: entityHref('vendor', r.key) }))} />
       </ChartCard>
     </div>
   );
@@ -464,7 +467,8 @@ function KeyPage({ name, tab, onMove }: { name: string; tab: AgentTab; onMove(fr
   const kind = key && kindOf(key) === 'key' ? 'key' : 'agent';
   const { noun } = KINDS[kind];
   // A key in use has made a request: one never used, or revoked, is not, and the page's one filled button is then
-  // the way to connect an agent (its client's sheet, else the grid of clients). For a key in use it is Set quota.
+  // the way to connect an agent (its client's sheet, else the grid of clients). For a key in use it is Set quota,
+  // or Change quota where the key has one, in the words of its Quota card: both open the same drawer.
   const inUse = live && (!!key.last_used_at || !!callCount);
   const quotaSet = inUse ? act('quota') : undefined;
   // The menu holds every action the key takes but the filled one, in the order of the cards they also stand on:
@@ -489,7 +493,7 @@ function KeyPage({ name, tab, onMove }: { name: string; tab: AgentTab; onMove(fr
           <Button size="sm" icon="calls" href={callsHref(name, former, now)}>See its calls</Button>
           <MoreMenu label={`More for ${noun} ${name}`} items={more} />
           {quotaSet
-            ? <Button size="sm" variant="primary" onClick={() => start(quotaSet)}>{quotaSet.label}</Button>
+            ? <Button size="sm" variant="primary" onClick={() => start(quotaSet)}>{quota ? 'Change quota' : quotaSet.label}</Button>
             : !inUse && <Button size="sm" variant="primary" href={connectHref(key.client ?? '')}>Connect</Button>}
         </>
       )} />
@@ -526,8 +530,9 @@ function KeyPage({ name, tab, onMove }: { name: string; tab: AgentTab; onMove(fr
       <RecentTraces name={name} former={former} now={now} recent={recent} kind={kind} unused={live && !key.last_used_at} rows={most} />
     );
     // Set quota is on the page once: where the header's filled button is it, the card of a key with no quota has
-    // no button, and the card of a key with one opens the same drawer as Change quota, beside Remove quota. A key
-    // whose filled button is Connect has Set quota in its card.
+    // no button. The card of a key with one opens the same drawer as Change quota, beside Remove quota, and the
+    // header's filled button then says Change quota too. A key whose filled button is Connect has Set quota in
+    // its card.
     const quotaActions = !act('quota') ? undefined
       : quota ? <>{button('quota', false, 'Change quota')}{button('unquota')}</>
         : !quotaSet && button('quota');

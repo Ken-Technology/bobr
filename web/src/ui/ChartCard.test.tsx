@@ -215,6 +215,35 @@ describe('ChartCard', () => {
     expect(screen.queryByText('from the slot')).toBeNull();
   });
 
+  it('draws a caption under the chart, beside a legend the chart draws itself, and only with a plot', () => {
+    const series = [{ key: 'a', label: 'support.reply', points: [1, 2] }, { key: 'b', label: 'support.search', points: [2, 1] }];
+    const chart = <LineChart series={series} buckets={['Dec 26', 'Dec 27']} format={money} label="Cost by operation" />;
+    const card = (more: { loading?: boolean; empty?: string; error?: unknown; caption?: React.ReactNode } = { caption: <span>Over 5.0% failed</span> }) => (
+      <ChartCard title="Cost" caption={<span>Over 5.0% failed</span>} {...more}>{chart}</ChartCard>
+    );
+    const { rerender } = render(card());
+    const region = screen.getByRole('region', { name: 'Cost' });
+    // The chart's legend is in the body; the caption is the card's last part, after it.
+    const cap = screen.getByText('Over 5.0% failed').parentElement!;
+    expect(cap.className).toBe('cc-cap');
+    expect(region.lastElementChild).toBe(cap);
+    expect(region.querySelector('.cc-b .ch-legend')).toBeTruthy();
+    expect(region.querySelector('.cc-legend')).toBeNull();
+    // While the next plot loads the caption stays with the plot the card keeps, dimmed as it is.
+    rerender(card({ loading: true }));
+    expect(screen.getByText('Over 5.0% failed').parentElement!.className).toBe('cc-cap cc-stale');
+    // With no plot there is nothing it is a caption of.
+    rerender(card({ empty: 'No calls in this range.' }));
+    expect(screen.queryByText('Over 5.0% failed')).toBeNull();
+    rerender(card({ error: new Error('down') }));
+    expect(screen.queryByText('Over 5.0% failed')).toBeNull();
+    // A caption that is nothing to draw (false, as a condition leaves it) draws no part, and neither does none.
+    rerender(card({ caption: false }));
+    expect(region.querySelector('.cc-cap')).toBeNull();
+    rerender(<ChartCard title="Cost">{chart}</ChartCard>);
+    expect(region.querySelector('.cc-cap')).toBeNull();
+  });
+
   it('gives the chart in it the table of its values', () => {
     render(
       <ChartCard title="Cost">

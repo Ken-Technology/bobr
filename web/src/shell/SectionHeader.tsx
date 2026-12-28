@@ -13,12 +13,13 @@
 // counts, a number by the tab's path, for what its own list knows, and the shell reads the other tabs'; a tab of
 // SubTabs has its own count. The count is written after the label, muted, as the tabs of a call's peek write
 // theirs, and is part of the tab's name. A number that is not known is not drawn, and neither is 0: an empty
-// list's tab is its label alone.
+// list's tab is its label alone. The kit's tabs write it (ui/kit.tsx Tabs count). A number that is a lower bound,
+// the rows a paged list has read so far, is written "50+": the page passes atLeast for its own, by the tab's path
+// as counts, and the shell knows it for the ones it reads.
 import type { ReactNode } from 'react';
-import { count } from '../lib/format';
 import { useSession } from '../session/session';
 import { PageHeader, Tabs } from '../ui/kit';
-import { useTabCounts } from './counts';
+import { useTabCounts, useTabsAtLeast } from './counts';
 import { href } from './route';
 import { sectionOf, SETTINGS, visibleTabs } from './sections';
 import './sections.css';
@@ -26,19 +27,17 @@ import './sections.css';
 // Tab is a tab of the row under the header: its value, its label, where it leads, and its count when it has one.
 export interface Tab { value: string; label: string; href: string; count?: number }
 
-// counted is a tab's label with its count after it; with no count, or a count of 0, it is the label alone.
-function counted(label: string, n: number | undefined): ReactNode {
-  return n ? <>{label}{' '}<span className="n">{count(n)}</span></> : label;
-}
-
-export function SectionHeader({ tab, actions, tabs, counts }: { tab: string; actions?: ReactNode; tabs?: ReactNode; counts?: Record<string, number | undefined> }) {
+export function SectionHeader({ tab, actions, tabs, counts, atLeast }: {
+  tab: string; actions?: ReactNode; tabs?: ReactNode; counts?: Record<string, number | undefined>; atLeast?: Record<string, boolean | undefined>;
+}) {
   const s = useSession();
   const section = sectionOf(tab);
   const own = section && section !== SETTINGS ? visibleTabs(section, s).map((t) => ({ value: t.path, label: t.label, href: href(t.path) })) : [];
   // The section's own row of tabs is drawn for a section the person sees more than one tab of, unless the page
   // draws tabs of its own. Only then are the other tabs' numbers read.
   const row = tabs === undefined && own.length > 1;
-  const numbers = useTabCounts(counts, row);
+  const numbers = useTabCounts(counts, row, atLeast);
+  const bounds = useTabsAtLeast(counts, atLeast);
   if (!section) return <PageHeader title={tab} tabs={tabs} actions={actions} />;
   // Settings is a page of its own: the menu beside the page lists its tabs, so the header names the page, and
   // the shell's crumbs, the project and "Settings", stand over it.
@@ -49,7 +48,7 @@ export function SectionHeader({ tab, actions, tabs, counts }: { tab: string; act
   // A section the person sees one tab of is that page: its name is the title, and a lone tab under it would say it
   // twice.
   const drawn = tabs ?? (row
-    ? <Tabs className="sec-tabs" role="navigation" aria-label={section.label} value={tab} tabs={own.map((t) => ({ ...t, label: counted(t.label, numbers[t.value]) }))} />
+    ? <Tabs className="sec-tabs" role="navigation" aria-label={section.label} value={tab} tabs={own.map((t) => ({ ...t, count: numbers[t.value], atLeast: bounds[t.value] }))} />
     : undefined);
   // The page's name is the tab's, which puts the section before it in the breadcrumb line as a link; the title
   // stays the section's. A tab named as its section is the section's page: the line ends at the section.
@@ -59,5 +58,5 @@ export function SectionHeader({ tab, actions, tabs, counts }: { tab: string; act
 }
 
 export function SubTabs({ label, value, tabs }: { label: string; value: string; tabs: Tab[] }) {
-  return <Tabs className="subnav" role="navigation" aria-label={label} value={value} tabs={tabs.map((t) => ({ value: t.value, href: t.href, label: counted(t.label, t.count) }))} />;
+  return <Tabs className="subnav" role="navigation" aria-label={label} value={value} tabs={tabs.map((t) => ({ value: t.value, href: t.href, label: t.label, count: t.count }))} />;
 }

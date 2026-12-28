@@ -171,11 +171,36 @@ const MINUS = '\u2212';
 // each a fraction as percent takes it, in points: 0.021 is "+2.1 pts". unit s is the difference of two times, in
 // milliseconds as duration takes them, in seconds: -400 is "\u22120.4 s". A change that rounds to nothing has no
 // sign: "0.0%", "0.0 pts", "0.0 s". The space before the unit is a no-break space, as a duration's is.
-export function delta(change: number, unit?: 'pts' | 's'): string {
-  const v = Math.round(unit === 's' ? change / 100 : change * 1000) / 10;
+//
+// between is the two values the change is between, for the line under a number that says what it changed by and
+// against what. The change in points or in seconds is then the one between the two as they are written (percent's
+// and duration's rounding), not change: 3.96 s after 3.94 s reads 4.0 s after 3.9 s, so the change is "+0.1 s", and
+// the line agrees with the numbers beside it. A share of the value before stays change as given. With between a
+// change that rounds to nothing is '' and never "0.0 s" or "0.0%": the caller writes "No change vs 3.9 s" where
+// the two are written the same, and the earlier value alone where they are not.
+export function delta(change: number, unit?: 'pts' | 's', between?: { now: number; before: number }): string {
+  const moved = !between || unit === undefined ? change
+    : unit === 's' ? msWritten(between.now) - msWritten(between.before) : shareWritten(between.now) - shareWritten(between.before);
+  const v = Math.round(unit === 's' ? moved / 100 : moved * 1000) / 10;
   const tail = unit === undefined ? '%' : `${NB}${unit}`;
-  if (v === 0) return `0.0${tail}`;
+  if (v === 0) return between ? '' : `0.0${tail}`;
   return (v > 0 ? '+' : MINUS) + Math.abs(v).toFixed(1) + tail;
+}
+
+// shareWritten is a share as percent rounds it: to a tenth of a point under 10%, to the point from there.
+function shareWritten(fraction: number): number {
+  const p = fraction * 100;
+  return (Math.abs(p) < 9.95 ? Number(p.toFixed(1)) : Math.round(p)) / 100;
+}
+
+// msWritten is a time in milliseconds as duration rounds it: to the millisecond under a second, to a tenth of a
+// second under ten, to the second under ten minutes, to the minute from there.
+function msWritten(ms: number): number {
+  if (Math.round(ms) < 1000) return Math.round(ms);
+  const s = ms / 1000;
+  if (s < 9.95) return Number(s.toFixed(1)) * 1000;
+  const secs = Math.round(s);
+  return secs < 600 ? secs * 1000 : Math.round(secs / 60) * 60_000;
 }
 
 // percent is "60%"; under 10% it has one decimal, "7.5%"; 0 is "0%"; thousands grouped, "80,835%".
