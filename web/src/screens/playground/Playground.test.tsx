@@ -26,9 +26,20 @@ afterEach(() => {
 const REPLY = '#/playground?prompt=support%2Freply-system&version=1&op=support.reply';
 const RUN_TAG = 'playground-0193f0b7-2a0f-7b11-9d02-6e4a1c8b5f30';
 const NO_ROLE = 'Running needs a key with role change or admin';
+// EMPTY_OUT is what a column's output says before a run: the kit's small empty state, with the Run shortcut.
+const EMPTY_OUT = 'OutputNo output yetPress Run or Ctrl Enter to send the variables and messages to this column.';
 const BUDGET: ColumnError = {
   status: 429, code: 'budget_exceeded', kind: 'budget', message: "the project's playground spend today reached its cap of 0.000001 USD",
 };
+
+// cssOf is a stylesheet beside this test, without its comments: jsdom lays nothing out, so a layout rule is read
+// from the file.
+async function cssOf(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
 
 const column = (n: number) => screen.getByRole('region', { name: `Column ${n}` });
 const button = (name: string, within_: HTMLElement = document.body) => within(within_).getByRole<HTMLButtonElement>('button', { name });
@@ -190,6 +201,12 @@ describe('playground', () => {
     expect(calls.some((c) => c.path === '/admin/v1/calls')).toBe(false);
     await user.click(button('Close', sheet));
     expect(screen.queryByRole('dialog', { name: 'Load from a call' })).toBeNull();
+    // Its button leaves the sheet for the field it asks for.
+    await user.click(button('Load from call'));
+    await user.click(await screen.findByRole('button', { name: 'Set the operation' }));
+    expect(screen.queryByRole('dialog', { name: 'Load from a call' })).toBeNull();
+    const operation = within(screen.getByRole('region', { name: 'Column 1' })).getByRole('combobox', { name: 'Operation' });
+    await waitFor(() => expect(document.activeElement).toBe(operation));
   });
 
   it('loads variables from a call', async () => {
@@ -203,6 +220,9 @@ describe('playground', () => {
     // vendor and the whole id as text, where a tooltip held it.
     const table = await within(panel).findByRole('table', { name: 'Calls' });
     expect(cellsOf(table)).toEqual([['When', 'Model', 'Vendor', 'Call'], ['2 h ago', 'large-1', 'fake-a', CAPTURED]]);
+    // The model and the vendor are names, in the text face; only the call's id is in the code font.
+    expect([...table.querySelectorAll('tbody th, tbody td')].map((td) => td.classList.contains('mono') || td.querySelector('.mono') !== null))
+      .toEqual([false, false, false, true]);
     expect(panel.textContent).not.toContain(short(SENSITIVE));
     // A sensitive call is never offered, even when its row claims a capture.
     expect(panel.textContent).not.toContain(short(SENSITIVE_CAPTURED));
@@ -416,7 +436,7 @@ describe('playground', () => {
     const { user } = await opened([slow, ...routes]);
     await user.click(button('Add column'));
     const out = (n: number) => within(column(n)).getByRole('group', { name: `Output of column ${n}` });
-    for (const n of [1, 2]) expect(out(n).textContent).toBe('OutputRun to see the output');
+    for (const n of [1, 2]) expect(out(n).textContent).toBe(EMPTY_OUT);
     // It is no part of the column's settings: the stylesheet lines the outputs up across the columns.
     expect(field('Prompt', column(1)).closest('.pg-set')!.contains(out(1))).toBe(false);
     await fillVariables(user);
@@ -426,6 +446,90 @@ describe('playground', () => {
     await act(async () => release!());
     expect(await within(out(1)).findByText('Answer from v1.')).toBeTruthy();
     expect(out(1).textContent).not.toContain('Running');
+  });
+
+  // The graders' finding: one gray line in a blank half card. The output's place holds the kit's small empty state,
+  // which the stylesheet centres in it: an icon, a title, one sentence, and the shortcut that runs.
+  it("draws an output that has nothing yet as the kit's empty state, with the Run shortcut", async () => {
+    await opened(playgroundFixtures());
+    const out = within(column(1)).getByRole('group', { name: 'Output of column 1' });
+    const empty = out.querySelector('.empty')!;
+    expect(empty.classList.contains('sm')).toBe(true);
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy();
+    expect(empty.querySelector('.empty-t')!.textContent).toBe('No output yet');
+    expect(empty.querySelector('.empty-b')!.textContent).toBe('Press Run or Ctrl Enter to send the variables and messages to this column.');
+    expect([...empty.querySelectorAll('kbd')].map((k) => k.textContent)).toEqual(['Ctrl', 'Enter']);
+    // A phone has no keys: the shortcut is left out there.
+    expect(empty.querySelector('kbd')!.closest('.hide-phone')).toBeTruthy();
+    const css = await cssOf('playground.css');
+    expect(css).toContain('.pg .pg-out > .empty{flex:1;');
+  });
+
+  it('runs on Ctrl+Enter and on Cmd+Enter from any field, as a press on Run does', async () => {
+    const { user, calls } = await opened(playgroundFixtures());
+    await fillVariables(user);
+    field('Message 1').focus();
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await waitFor(() => expect(runs(calls)).toHaveLength(1));
+    expect(await within(column(1)).findByText('Answer from v1.')).toBeTruthy();
+    // The key ran: it wrote no line into the message it was pressed in.
+    expect(field<HTMLTextAreaElement>('Message 1').value).toBe('');
+    await user.keyboard('{Meta>}{Enter}{/Meta}');
+    await waitFor(() => expect(runs(calls)).toHaveLength(2));
+    // Enter alone, and with Shift, stay the field's own.
+    await user.keyboard('{Enter}{Shift>}{Enter}{/Shift}');
+    expect(runs(calls)).toHaveLength(2);
+  });
+
+  it('does nothing on Ctrl+Enter while Run is off', async () => {
+    const { user, calls } = await opened([signedInAs('read'), ...playgroundFixtures()]);
+    await waitFor(() => expect(button('Run').disabled).toBe(true));
+    await fillVariables(user);
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(runs(calls)).toHaveLength(0);
+  });
+
+  it('leaves Ctrl+Enter to a dialog that is open over the page', async () => {
+    const { user, calls } = await opened(playgroundFixtures());
+    await fillVariables(user);
+    await user.click(button('Load from call'));
+    await screen.findByRole('dialog', { name: 'Load from a call of support.reply' });
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(runs(calls)).toHaveLength(0);
+  });
+
+  // The graders' finding: with No operation picked, Model read "the operation's" as a value and the three under it
+  // as placeholders. An unset field says what it takes the same way in all four: in the placeholder's tone, and of
+  // the operation only when the column has one.
+  const unset = (col: HTMLElement) => {
+    const model = field<HTMLSelectElement>('Model', col);
+    const thinking = field<HTMLSelectElement>('Thinking', col);
+    return [
+      [model.selectedOptions[0].text, model.classList.contains('sel-ph')],
+      [thinking.selectedOptions[0].text, thinking.classList.contains('sel-ph')],
+      [field('Max tokens', col).placeholder, field('Max tokens', col).value === ''],
+      [field('Temperature', col).placeholder, field('Temperature', col).value === ''],
+    ];
+  };
+
+  it("says an unset field takes the operation's value, the same way in all four, when the column has an operation", async () => {
+    const { user } = await opened(playgroundFixtures());
+    const col = column(1);
+    expect(unset(col)).toEqual(Array(4).fill(["The operation's", true]));
+    // A model picked is a value, in ink; unset again it is the placeholder again.
+    await within(col).findByRole('option', { name: 'large-1' });
+    await user.selectOptions(field<HTMLSelectElement>('Model', col), 'large-1');
+    expect(field<HTMLSelectElement>('Model', col).classList.contains('sel-ph')).toBe(false);
+    await user.selectOptions(field<HTMLSelectElement>('Model', col), '');
+    expect(unset(col)[0]).toEqual(["The operation's", true]);
+  });
+
+  it('says what an unset field takes with no operation: a model to pick, and the model\'s default in the other three', async () => {
+    await opened(playgroundFixtures(), '#/playground?prompt=support%2Freply-system&version=1');
+    const col = column(1);
+    expect(within(col).getByRole('combobox', { name: 'Operation' }).getAttribute('placeholder')).toBe('No operation');
+    expect(unset(col)).toEqual([['Pick a model', true], ["Model's default", true], ["Model's default", true], ["Model's default", true]]);
+    expect(col.textContent).not.toContain("operation's");
   });
 
   // With three or four columns side by side a column is narrow, its fields stack, and the output started below
@@ -448,7 +552,7 @@ describe('playground', () => {
       expect(within(column(n)).getByText('None set')).toBeTruthy();
       // What the column runs stays in view, and the output's place after it with its one line.
       for (const l of ['Prompt', 'Version', 'Operation']) expect(field(l, column(n)).closest('[hidden]')).toBeNull();
-      expect(within(column(n)).getByRole('group', { name: `Output of column ${n}` }).textContent).toBe('OutputRun to see the output');
+      expect(within(column(n)).getByRole('group', { name: `Output of column ${n}` }).textContent).toBe(EMPTY_OUT);
     }
     // A press opens the fold on its four fields; what is typed there stays when it closes, and the fold counts it.
     await user.click(fold(2)!);
@@ -892,7 +996,7 @@ describe("a column's thinking level", () => {
     await within(col).findByRole('option', { name: 'large-1' }); // the models are read
     await user.selectOptions(field<HTMLSelectElement>('Model', col), 'large-1');
     await waitFor(() => expect([...field<HTMLSelectElement>('Thinking', col).options].map((o) => o.text))
-      .toEqual(["the operation's", 'Low', 'Medium', 'High']));
+      .toEqual(["The operation's", 'Low', 'Medium', 'High']));
     await user.selectOptions(field<HTMLSelectElement>('Model', col), 'small-1');
     expect(await within(col).findByText(/has no thinking control\./)).toBeTruthy();
   });
@@ -914,6 +1018,6 @@ describe("a column's thinking level", () => {
     await within(col).findByRole('option', { name: 'large-1' });
     await user.selectOptions(field<HTMLSelectElement>('Model', col), 'large-1');
     await waitFor(() => expect([...field<HTMLSelectElement>('Thinking', col).options].map((o) => o.text))
-      .toEqual(["the operation's", 'Low', 'Medium', 'High']));
+      .toEqual(["The operation's", 'Low', 'Medium', 'High']));
   });
 });

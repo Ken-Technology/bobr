@@ -4,7 +4,7 @@
 // The sheet that adds a chart to a dashboard, or changes one: a metric, a grouping, a filter and a chart type
 // at the left, the chart they make, drawn from the project's calls, at the right. A chart is one entry of a
 // saved view's list: it has no versions, so the sheet has no review step, and its one filled button stores it.
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useId, useState } from 'react';
 import { ChartCard } from '../../ui/ChartCard';
 import { ChartRest } from '../../ui/charts/frame';
 import { Combobox, type Option } from '../../ui/Combobox';
@@ -97,8 +97,8 @@ export function chartOf(d: Draft, from?: DashboardChart): DashboardChart {
 // Preview draws the draft as its card will be: its own request over the dashboard's range and filter, with
 // the chart's own grouping. A press on a point or a name would leave the sheet and lose the form, so the chart
 // is drawn with no link: it still reads under a pointer, by keyboard and to a screen reader. With no metric yet the
-// card is there with the kit's empty state in it, where the chart will be.
-function Preview({ chart, address }: { chart?: DashboardChart; address: DashAddress }): ReactElement {
+// card is there with the kit's empty state in it, where the chart will be, and its button goes to the metric (onPick).
+function Preview({ chart, address, onPick }: { chart?: DashboardChart; address: DashAddress; onPick(): void }): ReactElement {
   const clock = useClock(`${address.range} ${address.since ?? ''} ${address.until ?? ''}`);
   const scope: Scope = { ...windowOf(address, clock.now), where: address.where };
   const c: ChartDef | undefined = chart && { ...chart, key: 'preview' };
@@ -113,13 +113,17 @@ function Preview({ chart, address }: { chart?: DashboardChart; address: DashAddr
       <h3>Preview</h3>
       <p>Over the dashboard's range{address.where.trim() ? ' and filter' : ''}, grouped as the chart is saved.</p>
       {!c || !a ? (
-        <ChartCard title="New chart" empty={<EmptyState className="sm" icon="chart" title="No metric yet">Pick a metric to see the chart here.</EmptyState>}>{null}</ChartCard>
+        <ChartCard title="New chart" empty={(
+          <EmptyState className="sm" icon="chart" title="No metric yet" action={<Button size="sm" onClick={onPick}>Pick a metric</Button>}>
+            The chart shows here once it has one.
+          </EmptyState>
+        )}>{null}</ChartCard>
       ) : (
         <ChartCard title={c.title} subtitle={subtitleOf(c, scope)} loading={a.loading} error={a.error}
           empty={none ? emptyOf(c, scope) : undefined}
           total={shape && c.type !== 'number' && shape.total !== null ? headTotal(shape.total, shape.unit) : undefined}>
           {shape && (
-            <ChartRest.Provider value={restOf}>
+            <ChartRest.Provider value={() => restOf(c.key)}>
               <DashChart chart={c} shape={shape} scope={scope} buckets={plan.buckets} now={clock.now} height={220} links={false} />
             </ChartRest.Provider>
           )}
@@ -140,6 +144,7 @@ export function AddChart({ editing, dashboard, address, views, onSave, onClose }
   const [d, setD] = useState<Draft>(() => draftOf(editing));
   const [from, setFrom] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const metric = useId();
   const [error, setError] = useState('');
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   // The views of the analytics page the person sees, each name once: their own in place of the project's.
@@ -181,7 +186,7 @@ export function AddChart({ editing, dashboard, address, views, onSave, onClose }
 
   return (
     <Sheet title={editing ? 'Edit chart' : dashboard ? `Add a chart to ${dashboard}` : 'Add chart'} onClose={onClose}
-      preview={<Preview chart={d.measure ? chartOf(d, editing) : undefined} address={address} />}
+      preview={<Preview chart={d.measure ? chartOf(d, editing) : undefined} address={address} onPick={() => document.getElementById(metric)?.focus()} />}
       // A save the server refused: its message stays in view under the form.
       footer={error ? <span className="dash-err" role="alert">{error}</span> : undefined}
       primary={(
@@ -196,7 +201,7 @@ export function AddChart({ editing, dashboard, address, views, onSave, onClose }
           </Field>
         )}
         <Field label="Metric" hint={alsoHint}>
-          <Combobox value={d.measure || null} placeholder="Pick a metric" options={METRICS} onChange={(m) => m && pick(m)} />
+          <Combobox id={metric} value={d.measure || null} placeholder="Pick a metric" options={METRICS} onChange={(m) => m && pick(m)} />
         </Field>
         <Field label="Group by" error={needsBy(d) ? 'A bar list and a table need a grouping.' : undefined}
           hint={d.type === 'number' ? 'A number is one value: it is not grouped.' : undefined}>

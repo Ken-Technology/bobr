@@ -243,7 +243,7 @@ export function PromptCache({ open, variant, vendor, query }: { open?: string; v
 
   const rangeChip = <RangeChip value={win} options={RANGES} onChange={(w) => navigate(stay({ range: w === '30d' ? '30d' : '7d' }))} />;
   const toolbar = (
-    <Toolbar label="Prompt cache" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
+    <Toolbar label="Prompt cache" pageSwitch end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
       summary={`Prompt cache · ${RANGES.find((r) => r.value === win)!.label}`} onSummary={() => navigate(link())}>
       {rangeChip}
       <CacheScope value="prompt" />

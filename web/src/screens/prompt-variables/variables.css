@@ -6,6 +6,12 @@
 /* a prompt's version, in grey after its name in the prompt's tag */
 .pv .pv-ver{color:var(--muted)}
 
+/* A row's Used by cell is one line in the table: the prompts it names (two, or one beside an open peek) and the
+   count of the rest stand side by side, and the column takes the room they need from the name's. */
+@media (min-width:768px){
+  .pv .dtbl .pr-used{flex-wrap:nowrap}
+}
+
 /* the prompts bobr refuses calls to, between the toolbar and the list */
 .pv .pv-top{flex:none;padding:14px 20px}
 .pv .pv-errs{padding:10px 14px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:13px;line-height:1.5}
@@ -16,10 +22,10 @@
 .pv .pv-uses{display:flex;flex-direction:column;gap:16px;margin:0;padding:0;list-style:none;font-size:13.5px}
 .pv .pv-uses li{display:flex;flex-direction:column;gap:6px;min-width:0}
 
-/* a phone: the Optional word sits beside the name with no label; a variable every prompt requires, or with no description, has no line for it */
+/* a phone: Required or Optional sits beside the name with no label; a variable with no description has no line for it */
 @media (max-width:767px){
   .pv .pv-top{padding:12px 14px}
   .pv .dtbl-aside .dtbl-lbl{display:none}
-  .pv .dtbl-row > td:has(.pv-nodesc){display:none}
-  .pv .dtbl-row > td:has(.pv-req){display:none}
+  /* as specific as the kit's rule that draws a labelled line, which this one takes away */
+  .pv .dtbl .dtbl-row > td.dtbl-named:has(.pv-nodesc):not(.dtbl-nil){display:none}
 }

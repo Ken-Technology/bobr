@@ -400,9 +400,9 @@ describe('inbox', () => {
     expect([rule.getAttribute('href'), rule.className]).toEqual(['#/upstream', 'ent']);
     // A firing alert's row names the alert, and a refused key the check that found it.
     const subOf = (kind: string) => (byTitle(titleOf(kind)).parentElement as HTMLElement).lastElementChild as HTMLElement;
-    expect(subOf('alert').textContent).toMatch(/^Quality · Alert: [\w.-]+ · /);
+    expect(subOf('alert').textContent).toMatch(/^Firing · Quality · Alert: [\w.-]+ · /);
     expect(within(subOf('alert')).getByRole('link').getAttribute('href')).toMatch(/^#\/alerts\//);
-    expect(subOf('vendor_key').textContent).toMatch(/^Vendors · Check: Vendor keys · /);
+    expect(subOf('vendor_key').textContent).toMatch(/^Calls failing · Vendors · Check: Vendor keys · /);
     // Every row names one.
     const subs = [...document.querySelectorAll('.ib-list .ib-sub')];
     expect(subs.length).toBeGreaterThan(5);
@@ -694,7 +694,7 @@ describe('inbox', () => {
     const review = await within(drawer).findByRole('list', { name: 'What changes' });
     // The server names the new model from the id fake-a lists.
     expect(review.querySelector('.bulk-obj')?.textContent).toBe('fake-a-nimbus-2');
-    expect(within(review).getByText('Created the model.')).toBeTruthy();
+    expect(within(review).getByText('Creates the model.')).toBeTruthy();
     await user.type(within(drawer).getByRole('textbox'), 'try nimbus-2');
     await user.click(within(drawer).getByRole('button', { name: 'Apply 1 change' }));
     expect(await screen.findByText('Applied 1 item.')).toBeTruthy();

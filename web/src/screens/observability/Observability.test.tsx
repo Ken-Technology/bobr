@@ -139,6 +139,13 @@ const filled = (name: string) => waitFor(() => {
   return all[0];
 });
 const toasts = () => within(document.querySelector('.toasts') as HTMLElement);
+// traceLink is the trace link's field, once it holds the stored link: the field takes it when the settings load, and
+// an edit made before that would be overwritten by the load.
+const traceLink = async (stored = SEED.observability.trace_url) => {
+  const link = await screen.findByLabelText<HTMLInputElement>('Trace link');
+  await waitFor(() => expect(link.value).toBe(stored));
+  return link;
+};
 const putBody = (s: Server, i = 0) => JSON.parse(s.puts[i].body!);
 // toChannels goes from any Settings page to Notifications > Channels, the channels page.
 const toChannels = async (user: { click(el: Element): Promise<void> }) => {
@@ -206,11 +213,16 @@ describe('observability', () => {
     expect(local.querySelector('.chip')).toBeNull();
     const tempo = await row('tempo');
     expect(within(tempo).getByRole('img', { name: 'Failing' }).getAttribute('data-tone')).toBe('fail');
-    // The state is written beside the name too, in the failing red: the mark alone would be a tooltip.
-    expect([...tempo.querySelectorAll('th .chip')].map((c) => [c.textContent, c.className])).toEqual([['Failing', 'chip fail sm']]);
-    // The last error is one line under the row, with when it was, red while the exporter is failing.
+    // The state is written beside the name too, since the mark alone would be a tooltip: as a plain word, not a red
+    // chip. The red mark is the one place that says failing in red.
+    expect([...tempo.querySelectorAll('th .obs-state')].map((c) => [c.textContent, c.className, c.getAttribute('aria-hidden')])).toEqual([['Failing', 'obs-state', 'true']]);
+    expect(tempo.querySelector('.chip')).toBeNull();
+    // The last error is one line under the row, with when it was: in the text color while the exporter is failing,
+    // never a second red line.
     expect(under(tempo)!.textContent).toBe('Last error 3 min ago: the endpoint answered HTTP 401');
-    expect(under(tempo)!.querySelector('p')!.className).toBe('obs-last fail');
+    expect(under(tempo)!.querySelector('p')!.className).toBe('obs-last now');
+    // Once it is healthy again, its last error is a quiet line.
+    expect(under(local)).toBeNull();
     expect(cell(tempo, 'Content')).toBe('No text');
     expect(cell(tempo, 'Sample')).toBe('25%');
     expect(cell(tempo, 'Protocol')).toBe('http/json');
@@ -355,18 +367,85 @@ describe('observability', () => {
     expect(putBody(s, 1).expected_version).toBe(5);
   });
 
-  it('saves the trace link with an empty note, sent as no header', async () => {
+  // The trace link is a row as Settings > General draws one, saved by the page's own Save in the header: no Save
+  // and no note field of the card's.
+  it('lays the trace link out as a row of Settings > General, with no Save and no note field of its own', async () => {
+    renderWithApp({ routes: routes(server()), hash: '#/observability' });
+    const link = await traceLink();
+    const field = link.closest('.field') as HTMLElement;
+    // The kit's field with its label at the left: the label and its line of help, then the control.
+    expect(field.className).toBe('field field-row');
+    expect([...field.children].map((c) => c.className)).toEqual(['field-t', 'field-c']);
+    expect(field.querySelector('.field-t')!.textContent).toBe("Trace linkUsed by the call detail's Open trace, e.g. http://localhost:16686/trace/{trace_id}");
+    const card = link.closest('.card') as HTMLElement;
+    expect(within(card).queryByRole('button')).toBeNull();
+    expect(within(card).queryByLabelText('Note (optional)')).toBeNull();
+    // Nothing changed yet: the header holds the page's filled button alone.
+    expect([...document.querySelectorAll('header.hdr .btn')].map((x) => x.textContent)).toEqual(['New exporter']);
+  });
+
+  it("saves the trace link with the header's Save changes, after a dialog that takes a note; an empty note is sent as no header", async () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
-    const link = await screen.findByLabelText('Trace link');
-    await waitFor(() => expect((link as HTMLInputElement).value).toBe('http://localhost:16686/trace/{trace_id}'));
-    const card = link.closest('form')!;
+    const link = await traceLink();
     await user.clear(link);
-    await user.click(within(card).getByRole('button', { name: 'Save link' }));
+    // Something changed: Discard and Save changes stand in the header, neither filled. The page keeps one filled button.
+    expect([...document.querySelectorAll('header.hdr .btn')].map((x) => [x.textContent, x.className])).toEqual([
+      ['Discard', 'btn out'], ['Save changes', 'btn out'], ['New exporter', 'btn pri'],
+    ]);
+    await user.click(await inHeader('Save changes'));
+    const ask = await sheet('Save the trace link?');
+    expect(within(ask).getByText('Clears the trace link.')).toBeTruthy();
+    expect(s.puts).toHaveLength(0);
+    await user.click(within(ask).getByRole('button', { name: 'Save trace link' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
-    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Saved the trace link.')).toBeTruthy();
+    expect(await toasts().findByText('Saved the trace link.')).toBeTruthy();
     expect(s.puts[0].headers).not.toHaveProperty('X-Bobr-Reason');
     expect('trace_url' in putBody(s).spec.observability).toBe(false);
+    // Saved: the dialog and the header's two buttons are gone.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect([...document.querySelectorAll('header.hdr .btn')].map((x) => x.textContent)).toEqual(['New exporter']));
+  });
+
+  it('sends the note of a saved trace link, opens the dialog on Enter in the field, and Discard puts the stored link back', async () => {
+    const s = server();
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
+    const link = await traceLink();
+    await user.clear(link);
+    await user.type(link, 'https://tempo.example.com/trace/{{trace_id}');
+    await user.click(await inHeader('Discard'));
+    expect(link.value).toBe('http://localhost:16686/trace/{trace_id}');
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    await user.clear(link);
+    await user.type(link, 'https://tempo.example.com/trace/{{trace_id}{Enter}');
+    const ask = await sheet('Save the trace link?');
+    // The link is an address: the dialog writes it in the code font.
+    expect(ask.querySelector('.obs-ask')!.textContent).toBe('Sets the trace link to https://tempo.example.com/trace/{trace_id}.');
+    expect(ask.querySelector('.obs-ask .mono')!.textContent).toBe('https://tempo.example.com/trace/{trace_id}');
+    await user.type(within(ask).getByLabelText('Note (optional)'), 'moved to tempo');
+    await user.click(within(ask).getByRole('button', { name: 'Save trace link' }));
+    await waitFor(() => expect(s.puts).toHaveLength(1));
+    expect(s.puts[0].headers['X-Bobr-Reason']).toBe('moved to tempo');
+    expect(putBody(s).spec.observability.trace_url).toBe('https://tempo.example.com/trace/{trace_id}');
+    await waitFor(() => expect(link.value).toBe('https://tempo.example.com/trace/{trace_id}'));
+  });
+
+  it('says in the dialog why a trace link was not saved, and keeps what was typed', async () => {
+    const s = server();
+    s.answer = { status: 400, body: { error: { code: 'invalid', message: 'trace_url: not a URL' } } };
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
+    const link = await traceLink();
+    await user.type(link, '?x=1');
+    await user.click(await inHeader('Save changes'));
+    const ask = await sheet('Save the trace link?');
+    await user.click(within(ask).getByRole('button', { name: 'Save trace link' }));
+    expect(await within(ask).findByText('trace_url: not a URL')).toBeTruthy();
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    expect(link.value).toBe('http://localhost:16686/trace/{trace_id}?x=1');
+    expect(await inHeader('Save changes')).toBeTruthy();
+    // The next ask starts clean: the last refusal is not said again before the save is tried.
+    await user.click(await inHeader('Save changes'));
+    expect(within(await sheet('Save the trace link?')).queryByText('trace_url: not a URL')).toBeNull();
   });
 
   it('a second save before the reload is back builds on the first', async () => {
@@ -385,10 +464,11 @@ describe('observability', () => {
     await user.type(within(form).getByLabelText('Note (optional)'), 'send to jaeger');
     await user.click(within(form).getByRole('button', { name: 'Create exporter' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New exporter' })).toBeNull());
-    const card = link.closest('form')!;
     await user.clear(link);
-    await user.type(within(card).getByLabelText('Note (optional)'), 'no trace tool');
-    await user.click(within(card).getByRole('button', { name: 'Save link' }));
+    await user.click(await inHeader('Save changes'));
+    const ask = await sheet('Save the trace link?');
+    await user.type(within(ask).getByLabelText('Note (optional)'), 'no trace tool');
+    await user.click(within(ask).getByRole('button', { name: 'Save trace link' }));
     await waitFor(() => expect(s.puts).toHaveLength(2));
     // The second save starts from the version and spec the first one answered, not the old read.
     expect(putBody(s, 1).expected_version).toBe(5);
@@ -458,11 +538,12 @@ describe('observability', () => {
     renderWithApp({ routes: routes(server(4, { ...SEED, observability: { ...SEED.observability, exporters } })), hash: '#/observability' });
     const old = await row('old');
     expect(within(old).getByRole('img', { name: 'Off' }).getAttribute('data-tone')).toBe('off');
-    // One state, one word: the mark, the chip beside the name and the form's switch all say Off and On.
-    expect(old.querySelector('th .chip')!.textContent).toBe('Off');
+    // One state, one word: the mark, the plain word beside the name and the form's switch all say Off and On.
+    expect(old.querySelector('th .obs-state')!.textContent).toBe('Off');
+    expect(old.querySelector('.chip')).toBeNull();
     const quiet = await row('quiet');
     expect(within(quiet).getByRole('img', { name: 'No data yet' }).getAttribute('data-tone')).toBe('none');
-    expect(quiet.querySelector('th .chip')!.textContent).toBe('No data yet');
+    expect(quiet.querySelector('th .obs-state')!.textContent).toBe('No data yet');
     expect(under(quiet)!.textContent).toBe('No process reported this exporter today.');
   });
 
@@ -481,19 +562,19 @@ describe('observability', () => {
   it('a trace link without {trace_id} is not sent', async () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
-    const link = await screen.findByLabelText('Trace link');
-    const card = link.closest('form')!;
-    expect(card.textContent).toContain("Used by the call detail's Open trace, e.g. http://localhost:16686/trace/{trace_id}");
-    // The field takes the stored link when the settings load; edit it only after that, or the load overwrites the typing.
-    await waitFor(() => expect((link as HTMLInputElement).value).toBe('http://localhost:16686/trace/{trace_id}'));
+    const link = await traceLink();
+    const field = link.closest('.field') as HTMLElement;
     await user.clear(link);
     await user.type(link, 'http://localhost:16686/trace/');
-    await user.type(within(card).getByLabelText('Note (optional)'), 'new tool');
-    await user.click(within(card).getByRole('button', { name: 'Save link' }));
-    expect(await within(card).findByText('The link must hold {trace_id}')).toBeTruthy();
+    await user.click(await inHeader('Save changes'));
+    // The problem is said under the field, and no dialog asks to save it.
+    expect((await within(field).findByText('The link must hold {trace_id}')).className).toBe('field-err');
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(s.puts).toHaveLength(0);
     await user.clear(link);
-    await user.click(within(card).getByRole('button', { name: 'Save link' }));
+    expect(within(field).queryByText('The link must hold {trace_id}')).toBeNull();
+    await user.click(await inHeader('Save changes'));
+    await user.click(within(await sheet('Save the trace link?')).getByRole('button', { name: 'Save trace link' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect('trace_url' in putBody(s).spec.observability).toBe(false);
     expect(putBody(s).spec.observability.health_channel).toBe('ops-hook');
@@ -994,6 +1075,9 @@ describe('observability', () => {
     expect(await toasts().findByText('Saved the channel team-slack.')).toBeTruthy();
     expect(window.location.hash).toBe('#/channels');
     expect(await within(await row('team-slack')).findByRole('img', { name: 'Off' })).toBeTruthy();
+    // Off is a plain word beside the name, as on an exporter's row: no grey chip repeats the mark.
+    expect([...(await row('team-slack')).querySelectorAll('th .obs-state')].map((c) => c.textContent)).toEqual(['Off']);
+    expect((await row('team-slack')).querySelector('th .chip')).toBeNull();
     await pick(user, 'channel', 'team-slack', 'Delete');
     const confirm = panel('Delete channel team-slack');
     expect(confirm.className).not.toContain('sht');
@@ -1028,8 +1112,8 @@ describe('observability', () => {
     expect(exporters.textContent).toContain('Add one to send each call as spans to your trace tool.');
     expect(within(exporters).getByRole('button', { name: 'New exporter' }).className).toBe('btn pri');
     expect(screen.getAllByRole('button', { name: 'New exporter' })).toHaveLength(1);
-    // The trace link's Save link is an outline button: the page's one filled button is the empty state's.
-    expect(screen.getByRole('button', { name: 'Save link' }).className).toBe('btn out');
+    // The trace link has no button of its own: the page's one filled button is the empty state's.
+    expect(within(screen.getByLabelText('Trace link').closest('.card') as HTMLElement).queryByRole('button')).toBeNull();
     expect([...document.querySelectorAll('.view .btn.pri')].map((b) => b.textContent)).toEqual(['New exporter']);
   });
 
@@ -1191,6 +1275,36 @@ describe('observability', () => {
     renderWithApp({ routes: [readUser, ...routes(server())], hash: '#/observability/ingest?edit' });
     await screen.findByRole('heading', { name: 'Ingest settings' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  // #/observability/exporters names the Exporters tab too (docs/web.md): a sheet opened there closes there.
+  it('closes an exporter sheet opened at #/observability/exporters, on Cancel and after a save', async () => {
+    const gone = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The address alone opened it: Cancel puts the tab's address in its place.
+    const first = renderWithApp({ routes: routes(server()), hash: '#/observability/exporters?new' });
+    await first.user.click(within(await sheet('New exporter')).getByRole('button', { name: 'Cancel' }));
+    await gone();
+    expect(window.location.hash).toBe('#/observability/exporters');
+    // The page's own button opens the sheet on the address it is at, and Escape goes back to it.
+    await first.user.click(await inHeader('New exporter'));
+    expect(window.location.hash).toBe('#/observability/exporters?new');
+    const entries = history.length;
+    await sheet('New exporter');
+    await first.user.keyboard('{Escape}');
+    await gone();
+    expect([window.location.hash, history.length - entries]).toEqual(['#/observability/exporters', 0]);
+    // A row's name links to its sheet at the same address.
+    expect(within(await row('tempo')).getByRole('link', { name: 'tempo' }).getAttribute('href')).toBe('#/observability/exporters?edit=tempo');
+    cleanup();
+
+    // An edit that is saved closes its sheet.
+    const s = server();
+    const second = renderWithApp({ routes: routes(s), hash: '#/observability/exporters?edit=tempo' });
+    const form = await sheet('Edit exporter tempo');
+    await second.user.click(within(form).getByRole('button', { name: 'Save exporter' }));
+    await waitFor(() => expect(s.puts).toHaveLength(1));
+    await gone();
+    expect(window.location.hash).toBe('#/observability/exporters');
   });
 
   it('says when the health of the exporters did not load, in the kit note', async () => {

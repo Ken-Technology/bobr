@@ -60,6 +60,9 @@
 .stg-note ul{margin:4px 0 0;padding-left:18px}
 /* the line that says the latest version did not load: its words, then the retry */
 .stg-note.stale{display:flex;align-items:center;justify-content:space-between;gap:12px}
+/* that line with the form's own message under it: the two stay in view as one, neither over the other */
+.stg-notes{position:sticky;top:0;z-index:2}
+.stg-notes .stg-note{position:static}
 .stg-broken{margin:0;font-size:13px;line-height:1.5;color:var(--red)}
 /* the stored version, under the last section */
 .stg-ver{margin:0;padding:14px 0 4px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}

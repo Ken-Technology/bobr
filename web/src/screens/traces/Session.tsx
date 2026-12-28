@@ -21,6 +21,7 @@ import { MessageCard } from '../../ui/MessageCard';
 import { StatTile } from '../../ui/StatTile';
 import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues } from '../../ui/ValueRows';
+import { hasCost } from '../calls/CallCost';
 import { EvalActions, EvalReason } from './evalActions';
 import { ALL_TIME, at, listHref, type SessionDetail, summaryStatus } from './list';
 import { UserLink } from './scopeLinks';
@@ -44,7 +45,8 @@ function failedCalls(rows: CallRow[]): number {
 }
 
 // A call outside any trace, as the calls list draws one: the status mark, the operation (the row's title
-// and its link), when it started, the model as a tag, and the cost of this one call as a chip.
+// and its link), when it started, the model as a tag, and the cost of this one call as a chip, a dash when none was
+// recorded.
 // tl-tag keeps the tag the kit's chip: list.css gives every other link in a cell the colour of its text.
 const CALL_COLUMNS: Column<CallRow>[] = [
   { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, cell: (c) => <StatusMark value={c.status} /> },
@@ -52,7 +54,7 @@ const CALL_COLUMNS: Column<CallRow>[] = [
   { key: 'started', header: 'Started (UTC)', phone: 'end', cell: (c) => (c.started_at ? <span className="tl-muted">{utcStamp(c.started_at)}</span> : null) },
   { key: 'model', header: 'Model', phone: 'line', phoneLabel: false,
     cell: (c) => (c.model ? <EntityLink kind="model" name={c.model} variant="tag" className="tl-tag" /> : null) },
-  { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, cell: (c) => <CostChip usd={c.cost_usd ?? 0} /> },
+  { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, cell: (c) => (hasCost(c.cost_usd, c.status) ? <CostChip usd={c.cost_usd ?? 0} /> : null) },
 ];
 
 export function Session({ id }: { id: string }) {

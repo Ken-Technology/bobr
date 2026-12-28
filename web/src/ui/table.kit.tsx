@@ -13,6 +13,7 @@ import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
 import { type Column, DataTable, type RowGroup, type Sort } from './DataTable';
 import { Button, Icon, IconButton, Segmented } from './kit';
 import { ListBody } from './ListBody';
+import { Meter } from './Meter';
 import { StatusIcon } from './StatusIcon';
 
 interface Run { id: string; name: string; state: 'ok' | 'fail' | 'warn'; model: string; ms: number; tokens: number; usd: number; steps: number; at: string }
@@ -48,6 +49,8 @@ const ALL = [STATE, NAME, STARTED, TOOK, TOKENS, COST, STEPS, MODEL];
 // BRIEF is the columns of a list in half a page.
 const BRIEF = [STATE, NAME, STARTED, TOOK];
 const NEWEST: Sort = { key: 'at', dir: 'desc' };
+// LEAD is the columns of the specimens that show what leads a row: with the status, and without it (its slice).
+const LEAD = [STATE, NAME, TOOK, STEPS];
 
 // An operation over a period: its totals are plain numbers at the right, red only when one is the row's problem.
 interface Op { name: string; state: 'ok' | 'fail'; model: string; p50: number; calls: number; errors: number; usd: number }
@@ -66,6 +69,47 @@ const OP_COLUMNS: Column<Op>[] = [
   { key: 'calls', header: 'Calls, 24 h', cell: (o) => count(o.calls), align: 'right', sort: (a, b) => a.calls - b.calls },
   { key: 'errors', header: 'Errors', cell: (o) => <span className={o.errors > 0.05 ? 'dtbl-bad' : undefined}>{percent(o.errors)}</span>, align: 'right' },
   { key: 'usd', header: 'Spend, 7 d', cell: (o) => money(o.usd), align: 'right', sort: (a, b) => a.usd - b.usd, phone: 'end' },
+];
+
+// A call in a list whose phone card is two lines: the vendor and the caller ride in the line of chips, each after
+// its column's name (Column.phoneInline), where each would else take a labelled line of its own.
+interface Call { id: string; op: string; state: 'ok' | 'fail'; ms: number; usd: number; vendor: string; caller: string; at: string }
+
+const CALLS: Call[] = [
+  { id: 'c1', op: 'support.reply', state: 'ok', ms: 1500, usd: 0.012, vendor: 'fake-b', caller: 'support-bot', at: '2026-12-27T01:49:50Z' },
+  { id: 'c2', op: 'shop.search', state: 'ok', ms: 133, usd: 0.00005, vendor: 'fake-a', caller: 'shop-search', at: '2026-12-27T01:46:13Z' },
+  { id: 'c3', op: 'support.draft', state: 'fail', ms: 412, usd: 0.0004, vendor: 'fake-a', caller: 'support-bot', at: '2026-12-27T01:44:02Z' },
+];
+
+const CALL_COLUMNS: Column<Call>[] = [
+  { key: 'state', header: <span role="img" aria-label="Status" />, label: 'Status', icon: true, cell: (c) => <StatusIcon tone={c.state} label={c.state === 'ok' ? 'Success' : 'Error'} /> },
+  { key: 'op', header: 'Operation', cell: (c) => c.op, sort: (a, b) => a.op.localeCompare(b.op) },
+  { key: 'at', header: 'Started (UTC)', cell: (c) => <span className="muted">{utcTime(c.at)}</span>, sort: (a, b) => a.at.localeCompare(b.at), phone: 'end' },
+  { key: 'ms', header: 'Duration', cell: (c) => <DurationChip ms={c.ms} />, phoneLabel: false },
+  { key: 'usd', header: 'Cost', cell: (c) => <CostChip usd={c.usd} />, phoneLabel: false },
+  { key: 'vendor', header: 'Vendor', cell: (c) => c.vendor, phoneInline: true },
+  { key: 'caller', header: 'Caller', cell: (c) => c.caller, phoneInline: true },
+];
+
+// A key in a list with a bar: the short facts ride in the second line, and the bar keeps the line of its own it
+// always had, after that line, whatever the order of the columns on a wide screen.
+interface Key { name: string; state: 'ok' | 'warn'; client: string; role: string; used: string; share: number; limit: number; calls: number; usd: number }
+
+const KEYS: Key[] = [
+  { name: 'pr-reviewer', state: 'ok', client: 'fake-a', role: 'Change', used: 'just now', share: 0.86, limit: 2300, calls: 1002, usd: 1976.99 },
+  { name: 'ide-assist', state: 'warn', client: 'fake-b', role: 'Call', used: '2 min ago', share: 1.12, limit: 750, calls: 1220, usd: 839.26 },
+];
+
+const KEY_COLUMNS: Column<Key>[] = [
+  { key: 'state', header: <span role="img" aria-label="Status" />, label: 'Status', icon: true, cell: (k) => <StatusIcon tone={k.state} label={k.state === 'ok' ? 'Active' : 'Over its quota'} /> },
+  { key: 'name', header: 'Name', cell: (k) => k.name, sort: (a, b) => a.name.localeCompare(b.name) },
+  { key: 'used', header: 'Last used', cell: (k) => k.used, phoneInline: true },
+  { key: 'client', header: 'Client', cell: (k) => k.client, phoneInline: true },
+  { key: 'role', header: 'Role', cell: (k) => <Chip size="sm">{k.role}</Chip>, phoneLabel: false },
+  { key: 'quota', header: 'Quota', label: 'Quota', width: '180px',
+    cell: (k) => <span style={{ display: 'grid', gap: 4 }}><Meter size="sm" value={k.share} tone={k.share >= 0.8 ? 'warn' : undefined} label={`${k.name} quota used`} /><span className="muted" style={{ fontSize: 12 }}>{percent(k.share)} of {money(k.limit)}</span></span> },
+  { key: 'calls', header: 'Calls, 7 days', cell: (k) => count(k.calls), align: 'right', sort: (a, b) => a.calls - b.calls, sortFirst: 'desc', phoneInline: true },
+  { key: 'usd', header: 'Spend this month', cell: (k) => money(k.usd), align: 'right', sort: (a, b) => a.usd - b.usd, sortFirst: 'desc', phone: 'end' },
 ];
 
 // LONG is a run whose name is wider than its column, and wider than the list beside a peek.
@@ -299,6 +343,23 @@ export const kit: { title: string; render(): ReactNode }[] = [
     ),
   },
   {
+    title: 'DataTable: a phone card of two or three lines, and the sort arrow of a column of numbers',
+    render: () => (
+      <>
+        <div className="kit-row">
+          <It note="Column.phoneInline: on a phone the vendor and the caller ride in the line of chips under the name, each after its column's name (Vendor fake-b), so the card is two lines. Unset, each would be a labelled line of its own and the card four lines. A wide screen draws the columns as always.">
+            <DataTable rows={CALLS} columns={CALL_COLUMNS} rowKey={(c) => c.id} label="Calls" sort={{ key: 'at', dir: 'desc' }} rowHref={(c) => `#/kit/table?call=${c.id}`} />
+          </It>
+        </div>
+        <div className="kit-row">
+          <It note="With a bar in the list: on a phone the short facts (last used, client, calls) ride in the second line with the role's chip, and the bar keeps its own line after them, under its label. On a wide screen the list is sorted by its last column, a column of numbers: the arrow is before the header's name, inside the column, and the name ends where the numbers under it end.">
+            <DataTable rows={KEYS} columns={KEY_COLUMNS} rowKey={(k) => k.name} label="API keys" sort={{ key: 'usd', dir: 'desc' }} rowHref={(k) => `#/kit/table?key=${k.name}`} />
+          </It>
+        </div>
+      </>
+    ),
+  },
+  {
     title: 'DataTable: brief, a short table in a card',
     render: () => (
       <div className="kit-row">
@@ -461,6 +522,42 @@ export const kit: { title: string; render(): ReactNode }[] = [
           </It>
           <It note="the page's own bug: only what did not load, never the program's words (Cannot read properties of undefined)">
             <ListBody label="Traces" error={new TypeError("Cannot read properties of undefined (reading 'map')")} onRetry={() => undefined} />
+          </It>
+        </div>
+      </>
+    ),
+  },
+  {
+    title: 'DataTable: what leads a row',
+    render: () => (
+      <>
+        <p className="muted" style={{ margin: '0 0 12px', fontSize: 12.5, maxWidth: 760 }}>
+          A list keeps no room for a column it does not have. With a checkbox and a status, the status sits right after the
+          box, at one x on every list. With one of the two, the name follows it. With neither, the name starts at the
+          list&apos;s edge.
+        </p>
+        <div className="kit-row">
+          <It note="a checkbox and a status: the box 20px in, the status 44px, the name 76px">
+            <ListBody label="Traces" count={3}>
+              <DataTable rows={RUNS.slice(0, 3)} columns={LEAD} rowKey={id} label="Traces" selected={new Set([RUNS[1].id])} onSelect={() => undefined} />
+            </ListBody>
+          </It>
+          <It note="a status and no checkbox: the status at the list's edge, the name after it, no gutter before it">
+            <ListBody label="Traces" count={3}>
+              <DataTable rows={RUNS.slice(0, 3)} columns={LEAD} rowKey={id} label="Traces" />
+            </ListBody>
+          </It>
+        </div>
+        <div className="kit-row">
+          <It note="a checkbox and no status: the name follows the box">
+            <ListBody label="Traces" count={3}>
+              <DataTable rows={RUNS.slice(0, 3)} columns={LEAD.slice(1)} rowKey={id} label="Traces" selected={new Set([RUNS[1].id])} onSelect={() => undefined} />
+            </ListBody>
+          </It>
+          <It note="neither: the name starts where the list does, under its header">
+            <ListBody label="Traces" count={3}>
+              <DataTable rows={RUNS.slice(0, 3)} columns={LEAD.slice(1)} rowKey={id} label="Traces" />
+            </ListBody>
           </It>
         </div>
       </>

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // What Settings > History opens beside its list. ChangePeek is a change made alone: who made it, when and why,
-// what it changed in sentences, then the fields it changed as a diff (ChangeDiff.tsx), and its Revert. SetPeek
+// what it changed in sentences, then the fields it changed, old then new (ChangedFields.tsx), and its Revert. SetPeek
 // is a change set: the same facts, every object's change in sentences, the set it undoes or that undid it, and
 // its Undo; a set the project does not have is said there. MissingPeek stands for a change the address names and
 // the loaded pages do not hold. The parts a row of the list draws too (the kind of change, the object's name, who
@@ -16,7 +16,6 @@ import { ago, count, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { ReviewList } from '../../ui/BulkDrawer';
-import { ChangeDiff } from '../../ui/ChangeDiff';
 import { ChangeLine, nameBreaks } from '../../ui/ChangeLine';
 import { type EntityKind, EntityLink } from '../../ui/EntityLink';
 import { Section } from '../../ui/form';
@@ -26,6 +25,7 @@ import { Peek } from '../../ui/Peek';
 import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues, ValueRows } from '../../ui/ValueRows';
 import { Actor, Avatar, changeWords, entryWords } from '../registry/Changes';
+import { ChangedFields } from './ChangedFields';
 
 // kindWords is a kind as a person reads it: "prompt labels".
 export const kindWords = (kind: string) => kind.replace(/_/g, ' ');
@@ -95,7 +95,7 @@ interface Moves { position?: string; onPrev?(): void; onNext?(): void; onClose()
 
 // Fields are what the change did to the object's fields: a diff, or all of them for an object it created or deleted.
 function Fields({ c }: { c: Change }): ReactElement {
-  if (!gone(c.before) && !gone(c.after)) return <ChangeDiff before={c.before} after={c.after} />;
+  if (!gone(c.before) && !gone(c.after)) return <ChangedFields before={c.before} after={c.after} />;
   const value = gone(c.after) ? c.before : c.after;
   const held = !gone(value) && Object.keys(value as object).length > 0;
   const logged = LOGGED.has(c.kind) || DELETIONS.has(c.kind);
@@ -159,7 +159,7 @@ export function SetPeek({ id, set: listed, listHref, onUndo, ...moves }: {
       menu={canUndo && set ? [{ key: 'undo', label: 'Undo', icon: 'undo', run: () => onUndo(set) }] : undefined}>
       {set && <KeyValues plain rows={facts} aria-label="About this change set" />}
       {missing ? <Missing what={`change set ${id}`} listHref={listHref} />
-        : d.error !== undefined ? <ErrorState error={d.error} onRetry={d.reload} /> : d.data && <ReviewList result={d.data} describe={changeWords} />}
+        : d.error !== undefined ? <ErrorState error={d.error} onRetry={d.reload} /> : d.data && <ReviewList result={d.data} describe={changeWords} done />}
     </Peek>
   );
 }

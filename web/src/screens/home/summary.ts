@@ -48,15 +48,16 @@ export function callsOf(r: QueryResult | undefined): number {
 
 export interface Tile { key: string; label: string; value: string; delta?: { text: string; tone: 'ok' | 'fail' | 'neutral' }; hint?: string; href?: string }
 
-// tilesOf writes the tiles. No answer yet, or a window with no call, is four blank tiles. A tile shows its value
-// alone when the window before had no call, and spend or calls also when there was none of it to take a share of.
+// tilesOf writes the tiles. No answer yet, or a window with no call, is four blank tiles: a dash each, and no
+// sentence, which the block's heading says once for the four (Today). A tile shows its value alone when the window
+// before had no call, and spend or calls also when there was none of it to take a share of.
 export function tilesOf(r: QueryResult | undefined): Tile[] {
   const at = measuresOf(r);
   const calls = at(r?.totals.values, 'calls') ?? 0;
   const callsBefore = at(r?.totals.previous, 'calls') ?? 0;
   return TILES.map((t) => {
     const v = at(r?.totals.values, t.measure);
-    if (!r || calls === 0 || v === undefined) return { key: t.measure, label: t.label, value: NONE, hint: r ? 'No calls in 24 hours' : undefined };
+    if (!r || calls === 0 || v === undefined) return { key: t.measure, label: t.label, value: NONE };
     const tile: Tile = { key: t.measure, label: t.label, value: t.write(v), href: DASHBOARDS[t.measure] };
     const before = at(r.totals.previous, t.measure);
     const d = at(r.totals.delta, t.measure);

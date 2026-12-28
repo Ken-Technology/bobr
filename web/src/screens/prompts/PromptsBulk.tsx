@@ -99,7 +99,7 @@ function DeleteDrawer({ picked, onClose, onApplied }: ActionProps<PromptSummary>
       applyLabel={() => `Delete ${n}`}
       onApplied={(res) => onApplied(res, `Deleted ${howMany(res.changes.filter((c) => c.kind === 'prompt').length, 'prompt')}.`)}>
       <p className="pr-plain">Each prompt goes with its labels. Its versions stay in its history.</p>
-      <ul className="pr-bulk-names">{picked.map((p) => <li key={p.name} className="mono">{p.name}</li>)}</ul>
+      <ul className="pr-bulk-names">{picked.map((p) => <li key={p.name}>{p.name}</li>)}</ul>
     </BulkDrawer>
   );
 }

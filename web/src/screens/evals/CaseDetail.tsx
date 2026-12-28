@@ -13,14 +13,14 @@
 // output are on the trace page; a state is the kit's status mark with the kit's word (ui/status.ts). Case text,
 // answers and reasons are only ever React text, never markup; a 403 on a held-out case shows only that it is
 // held out.
-import type { ReactElement } from 'react';
+import { type ReactElement, useEffect, useRef } from 'react';
 import { ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { duration, money, NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
-import { EmptyState, ErrorState } from '../../ui/kit';
+import { Button, EmptyState, ErrorState } from '../../ui/kit';
 import { MessageCard } from '../../ui/MessageCard';
 import { StatusMark } from '../../ui/StatusIcon';
 import { statusOf } from '../../ui/status';
@@ -266,12 +266,27 @@ function Explain({ run, gate, data, answers, measure }: {
 export function CaseDetail({ run, caseId, gate, answers, measure }: {
   run: EvalRunDetail; caseId: string; gate?: GateDecision; answers?: CaseAnswer[]; measure?: RunCasePage['measure'];
 }): ReactElement {
-  const { data, error, reload } = useApi<CaseExplain>(`/admin/v1/eval/runs/${encodeURIComponent(run.id)}/results/${encodeURIComponent(caseId)}`);
+  const path = `/admin/v1/eval/runs/${encodeURIComponent(run.id)}/results/${encodeURIComponent(caseId)}`;
+  const { data, error, reload } = useApi<CaseExplain>(path);
+  // While a run is going its rows are read again and again, and the head of each side says its row's answer: when
+  // an answer of the row changes, the body is read again too, so the checks under a verdict are the ones it came
+  // from. The body it has stays until the new one comes. Another case is read by its own address, once.
+  const row = JSON.stringify(answers ?? null);
+  const read = useRef({ path, row });
+  useEffect(() => {
+    const was = read.current;
+    read.current = { path, row };
+    if (was.path === path && was.row !== row) reload();
+  }, [path, row, reload]);
   let body = null;
   if (error instanceof ApiError && error.status === 403) {
     body = <p className="ev-held">This is a held-out case. Its detail is for people signed in and admin keys.</p>;
   } else if (error instanceof ApiError && error.status === 404) {
-    body = <EmptyState title={`No result for case ${caseId} in this run`} />;
+    body = (
+      <EmptyState title={`No result for case ${caseId} in this run`} action={<Button size="sm" href={href('evals', 'runs', run.id)}>All its cases</Button>}>
+        The run did not test a case of this id.
+      </EmptyState>
+    );
   } else if (error) {
     body = <ErrorState error={error} onRetry={reload} />;
   } else if (data) {

@@ -17,7 +17,7 @@
 import { Component, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type ApiCheck, ApiError } from '../../api/client';
 import type { ApiObject, SettingsSpec } from '../../api/types';
-import { describeChange, namesIn } from '../../lib/describeChange';
+import { asReview, describeChange, namesIn } from '../../lib/describeChange';
 import { dateShort } from '../../lib/format';
 import { editRole, headerProblem, isNoChange, rebase, specKey, writeObject } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
@@ -47,16 +47,22 @@ export const GENERAL_SECTIONS: ProjectSection[] = ['defaults', 'retention', 'web
 const FOLDED = new Set<ProjectSection>(['ab', 'batch', 'catalog', 'prompts', 'cache']);
 const CACHE_KEY = 'cache_';
 const inSection = (s: ProjectSection, field: string) => (s === 'cache' ? field.startsWith(CACHE_KEY) : field.startsWith(`${s}.`));
-// setIn is how many fields of a folded section the draft sets.
-function setIn(s: ProjectSection, draft: SettingsSpec): number {
+// setIn is how many fields of a folded section the draft sets. drawn are the keys of its block the section draws,
+// when it says them: a key another page writes into the same block (the upstream rules, in the catalog's) is not one
+// of its fields.
+function setIn(s: ProjectSection, draft: SettingsSpec, drawn?: readonly string[]): number {
   const all = draft as Record<string, unknown>;
-  const keys = s === 'cache' ? Object.keys(all).filter((k) => k.startsWith(CACHE_KEY)).map((k) => all[k]) : Object.values((all[s] ?? {}) as object);
+  const block = (all[s] ?? {}) as Record<string, unknown>;
+  const keys = s === 'cache' ? Object.keys(all).filter((k) => k.startsWith(CACHE_KEY)).map((k) => all[k])
+    : Object.keys(block).filter((k) => !drawn || drawn.includes(k)).map((k) => block[k]);
   return keys.filter((v) => v !== undefined && v !== null).length;
 }
 
 const READ_ONLY = 'You can read these settings. Changing them needs the admin role.';
 const NO_CHANGE = 'Nothing to change: this matches the stored project settings.';
-const CONFLICT = 'Someone changed the project settings since you opened them. Your changes are on top of the latest version: save them again.';
+// CHANGED is why a save met a conflict. CONFLICT adds what the page did about it, true once the latest version is read.
+const CHANGED = 'Someone changed the project settings since you opened them.';
+const CONFLICT = `${CHANGED} Your changes are on top of the latest version: save them again.`;
 // PENDING is an input that holds text typed but not added, or a row the draft does not hold: data-pending is
 // what to do about it, and with data-pending-shown the part draws that line itself (ui/ObjectEditor.tsx).
 const PENDING = '[data-pending]:not(:disabled)';
@@ -294,7 +300,7 @@ function GeneralForm({ object, admin, me, reload, unread }: { object?: ApiObject
       }
       const after = res.change ? res.change.after : res.object.spec;
       setSaveError(undefined);
-      setReview({ draft: at, lines: attempt(() => describeChange('settings', stored ?? null, after), [] as string[]), names: attempt(() => namesIn(stored ?? null, after), new Map()), warnings: res.warnings ?? [] });
+      setReview({ draft: at, lines: attempt(() => asReview(describeChange('settings', stored ?? null, after)), [] as string[]), names: attempt(() => namesIn(stored ?? null, after), new Map()), warnings: res.warnings ?? [] });
     } catch (err) {
       if (isConflict(err)) {
         setNote({ tone: 'err', text: CONFLICT });
@@ -368,6 +374,25 @@ function GeneralForm({ object, admin, me, reload, unread }: { object?: ApiObject
   };
   const waits = canSave ? undefined : 'Nothing changed yet.';
   const written = stamp && stamp.version > 0 ? stamp : undefined;
+  // The form's own message: what a check or a refused save said. That the edits are on top of the latest version
+  // waits for that version to be read.
+  const said = note && (
+    <div className={note.tone === 'err' ? 'stg-note err' : 'stg-note'} role={note.tone === 'err' ? 'alert' : 'status'}>
+      <span>{unread !== undefined && note.text === CONFLICT ? CHANGED : note.text}</span>
+      {note.more && note.more.length > 0 && <ul>{note.more.map((m, i) => <li key={i}>{m}</li>)}</ul>}
+    </div>
+  );
+  // When the read of the latest version failed, the line that says so comes first and the form's message under it,
+  // so a save refused meanwhile still says why; the two stay in view as one.
+  const notes = unread === undefined ? (said ?? (!admin && <p className="stg-note">{READ_ONLY}</p>)) : (
+    <div className="stg-notes">
+      <div className="stg-note err stale" role="alert">
+        <span>The latest version of the project settings did not load: {readError(unread)} {unsaved ? 'Your changes are still here.' : 'The page shows the last version it has.'}</span>
+        <Button size="sm" onClick={reload}>Try again</Button>
+      </div>
+      {said}
+    </div>
+  );
 
   return (
     <>
@@ -385,27 +410,16 @@ function GeneralForm({ object, admin, me, reload, unread }: { object?: ApiObject
       />
       <div className="scroll">
         <div className="content">
-          {unread !== undefined ? (
-            // The read of the latest version failed: what the form says about that version waits for it.
-            <div className="stg-note err stale" role="alert">
-              <span>The latest version of the project settings did not load: {readError(unread)} {unsaved ? 'Your changes are still here.' : 'The page shows the last version it has.'}</span>
-              <Button size="sm" onClick={reload}>Try again</Button>
-            </div>
-          ) : note ? (
-            <div className={note.tone === 'err' ? 'stg-note err' : 'stg-note'} role={note.tone === 'err' ? 'alert' : 'status'}>
-              <span>{note.text}</span>
-              {note.more && note.more.length > 0 && <ul>{note.more.map((m, i) => <li key={i}>{m}</li>)}</ul>}
-            </div>
-          ) : !admin && <p className="stg-note">{READ_ONLY}</p>}
+          {notes}
           <fieldset ref={fields} className="stg-form pf" aria-label="Project settings" disabled={!admin || busy !== null}>
             <Holds.Provider value={hold}>
               <PageForm.Provider value={true}>
                 {GENERAL_SECTIONS.map((s) => {
-                  const { title, hint, draw } = PROJECT_SECTIONS[s];
+                  const { title, hint, draw, keys } = PROJECT_SECTIONS[s];
                   // Discard draws the fields anew, not the section: a fold a person opened stays open.
                   const body = <Guard key={drawn} reset={key}><Draw form={() => draw(draft, set, ctx)} /></Guard>;
                   return FOLDED.has(s)
-                    ? <FoldSection key={s} title={title} hint={hint} held={setIn(s, draft)} wrong={fieldErrors.some((e) => inSection(s, e.field))}>{body}</FoldSection>
+                    ? <FoldSection key={s} title={title} hint={hint} held={setIn(s, draft, keys)} wrong={fieldErrors.some((e) => inSection(s, e.field))}>{body}</FoldSection>
                     : <Section key={s} title={title} hint={hint}>{body}</Section>;
                 })}
               </PageForm.Provider>

@@ -8,10 +8,11 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
 import { inboxRoutes } from '../inbox/fixtures';
 import { sentenceText } from '../inbox/Sentence';
-import type { InboxList } from '../inbox/types';
+import type { InboxItem, InboxList } from '../inbox/types';
 import { navigate } from '../../shell/route';
 import { AGAIN_MS, SUMMARY_MS } from './Home';
 import { QUICKSTART } from './links';
+import { byUrgency } from './NeedsYou';
 
 const get = (path: string, body: unknown): FixtureRoute => ({ method: 'GET', path, reply: () => ({ body }) });
 const NO_INBOX = get('/admin/v1/inbox', { items: [], counts: { open: 0, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '', unavailable: [], truncated: false });
@@ -147,9 +148,19 @@ describe('Home', () => {
     });
 
     it('stays once the row is hidden, and says "Send a call" when the day has none', async () => {
-      await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, ...project()] });
+      const day = { columns: [{ name: 'calls', kind: 'measure' }], rows: [], totals: { keys: [], values: [0] } };
+      await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(day), ...project()] });
       expect(started()).toBeNull();
       expect([send()!.textContent, send()!.getAttribute('href')]).toEqual(['Send a call', '#/quickstart']);
+      // With the row hidden the ledger is not read, so the heading says only what the day's query says: no calls.
+      // The line is short: a phone keeps it beside the link.
+      const sub = () => screen.getByRole('region', { name: 'Last 24 hours' }).querySelector('.blk-h .blk-sub')?.textContent;
+      expect(sub()).toBe('No calls');
+      cleanup();
+      vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: () => undefined, removeEventListener: () => undefined })));
+      await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(day), ...project()] });
+      expect([send()!.textContent, sub()]).toEqual(['Send a call', 'No calls']);
+      vi.unstubAllGlobals();
       cleanup();
       await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(CALLS), ...project()] });
       expect(send()!.textContent).toBe('Send another call');
@@ -375,7 +386,11 @@ describe('Home', () => {
       await renderSettled({ hash: '#/home', routes: [...inboxRoutes(), ...project()] });
       const first = await api.get<InboxList>('/admin/v1/inbox', { limit: 3 });
       expect(first.items).toHaveLength(3);
-      expect(rows().map(said)).toEqual(first.items.map((it) => sentenceText(it.title)));
+      // What fails now comes first: the firing alert, the Inbox's second item, leads the two suggestions, which
+      // keep the Inbox's order, newest first.
+      expect(first.items.map((it) => it.kind)).toEqual(['new_version', 'alert', 'new_model']);
+      expect(rows().map(said)).toEqual([first.items[1], first.items[0], first.items[2]].map((it) => sentenceText(it.title)));
+      expect(rows().map((li) => li.querySelector('.hm-it-i [role="img"]')!.getAttribute('data-tone'))).toEqual(['fail', 'warn', 'warn']);
       expect(within(block()).getByText(`3 of ${first.counts.open}`)).toBeTruthy();
       // The link says "See all", as every block's does: the count stands beside the heading.
       const all = within(block()).getByRole('link', { name: 'See all' });
@@ -398,13 +413,23 @@ describe('Home', () => {
       }
       const before = said(rows()[0]);
       await user.click(within(rows()[0]).getByRole('button', { name: 'Dismiss' }));
-      await waitFor(() => expect(said(rows()[0])).not.toBe(before));
+      await waitFor(() => expect(rows().map(said)).not.toContain(before));
       expect(calls.some((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/dismiss')).toBe(true);
       // The toast is the Inbox's own, in its words.
       const undo = await screen.findByRole('button', { name: 'Undo' });
       expect(undo.closest('.toast')?.querySelector('.toast-m')?.textContent).toBe('Dismissed 1 item. It is under Dismissed.');
       await user.click(undo);
       await waitFor(() => expect(said(rows()[0])).toBe(before));
+    });
+
+    it('sorts what it lists by how bad it is: red, then amber, then the rest, the newest first inside each', () => {
+      const at = (id: string, kind: string, state: string, minutesAgo: number) =>
+        ({ id, kind, state, created_at: new Date(Date.UTC(2026, 0, 2, 12, -minutesAgo)).toISOString() }) as unknown as InboxItem;
+      const items = [at('new', 'new_model', 'open', 1), at('done', 'new_model', 'applied', 2), at('key', 'vendor_key', 'open', 30),
+        at('older', 'price_change', 'open', 40), at('alert', 'alert', 'open', 5)];
+      expect(byUrgency(items).map((it) => it.id)).toEqual(['alert', 'key', 'new', 'older', 'done']);
+      // The list it was given is left as it came.
+      expect(items.map((it) => it.id)).toEqual(['new', 'done', 'key', 'older', 'alert']);
     });
 
     it('shows a person with the read role no Dismiss', async () => {

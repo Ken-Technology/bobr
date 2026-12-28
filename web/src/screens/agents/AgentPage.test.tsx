@@ -73,7 +73,7 @@ const mayLines = (may: HTMLElement) => within(within(may).getByRole('list', { na
   li.querySelector('.agp-may-t')!.textContent, li.querySelector('svg') ? 'check' : li.querySelector('.agp-dash')!.textContent, li.querySelector('.agp-no')?.textContent ?? '',
 ]);
 const menu = async (user: UserEvent) => {
-  await user.click(within(header()).getByRole('button', { name: 'More' }));
+  await user.click(within(header()).getByRole('button', { name: /^More/ }));
   return screen.getAllByRole('menuitem').map((m) => m.textContent);
 };
 // The toast that says what was applied. A list's footer is a status too, so the role alone is not enough.
@@ -99,10 +99,21 @@ describe("an agent's page", () => {
     expect(within(header()).getByText('Idle: last used 1 h ago')).toBeTruthy();
     // The words are on the page, so the icon beside them is decoration.
     expect(within(header()).queryByRole('img', { name: /^Idle/ })).toBeNull();
-    // No filled button: nothing here is the page's one main action.
-    expect(header().querySelector('.btn.pri')).toBeNull();
-    // No tabs either: the page is one view, and its parts are not pages of their own.
-    expect(header().querySelector('.tabs')).toBeNull();
+    // A record's header: the tabs of its parts, then the outline way to its calls, More, and one filled button last.
+    const tabs = within(header()).getByLabelText('Parts of agent support-bot');
+    expect(within(tabs).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')])).toEqual([
+      ['Overview', '#/agents/support-bot', 'page'], ['Calls', '#/agents/support-bot/traces', null], ['Access', '#/agents/support-bot/access', null],
+    ]);
+    // The second tab is named for what its block lists: this key's calls carry no trace, so both say calls.
+    expect(screen.getByRole('heading', { level: 2, name: 'Recent calls' })).toBeTruthy();
+    const acts = header().querySelector('.acts')!;
+    expect([...acts.querySelectorAll(':scope > .btn, :scope .more, :scope > * > .more')].length).toBeGreaterThan(0);
+    expect([...acts.querySelectorAll('a.btn, button.btn')].map((b) => [b.textContent, b.classList.contains('pri')])).toEqual([['See its calls', false], ['Set quota', true]]);
+    expect(within(header()).getByRole('link', { name: 'See its calls' }).getAttribute('href')).toBe(MONTH);
+    expect(within(header()).getByRole('button', { name: 'More for agent support-bot' })).toBeTruthy();
+    // The filled button is the last thing in the bar, and the page's only one.
+    expect(acts.lastElementChild?.textContent).toBe('Set quota');
+    expect(document.querySelectorAll('.btn.pri')).toHaveLength(1);
     // The page keeps to the kit's column.
     expect(document.querySelector('.scroll > .content.agp')).toBeTruthy();
   });
@@ -138,7 +149,74 @@ describe("an agent's page", () => {
     expect(within(card('Key')).getByText('Not recorded yet')).toBeTruthy();
   });
 
-  it('draws four tiles from one query, the first two as links to the calls', async () => {
+  it('opens one part alone on its tab: more of its traces, or what it may do, its quota and its key', async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => `t${i}`);
+    const { calls } = await renderSettled({ routes: [...traced(ids), ...all()], hash: '#/agents/support-bot/traces' });
+    const on = () => within(header()).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent);
+    expect(on()).toEqual(['Traces']);
+    // The tab lists 25 of its traces, where the overview lists five, and none of the other parts.
+    expect(calls.find((c) => c.path === '/admin/v1/traces')?.query.get('q')).toBe(`trace_id:${ids.slice(0, 25).join(',')}`);
+    expect(within(screen.getByRole('table', { name: 'Recent traces' })).getAllByRole('row').length).toBe(26);
+    expect(document.querySelector('.tiles, .cc')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Key' })).toBeNull();
+    // No tile or chart is asked for on a tab that draws none.
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/admin/v1/query')).toBe(false);
+    cleanup();
+    await renderSettled({ routes: [...traced(ids), ...all()], hash: '#/agents/support-bot/access' });
+    expect(on()).toEqual(['Access']);
+    for (const name of ['What it may do', 'Quota', 'Key']) expect(card(name)).toBeTruthy();
+    expect(document.querySelector('.tiles, .cc, .dtbl')).toBeNull();
+    cleanup();
+    // The overview holds every part, with five traces.
+    await renderSettled({ routes: [...traced(ids), ...all()], hash: '#/agents/support-bot' });
+    expect(within(screen.getByRole('table', { name: 'Recent traces' })).getAllByRole('row').length).toBe(6);
+    expect(document.querySelectorAll('.tiles, .cc').length).toBe(4);
+    expect(card('Key')).toBeTruthy();
+    cleanup();
+    // A word the page has no tab for is the overview.
+    await renderSettled({ routes: [...traced(ids), ...all()], hash: '#/agents/support-bot/nope' });
+    expect(on()).toEqual(['Overview']);
+  });
+
+  it('names the second tab for what its block lists, on every tab: traces, or calls when none has a listed trace', async () => {
+    await renderSettled({ routes: [oneKey({}), ...traced([]), ...all()], hash: '#/agents/shop-web' });
+    const tabs = (noun: string, name: string) => within(within(header()).getByLabelText(`Parts of ${noun} ${name}`)).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]);
+    expect(tabs('key', 'shop-web')).toEqual([['Overview', '#/agents/shop-web'], ['Calls', '#/agents/shop-web/traces'], ['Access', '#/agents/shop-web/access']]);
+    cleanup();
+    // An agent whose calls have listed traces: Traces, also on the tab that draws no block.
+    await renderSettled({ routes: [...traced(['a', 'b']), ...all()], hash: '#/agents/support-bot/access' });
+    expect(tabs('agent', 'support-bot').map((t) => t[0])).toEqual(['Overview', 'Traces', 'Access']);
+    cleanup();
+    // The same agent with calls outside any trace: Calls.
+    await renderSettled({ routes: [...plain(2), ...all()], hash: '#/agents/support-bot/access' });
+    expect(tabs('agent', 'support-bot').map((t) => t[0])).toEqual(['Overview', 'Calls', 'Access']);
+  });
+
+  it('fills Connect, not Set quota, for a key that is not in use: one never used, and a revoked one', async () => {
+    const filled = () => [...document.querySelectorAll('.btn.pri')].map((b) => [b.textContent, b.getAttribute('href')]);
+    // ci-deploy was never used: its client's sheet is the way to connect it.
+    const { user } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/ci-deploy' });
+    const client = new URLSearchParams(filled()[0][1]!.split('?')[1]).get('connect');
+    expect(filled()).toEqual([['Connect', `#/agents?connect=${client}`]]);
+    // Set quota is then one of the menu's rows, with the rest of what the key takes.
+    expect(await menu(user)).toEqual(['Change role', 'Set quota', 'Rename', 'Revoke']);
+    cleanup();
+    // A key with no client opens the grid of clients.
+    await renderSettled({ routes: [oneKey({}), ...traced([]), ...all()], hash: '#/agents/shop-web' });
+    expect(filled()).toEqual([['Connect', '#/agents?connect=']]);
+    cleanup();
+    // A revoked key takes no action: Connect is the one button, and its menu is not drawn.
+    await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/triage-agent' });
+    expect(filled().map((b) => b[0])).toEqual(['Connect']);
+    expect(within(header()).queryByRole('button', { name: /^More/ })).toBeNull();
+    cleanup();
+    // Its first call arrived before its last use was written: it is in use, and Set quota is the filled button.
+    await renderSettled({ routes: [...plain(1), ...all()], hash: '#/agents/ci-deploy' });
+    await within(header()).findByText('Active: made its first call');
+    expect(filled().map((b) => b[0])).toEqual(['Set quota']);
+  });
+
+  it('draws four tiles from one query, each a link to the calls behind its number', async () => {
     const { calls } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
     for (const label of ['Spend, 7 days', 'Calls, 7 days', 'Error rate, 7 days', 'p95 latency, 7 days']) {
       expect(screen.getByText(label)).toBeTruthy();
@@ -152,8 +230,46 @@ describe("an agent's page", () => {
     // A number of the last 7 days opens those days' calls: Dec 9 to Dec 15, the list ending before Dec 16.
     expect(tile('Spend, 7 days').getAttribute('href')).toBe(WEEK);
     expect(tile('Calls, 7 days').getAttribute('href')).toBe(WEEK);
-    expect(tile('Error rate, 7 days').getAttribute('href')).toBeNull();
-    expect(tile('p95 latency, 7 days').getAttribute('href')).toBeNull();
+    // The rate opens the calls it counts, the ones that ended failed, and the p95 the week's calls slowest first.
+    expect(tile('Error rate, 7 days').getAttribute('href')).toBe(WEEK.replace('&since', '&outcome=failed&since'));
+    expect(tile('p95 latency, 7 days').getAttribute('href')).toBe(WEEK.replace('&since', '&sort=-duration&since'));
+    // All four say so the same way: the chevron by the label.
+    expect(document.querySelectorAll('.tiles a.tile .tile-l .go')).toHaveLength(4);
+  });
+
+  it('draws a vendor bar in the neutral fill, and red only for a vendor that is failing for this agent', async () => {
+    const byVendor = (failed: Record<string, number>, sent: Record<string, number>): FixtureRoute => {
+      const real = all().find((r) => r.method === 'POST' && r.path === '/admin/v1/query')!;
+      const answer = (of: Record<string, number>, measure: string) => ({ body: {
+        columns: [{ name: 'vendor', kind: 'dimension' }, { name: measure, kind: 'measure' }], totals: { values: [Object.values(of).reduce((a, b) => a + b, 0)] },
+        rows: Object.entries(of).map(([k, v]) => ({ keys: [k], values: [v] })),
+      } });
+      return {
+        method: 'POST', path: '/admin/v1/query',
+        reply: (req, match) => {
+          const b = JSON.parse(req.body ?? '{}');
+          if (b.by?.[0] !== 'vendor') return real.reply(req, match);
+          return b.measures[0] === 'errors' ? answer(failed, 'errors') : answer(sent, 'attempts');
+        },
+      };
+    };
+    const { calls } = await renderSettled({ routes: [byVendor({ 'fake-a': 60, 'fake-b': 4, 'fake-c': 9 }, { 'fake-a': 600, 'fake-b': 400 }), ...traced([]), ...all()], hash: '#/agents/support-bot' });
+    const bars = () => [...screen.getByRole('region', { name: 'Failed attempts by vendor' }).querySelectorAll('.hb-row')].map((r) => [r.querySelector('.hb-l')!.textContent, r.querySelector('.hb-t')!.className]);
+    // fake-a failed a tenth of its attempts. fake-b failed a hundredth, and nothing says how many fake-c took.
+    expect(bars()).toEqual([['fake-a', 'hb-t fail'], ['fake-c', 'hb-t'], ['fake-b', 'hb-t']]);
+    const asked = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/query').map((c) => JSON.parse(c.body ?? '{}'));
+    expect(asked.filter((b) => b.by?.[0] === 'vendor').map((b) => [b.measures[0], b.where]).sort()).toEqual([['attempts', 'caller:support-bot'], ['errors', 'caller:support-bot -status:ok']]);
+    // The operations' bars beside it were never red.
+    expect(screen.getByRole('region', { name: 'Calls by operation' }).querySelector('.hb-t.fail')).toBeNull();
+  });
+
+  it('keeps the cards of a row one height, and no rule that gives a line a capital it was not written with', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const own = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/agent.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(own).toMatch(/\.agp \.agp-three\{[^}]*align-items:stretch/);
+    expect(own).not.toContain('align-items:start');
+    expect(own).not.toContain('first-letter');
   });
 
   it('puts one error with Try again in place of the tiles when their query fails', async () => {
@@ -299,7 +415,7 @@ describe("an agent's page", () => {
     const asked = calls.find((c) => c.method === 'GET' && c.path === '/admin/v1/traces');
     expect(asked?.query.get('q')).toBe('trace_id:a,b');
     // Every call of its month, not the week's alone: the block lists its latest, whenever they were.
-    expect(screen.getByRole('link', { name: 'See its calls' }).getAttribute('href')).toBe(MONTH);
+    expect(screen.getByRole('link', { name: 'See all calls' }).getAttribute('href')).toBe(MONTH);
   });
 
   it('says an agent that was never used has no calls yet, under a title that names calls, and asks for no trace', async () => {
@@ -347,7 +463,7 @@ describe("an agent's page", () => {
     expect(rows[0].textContent).toContain('7 ms');
     // The traces were asked for, and none is listed.
     expect(calls.find((c) => c.path === '/admin/v1/traces')?.query.get('q')).toBe('trace_id:c0,c1,c2,c3,c4');
-    expect(screen.getByRole('link', { name: 'See its calls' }).getAttribute('href')).toBe(MONTH);
+    expect(screen.getByRole('link', { name: 'See all calls' }).getAttribute('href')).toBe(MONTH);
   });
 
   it('opens a call from its row in Recent calls', async () => {
@@ -389,8 +505,9 @@ describe("an agent's page", () => {
       ['Read the registry, spend, calls and the audit trail', 'check', ''],
       ['Change models, operations, prompts, experiments, evals and alerts', 'check', ''],
       ['Manage vendors, keys, secrets, project settings and members', '–', ', not allowed'],
-      ['sets tenant keys', 'check', ''],
-      ['sets bucket limits of budget support', 'check', ''],
+      // Worded as the roles' lines above them: what the key may do, not what it does.
+      ['Set tenant keys', 'check', ''],
+      ['Set bucket limits of budget support', 'check', ''],
     ]);
     // No sentence of prose in a narrow column beside a key.
     expect(within(may).queryByText('Role')).toBeNull();
@@ -455,6 +572,28 @@ describe("an agent's page", () => {
     expect(calls.some((c) => c.path === '/admin/v1/budgets')).toBe(false);
   });
 
+  it("reads the budget list again when the quota changes, so the card's head says the new window's reset", async () => {
+    // The budget list answers the quota's budget as the quota is at that read: a month's window, then a day's.
+    let reads = 0;
+    const budgets: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/budgets',
+      reply: () => ({ body: { budgets: [
+        { name: 'quota.caller.support-bot', spec: { timezone: 'UTC' }, resets_at: reads++ ? '2026-12-16T00:00:00Z' : '2027-01-01T00:00:00Z' },
+      ] } }),
+    };
+    const { user } = await renderSettled({ routes: [budgets, ...traced([]), ...all()], hash: '#/agents/support-bot' });
+    expect(within(card('Quota')).getByText('Resets Jan 1, 00:00 UTC')).toBeTruthy();
+    await user.click(within(card('Quota')).getByRole('button', { name: 'Set quota' }));
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · support-bot' });
+    await user.click(within(dialog).getByRole('button', { name: 'Day' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: /^Apply / }));
+    await toast();
+    await waitFor(() => expect(within(card('Quota')).getByText(/^of \$3,000\.00 a day\./)).toBeTruthy());
+    await waitFor(() => expect(within(card('Quota')).getByText('Resets Dec 16, 00:00 UTC')).toBeTruthy());
+    expect(within(card('Quota')).queryByText('Resets Jan 1, 00:00 UTC')).toBeNull();
+  });
+
   it("draws the quota's meter grey, amber from its alert on and red past its limit", async () => {
     const quotaAt = (share: number): FixtureRoute => ({
       method: 'GET', path: '/admin/v1/quotas',
@@ -487,11 +626,13 @@ describe("an agent's page", () => {
     expect(within(card('Quota')).getByText('No quota. It may spend without a limit of its own.')).toBeTruthy();
     expect(within(card('Quota')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Set quota']);
     expect(within(card('Key')).getByText('Never')).toBeTruthy();
-    // An action is in one place: on the card of what it changes. The menu holds what has no card.
+    // An action is on the card of what it changes, and in the header's menu, which holds them all.
     expect(within(card('What it may do')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Change role']);
     expect(within(card('Key')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Rename', 'Revoke']);
-    expect(await menu(user)).toEqual(['Open its calls']);
-    await user.click(screen.getByRole('menuitem', { name: 'Open its calls' }));
+    expect(await menu(user)).toEqual(['Change role', 'Set quota', 'Rename', 'Revoke']);
+    await user.keyboard('{Escape}');
+    // The way to its calls is the header's outline link.
+    await user.click(within(header()).getByRole('link', { name: 'See its calls' }));
     expect(window.location.hash).toBe('#/calls?q=caller%3Aci-deploy&since=2026-12-01&until=2027-01-01');
   });
 
@@ -502,7 +643,10 @@ describe("an agent's page", () => {
     expect(within(card('Quota')).getByText('No quota.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Change role' })).toBeNull();
-    expect(await menu(user)).toEqual(['Open its calls']);
+    // No action is left, so no menu is drawn: the way to its calls stays.
+    expect(within(header()).queryByRole('button', { name: /^More/ })).toBeNull();
+    expect(within(header()).getByRole('link', { name: 'See its calls' })).toBeTruthy();
+    expect(user).toBeTruthy();
   });
 
   it('says when no key has the name', async () => {
@@ -561,9 +705,11 @@ describe("an agent's page", () => {
     // The card is drawn on the body, named by the key.
     const tip = await screen.findByRole('dialog', { name: 'support-bot' });
     expect(within(tip).getByText('Idle: last used 1 h ago')).toBeTruthy();
-    expect(within(tip).getByText('Claude Code')).toBeTruthy();
-    expect(within(tip).getByText(/ calls, 7 days$/)).toBeTruthy();
-    expect(within(tip).getByText(/ this month$/)).toBeTruthy();
+    // What the row's cells say (the client, the calls, the spend) is not said again: the card has its quota.
+    expect(within(tip).queryByText('Claude Code')).toBeNull();
+    expect(within(tip).queryByText(/ calls, 7 days$/)).toBeNull();
+    expect(within(tip).getByText('Monthly quota')).toBeTruthy();
+    expect(within(tip).getByRole('meter', { name: 'support-bot quota used' })).toBeTruthy();
     expect(within(tip).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')?.replace(/\?.*/, '')])).toEqual([
       ['Open agent', '#/agents/support-bot'], ['Open its calls', '#/calls'],
     ]);
@@ -605,7 +751,7 @@ describe("an agent's page", () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'GET' && c.path === '/admin/v1/calls' && c.query.get('q') === 'caller:helper-bot,support-bot')).toBe(true));
     // The ways to its calls list them under both names too: the traces block's link, a tile and the chart's total.
     const both = '#/calls?q=caller%3Ahelper-bot%2Csupport-bot&';
-    await waitFor(() => expect(screen.getByRole('link', { name: 'See its calls' }).getAttribute('href')).toBe(`${both}since=2026-12-01&until=2027-01-01`));
+    await waitFor(() => expect(screen.getByRole('link', { name: 'See all calls' }).getAttribute('href')).toBe(`${both}since=2026-12-01&until=2027-01-01`));
     expect(screen.getByText('Calls, 7 days').closest('.tile')!.getAttribute('href')).toBe(`${both}since=2026-12-09&until=2026-12-16`);
     expect(screen.getByText('Spend, 7 days').closest('.tile')!.getAttribute('href')).toBe(`${both}since=2026-12-09&until=2026-12-16`);
     // The renamed key spent what it spent under its first name: the fixture counts it under the name it has now.
@@ -671,22 +817,20 @@ describe("an agent's page", () => {
     expect(head.className).toBe('blk-h');
     expect(screen.getByRole('region', { name: 'Recent calls' }).contains(head)).toBe(true);
     const link = within(head).getByRole('link');
-    expect(link.textContent).toBe('See its calls');
+    expect(link.textContent).toBe('See all calls');
     expect(link.getAttribute('aria-label')).toBeNull();
   });
 
-  it("keeps the More button on the title's line on a phone", async () => {
+  it("leaves a phone's header to the kit, as every record's is: no rule of the page moves its parts", async () => {
     await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
-    // The header is marked for the page's rule: the title has the first line less the icon and the button, and
-    // what is neither of the three (the id, the state) goes to the next line.
-    expect(header().classList.contains('agp-hd')).toBe(true);
+    // The page once kept a lone More button on the title's line. The header now holds a record's actions, which the
+    // kit places on a phone as it does on an operation's page.
+    expect(header().classList.contains('agp-hd')).toBe(false);
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const own = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/agent.css`, 'utf8');
-    const phone = own.slice(own.indexOf('@media (max-width:767px)'));
-    expect(phone).toMatch(/\.agp-hd \.hdr-bar > \.title\{flex:1 0 calc\(100% - 74px\);max-width:none\}/);
-    expect(phone).toMatch(/\.agp-hd \.hdr-bar > :not\(svg,\.title,\.acts\)\{order:1\}/);
-    // The bar's own parts are in the order the rule counts on: the icon, the title, then the id and the state, and the button last.
+    expect(own).not.toContain('hdr-bar');
+    // The bar's own parts in the kit's order: the icon, the title, then the id and the state, the tabs, and the actions last.
     const bar = header().querySelector('.hdr-bar')!;
     expect([...bar.children].map((el) => el.tagName === 'svg' ? 'svg' : el.classList.contains('title') ? 'title' : el.classList.contains('acts') ? 'acts' : 'rest').join(' ')).toMatch(/^svg title (rest )+acts$/);
   });
@@ -726,10 +870,10 @@ describe("an agent's page", () => {
     await waitFor(() => expect(within(header()).getByText(/^Revoked /)).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
     expect(within(card('Key')).getByText('Revoked')).toBeTruthy();
-    expect(await menu(user)).toEqual(['Open its calls']);
+    expect(within(header()).queryByRole('button', { name: /^More/ })).toBeNull();
   });
 
-  it("opens each action's drawer from the card it belongs to, and nowhere else", async () => {
+  it("opens each action's drawer from the card it belongs to, and from the header", async () => {
     const { user } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
     await user.click(within(card('What it may do')).getByRole('button', { name: 'Change role' }));
     const fromCard = screen.getByRole('dialog', { name: 'Change role · support-bot' });
@@ -739,8 +883,13 @@ describe("an agent's page", () => {
     expect(screen.getByRole('dialog', { name: /^Set quota/ })).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    // One of each on the page, and none of them in the header's menu.
-    for (const name of ['Change role', 'Set quota', 'Remove quota', 'Rename', 'Revoke']) expect(screen.getAllByRole('button', { name }), name).toHaveLength(1);
-    expect(await menu(user)).toEqual(['Open its calls']);
+    // The header's filled button opens the same drawer, and its menu the rest: every action but the filled one.
+    await user.click(within(header()).getByRole('button', { name: 'Set quota' }));
+    expect(screen.getByRole('dialog', { name: /^Set quota/ })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await menu(user)).toEqual(['Change role', 'Remove quota', 'Rename', 'Revoke']);
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    expect(screen.getByRole('dialog', { name: /^Rename/ })).toBeTruthy();
   });
 });

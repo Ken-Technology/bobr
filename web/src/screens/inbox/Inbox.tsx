@@ -27,7 +27,7 @@ import { actOn } from './ActAction';
 import { dismissedText, dismissItems, firstWrite, ItemActions, notDone, notifyToast } from './actions';
 import { ApplyDrawer } from './BulkApply';
 import { INBOX, useReloadInbox } from './count';
-import { ItemDetails, itemStatus } from './ItemDetails';
+import { failingWord, ItemDetails, itemStatus } from './ItemDetails';
 import { inboxHref, openHref, openLabel, reviewQueueHref } from './links';
 import { Sentence } from './Sentence';
 import { Source, sourceOf } from './Source';
@@ -255,8 +255,10 @@ export function Inbox({ query }: { query: URLSearchParams }) {
         <div className="ib-what">
           <div className="ib-title"><Sentence text={it.title} item={it} /></div>
           <ItemDetails item={it} />
-          {/* The last line: its group, what made it ask (Source.tsx), and when. */}
+          {/* The last line: what fails now, in a plain word (the row's mark is the one place that says it in red),
+              then its group, what made it ask (Source.tsx), and when. */}
           <div className="ib-sub">
+            {failingWord(it) && <><span className="ib-state">{failingWord(it)}</span>{' · '}</>}
             {GROUP_LABEL[it.group]}{sourceOf(it) && <>{' · '}<Source item={it} /></>}{' · '}
             <time className="ib-when" dateTime={it.created_at}>{ago(it.created_at)}</time>
           </div>

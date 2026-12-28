@@ -37,9 +37,10 @@ import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
+import { deleteView, saveView } from '../dashboards/store';
 import { CallPanel } from './CallPanel';
 import { groupCalls, outcomeOf, type Place, placeFromUrl, placeKey, placeOfView, placeQuery, rangeOf, RANGES, rangeWords, readText, sortCalls, sortOf, sortParam, terms, textOf,
-  viewPath, viewSpec } from './calls';
+  viewSpec } from './calls';
 import { CallAttempts, callColumns, callDay, callId } from './columns';
 import { CALL_FIELDS, CALL_KEY_MENU, keyNeedsValue, refusedLine, SEARCH_FIELD, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
 import { FIRST_CALL, SendCall } from './SendCall';
@@ -388,8 +389,9 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   // the server refused.
   const first = !groups.length && !list.next && !onlyFailed && !filtered && !outside && !refusedRange;
 
+  const clearFilters = () => go({ q: '', outcome: undefined, job_id: undefined });
   const toolbar = (
-    <Toolbar label="Calls" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
+    <Toolbar label="Calls" filters={show === 'failed' ? 1 : 0} onClear={clearFilters} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
       summary={`${viewName} · ${rangeName}`} onSummary={close}>
       <Segmented<Show> className="pk-hide" label="Scope" value={show} onChange={setShow}
         options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} />
@@ -405,18 +407,18 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
           const v = saved.find((x) => x.name === name && (shared ? x.owner === '' : x.owner === me));
           if (v) navigate(hrefOf(placeOfView(v)));
         }}
-        // The picker asks before it replaces a view of this page; "Save changes" writes over the open one.
-        onSave={async (name, shared) => {
-          await api.send('PUT', viewPath(name, shared), { page: 'calls', query: viewSpec(place) });
+        // The picker asks before it replaces a view of this page; "Save changes" writes over the open one. Each
+        // write says what this page read (saveView, deleteView), so a view someone stored since is not replaced or
+        // deleted unseen; refused, the list is read again.
+        onSave={async (name, shared, how) => {
+          await saveView({ name, shared, page: 'calls', query: viewSpec(place) }, how, saved).finally(views.reload);
           savedHere.current = name;
-          views.reload();
           toast(`Saved the view ${name}.`);
           go({ view: name });
         }}
         onDelete={async (name, shared) => {
-          await api.send('DELETE', viewPath(name, shared));
-          views.reload();
-          toast(`Deleted the view ${name}.`);
+          const deleted = await deleteView({ name, shared, page: 'calls' }, saved).finally(views.reload);
+          toast(deleted ? `Deleted the view ${name}.` : `The view ${name} was already deleted.`);
           // A name in both groups is open as the person's own.
           if (name === place.view && shared === !saved.some((v) => v.name === name && v.owner === me)) go({ view: undefined });
         }} />
@@ -453,7 +455,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
           // A refused filter is said under the search field, not in the list's place; a refused range, with
           // nothing on screen, is the empty state above.
           error={list.error} onRetry={list.retry}
-          count={groups.length} filtered={filtered} onClear={() => go({ q: '', outcome: undefined, job_id: undefined })} empty={empty}
+          count={groups.length} filtered={filtered} onClear={clearFilters} empty={empty}
           // After "Load more" ListBody puts the focus on the first call the page brought.
           onMore={list.next ? list.more : undefined} moreLabel={moreLabel} busy={list.loading}
           footer={where ? where[0].toUpperCase() + where.slice(1) : undefined}>

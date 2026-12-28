@@ -9,7 +9,7 @@ import { App } from '../../app';
 import { type ApiRequest, setTransport } from '../../api/client';
 import { baseFixtures } from '../../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { specKey } from '../../lib/objects';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
@@ -116,7 +116,7 @@ const footerOf = (drawer: HTMLElement) => drawer.querySelector('.oe-foot') as HT
 const linesOf = (drawer: HTMLElement) => [...drawer.querySelectorAll('.oe-lines li')].map((l) => l.textContent);
 // said is what the review says for a change: describeChange's lines, as a person reads them (the backticks
 // mark the mono parts).
-const said = (before: unknown, after: unknown) => describeChange('vendor', before, after).map((l) => l.replaceAll('`', ''));
+const said = (before: unknown, after: unknown) => asReview(describeChange('vendor', before, after)).map((l) => l.replaceAll('`', ''));
 
 async function openNew(user: UserEvent): Promise<HTMLElement> {
   await user.click((await screen.findAllByRole('button', { name: 'New vendor' }))[0]);
@@ -449,7 +449,7 @@ describe('vendor form', () => {
     const off = { adapter: 'openai', base_url: 'https://fake-t.example.com/v1' };
     expect(specOf(puts(writes)[1])).toEqual(off);
     expect(linesOf(drawer)).toEqual(said(VENDORS[4].spec, off));
-    expect(linesOf(drawer)).toEqual(['Turned off batch jobs.']);
+    expect(linesOf(drawer)).toEqual(['Turns off batch jobs.']);
   });
 
   it('says in the review that batch jobs turn on, with no batch field set and next to another change', async () => {
@@ -462,7 +462,7 @@ describe('vendor form', () => {
     await review(user, drawer);
     const after = { ...VENDORS[1].spec as object, dialect: { speed: 'provider_options' }, batch: {} };
     expect(specOf(puts(writes)[0])).toEqual(after);
-    expect(linesOf(drawer)).toEqual(['Set the speed dialect to provider_options.', 'Turned on batch jobs.']);
+    expect(linesOf(drawer)).toEqual(['Sets the speed dialect to provider_options.', 'Turns on batch jobs.']);
     expect(linesOf(drawer)).toEqual(said(VENDORS[1].spec, after));
   });
 

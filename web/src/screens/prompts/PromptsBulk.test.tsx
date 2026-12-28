@@ -38,8 +38,8 @@ describe('prompts bulk', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     const review = await within(drawer).findByRole('list', { name: 'What changes' });
     expect([...review.querySelectorAll(':scope > li')].map((li) => li.textContent)).toEqual([
-      'support/reply-systemMoved staging to v3 (was v2).',
-      'support/tonePut staging on v1.',
+      'support/reply-systemMoves staging to v3 (was v2).',
+      'support/tonePuts staging on v1.',
     ]);
     expect(within(review).getAllByText('staging').every((s) => s.className === 'mono')).toBe(true);
     expect(JSON.parse(seen[0].body!)).toEqual({
@@ -66,8 +66,8 @@ describe('prompts bulk', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     const review = await within(drawer).findByRole('list', { name: 'What changes' });
     expect([...review.querySelectorAll(':scope > li')].map((li) => li.textContent)).toEqual([
-      'onboarding/welcomeRemoved staging (was v3).',
-      'support/reply-systemRemoved staging (was v2).',
+      'onboarding/welcomeRemoves staging (was v3).',
+      'support/reply-systemRemoves staging (was v2).',
     ]);
     expect(JSON.parse(seen[0].body!).writes).toEqual([
       { kind: 'prompt_labels', name: 'onboarding/welcome', patch: { labels: { staging: null } } },
@@ -138,6 +138,10 @@ describe('prompts bulk', () => {
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
     const drawer = screen.getByRole('dialog', { name: 'Delete · 2 prompts' });
     expect(within(drawer).getByText('support/triage is still bound by operation support.classify. Bind another prompt there first, or untick it.')).toBeTruthy();
+    // A prompt's name is a name: the text face, as its row in the list has it.
+    const names = [...drawer.querySelectorAll('.pr-bulk-names li')];
+    expect(names.map((li) => li.textContent)).toEqual(['support/tone', 'support/triage']);
+    expect(names.some((li) => li.classList.contains('mono'))).toBe(false);
     expect((within(drawer).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -172,9 +176,9 @@ describe('prompts bulk', () => {
     const apply = await within(drawer).findByRole('button', { name: 'Delete 2 prompts' });
     expect(apply.className).toContain('danger');
     expect([...within(drawer).getByRole('list', { name: 'What changes' }).querySelectorAll(':scope > li')].map((li) => li.textContent)).toEqual([
-      'notes/oldpromptDeleted the prompt.',
-      'onboarding/welcomepromptDeleted the prompt.',
-      'onboarding/welcomeprompt labelsRemoved staging (was v3).',
+      'notes/oldpromptDeletes the prompt.',
+      'onboarding/welcomepromptDeletes the prompt.',
+      'onboarding/welcomeprompt labelsRemoves staging (was v3).',
     ]);
     expect(JSON.parse(seen[0].body!).writes).toEqual([
       { kind: 'prompt', name: 'notes/old', delete: true, expected_version: 1 },

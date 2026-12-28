@@ -76,20 +76,37 @@ describe('a focused row', () => {
 });
 
 describe('the columns of a list', () => {
-  it('start the name at one x on every list: the checkbox and the icon keep their room where a list has neither', async () => {
+  it('keep no room for a column a list does not have: no empty gutter before the status or the name', async () => {
     // The rules are the list body's: a table in a card or a panel keeps its own edge.
     const css = wide(await sheet('listbody.css'));
     const list = '.lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr';
-    const whole = '.lbody:not(.panel *,.card *,[data-peek] .peek-list *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr';
-    // 20px, the box in 36px, the icon in 30px, the name 10px after it: 76px.
+    // With both, the status sits right after the checkbox, at one x on every list: 20px, the box in 36px, the icon
+    // 44px in, in 30px, the name 10px after it: 76px.
     expect(css).toContain(`${list} > .dtbl-ck{width:36px;min-width:36px;padding-left:20px !important;padding-right:0 !important}`);
     expect(css).toContain(`${list} > .dtbl-ck + .dtbl-ic{width:30px;min-width:30px;padding-left:8px !important;padding-right:6px !important}`);
     expect(css).toContain(`${list} > .dtbl-ic + *{padding-left:10px !important}`);
-    // no icon: the name keeps the icon's room
-    expect(css).toContain(`${list} > .dtbl-ck + :not(.dtbl-ic){padding-left:40px !important}`);
-    // no checkbox: the icon keeps the box's room, and with neither the name keeps both
-    expect(css).toContain(`${whole} > .dtbl-ic:first-child{width:66px;min-width:66px;padding-left:44px !important;padding-right:6px !important}`);
-    expect(css).toContain(`${whole}:is(.dtbl-hd,.dtbl-row) > :first-child:not(.dtbl-ck,.dtbl-ic){padding-left:76px !important}`);
+    // A checkbox and no status: the name follows the box, where it follows a status that stands first.
+    expect(css).toContain(`${list} > .dtbl-ck + :not(.dtbl-ic){padding-left:10px !important}`);
+    // Nothing keeps the room of a column that is not there: not the name beside a box (it had 40px), not a status
+    // that stands first (it was 44px in, a box's width of nothing before it), not a name with neither (76px in).
+    expect(css).not.toContain('padding-left:40px');
+    expect(css).not.toContain('padding-left:44px !important');
+    expect(css).not.toContain('padding-left:76px');
+    expect(css).not.toMatch(/\.dtbl-ic:first-child\{/);
+    expect(css).not.toMatch(/:first-child:not\(\.dtbl-ck,\.dtbl-ic\)/);
+    // The table's own first cell starts 20px in, whatever it is (datatable.css), and its status column is as
+    // narrow as its icon.
+    const all = await sheet('datatable.css');
+    expect(all).toContain('.dtbl th:first-child,.dtbl td:first-child{padding-left:20px}');
+    expect(all).toContain('.dtbl .dtbl-ic{width:1px;padding-right:0}');
+    // --row-icon and --row-name say where a row's status and name start, for what stands under a row (a call's
+    // attempts): the list's own 20px and 46px for a status with no checkbox, 44px and 76px with a checkbox and a
+    // status, the name at 46px with a checkbox alone and at 20px with neither.
+    expect(await sheet('listbody.css')).toMatch(/\.lbody\{--row-icon:20px;--row-name:46px;/);
+    const page = '.lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl';
+    expect(css).toContain(`${page}.can-sel:not(.brief){--row-icon:44px;--row-name:76px}`);
+    expect(css).toContain(`${page}.can-sel:not(.brief):not(:has(> colgroup > .dtbl-iccol)){--row-name:46px}`);
+    expect(css).toContain(`${page}:not(.brief,.can-sel):not(:has(> colgroup > .dtbl-iccol)){--row-name:20px}`);
   });
 
   it('keep 20px between a right-aligned header and the left-aligned one after it, whatever gutters a screen sets', async () => {

@@ -10,7 +10,7 @@ import './changes.css';
 import { api, ApiError } from '../../api/client';
 import type { Change, ChangeList, ChangeSet, ModelSpec, ObjectKind } from '../../api/types';
 import { changeSetSummary, historyHref, howMany, setUndoable } from '../../lib/changeSets';
-import { code, describeChange, namesIn } from '../../lib/describeChange';
+import { asReview, code, describeChange, namesIn } from '../../lib/describeChange';
 import { ago, count } from '../../lib/format';
 import { specKey } from '../../lib/objects';
 import { renamedBack, renameLine, renames } from '../../lib/renames';
@@ -66,7 +66,7 @@ function RevertPreview({ c, now, later }: { c: Change; now: unknown; later: numb
   // The rename's line holds two names and nothing else. The rest mix the vendors and models the revert names with
   // ids and values: only those names are in the text face.
   const back = renames(c) ? [`Renames ${c.kind} ${code(c.name)} back to ${code(c.renamed_from ?? '')}.`] : [];
-  const lines = [...back, ...describeChange(c.kind, now, c.before)];
+  const lines = [...back, ...asReview(describeChange(c.kind, now, c.before))];
   const names = namesIn(now, c.before);
   return (
     <>

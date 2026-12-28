@@ -92,7 +92,9 @@
    measure, and drawn only in a folded bar (below) */
 .hdr-more{display:none}
 .only-phone{display:none !important}
-.scroll{flex:1;min-height:0;overflow:auto}
+/* positioned, as .lbody is: words for a screen reader (.sr) are position:absolute, and without a box of the scroller's
+   own they stretch main, which clips, by as far down the page as they stand */
+.scroll{position:relative;flex:1;min-height:0;overflow:auto}
 /* the page column: 1064px with 20px gutters. A page may be narrower by its own class; wide takes all the room,
    for a table that needs it */
 .content{max-width:1064px;margin:0 auto;padding:24px 20px 56px}

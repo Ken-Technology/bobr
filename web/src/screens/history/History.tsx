@@ -162,7 +162,10 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
   const columns: Column<Entry>[] = [
     // The kind of change, as its icon. The column is as narrow as that, so its header is for a screen reader and the
     // columns menu. The widths are the table's layout (history.css): the change has none, so it takes what is left.
-    { key: 'state', header: <span className="sr">Action</span>, label: 'Action', icon: true, keep: true, hideable: false, width: '46px',
+    // The icon's column takes its width there too, the one the kit's list gives a leading icon: a narrower one of
+    // its own would push the icon into the sentence. The other columns are as narrow as what they hold reads at, so
+    // most sentences keep to one line at 1280px.
+    { key: 'state', header: <span className="sr">Action</span>, label: 'Action', icon: true, keep: true, hideable: false,
       cell: (e) => <ActionMark c={e.c} set={e.set} /> },
     // What changed: a set's title, or a change's first sentence on one line, its tooltip holding all of it. The
     // sentence draws the vendors and models it names in the text face and links none: the row itself is the link. Any
@@ -178,13 +181,13 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
         const rest = e.set ? 0 : linesOf(e.c).length - 1;
         return rest > 0 ? <Chip size="sm" title={`${howMany(rest, 'more change')} in this save`}>+{count(rest)}</Chip> : null;
       } },
-    { key: 'object', header: 'Object', width: '19%', phone: 'line', phoneLabel: false,
+    { key: 'object', header: 'Object', width: '17%', phone: 'line', phoneLabel: false,
       cell: (e) => (e.set ? <span className="hs-muted">{howMany(e.set.size, 'change')}</span> : <ObjectName kind={e.c.kind} name={e.c.name} />) },
-    { key: 'by', header: 'Made by', width: '19%', phone: 'line', phoneLabel: false, cell: (e) => <By c={who(e)} short /> },
-    { key: 'note', header: 'Note', width: '12%', phone: 'hide', maxWidth: 'none', cell: (e) => noteOf(e) },
-    { key: 'when', header: <span>Time<span className="pk-hide"> (UTC)</span></span>, label: 'Time', align: 'right', keep: true, width: '92px', phone: 'end', phoneLabel: false,
+    { key: 'by', header: 'Made by', width: '198px', phone: 'line', phoneLabel: false, cell: (e) => <By c={who(e)} short /> },
+    { key: 'note', header: 'Note', width: '10%', phone: 'hide', maxWidth: 'none', cell: (e) => noteOf(e) },
+    { key: 'when', header: <span>Time<span className="pk-hide"> (UTC)</span></span>, label: 'Time', align: 'right', keep: true, width: '88px', phone: 'end', phoneLabel: false,
       cell: (e) => <span className="hs-when">{utcTime(who(e).created_at, false)}</span> },
-    { key: 'act', header: '', label: 'Revert', hideable: false, align: 'right', width: '98px', phone: 'hide',
+    { key: 'act', header: '', label: 'Revert', hideable: false, align: 'right', width: '92px', phone: 'hide',
       cell: (e) => (e.set
         ? canUndo(e.set, e.c.kind) && <Button size="xs" icon="undo" onClick={() => setUndoing(e.set)}>Undo</Button>
         : canRevert(e.c) && <Button size="xs" variant="ghost" icon="undo" onClick={() => setReverting(e.c)}>Revert</Button>) },
@@ -245,7 +248,7 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
       icon: tools.filtered ? 'filter' : 'hist',
       title: tools.filtered ? `None of the newest ${newest} changes match` : `bobr made none of the newest ${newest} changes`,
       body: pages?.more !== undefined ? <div className="dlg-err" role="alert">Could not load more changes.</div> : 'Older changes are not loaded yet.',
-      action: <Button held={busy} onClick={() => void more()}>Load more</Button>,
+      action: <Button held={busy} onClick={() => void more()}>Search older rows</Button>,
       // Clearing the filters keeps whose changes the list shows: the switch is the list's scope, no filter.
       link: tools.filtered ? { label: 'Clear filters', href: tools.clearHref } : undefined,
     };

@@ -4914,7 +4914,10 @@ export interface paths {
          *     without `shared` can be the project's shared one (GET falls back to
          *     it): a write there with its `expected_updated_at` answers `conflict`
          *     with a message that says the view is the project's, and is sent
-         *     again with `shared=true`.
+         *     again with `shared=true`. With any other `expected_updated_at` the
+         *     view read there was the caller's own: gone, it was deleted since,
+         *     and the `conflict` says so, whether or not the project has a shared
+         *     view of the name.
          */
         put: operations["putView"];
         post?: never;
@@ -4924,12 +4927,15 @@ export interface paths {
          *     view as it was stored, so a client can put back exactly what it
          *     deleted. With `expected_updated_at`, the `updated_at` the client
          *     read, the delete fails with `conflict` (409) when the view was
-         *     written since: read it again before deleting it. A view read at
-         *     the address without `shared` can be the project's shared one (GET
-         *     falls back to it): a delete there, of a name the caller has no view
-         *     of, answers `conflict` too, with a message that says the view is
-         *     the project's, and deletes nothing. Send it again with
-         *     `shared=true`. A name that neither has answers `not_found` (404).
+         *     written since: read it again before deleting it. One that is empty
+         *     or no time answers `invalid` (400), and nothing is deleted. A view
+         *     read at the address without `shared` can be the project's shared one
+         *     (GET falls back to it): a delete there, of a name the caller has no
+         *     view of, answers `conflict` too, with a message that says the view
+         *     is the project's, and deletes nothing. Send it again with
+         *     `shared=true`. With an `expected_updated_at` that is not the shared
+         *     view's, the view read was the caller's own, deleted since: that
+         *     answers `not_found` (404), as a name that neither has does.
          */
         delete: operations["deleteView"];
         options?: never;
@@ -26508,7 +26514,7 @@ export interface operations {
                  *     the preset.
                  */
                 shared?: boolean;
-                /** @description Delete only when the stored view's `updated_at` is this, as the client read it. */
+                /** @description Delete only when the stored view's `updated_at` is this, as the client read it. Leave it out to delete whatever is stored; an empty value answers `invalid` (400). */
                 expected_updated_at?: string;
             };
             header?: never;

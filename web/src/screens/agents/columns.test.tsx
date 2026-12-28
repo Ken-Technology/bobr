@@ -171,7 +171,13 @@ describe('QuotaLine', () => {
     const { rerender } = render(<QuotaLine q={quota()} />);
     expect(document.querySelector('.qt')?.className).toBe('qt over');
     expect(document.querySelector('.qt-t')?.textContent).toBe('100% of $50.00, blocked');
+    expect(document.querySelector('.mtr-fill')?.className).toBe('mtr-fill fail');
     rerender(<QuotaLine q={quota({ at_limit: 'alert', window: 'day', spent_usd: 60, share: 1.2 })} />);
     expect(document.querySelector('.qt-t')?.textContent).toBe('120% of $50.00 a day, over');
+    // Over and not blocking is amber, as on Home: red says the quota refuses calls.
+    expect(document.querySelector('.qt')?.className).toBe('qt warn');
+    expect(document.querySelector('.mtr-fill')?.className).toBe('mtr-fill warn');
+    rerender(<QuotaLine q={quota({ at_limit: 'switch', switch_to: 'small-1', share: 1 })} />);
+    expect([document.querySelector('.qt')?.className, document.querySelector('.mtr-fill')?.className]).toEqual(['qt warn', 'mtr-fill warn']);
   });
 });

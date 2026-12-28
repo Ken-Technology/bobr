@@ -369,6 +369,31 @@ describe('the ring of a field', () => {
   });
 });
 
+describe('where a list and a page put what is in them', () => {
+  it('positions both scrollers, so hidden words for a screen reader stay inside them', async () => {
+    // .sr is position:absolute. With no positioned box between it and main, which clips, main held as much more than
+    // it shows as the words stood down the page: 885px on an agent's page on a phone, 3,522px on Calls at 1280px.
+    expect(await sheet('kit.css')).toMatch(/\.scroll\{[^}]*position:relative/);
+    expect(await sheet('listbody.css')).toMatch(/\.lbody\{[^}]*position:relative/);
+  });
+
+  it('says where a list\'s row starts in one place: by what leads its rows on a wide screen, and on a phone', async () => {
+    const css = await sheet('listbody.css');
+    const [wide, phone] = [css.slice(css.indexOf('@media (min-width:768px)'), css.indexOf('@media (max-width:767px)')), css.slice(css.indexOf('@media (max-width:767px)'))];
+    // A status with no checkbox stands at the table's own edge, and so does a list beside an open peek.
+    expect(css).toMatch(/\.lbody\{--row-icon:20px;--row-name:46px;/);
+    // A checkbox and a status, a checkbox alone, and neither: a list keeps no room for a column it does not have.
+    const page = '.lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl';
+    expect(wide).toContain(`${page}.can-sel:not(.brief){--row-icon:44px;--row-name:76px}`);
+    expect(wide).toContain(`${page}.can-sel:not(.brief):not(:has(> colgroup > .dtbl-iccol)){--row-name:46px}`);
+    expect(wide).toContain(`${page}:not(.brief,.can-sel):not(:has(> colgroup > .dtbl-iccol)){--row-name:20px}`);
+    expect(phone).toContain('.lbody{--row-icon:16px;--row-name:44px}');
+    // No rule pads a row's first cell to those places any longer: the cells that are there put the name there.
+    expect(wide).not.toContain('padding-left:var(--row-icon)');
+    expect(wide).not.toContain('padding-left:var(--row-name)');
+  });
+});
+
 describe('kit.css: the page column, the sentence link and hidden text', () => {
   it('draws the page column 1064px wide with 20px gutters, as the mock does', async () => {
     const css = await sheet('kit.css');

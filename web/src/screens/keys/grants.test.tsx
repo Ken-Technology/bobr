@@ -28,6 +28,16 @@ describe('a key\'s grants', () => {
     expect(shown('prompts:support/')).toEqual({ text: 'writes prompts under support/', mono: ['support/'], links: [] });
   });
 
+  it("words a grant as a role's line is where it is a line of its own: what the key may do", () => {
+    const line = (grant: string) => render(<p>{grantWords(grant, true)}</p>).container.textContent;
+    expect(['tenant_keys', 'tenant_data', 'budget-limits:support', 'rate-limits:per-tenant', 'prompts:support/reply', 'prompts:support/'].map(line)).toEqual([
+      'Set tenant keys', 'Delete tenant data', 'Set bucket limits of budget support', 'Set bucket limits of rate limit per-tenant',
+      'Write prompt support/reply', 'Write prompts under support/',
+    ]);
+    // A grant bobr does not know is still as written, never given a capital.
+    expect(line('reports:all')).toBe('reports:all');
+  });
+
   it('shows a grant it does not know, or one with no name, as written', () => {
     expect(shown('reports:all')).toEqual({ text: 'reports:all', mono: ['reports:all'], links: [] });
     expect(shown('budget-limits:')).toEqual({ text: 'budget-limits:', mono: ['budget-limits:'], links: [] });

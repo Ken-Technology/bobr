@@ -16,7 +16,8 @@
 // read before reads it again then. A number that is not known yet is not drawn, and neither is 0.
 //
 // A page whose list is read below its header (the review queue, under a switch the page draws first) tells its
-// tab's number from there with useTabCount.
+// tab's number from there with useTabCount. While what it shows is not what the tab counts (the queue opened for
+// one source), it skips its claim, and the shell reads the tab's number as it does on the section's other tabs.
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Query } from '../api/client';
 import type { components } from '../api/schema';
@@ -79,6 +80,9 @@ export const TAB_COUNTS: Record<string, UseCount | typeof PAGE | typeof STREAM> 
   dashboards: STREAM,
   // How many alerts there are, not how many are firing: the list's own lines say what fires.
   alerts: listed<S['AlertList']>('/admin/v1/alerts', (a) => size(a.alerts)),
+  // Runs has no number, though its neighbours do. Its list is a stream, and its read cannot count it: GET
+  // /admin/v1/eval/runs answers a page of at most 200 runs and a cursor, with no total. A number read from one page
+  // would be there for a project with few runs and gone once it has more. It needs a total in the answer first.
   evals: STREAM,
   suites: objects('suite'),
   judges: objects('judge'),
@@ -103,6 +107,9 @@ interface Counts {
   // claimed says a part of the page tells this tab's number (useTabCount), so the shell does not read it; it
   // answers what ends that.
   claimed(tab: string): () => void;
+  // reread says the number the shell read for this tab is out of date (a part that skips its claim changed what
+  // the tab counts): the shell reads it again.
+  reread(tab: string): void;
 }
 const Context = createContext<Counts | null>(null);
 
@@ -162,11 +169,15 @@ export function SectionCounts({ section, open, children }: { section?: Section; 
     setParts((p) => [...p, part]);
     return () => setParts((p) => p.filter((x) => x !== part));
   }, []);
-  const value = useMemo(() => ({ counts, tell, shown, claimed }), [counts, tell, shown, claimed]);
+  // again counts, for each tab, how often a part of the page asked for its number to be read again: a new
+  // number is a new round for that tab's read.
+  const [again, setAgain] = useState<Record<string, number>>(NONE as Record<string, number>);
+  const reread = useCallback((tab: string) => setAgain((a) => ({ ...a, [tab]: (a[tab] ?? 0) + 1 })), []);
+  const value = useMemo(() => ({ counts, tell, shown, claimed, reread }), [counts, tell, shown, claimed, reread]);
   const told = new Set([...headers.flat(), ...parts.map((p) => p.tab)]);
   return (
     <Context.Provider value={value}>
-      {headers.length > 0 && counted(section, s).filter((t) => !told.has(t.path)).map((t) => <Load key={`${key} ${t.path}`} tab={t.path} use={t.use} round={open} tell={tell} />)}
+      {headers.length > 0 && counted(section, s).filter((t) => !told.has(t.path)).map((t) => <Load key={`${key} ${t.path}`} tab={t.path} use={t.use} round={`${open} ${again[t.path] ?? 0}`} tell={tell} />)}
       {children}
     </Context.Provider>
   );
@@ -194,12 +205,27 @@ export function useTabCounts(page: Record<string, number | undefined> | undefine
 // is for a page that reads its list above its header). While the part is on screen the tab is its to tell, and the
 // shell reads nothing for it; n is undefined while the part does not know the number, and the tab then keeps the
 // one it had. With no shell around the page it does nothing.
-export function useTabCount(tab: string, n: number | undefined): void {
+//
+// opts.skip is for a part that, as it is drawn now, does not hold the tab's number at all: the review queue opened
+// for one source lists that source's items, not the queue's. It then claims nothing and tells nothing, so the
+// shell reads the number itself, as on the section's other tabs, and the tab is not left without one. opts.changed
+// is any value that is another one after the part changed what the tab counts (the list it read again after a
+// decision): while it skips, the shell then reads the number again. Its first value, and one that follows
+// undefined (the part's first read), ask for nothing.
+export function useTabCount(tab: string, n: number | undefined, opts?: { skip?: boolean; changed?: unknown }): void {
   const ctx = useContext(Context);
   const claimed = ctx?.claimed;
   const tell = ctx?.tell;
-  useEffect(() => claimed?.(tab), [claimed, tab]);
+  const reread = ctx?.reread;
+  const skip = opts?.skip === true;
+  const changed = opts?.changed;
+  useEffect(() => (skip ? undefined : claimed?.(tab)), [claimed, tab, skip]);
   useEffect(() => {
-    if (n !== undefined) tell?.({ [tab]: n });
-  }, [tell, tab, n]);
+    if (!skip && n !== undefined) tell?.({ [tab]: n });
+  }, [tell, tab, n, skip]);
+  const was = useRef(changed);
+  useEffect(() => {
+    if (skip && was.current !== undefined && was.current !== changed) reread?.(tab);
+    was.current = changed;
+  }, [reread, tab, skip, changed]);
 }

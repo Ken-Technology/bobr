@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // ObjectEditor is the sheet (ui/Sheet.tsx) every registry object is created and edited in. It hosts the object's
-// typed form, checks the change with the server's dry run and says it as sentences (describeChange),
+// typed form, checks the change with the server's dry run and says it as sentences (describeChange, asReview),
 // then takes an optional note and saves. Save writes the whole spec with the version the drawer opened
 // at, so a change someone made meanwhile is refused (409), not overwritten: the editor then offers the
 // latest version with the person's edits on top.
@@ -22,7 +22,7 @@ import {
 } from 'react';
 import { type ApiCheck, ApiError } from '../api/client';
 import type { ApiObject, ObjectKind, Principal } from '../api/types';
-import { describeChange, namesIn } from '../lib/describeChange';
+import { asReview, describeChange, namesIn } from '../lib/describeChange';
 import { dateShort } from '../lib/format';
 import { deleteObject, editRole, getObject, headerProblem, isNoChange, NAME, rebase, specKey, writeObject } from '../lib/objects';
 import { can, useOptionalSession, useSession } from '../session/session';
@@ -613,7 +613,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
       // wins when it says something.
       const after = res.change ? res.change.after : res.object.spec;
       const words = attempt(() => p.describe?.(stored, at.draft), undefined);
-      const lines = words?.length ? words : attempt(() => describeChange(kind, stored ?? null, after), [] as string[]);
+      const lines = words?.length ? words : attempt(() => asReview(describeChange(kind, stored ?? null, after)), [] as string[]);
       setReview({ key: at.key, draft: at.draft, lines, names: attempt(() => namesIn(stored ?? null, after), new Map<string, EntityKind>()), notice: attempt(() => p.notice?.(stored, at.draft, version), undefined), warnings: res.warnings ?? [] });
       setStep('review');
     } catch (err) {

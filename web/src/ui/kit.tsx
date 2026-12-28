@@ -284,6 +284,8 @@ export const HeaderRoot = createContext<{
 // line with the id chip or the status: whole, when they share one as the page wrote them, and folded when only
 // that brings them up from a line of their own. The bar measures itself after each draw, and again when its
 // width or the title's box changes. A wide screen measures nothing and draws the actions as given.
+// A bar with a menu of its own and a plain button beside it has no icons step either: a folded bar hides the
+// plain buttons, and no menu would hold that one.
 // The status keeps its word on a phone while it fits on the title's line, and loses it in a step of its own,
 // after More and before the filled button is drawn as its icon (data-word="off" on the bar): the page's main
 // button keeps its words longer than a state does, whose icon still says how things are. The status is what the
@@ -443,7 +445,10 @@ export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, 
     const step = (more: Partial<Look>) => steps.push({ ...steps[steps.length - 1], ...more });
     if (plain.length) step({ acts: 'more' });
     if (worded) step({ bare: true });
-    if (box && iconPri(box)) step({ acts: 'icons' });
+    // A folded bar hides its plain buttons (styles/kit.css), so the icons step is offered only when More holds
+    // them or there are none: never beside a menu of the page's own, where a plain button would only vanish.
+    const loose = !!box && plain.length === 0 && box.querySelector(FOLDS) !== null;
+    if (box && iconPri(box) && !loose) step({ acts: 'icons' });
     const was = MARKS.map((m) => el.getAttribute(m));
     // The first step that fits is the bar's look; else the last one that cuts the title, which leaves it the
     // most room.
@@ -734,11 +739,12 @@ function stand(path: Element[], page: ParentNode): HTMLElement | null {
 // one on top, the one Escape would close: Peek moves with J and K through it. actionsLast is Sheet's:
 // the actions (in .ph-acts) and Close (.ph-x) come after the body in the page, so Tab goes through the
 // fields, then the buttons, then Close; the sheet's own CSS draws them in the title bar, Close as a chevron on a
-// wide screen and as the word Close on a phone. closeNamed is Sheet's
+// wide screen and as a word on a phone. closeNamed is Sheet's
 // too: one of the actions is already a button named Close that does the same, so the panel's own close button
 // is for the pointer only. It is still drawn and still closes, out of the tab order and unnamed for a screen
-// reader, which then gets one Close and not two.
-export function Panel({ title, onClose, actions, size = 'md', modal, initialFocus = 'field', onKey, actionsLast, closeNamed, children, className, ...rest }: {
+// reader, which then gets one Close and not two. closeWord is Sheet's as well: the word the close button says
+// and is named by where its word is drawn (a phone's sheet says Cancel beside a submit button); Close without it.
+export function Panel({ title, onClose, actions, size = 'md', modal, initialFocus = 'field', onKey, actionsLast, closeNamed, closeWord = 'Close', children, className, ...rest }: {
   title: ReactNode;
   onClose(): void;
   actions?: ReactNode;
@@ -748,6 +754,7 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
   onKey?(e: KeyboardEvent): void;
   actionsLast?: boolean;
   closeNamed?: boolean;
+  closeWord?: string;
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>) {
   const close = useRef(onClose);
@@ -839,9 +846,9 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
         ? <button type="button" className="ibtn ph-x" title="Close" aria-hidden="true" tabIndex={-1} onClick={() => close.current()}><Icon name="x" /></button>
         : (
           // Close with its word in it: a phone draws the word, where a chevron alone does not say it closes (sheet.css).
-          <button type="button" className="ibtn ph-x" aria-label="Close" title="Close" onClick={() => close.current()}>
+          <button type="button" className="ibtn ph-x" aria-label={closeWord} title={closeWord} onClick={() => close.current()}>
             <Icon name="x" />
-            <span className="ph-xw">Close</span>
+            <span className="ph-xw">{closeWord}</span>
           </button>
         )}
     </>

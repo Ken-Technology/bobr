@@ -21,9 +21,12 @@ export function shortCount(n: number): string | undefined {
   return a < 999.95 * MILLION ? `${sig4(n / MILLION)}M` : `${sig4(n / BILLION)}B`;
 }
 
-// headTotal is what a card's header shows for v in unit.
-export function headTotal(v: number, unit: Unit): ReactNode {
+// headTotal is what a card's header shows for v in unit. opens says what its link lists, when that is not what the
+// number counts ("Opens the calls with a failed attempt"): in its title, and after it for a screen reader.
+export function headTotal(v: number, unit: Unit, opens?: string): ReactNode {
   const whole = formatValue(v, unit);
-  const short = unit === 'count' ? shortCount(v) : unit === 'usd' ? compactMoney(v) : undefined;
-  return short && short !== whole ? <span title={whole}>{short}</span> : whole;
+  const cut = unit === 'count' ? shortCount(v) : unit === 'usd' ? compactMoney(v) : undefined;
+  const short = cut !== whole ? cut : undefined;
+  if (opens) return <span className="dash-opens" title={short ? `${whole}. ${opens}` : opens}>{short ?? whole}<span className="sr">. {opens}</span></span>;
+  return short ? <span title={whole}>{short}</span> : whole;
 }

@@ -755,7 +755,7 @@ describe('judge page', () => {
     expect(screen.getByRole('link', { name: 'Label answers' }).getAttribute('href')).toBe('#/labels/helpful');
     const empty = (await screen.findByText('Not calibrated yet')).closest('.empty') as HTMLElement;
     expect(within(empty).getByRole('link', { name: 'Labels' }).getAttribute('href')).toBe('#/labels/helpful');
-    expect(empty.textContent).toContain('then calibrate it with Calibrate at the top of the page.');
+    expect(empty.textContent).toContain('then calibrate it against them.');
     expect(screen.queryByRole('table', { name: /Confusion matrix/ })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Drift' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Bias checks' })).toBeNull();

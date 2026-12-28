@@ -24,7 +24,23 @@ const PAGES = ['plug', 'code', 'braces', 'cursor', 'shield', 'arrowl', 'send', '
 // The icons the screens of the design wave asked for: a pencil, for what a person changed.
 const ASKED = ['pencil'];
 
+// The icons the second grading asked for: a suite that is no check in a circle (the passed status's look), and an
+// experiment that is no flask (the Evals section's).
+const GRADED = ['suite', 'experiment'];
+
 describe('icons', () => {
+  it('has a suite and an experiment icon of their own, each inside the grid', () => {
+    const all = ICONS as Record<string, string>;
+    expect(GRADED.filter((n) => !(n in ICONS))).toEqual([]);
+    expect(GRADED.filter((n) => (all[n] ?? '').match(/-?\d+(\.\d+)?/g)?.some((x) => Number(x) < -24 || Number(x) > 24))).toEqual([]);
+    // A suite is a list of checks, with no circle around one; an experiment is two halves either side of a line.
+    expect(all.suite).not.toContain('<circle');
+    expect(all.suite).not.toBe(all['check-circle']);
+    expect(all.experiment).not.toBe(all.flask);
+    expect(all.experiment).not.toBe(all.eval);
+  });
+
+
   it('has the icons the design wave asked for, each inside the grid', () => {
     const all = ICONS as Record<string, string>;
     expect(ASKED.filter((n) => !(n in ICONS))).toEqual([]);

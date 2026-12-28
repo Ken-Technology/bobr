@@ -14,7 +14,7 @@ import { createContext, type ReactElement, type ReactNode, useContext, useEffect
 import { type ApiCheck, ApiError } from '../api/client';
 import type { Change } from '../api/types';
 import type { BulkResult, SendOptions } from '../lib/changeSets';
-import { describeChange, namesIn } from '../lib/describeChange';
+import { asReview, describeChange, namesIn } from '../lib/describeChange';
 import { count } from '../lib/format';
 import { mismatchText } from '../lib/mismatchText';
 import { headerProblem } from '../lib/objects';
@@ -78,23 +78,24 @@ const checkText = (c: ApiCheck) => c.message || c.name.replace(/_/g, ' ');
 export interface ReviewItem { key: string; kind: string; name: string; lines: string[]; names?: ReadonlyMap<string, EntityKind>; renamed?: boolean }
 
 // reviewItems is each changed object with what changed, in sentences: describe's for a kind it knows (a key,
-// a quota), else describeChange's. A rename comes first.
-export function reviewItems(r: BulkResult, describe?: (c: Change) => string[] | undefined): ReviewItem[] {
+// a quota), else describeChange's. A rename comes first. Nothing is written yet, so they say what the write will do
+// ("Sets the model to `large-1`."); with done, a set of the history, what it did.
+export function reviewItems(r: BulkResult, describe?: (c: Change) => string[] | undefined, done = false): ReviewItem[] {
   return r.changes.map((c, i) => {
     let lines = describe?.(c) ?? describeChange(c.kind, c.before, c.after);
     const renamed = renameLine(c);
     if (renamed) lines = [renamed, ...lines];
     if (lines.length === 0) lines = [c.after === null || c.after === undefined ? 'Deleted.' : c.before === null || c.before === undefined ? 'Created.' : 'Changed.'];
-    return { key: `${c.kind}/${c.name}/${i}`, kind: c.kind, name: c.name, lines, names: namesIn(c.before, c.after), renamed: renamed !== undefined };
+    return { key: `${c.kind}/${c.name}/${i}`, kind: c.kind, name: c.name, lines: done ? lines : asReview(lines), names: namesIn(c.before, c.after), renamed: renamed !== undefined };
   });
 }
 
 // ReviewList is the review: each object that changes, then the ones already as asked. A list of more than
-// one kind names each object's kind.
-export function ReviewList({ result, describe }: { result: BulkResult; describe?: (c: Change) => string[] | undefined }): ReactElement {
+// one kind names each object's kind. done says the changes are made: a set the history shows.
+export function ReviewList({ result, describe, done }: { result: BulkResult; describe?: (c: Change) => string[] | undefined; done?: boolean }): ReactElement {
   const [all, setAll] = useState(false);
   const id = useId();
-  const items = reviewItems(result, describe);
+  const items = reviewItems(result, describe, done);
   const shown = all ? items : items.slice(0, SHOWN);
   const mixed = new Set(items.map((it) => it.kind)).size > 1;
   const same = (result.unchanged ?? []).map((s) => s.slice(s.indexOf(' ') + 1));

@@ -515,6 +515,10 @@ describe('the demo fixture of task 20', () => {
 
     expect((await call('DELETE', '/admin/v1/views/my-costs')).status).toBeUndefined();
     expect((await list()).some((v) => v.name === 'my-costs')).toBe(false);
+    // A name the person has no view of, while the project has: the server's 409, and nothing is deleted.
+    expect(await call('DELETE', '/admin/v1/views/team')).toEqual({
+      status: 409, body: { error: { code: 'conflict', message: "view team is the project's shared view, not your own: send the delete with shared=true" } },
+    });
     const refused = await call('DELETE', `/admin/v1/views/${first[0].name}?shared=true`);
     expect(refused).toEqual({ status: 403, body: { error: { code: 'forbidden', message: 'presets cannot be deleted' } } });
     expect(await list()).toHaveLength(15);
@@ -733,6 +737,9 @@ describe('the demo fixture of task 20', () => {
     const stored = views[0];
     expect(await call('PUT', '/admin/v1/views/team-board', { ...dash, expected_updated_at: stored.updated_at }))
       .toEqual([409, "view team-board is the project's shared view, not your own: send the write with shared=true"]);
+    // With any other updated_at the view read there was one's own, and that one was deleted.
+    expect(await call('PUT', '/admin/v1/views/team-board', { ...dash, expected_updated_at: '2026-11-19T08:00:00Z' }))
+      .toEqual([409, 'view team-board was deleted since it was read']);
 
     // A delete that names another updated_at than the stored one is refused; the right one deletes and answers the view.
     expect(await call('DELETE', '/admin/v1/views/team-board', undefined, { shared: 'true', expected_updated_at: first.updated_at! }))
@@ -746,6 +753,43 @@ describe('the demo fixture of task 20', () => {
     // shared in the address itself still names the project's view, and a delete with no precondition answers the view too.
     const again = (await call('PUT', '/admin/v1/views/team-board?shared=true', dash)) as SavedView;
     expect(await call('DELETE', '/admin/v1/views/team-board?shared=true')).toEqual({ name: 'team-board', deleted: true, view: again });
+  });
+
+  it("answers a delete of a view that is not there as the server does: the project's 409, a preset's 403, else the server's 404", async () => {
+    const at = '2026-11-20T09:00:00Z';
+    const views: SavedView[] = [
+      { project: 'demo', name: 'cost-by-operation', owner: '', page: 'analytics', query: { measures: ['cost_usd'], by: ['operation'] }, updated_by: 'bobr' },
+      { project: 'demo', name: 'team', owner: '', page: 'dashboard', query: {}, updated_at: at, updated_by: 'bo@example.com' },
+    ];
+    const route = viewFixtures(views).find((r) => r.method === 'DELETE')!;
+    const call = async (path: string, query: Record<string, string> = {}): Promise<[number, string] | unknown> => {
+      const reply = await route.reply({ method: 'DELETE', path, query: new URLSearchParams(query), headers: {}, body: undefined }, path.match(route.path)!);
+      const error = (reply.body as { error?: { message: string } }).error;
+      return error ? [reply.status ?? 200, error.message] : reply.body;
+    };
+    const projects = "view team is the project's shared view, not your own: send the delete with shared=true";
+    // The person has no Team and the project has one: GET at this address answers the project's, so 409, with no
+    // updated_at or with the one the project's view has.
+    expect(await call('/admin/v1/views/team')).toEqual([409, projects]);
+    expect(await call('/admin/v1/views/team', { expected_updated_at: at })).toEqual([409, projects]);
+    // Any other updated_at was read of a view of their own, deleted since: gone, and no word of the project's.
+    expect(await call('/admin/v1/views/team', { expected_updated_at: '2026-11-21T09:00:00Z' })).toEqual([404, 'view team not found']);
+    // A name neither has: the server's 404, in its words, at either address.
+    expect(await call('/admin/v1/views/nope')).toEqual([404, 'view nope not found']);
+    expect(await call('/admin/v1/views/nope', { expected_updated_at: at })).toEqual([404, 'view nope not found']);
+    expect(await call('/admin/v1/views/nope', { shared: 'true' })).toEqual([404, 'view nope not found']);
+    // An updated_at that is empty is no time: nothing is deleted on the word of a client that lost the one it read.
+    expect(await call('/admin/v1/views/team', { shared: 'true', expected_updated_at: '' }))
+      .toEqual([400, 'expected_updated_at must be an RFC 3339 time, like 2026-11-24T10:20:00Z']);
+    // A preset is not stored, so it is no shared view to send the person on to: its name with no view of their own is 403.
+    expect(await call('/admin/v1/views/cost-by-operation')).toEqual([403, 'presets cannot be deleted']);
+    expect(await call('/admin/v1/views/cost-by-operation', { shared: 'true' })).toEqual([403, 'presets cannot be deleted']);
+    expect(views).toHaveLength(2);
+    // Their own view of the project's name, stored again since it was read, is 409 for that, not for the project's.
+    views.push({ ...views[1], owner: 'ana@example.com', updated_at: '2026-11-24T10:00:00Z' });
+    expect(await call('/admin/v1/views/team', { expected_updated_at: at })).toEqual([409, 'view team was changed by another write since it was read']);
+    expect(await call('/admin/v1/views/team', { expected_updated_at: '2026-11-24T10:00:00Z' })).toMatchObject({ deleted: true, view: { owner: 'ana@example.com' } });
+    expect(views.map((v) => v.owner)).toEqual(['', '']);
   });
 
   it('answers 400 for a body that is not a view, and never throws', async () => {

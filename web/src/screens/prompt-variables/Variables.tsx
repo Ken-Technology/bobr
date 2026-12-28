@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// #/prompt-variables: every template variable across the project's prompts, with the prompts that use it,
-// whether they leave it optional, its default and its description, from GET /admin/v1/prompt-variables. It is
+// #/prompt-variables: every template variable across the project's prompts, with whether the prompts that use
+// it require it, its default, those prompts and its description, from GET /admin/v1/prompt-variables. It is
 // built like the trace list: the section header, one toolbar (the All prompts / Variables switch, the search, the
 // filters as chips, the columns menu and the row height), then the table in the box it scrolls in, with the
 // count at its foot. Label and Tag go to the route, because a row does not say them: the label picks the version
@@ -16,7 +16,7 @@
 // is the list with that variable's peek, which says for each prompt whether it requires the variable, its default
 // and its description. That is where a default that differs is spelled out: the cell says "Differs" and nothing
 // waits on a hover. J and K walk the rows as the table orders them.
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { downloadText } from '../../lib/download';
 import { count, NONE } from '../../lib/format';
@@ -39,8 +39,8 @@ import { Toolbar } from '../../ui/Toolbar';
 import { KeyValues } from '../../ui/ValueRows';
 import { PromptParts } from '../prompts/PromptParts';
 import {
-  defaultOf, descriptionOf, many, optionalWords, type PromptVariableList, type PromptVariableUse, promptHref, requiredIn,
-  variablesCsv,
+  defaultOf, descriptionOf, many, needWords, optionalWords, type PromptVariableList, type PromptVariableUse, promptHref, promptText,
+  requiredIn, variablesCsv,
 } from './variables';
 
 const ROUTE = '/admin/v1/prompt-variables';
@@ -63,17 +63,33 @@ function PromptRef({ p }: { p: { prompt: string; version: number } }) {
   return <Chip icon="prompt" outline href={promptHref(p)}>{p.prompt} <span className="mono pv-ver">v{p.version}</span></Chip>;
 }
 
-// A variable's name keeps the code font: it is an identifier a template writes. On a phone the Optional word sits
-// at the right of the name, and the other cells follow with their labels.
+// Room is how many prompts a row's Used by cell names before it counts the rest, and where the count leads: two
+// in the list, one beside an open peek, which leaves the cell half the room. A row is then one line whatever uses
+// its variable, and the variable's peek lists every prompt.
+const Room = createContext<{ shown: number; more: (name: string) => string }>({ shown: 2, more: (name) => href('prompt-variables', name) });
+
+function UsedBy({ v }: { v: PromptVariableUse }) {
+  const { shown, more } = useContext(Room);
+  const rest = v.prompts.slice(shown).map(promptText);
+  return (
+    <span className="pr-used">
+      {v.prompts.slice(0, shown).map((p) => <PromptRef key={p.prompt} p={p} />)}
+      {rest.length > 0 && (
+        <Chip href={more(v.name)} title={rest.join(', ')} aria-label={`${rest.length} more: ${rest.join(', ')}. Open ${v.name}`}>+{rest.length}</Chip>
+      )}
+    </span>
+  );
+}
+
+// A variable's name keeps the code font: it is an identifier a template writes. The columns start as the prompt's
+// page's and the editor's do: the name, Required, Default. On a phone Required or Optional sits at the right of the
+// name, on every card, and the other cells follow with their labels.
 const COLUMNS: Column<PromptVariableUse>[] = [
   { key: 'name', header: 'Variable', mono: true, sort: byName, cell: (v) => v.name },
   {
-    key: 'required', header: 'Optional', phone: 'end', phoneLabel: false, keep: true, sort: (a, b) => requiredIn(a) - requiredIn(b),
-    // A variable every prompt requires has the faint dash, which a phone card leaves out.
-    cell: (v) => {
-      const words = optionalWords(v);
-      return words ? <span className="muted">{words}</span> : <span className="none pv-req">{NONE}</span>;
-    },
+    key: 'required', header: 'Required', phone: 'end', phoneLabel: false, keep: true, sort: (a, b) => requiredIn(a) - requiredIn(b),
+    // Plain words, Optional the quieter: a variable every prompt requires says Required, as the prompt's page does.
+    cell: (v) => (requiredIn(v) === v.prompts.length ? <span>{needWords(v)}</span> : <span className="muted">{needWords(v)}</span>),
   },
   {
     key: 'default',
@@ -91,8 +107,8 @@ const COLUMNS: Column<PromptVariableUse>[] = [
     key: 'prompts',
     header: 'Used by',
     phoneLabel: true,
-    keep: true, // beside an open peek the list keeps the name, the Optional word and the prompts
-    cell: (v) => <span className="pr-used">{v.prompts.map((p) => <PromptRef key={p.prompt} p={p} />)}</span>,
+    keep: true, // beside an open peek the list keeps the name, Required or Optional and the prompts
+    cell: (v) => <UsedBy v={v} />,
   },
   { key: 'description', header: 'Description', phoneLabel: true, cell: (v) => descriptionOf(v) || <span className="none pv-nodesc">{NONE}</span> },
 ];
@@ -132,7 +148,8 @@ function VariablePeek({ name, v, loaded, position, onPrev, onNext, onClose }: {
     <Peek title={<span className="mono">{name}</span>} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose}
       meta={v && <span>{many(v.prompts.length, 'prompt')}{words ? `, ${words}` : v.prompts.length === 1 ? ', required' : ', required in each'}</span>}>
       {!v ? (loaded && (
-        <EmptyState gone className="sm" icon="prompt" title={`No variable named ${name} here`}>
+        <EmptyState gone className="sm" icon="prompt" title={`No variable named ${name} here`}
+          action={<Button size="sm" href={href('prompt-variables')}>All variables</Button>}>
           No prompt in this list uses it. Another label or tag may read versions that do.
         </EmptyState>
       )) : (
@@ -212,6 +229,13 @@ export function PromptVariables({ open }: { open?: string } = {}) {
     const at = query.toString();
     return (name === undefined ? href('prompt-variables') : href('prompt-variables', name)) + (at ? `?${at}` : '');
   };
+  // What a row's Used by cell has room for, and where its count leads: the variable's peek, on the filter shown.
+  const search = query.toString();
+  const narrow = open !== undefined;
+  const room = useMemo(() => ({
+    shown: narrow ? 1 : 2,
+    more: (name: string) => href('prompt-variables', name) + (search ? `?${search}` : ''),
+  }), [narrow, search]);
   // Previous and Next walk the rows as the table draws them, in place of the address; a name the table does not
   // list has neither.
   const ordered = inOrder(shown, sort);
@@ -250,9 +274,11 @@ export function PromptVariables({ open }: { open?: string } = {}) {
             action: <Button href={href('prompts')}>All prompts</Button>,
           }}>
           {shown.length > 0 && (
-            <DataTable label="Variables" rows={shown} columns={cols.columns} rowKey={(v) => v.name} sort={sort} onSort={setSort}
-              stickyHeader density={density}
-              onRowClick={(v) => navigate(to(v.name))} rowHref={(v) => to(v.name)} activeKey={open} />
+            <Room.Provider value={room}>
+              <DataTable label="Variables" rows={shown} columns={cols.columns} rowKey={(v) => v.name} sort={sort} onSort={setSort}
+                stickyHeader density={density}
+                onRowClick={(v) => navigate(to(v.name))} rowHref={(v) => to(v.name)} activeKey={open} />
+            </Room.Provider>
           )}
         </ListBody>
       </PeekLayout>
