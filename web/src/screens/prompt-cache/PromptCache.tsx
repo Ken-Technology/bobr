@@ -30,6 +30,7 @@ import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { sortOf, sortParam } from '../cache/data';
 import { CacheScope } from '../cache/Responses';
+import { footOf } from '../calls/ListKeys';
 import { SendCall } from '../calls/SendCall';
 import { pcChips, pcDayLabel, pcGroups, pcNotBuilt, pcPts, pcRangeOf, pcWindow, TIERS } from './data';
 import { OperationPeek } from './OperationPeek';
@@ -243,7 +244,7 @@ export function PromptCache({ open, variant, vendor, query }: { open?: string; v
 
   const rangeChip = <RangeChip value={win} options={RANGES} onChange={(w) => navigate(stay({ range: w === '30d' ? '30d' : '7d' }))} />;
   const toolbar = (
-    <Toolbar label="Prompt cache" pageSwitch end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
+    <Toolbar label="Prompt cache" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
       summary={`Prompt cache · ${RANGES.find((r) => r.value === win)!.label}`} onSummary={() => navigate(link())}>
       {rangeChip}
       <CacheScope value="prompt" />
@@ -273,7 +274,7 @@ export function PromptCache({ open, variant, vendor, query }: { open?: string; v
           </EmptyState>
         ) : (
           <ListBody label="Operations" density={density} loading={(!report.data && !report.error) || (none && wider.loading)} error={report.error} onRetry={report.reload}
-            {...tools.body} footer={`${countText(shownOps, allOps, NOUN)} · In the ${RANGES.find((r) => r.value === win)!.label.toLowerCase()}`}
+            {...tools.body} footer={footOf(`${countText(shownOps, allOps, NOUN)} · In the ${RANGES.find((r) => r.value === win)!.label.toLowerCase()}`, at >= 0)}
             empty={emptyOf(narrowed, link(undefined, undefined, { range: '30d' }))}>
             <DataTable label="Operations" rows={rows} columns={cols.columns} rowKey={keyOf} stickyHeader density={density}
               groupBy={(r) => bandOf.get(r.tier) ?? ''}
