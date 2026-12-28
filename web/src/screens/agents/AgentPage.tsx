@@ -149,10 +149,10 @@ function Charts({ name, former, since, now }: { name: string; former: string[]; 
       <ChartCard title="Failed attempts by vendor" subtitle="Last 7 days" total={errors.data ? count(sum(failed.map((r) => r.value))) : undefined}
         totalHref={callsHref(name, former, now, { week: true, failed: true })} expandHref={chartHref(name, former, now, 'errors')}
         loading={errors.loading && !errors.data} error={errors.error} onRetry={errors.reload} empty={!failed.length && 'No failed attempts in the last 7 days'}
-        caption={failed.some((r) => r.key !== '' && failing.has(r.key)) && (
+        caption={failed.some((r) => r.key && failing.has(r.key)) && (
           <span className="agp-key"><i className="ch-sw ch-fail" aria-hidden="true" />Over {percent(FAILING_SHARE)} of the vendor's attempts failed</span>
         )}>
-        <BarList tall label="Failed attempts by vendor" format={count} rows={failed.map((r) => (r.key === ''
+        <BarList tall label="Failed attempts by vendor" format={count} rows={failed.map((r) => (!r.key
           ? { key: '\u0000none', label: 'No vendor', value: r.value }
           : { key: r.key, label: r.key, value: r.value, tone: failing.has(r.key) ? 'fail' as const : undefined, href: entityHref('vendor', r.key) }))} />
       </ChartCard>

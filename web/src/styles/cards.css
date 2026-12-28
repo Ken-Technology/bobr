@@ -169,14 +169,14 @@ a.tile:hover .go,a.tile:focus-visible .go{color:var(--muted)}
 .tile-v,.tile-d{font-variant-numeric:tabular-nums}
 .tile-load{display:block;width:72px;height:14px;margin:8px 0 26px;border-radius:5px;background:var(--track);animation:cc-wait 1.2s ease-in-out infinite alternate}
 /* a tile told to draw its note beside its change (StatTile noteBeside): the two caption lines share a row, a dot
-   after the first, "\2212 4.1% \00b7 13,040 before", and the note takes the next row only in a tile too narrow for
+   after the first, "−4.1% · 13,040 before", and the note takes the next row only in a tile too narrow for
    both. The label and the number keep a row each. */
 .tile.beside{flex-flow:row wrap;align-content:flex-start;gap:2px 5px}
 .tile.beside > :not(.tile-d){flex:0 0 100%}
 .tile.beside > .tile-d{flex-wrap:nowrap;white-space:nowrap}
 .tile.beside > .tile-d:not(:last-child)::after{content:"\00b7"}
 /* such a tile of 139 to 160px (two across on a phone, four at 1024px): the line is a little smaller and closer, so
-   an amount in dollars ("\2212 13.3% \00b7 $866.83 before") keeps it whole */
+   an amount in dollars ("−13.3% · $866.83 before") keeps it whole */
 @container (max-width:160px){
   .tile.beside > .tile-d{gap:0 3px;font-size:11.5px}
   .tile.beside > .tile-d + .tile-d{margin:0 -4px 0 -2px}
