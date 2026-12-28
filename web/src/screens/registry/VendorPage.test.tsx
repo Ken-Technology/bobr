@@ -111,11 +111,12 @@ describe('vendor page', () => {
     expect(header().textContent).not.toContain('7 days');
     const asked = dayAsked[dayAsked.length - 1];
     expect([asked.grain, asked.by, asked.where]).toEqual(['attempts', ['vendor'], 'vendor:fake-a']);
-    // The chip of the calls and spend opens those calls, from the hour the numbers start at. It is a link, so it is
-    // outlined, as every chip that leads somewhere is; a fact that only says something stays filled.
+    // The chip of the calls and spend opens those calls, from the hour the numbers start at. It is a fact of the
+    // vendor, so it is the tinted chip the facts beside it are and a model's page draws for its own 24 hours, also
+    // though it leads somewhere: never the ringed tag of a record.
     const calls = factChip('Last 24 hours') as HTMLElement;
     expect(calls.getAttribute('href')).toBe(`#/calls?vendor=fake-a&since=${encodeURIComponent(asked.since!)}`);
-    expect([calls.tagName, calls.className]).toEqual(['A', 'chip ol']);
+    expect([calls.tagName, calls.className]).toEqual(['A', 'chip']);
     expect([factChip('Models')!.tagName, factChip('Models')!.className]).toEqual(['SPAN', 'chip']);
     expect(factOf('Models')).toBe('5 in this project');
     // The version is the header's outlined chip, after the name and before the status, as on every record page.

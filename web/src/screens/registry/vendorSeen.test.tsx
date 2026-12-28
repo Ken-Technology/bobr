@@ -84,10 +84,9 @@ describe('vendor list: Your models and Last change', () => {
     expect(cell('fake-c', 'Your models')).toBe('3');
     expect(cell('fake-j', 'Your models')).toBe('0');
     // Each is the newest vendor item the demo's inbox holds: fake-a's new model, fake-b's new version of small-1.
-    // A change that waits says so once, as the row's state after its name: Last change is the change and its time.
-    // fake-a's reason after its name is another, a tenant key with no money, so its change says here that it waits.
+    // A change that waits says so here, before the change and its time, on every row that has one.
     expect(cell('fake-a', 'Last change')).toBe('Needs youNew model, 2\u00a0h\u00a0ago');
-    expect(cell('fake-b', 'Last change')).toBe('New version, 42\u00a0min\u00a0ago');
+    expect(cell('fake-b', 'Last change')).toBe('Needs youNew version, 42\u00a0min\u00a0ago');
     expect(cell('fake-c', 'Last change')).toBe('Nothing seen yet');
     const a = within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!);
     expect(a.getByTitle('fake-a lists fake-a/nimbus-2, a model this project does not use yet.').textContent)
@@ -96,11 +95,11 @@ describe('vendor list: Your models and Last change', () => {
 
   it("sits edge to edge with an admin's row menu: the change, its time and what became of it are one line", async () => {
     await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
-    // One line a cell (the list's rows are as high as every other list's): the kind and the time are one text, and
-    // nothing goes under it.
+    // One line a cell (the list's rows are as high as every other list's): the state of a change that waits, then
+    // the kind and the time as one text, and nothing goes under it.
     const seen = screen.getByTitle('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
     expect(seen.classList.contains('vb-one')).toBe(true);
-    expect([...seen.children].map((s) => s.textContent)).toEqual(['New version, 42\u00a0min\u00a0ago']);
+    expect([...seen.children].map((s) => s.textContent)).toEqual(['Needs you', 'New version, 42\u00a0min\u00a0ago']);
     expect(seen.querySelector('.vb-sub')).toBeNull();
     // The list sits in the kit's list body, edge to edge: no page column and no card.
     const table = screen.getByRole('table', { name: 'Vendors' });

@@ -360,7 +360,8 @@ export function OperationEditor(p: {
               <div className="of-g2">
                 <div className="of-cell">
                   <Field label="Group" data-field="group" error={ctx.errorFor('group')}>
-                    <ObjectPicker kind="group" allowCustom className="sf-name" value={draft.group || null} hint={groupHint} placeholder="Pick or type a group"
+                    {/* A group's name is a name, read in the text face as the page's header and the list write it. */}
+                    <ObjectPicker kind="group" allowCustom value={draft.group || null} hint={groupHint} placeholder="Pick or type a group"
                       onChange={(g) => set(patch(draft, { group: g ?? '' }))} />
                   </Field>
                   {missing && (

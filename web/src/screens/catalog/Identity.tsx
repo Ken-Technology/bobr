@@ -149,24 +149,44 @@ function Timeline({ id, members }: { id: string; members: CatalogModel[] }) {
   );
 }
 
-// Adding is what "Add to project" can offer: the project's vendors that list the identity now, and the sentence
-// that says why there is none.
-interface Adding { vendors: Listing[]; why?: ReactNode }
+// Adding is what "Add to project" can offer: the project's vendors that list the identity now, none when the
+// lists were read and no vendor of the project has it, and failed when they could not be read.
+interface Adding { vendors: Listing[]; none?: boolean; failed?: boolean }
 
-// InProject is the project's models that are this identity, each a tag that opens the model, and why the
-// identity cannot be added when it cannot.
-function InProject({ names, why }: { names: string[]; why?: ReactNode }) {
+// InProject is the project's models that are this identity, each a tag that opens the model. Each of its two lists
+// says that it is empty as the kit's small empty state does: a title, a sentence and the next step. With no model,
+// the step is the header's "Add to project" for someone it is offered to (onAdd opens its sheet; it has a name of
+// its own, so the page has one button of each name), and nothing for a reader. With no vendor of the project that lists the identity, nothing can be added, so one state says that and
+// leads to Vendors, under the models when there are some.
+function InProject({ id, names, add, onAdd }: { id: string; names: string[]; add?: Adding; onAdd(): void }) {
+  const mono = <span className="mono">{id}</span>;
   return (
-    <div className="ct-note">
-      {names.length ? (
+    <>
+      {names.length > 0 && (
         <ul className="ct-names">
           {names.map((n) => <li key={n}><EntityLink kind="model" name={n} variant="tag" /></li>)}
         </ul>
-      ) : (
-        <p>None of this project's models is this identity.</p>
       )}
-      {why && <div className="ct-add">{why}</div>}
-    </div>
+      {!names.length && !add?.none && (
+        <EmptyState
+          className="sm" icon="model" title="Not in this project"
+          action={add && !add.failed && <Button size="sm" icon="plus" disabled={!add.vendors.length} onClick={onAdd}>Add it to the project</Button>}
+        >
+          The project's models that are {mono} are listed here.
+        </EmptyState>
+      )}
+      {add?.none && (
+        <EmptyState
+          className={names.length ? 'sm ct-under' : 'sm'} icon="vendor" title={`No vendor of this project lists ${id}`}
+          action={<Button size="sm" href={href('vendors')}>Open Vendors</Button>}
+        >
+          {!names.length && "None of this project's models is this identity. "}Add to project needs a vendor of this project that lists it.
+        </EmptyState>
+      )}
+      {add?.failed && (
+        <div className="ct-note"><span className="field-err" role="alert">The vendors' lists could not be read. Reload the page to try again.</span></div>
+      )}
+    </>
   );
 }
 
@@ -181,9 +201,7 @@ function Addable({ id, children }: { id: string; children(a: Adding): ReactNode 
   const vendors = (listings.data?.listings ?? []).filter((l) => l.model_id === id && !l.gone_since && project.has(l.vendor));
   const read = listings.data !== undefined && objects.data !== undefined;
   const failed = listings.error !== undefined || objects.error !== undefined;
-  const why = failed ? <span className="field-err" role="alert">The vendors' lists could not be read. Reload the page to try again.</span>
-    : read && !vendors.length ? <span>No vendor in this project lists <span className="mono">{id}</span>.</span> : undefined;
-  return <>{children({ vendors, why })}</>;
+  return <>{children({ vendors, failed, none: !failed && read && !vendors.length })}</>;
 }
 
 export function IdentityPage({ id }: { id: string }) {
@@ -233,7 +251,7 @@ export function IdentityPage({ id }: { id: string }) {
               </Card>
               <Card>
                 <CardHeader title="In this project" />
-                <InProject names={d.registry_models ?? []} why={add?.why} />
+                <InProject id={d.model.id} names={d.registry_models ?? []} add={add} onAdd={() => add && setAdding(add.vendors)} />
               </Card>
             </div>
           </div>

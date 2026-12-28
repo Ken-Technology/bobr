@@ -8,6 +8,7 @@ import type { components } from '../../api/schema';
 import type { ApiObject, ModelSpec, Settings, ThinkingLevel } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
+import { howMany } from '../../lib/changeSets';
 import { ago, count, duration, money, NONE, percent } from '../../lib/format';
 import { forVendors, LADDER, levelLabels, nearestLevel, sentLine, useModelThinking } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
@@ -167,8 +168,8 @@ function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: ()
 // fills up to it. Once the levels of the model the operation names are read (GET /admin/v1/thinking/levels), it draws only that model's levels, each in the word its route's
 // first vendor is sent, with what each vendor gets, and says when the level set is one the model lacks and what
 // calls send instead, or that no level is sent (a model with only none, asked another: core.MapThinking never
-// turns thinking off). The words and the vendors follow the operation's vendor order in force. A line under the
-// scale names run, the model whose levels it draws. While they load, when they cannot be read, and with no model, it
+// turns thinking off). The words and the vendors follow the operation's vendor order in force. The scale's label,
+// over it, names run, the model whose levels it draws. While they load, when they cannot be read, and with no model, it
 // is LadderCard.
 function ThinkingCard({ v, model, run, onChange }: { v: OpView; model?: ModelSpec; run?: string; onChange?: () => void }) {
   const t = v.settings.thinking;
@@ -192,13 +193,13 @@ function ThinkingCard({ v, model, run, onChange }: { v: OpView; model?: ModelSpe
       <div className="cb">
         {levels.length > 0 ? (
           <>
+            {run && <div className="rg-takes">Levels of <EntityLink kind="model" name={run} preview={false} /></div>}
             <div className="ladder" style={n}>
               {levels.map((l, i) => <i key={l} className={cx(i === at && 'f')} title={labels[l]} />)}
             </div>
             <div className="lad-l" style={n}>
               {levels.map((l, i) => <span key={l} className={cx(i === at && 'on')}>{labels[l]}</span>)}
             </div>
-            {run && <div className="foot rg-takes">The levels <EntityLink kind="model" name={run} preview={false} /> takes.</div>}
             {level && sent !== level && (
               <div className="foot rg-warn">
                 <EntityLink kind="model" name={name ?? ''} preview={false} /> does not have {LEVEL_WORDS[level] ?? level}.{' '}
@@ -434,8 +435,10 @@ const runOf = (r: Registry, v: OpView) => served(r, v.settings.model?.value as s
 // has loaded, and the slowest or the dearest call may be on a later page, so no tile orders its list. The p95 is cut
 // to whole milliseconds, so the slowest call is never left out; its filter reads an attempt's time, so each call
 // listed took the p95 or longer. With no call there is nothing to open.
-// The error rate counts the calls that ended failed or refused, and its list holds every call with an attempt that
-// failed (failedOf): the line under the rate says how many the list holds, so the two numbers are not read as one.
+// The error rate is the calls that ended failed or refused over all of them, and the line under it says so in
+// counts ("58 of 1,204 calls failed"), so the rate is read with what it counts. Its list holds every call with an
+// attempt that failed (failedOf), also one the next vendor then answered: when that is another number, a second
+// line says it ("131 had a failed attempt").
 function UseTiles({ name, use, unread }: { name: string; use: OpUse; unread: boolean }) {
   const loading = !unread && use.calls === undefined;
   const hint = unread ? 'Could not be read' : `Last ${RANGE}`;
@@ -443,12 +446,16 @@ function UseTiles({ name, use, unread }: { name: string; use: OpUse; unread: boo
   const said = (n: number | undefined, words: (n: number) => string) => (n === undefined ? NONE : words(n));
   const failed = use.calls && use.errorRate ? failedOf(name) : null;
   const listed = useFailedAttempts(failed);
+  // The calls the rate counts: the rate is their share of the calls, so its product with them is a whole number.
+  const ended = use.calls && use.errorRate !== undefined ? Math.round(use.errorRate * use.calls) : undefined;
+  const counted = ended === undefined ? hint : `${count(ended)} of ${howMany(use.calls ?? 0, 'call')} failed`;
+  const attempts = listed.n !== undefined && listed.n !== ended ? `${count(listed.n)} had a failed attempt` : undefined;
   return (
     <div className="tiles op-tiles">
       <StatTile label="Calls" value={said(use.calls, count)} hint={hint} href={link()} loading={loading} />
       <StatTile label="p95" value={said(use.p95, duration)} hint={hint} href={link(use.p95 !== undefined && use.p95 >= 1 ? { slow: Math.floor(use.p95) } : {})} loading={loading} />
-      <StatTile label="Error rate" value={said(use.errorRate, percent)} hint={listed.words ?? hint} href={failed ? link({ failed: true }) : undefined}
-        loading={loading || listed.loading} />
+      <StatTile label="Error rate" value={said(use.errorRate, percent)} hint={counted} note={attempts}
+        href={failed ? link({ failed: true }) : undefined} loading={loading || listed.loading} />
       <StatTile label="Cost" value={said(use.cost, money)} hint={hint} href={link(use.cost ? { paid: true } : {})} loading={loading} />
     </div>
   );
