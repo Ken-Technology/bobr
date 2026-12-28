@@ -62,9 +62,9 @@ describe('a run: the result', () => {
   it('says the allowed drop once, in the tile of the score', async () => {
     at('#/evals/runs/run-q2');
     const b = await banner();
-    expect(b.textContent!.match(/a drop of at most 0\.020/g)).toHaveLength(1);
+    expect(b.textContent!.match(/a drop of (at most )?0\.020/g)).toHaveLength(1);
     // The difference reads as a value with its range in words; the bracket form a report prints is on hover.
-    expect(tiles(b)[0][2]).toBe('0.000, between 0.000 and 0.000, a drop of at most 0.020 allowed');
+    expect(tiles(b)[0][2]).toBe('Difference 0.000 (range 0.000 to 0.000). The bar allows a drop of 0.020.');
     expect(b.querySelector('.rr-num .s')!.getAttribute('title')).toBe('0.000 [0.000, 0.000]');
     // One grey line is left between the headline and the button: why the judge does not count, with its link.
     // That the result reads the code checks is said by the headline and by the tile's name.
@@ -83,7 +83,7 @@ describe('a run: the result', () => {
     at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], verdicts: [BASELINE, early] })]);
     const b = await banner();
     expect(title(b).textContent).toBe(early.sentence);
-    expect(b.textContent!.match(/a drop of at most 0\.020/g)).toHaveLength(1);
+    expect(b.textContent!.match(/a drop of (at most )?0\.020/g)).toHaveLength(1);
   });
 
   it('lets the headline use the width of the card before it wraps', async () => {
@@ -95,7 +95,7 @@ describe('a run: the result', () => {
     at('#/evals/runs/run-q2');
     const b = await banner();
     expect(tiles(b)).toEqual([
-      ['Code checks score, against the baseline', '1.000 vs 1.000', '0.000, between 0.000 and 0.000, a drop of at most 0.020 allowed'],
+      ['Code checks score, against the baseline', '1.000 vs 1.000', 'Difference 0.000 (range 0.000 to 0.000). The bar allows a drop of 0.020.'],
       ['Cases scored', '33', 'on both sides'],
       ['Cost per answer', '$0.0012 vs $0.0012', 'about the same as variant:default'],
       ['Latency, p95', '1.2\u00a0s vs 1.4\u00a0s', ''],
@@ -126,7 +126,7 @@ describe('a run: the result', () => {
     expect(css).toMatch(/\.ev-page \.rr-see\{display:block;width:fit-content;margin-top:4px\}/);
     expect(texts(b, '.rr-why .mono')).toEqual(['variant:concise']);
     expect(tiles(b)).toEqual([
-      ['Score, against the baseline', '0.879 vs 0.939', '\u22120.060, between \u22120.110 and \u22120.030, a drop of at most 0.020 allowed'],
+      ['Score, against the baseline', '0.879 vs 0.939', 'Difference \u22120.060 (range \u22120.110 to \u22120.030). The bar allows a drop of 0.020.'],
       ['Cases scored', '33', 'on both sides'],
       ['Cost per answer', '$0.0031 vs $0.0021', '48% more than variant:default'],
     ]);
@@ -145,7 +145,7 @@ describe('a run: the result', () => {
     // This sentence has no numbers in brackets to leave to the tile: it stays whole and says that no drop is
     // allowed, so the tile under it does not say it again.
     expect(title(b).textContent).toBe(tie.sentence);
-    expect(tiles(b)[0]).toEqual(['Score, against the baseline', '0.900 vs 0.900', '0.000, between \u22120.030 and 0.030']);
+    expect(tiles(b)[0]).toEqual(['Score, against the baseline', '0.900 vs 0.900', 'Difference 0.000 (range \u22120.030 to 0.030).']);
     expect(b.textContent!.match(/no drop/g)).toHaveLength(1);
   });
 
@@ -248,7 +248,10 @@ describe('a run: the result', () => {
     expect(texts(b, '.rr-why li')).toEqual(['So far 9 cases have a result.']);
     expect(b.querySelector('.rr-nums')).toBeNull();
     const judge = [...b.querySelectorAll('.rr-info li')].find((li) => li.textContent!.startsWith('helpful v2')) as HTMLElement;
-    expect(within(judge).getByRole('link', { name: 'helpful' }).getAttribute('href')).toBe('#/judges/helpful');
+    // The judge is its tag with its version, the shape an opened case names it in.
+    const tag = within(judge).getByRole('link', { name: 'helpful v2' });
+    expect(tag.getAttribute('href')).toBe('#/judges/helpful');
+    expect(tag.className).toBe('chip ol sm');
     expect(within(judge).getByRole('link', { name: 'See where it disagreed with people' }).getAttribute('href')).toBe('#/judges/helpful?show=disagreements');
   });
 
@@ -258,7 +261,7 @@ describe('a run: the result', () => {
     at('#/evals/runs/run-q3', [runAnswer({ ...runs['run-q3'], verdicts: [runVerdicts['run-q3'][0], { ...v, reasons: [...v.reasons, r] }] })]);
     const b = await banner();
     const li = [...b.querySelectorAll('.rr-info li')].find((x) => x.textContent!.startsWith('tone v1')) as HTMLElement;
-    expect(within(li).getByRole('link', { name: 'tone' }).getAttribute('href')).toBe('#/judges/tone');
+    expect(within(li).getByRole('link', { name: 'tone v1' }).getAttribute('href')).toBe('#/judges/tone');
     expect(within(li).queryByRole('link', { name: 'See where it disagreed with people' })).toBeNull();
   });
 

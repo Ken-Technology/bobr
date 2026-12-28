@@ -153,6 +153,10 @@ describe('a run: cases', () => {
     at('#/evals/runs/run-q2', [answer('GET', '/admin/v1/eval/runs/run-q2/cases', { ...casePage('run-q2'), measure: 'code_score' })]);
     const heading = await screen.findByRole('heading', { name: 'Cases' });
     expect(await within(heading.parentElement!).findByText('Pass and fail on the code checks')).toBeTruthy();
+    // The title, the note and the filter are the header of the card that holds the table.
+    expect(heading.parentElement!.classList.contains('card-h')).toBe(true);
+    expect(heading.closest('.card')).toBe((await screen.findByRole('table', { name: 'Cases' })).closest('.card'));
+    expect(within(heading.parentElement!).getByRole('group', { name: 'Show cases' })).toBeTruthy();
   });
 
   // The demo's run-q2 passed on the code checks while helpful is advisory: its cases say the same, every case
