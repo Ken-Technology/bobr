@@ -134,7 +134,7 @@ export function RoleCell({ k }: { k: APIKey }): ReactElement {
 
 // What a quota past its limit does to its holder's calls now, in words for the end of its line: one that blocks
 // has blocked them, one that only alerts lets them through, one that switches has moved them to its other model.
-const OVER: Record<Quota['at_limit'], string> = { block: 'blocked', alert: 'still calling', switch: 'switched' };
+export const OVER: Record<Quota['at_limit'], string> = { block: 'blocked', alert: 'still calling', switch: 'switched' };
 
 // QuotaLine is a row's quota on one line: a thin bar over "82% of $5,000.00", amber from the quota's alert on,
 // and past its limit with what that does to the calls, in words: "103% of $50.00, blocked" for a quota that

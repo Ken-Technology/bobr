@@ -10,6 +10,7 @@ import { ago, costDecimals, count, money, NONE, percent, utcStamp } from '../../
 import { useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
+import { nameBreaks } from '../../ui/ChangeLine';
 import { Chip, CostChip, DurationChip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { entityHref, EntityLink } from '../../ui/EntityLink';
@@ -25,7 +26,7 @@ import { summaryStatus, type TraceSummary } from '../traces/list';
 import { Block } from './Block';
 import { CONNECT, QUICKSTART, QUICKSTART_DOCS, tracePeek } from './links';
 import type { Read } from './Start';
-import { type AgentRow, agentRows, budgetRows, modelOf, type OperationRow, operationRows, opsSpec, ROWS, tileSpec, type Why } from './summary';
+import { type AgentRow, agentRows, budgetRows, modelOf, type OperationRow, operationRows, opsSpec, ROWS, tileSpec, usedLine, type Why } from './summary';
 
 interface TraceList { traces: TraceSummary[] }
 
@@ -139,8 +140,9 @@ const stateOf = (b: BudgetStatus) => shownState(b.spec, b.state);
 // it is not ok: "103% used: $5.17 of $5.00, blocking". The cell itself says the state once, in the row's mark.
 const usedWhole = (b: BudgetStatus) => `${percent(b.used)} used: ${usedText(b)}${stateOf(b) === 'ok' ? '' : `, ${STATE_WORDS[stateOf(b)]}`}`;
 
-// A budget's name is one line, cut where its cell ends: a quota's name holds its caller's and is often longer than
-// the cell. The link's tooltip holds it whole; the card's title is cut as the cell is.
+// A budget's name is never cut: a quota's name holds its caller's and is often longer than its cell, so it goes on
+// to a second line, after a dot or a hyphen as on the Budgets list (nameBreaks). The link's tooltip holds it whole
+// too; the card's title is cut as a card's is.
 // A budget's reset day is the day in the budget's own time zone (dayIn), in its card and in its column, as the
 // Budgets list and Spend say it: the browser's clock would name the day before, west of the budget's zone.
 const BUDGETS: Column<BudgetStatus>[] = [
@@ -152,19 +154,26 @@ const BUDGETS: Column<BudgetStatus>[] = [
           chips={<Chip size="sm">{usedText(b)}</Chip>} note={STATE_SENTENCE[stateOf(b)]}
           rows={b.resets_at ? [['Resets', dayIn(b.resets_at, b.spec.timezone)]] : []}
           links={[{ label: 'Open budget', href: entityHref('budget', b.name) }]} />
-      )} />
+      )}>
+        {nameBreaks(b.name)}
+      </EntityLink>
     ) },
   // The bar across the cell (the kit's meter, in the color the Budgets page gives the row: its state's, the one the
-  // mark beside it shows), and under it one line: the percent, then the amounts. The row is as tall as every other
-  // row of Home's tables, so the line never wraps: amounts too long for the cell end in an ellipsis, and the cell's
-  // tooltip holds the share, the amounts and the state whole. A phone row keeps the short bar and the percent
-  // (home.css).
-  { key: 'used', header: 'Used', phone: 'end', cell: (b) => (
-    <span className="hm-used" title={usedWhole(b)}>
-      <Meter size="sm" className="hm-mtr" value={b.used} label={`${b.name} used`} tone={fillTone(b.used, ticks(b.spec), blocks(b.spec), b.state) || undefined} />
-      <span className="hm-used-t"><b>{percent(b.used)}</b> <small>{usedText(b)}</small></span>
-    </span>
-  ) },
+  // mark beside it shows), and under it the percent, then the amounts (usedLine). A budget past its limit says what
+  // that does to its calls, in the bar's color, so the color is not the only thing that tells one overrun from
+  // another. Amounts too long for one line go on to a second, never cut; the cell's tooltip holds the share, the
+  // amounts and the state in one sentence. A phone row keeps the short bar and the percent (home.css).
+  { key: 'used', header: 'Used', phone: 'end', cell: (b) => {
+    const line = usedLine(b);
+    return (
+      <span className="hm-used" title={usedWhole(b)}>
+        <Meter size="sm" className="hm-mtr" value={b.used} label={`${b.name} used`} tone={fillTone(b.used, ticks(b.spec), blocks(b.spec), b.state) || undefined} />
+        <span className="hm-used-t">
+          <b>{percent(b.used)}</b> <small>{line.text}{line.over && <>, <span className={line.over.tone === 'fail' ? 'hm-over' : 'hm-over hm-through'}>{line.over.word}</span></>}</small>
+        </span>
+      </span>
+    );
+  } },
   { key: 'resets', header: 'Resets', align: 'right', phone: 'hide', cell: (b) => b.resets_at && dayIn(b.resets_at, b.spec.timezone) },
 ];
 
@@ -213,10 +222,14 @@ export function nothingToList({ admin, now, keys, budgets, callers, operations, 
 // Summary draws nothing until every read has answered once, so the one block of a new project does not flash
 // before the tables. A row opens what its name links to, from anywhere in it and by Enter: the row is the tab stop,
 // and the right arrow goes on to the name's link, where the card opens. started says the
-// get-started row stands above: it marks the next step as the page's one filled thing, so the block of a new
-// project offers its next step, "Send a call", as an outline button beside the link to the written quickstart.
-// Without the row the block's button is the page's filled one.
-export function Summary({ admin, now, keys, budgets, callers, operations, traces, started }: SummaryReads & { started?: boolean }): ReactElement | null {
+// get-started row stands above: it fills its next step, the page's one filled thing, so the block of a new project
+// offers that same step (next: the step's words and its address) as an outline button beside the link to the
+// written quickstart, and no button until the row knows its next step. Without the row the block's button is the
+// page's filled one, to the sheet that sends a call: next names it, "Send your first call" when the caller gives
+// none.
+export function Summary({ admin, now, keys, budgets, callers, operations, traces, started, next }: SummaryReads & {
+  started?: boolean; next?: { label: string; href: string };
+}): ReactElement | null {
   const empty = nothingToList({ admin, now, keys, budgets, callers, operations, traces });
   if (empty === undefined) return null;
 
@@ -230,8 +243,8 @@ export function Summary({ admin, now, keys, budgets, callers, operations, traces
       <Card>
         <EmptyState className="sm" icon="table" title="Nothing to list yet"
           action={started
-            ? <Button size="sm" href={QUICKSTART}>Send a call</Button>
-            : <Button size="sm" variant="primary" href={QUICKSTART}>Send your first call</Button>}
+            ? next && <Button size="sm" href={next.href}>{next.label}</Button>
+            : <Button size="sm" variant="primary" href={next?.href ?? QUICKSTART}>{next?.label ?? 'Send your first call'}</Button>}
           link={started ? QUICKSTART_DOCS : undefined}>
           Agents, operations, traces and budgets show here after the first call.
         </EmptyState>

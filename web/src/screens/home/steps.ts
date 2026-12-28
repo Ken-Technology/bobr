@@ -13,8 +13,8 @@ import { agentKeys } from '../keys/spenders';
 import { CONNECT, QUICKSTART } from './links';
 
 // What the row read. A list is undefined when its read failed or was not made (the keys, for a person who
-// is no admin): its step is left out. calls is the newest call; passed is the newest one that went through, read only
-// when the newest did not.
+// is no admin): its step is left out. calls is the newest call; passed is the newest one that went through, read
+// when the newest did not, and alone when the row is hidden.
 export interface StartReads { vendors?: ApiObject[]; models?: ApiObject[]; calls?: CallList; passed?: CallList; keys?: APIKey[]; budgets?: BudgetList; runs?: RunList }
 
 const many = (n: number, one: string) => `${count(n)} ${one}${n === 1 ? '' : 's'}`;
@@ -26,12 +26,17 @@ export function connectedAgents(keys: APIKey[] | undefined): APIKey[] {
   return agentKeys(keys).filter((k) => !!k.client);
 }
 
+// passedCall is the newest call that went through, of what the row read; undefined when none did.
+export function passedCall(r: StartReads): CallList['calls'][number] | undefined {
+  return [...(r.calls?.calls ?? []), ...(r.passed?.calls ?? [])].find((c) => c.status === 'ok');
+}
+
 // stepsOf is the steps in order. A fact is the size of the list its step read, so it agrees with that list's
 // page; a step that read one row says when the newest was. A step has no third line (no action): its card is
 // its name and one sentence.
 export function stepsOf(r: StartReads, now: Date): ChecklistStep[] {
   const steps: ChecklistStep[] = [];
-  const passed = [...(r.calls?.calls ?? []), ...(r.passed?.calls ?? [])].find((c) => c.status === 'ok');
+  const passed = passedCall(r);
   if (r.vendors) {
     // Done once a vendor can take calls: it has a key, or a call went through at it. The API does not say that a
     // vendor needs no key: one with no key_ref is sent none, whether it wants one or not.

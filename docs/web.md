@@ -237,7 +237,7 @@ Each kind has its own editor, which any page can open: `OperationEditor`, `Priva
 </ObjectEditor>
 ```
 
-A sheet that saves nothing (the quickstart, a step that only closes) draws `Sheet` itself, with its one filled button as `primary` or `done`. What arrives in such a sheet while it is open comes into view once: the wait for a call (`FirstCall`, on the quickstart and in Connect an agent) scrolls to the call that arrived, and the quickstart takes away its own toast, which would lie over it. The wait's banner is green for a call that went through and red for one that was refused or failed, with the server's reason, and after such a call it goes on asking (`useFirstCall`).
+A sheet that saves nothing (the quickstart, a step that only closes) draws `Sheet` itself, with its one filled button as `primary` or `done`. On the quickstart that button is filled once the steps before it are done; until then it is an outline, and the filled button is the step still to do. What arrives in such a sheet while it is open comes into view once: the wait for a call (`FirstCall`, on the quickstart and in Connect an agent) scrolls to the call that arrived, and the quickstart takes away its own toast, which would lie over it. The wait's banner is green for a call that went through and red for one that was refused or failed, with the server's reason, and after such a call it goes on asking (`useFirstCall`).
 
 ### Starting from a template
 
