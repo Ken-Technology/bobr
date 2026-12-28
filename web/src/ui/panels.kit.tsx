@@ -431,7 +431,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     ),
   },
   {
-    title: 'Peek with three facts (wide): at 1280px the user, the session and the time all show beside the title; the keys go first, then the id chip is cut, to its copy icon alone when it must',
+    title: 'Peek with three facts (wide): a trace\'s bar holds the user, the session and the time at 1280px; in this narrower frame the keys are gone, the id chip is its copy icon alone, and the time gave way before the session and the user',
     render: () => <PeekBesideList size="wide" facts />,
   },
   {

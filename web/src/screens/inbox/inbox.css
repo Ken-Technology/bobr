@@ -18,7 +18,7 @@
 .ib .ib-title{color:var(--text);font-weight:500;line-height:1.5;overflow-wrap:anywhere}
 /* a name in a sentence is one piece with the mark that ends it, as in a paragraph (styles/kit.css): the inbox's
    sentences are no paragraphs */
-.ib .nm-whole{display:inline-block;max-width:100%}
+.ib .nm-whole{display:inline-block;max-width:100%;overflow-wrap:break-word}
 /* Sentences use proportional figures: the body's tabular ones give a hyphen and each digit one wide cell. */
 .ib .ib-title,.ib .ib-meta,.ib .ib-cost,.ib .ib-unrouted{font-variant-numeric:normal;font-feature-settings:"cv11" 1}
 /* what the item's calls cost, right under its sentence, in the regular weight: the sentence is the stronger line */

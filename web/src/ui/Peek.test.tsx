@@ -315,7 +315,9 @@ describe('Peek', () => {
     // Its letters are whole or gone as a fact is: the value is the second part of a line that wraps it away once
     // the chip has no room for the icon, the gap and 26px of letters (two and the ellipsis), which is 56px. The
     // icon is first in the line and drawn at its end, as tall as the chip, so it stays in the middle of the chip.
-    expect(css).toContain('.pk-id > .idchip{flex-flow:row-reverse wrap;justify-content:center;align-content:flex-start;overflow:hidden}');
+    // The line is the chip's 22px, not the bar's taller line (28px, 40px on a phone), which put the letters under
+    // the chip's middle and half out of it on a phone.
+    expect(css).toContain('.pk-id > .idchip{flex-flow:row-reverse wrap;justify-content:center;align-content:flex-start;overflow:hidden;line-height:22px}');
     expect(css).toContain('.pk-id > .idchip::before{content:"";order:-2;width:0;height:22px;margin-left:-5px}');
     expect(css).toContain('.pk-id > .idchip > svg{order:-1}');
     expect(css).toContain('.pk-id > .idchip > .idchip-v{flex:1 1 26px}');

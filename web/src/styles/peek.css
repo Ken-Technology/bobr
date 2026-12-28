@@ -61,8 +61,10 @@
 .pk-id > *{flex:0 1000000000000000000 auto;min-width:25px;margin-left:6px}
 /* the chip's letters are whole or gone, as a fact is: the chip is a line that wraps its value away once it has no
    room for the icon, the gap and 26px of letters (two and the ellipsis), which is under 56px. The icon is first
-   in the line and drawn at its end, and the line is as tall as the chip, so the icon alone is in its middle */
-.pk-id > .idchip{flex-flow:row-reverse wrap;justify-content:center;align-content:flex-start;overflow:hidden}
+   in the line and drawn at its end, and the line is as tall as the chip, so the icon alone is in its middle. The
+   line's height is the chip's too, not the bar's (28px, 40px on a phone), which would put the letters under the
+   chip's middle */
+.pk-id > .idchip{flex-flow:row-reverse wrap;justify-content:center;align-content:flex-start;overflow:hidden;line-height:22px}
 .pk-id > .idchip::before{content:"";order:-2;width:0;height:22px;margin-left:-5px}
 .pk-id > .idchip > svg{order:-1}
 .pk-id > .idchip > .idchip-v{flex:1 1 26px}

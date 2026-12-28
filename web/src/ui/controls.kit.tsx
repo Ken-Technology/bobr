@@ -49,7 +49,7 @@ function InSheet() {
       {[320, 560].map((width) => (
         <div key={width} className="kit-it" style={{ width, maxWidth: '100%' }}>
           <div className="sht"><Segmented label={`Show, ${width}px`} value={group} onChange={setGroup} options={GROUPS} /></div>
-          <small>{width === 320 ? 'narrower than its options: two rows in one rim, each name whole' : 'wide enough: one row, the pill it is everywhere'}</small>
+          <small>{width === 320 ? 'narrower than its options: two rows in one rim, each name whole' : 'wide enough, where the screen is: one row, the pill it is everywhere'}</small>
         </div>
       ))}
     </div>

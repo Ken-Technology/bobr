@@ -192,10 +192,12 @@ describe('a name in running text', () => {
   const RULE = ':where(p,.empty-b,.oe-lines,.bulk-lines) .nm-whole';
   it('is one piece with the mark that ends it: it goes to the next line whole, and one longer than the line wraps inside', async () => {
     const css = await sheet('kit.css');
-    expect(css).toContain(`${RULE}{display:inline-block;max-width:100%}`);
+    // The piece breaks its own long word: a paragraph that says nothing about long words let a name wider than
+    // the line run out of it, as a block that fits its words does.
+    expect(css).toContain(`${RULE}{display:inline-block;max-width:100%;overflow-wrap:break-word}`);
     // A note is no paragraph on every page (a div, a section): its sheet says the same for it.
     const NOTE = '.note .nm-whole';
-    expect(await sheet('kit-more.css')).toContain(`${NOTE}{display:inline-block;max-width:100%}`);
+    expect(await sheet('kit-more.css')).toContain(`${NOTE}{display:inline-block;max-width:100%;overflow-wrap:break-word}`);
     // Running text is a paragraph, a note, an empty state's words and the kit's lists of change lines. A cell, a
     // header or a chip is a line that is cut: there the piece stays inline, so the line keeps its ellipsis.
     document.body.innerHTML = [
@@ -213,6 +215,6 @@ describe('a name in running text', () => {
   });
 
   it('is one piece in the inbox\'s own sentences, which are no paragraphs', async () => {
-    expect(await sheet('../screens/inbox/inbox.css')).toContain('.ib .nm-whole{display:inline-block;max-width:100%}');
+    expect(await sheet('../screens/inbox/inbox.css')).toContain('.ib .nm-whole{display:inline-block;max-width:100%;overflow-wrap:break-word}');
   });
 });
