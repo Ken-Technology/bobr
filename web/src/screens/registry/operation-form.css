@@ -30,7 +30,8 @@
 .of .of-row.on td{border-bottom:0}
 .of .of-ownrow td{padding:2px 0 16px;border-top:0}
 .of .of-own{padding:12px 0 4px 14px;border-left:2px solid var(--line)}
-.of .of-add{align-self:flex-start}
+/* Add variant starts where the table's first column does, as the kit's own add buttons do under their rows */
+.of .of-add{align-self:flex-start;margin-left:-10px}
 
 /* the review's notices, one paragraph each */
 .of-notes{display:flex;flex-direction:column;gap:6px}

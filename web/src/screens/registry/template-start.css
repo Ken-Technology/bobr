@@ -10,7 +10,7 @@
 /* The empty form's card (the kit's scratch card, a button) rests as every card does, with the same surface and edge:
    the kit outlines it in the strong line, which reads as the picked card. Under the pointer and picked it is the
    kit's: its rules for those name the card's state and so outrank this one. */
-.stf button.scratch{background:var(--surface);box-shadow:var(--sh-card)}
+.stf button.scratch{align-items:flex-start;background:var(--surface);box-shadow:var(--sh-card)}
 @media (max-width:767px){
   .stf{gap:18px;padding-top:18px}
 }

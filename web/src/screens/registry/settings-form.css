@@ -8,6 +8,8 @@
 /* a block, where the form is drawn without fold: its title, one line of what it is for, then its fields */
 .sf .sf-block{display:flex;flex-direction:column;min-width:0}
 .sf .sf-block{padding-top:4px}
+/* in an editor's sheet the first block's heading is on the line of the section's title beside it */
+.oe-sheet .sf > .sf-block:first-child{padding-top:1px}
 .sf .sf-block + .sf-block{padding-top:20px;border-top:1px solid var(--line)}
 .sf .sf-block h4{margin:0;font-size:13px;font-weight:600;color:var(--text)}
 .sf .sf-bd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}

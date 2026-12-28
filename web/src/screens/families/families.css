@@ -23,6 +23,8 @@
 .fm .fm-now{padding:0 16px 8px}
 .fm .fm-now > dd{white-space:normal}
 .fm .fm-now .seg{vertical-align:middle}
+/* the label of a row whose value is a switch is on the switch's middle line */
+.fm .fm-now > dt:has(+ dd .seg){display:flex;align-items:center}
 .fm .fm-sub{margin:4px 0 0;font-size:12.5px;color:var(--muted)}
 .fm .fm-ids{display:flex;flex-wrap:wrap;gap:4px 12px}
 .fm .fm-wait{display:inline-flex;align-items:center;gap:6px}

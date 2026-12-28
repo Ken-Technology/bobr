@@ -116,6 +116,9 @@
 .rg .rg-levels li > .rg-level-sent{order:1;flex:0 0 100%}
 .rg .rg-levels a.rg-level-more{color:inherit}
 .rg .rg-levels a.rg-level-more:hover{text-decoration:underline;text-underline-offset:3px}
+/* a status with its word in a table's cell: a box as high as the mark and its word, so the word is on the row's text
+   line (inline, the mark hangs from the line's top) */
+.rg .rg-st{display:flex;align-items:center}
 .rg .rg-retry{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 /* the catalog's facts on a model's page: as many columns as its half-page card fits, so it stays near its neighbour's height */
 .rg .ct-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px 20px;margin:0;padding:4px 16px 0;font-size:13.5px}

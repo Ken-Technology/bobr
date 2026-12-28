@@ -120,14 +120,19 @@ export function SettingLine({ field, id, label, what, group, source, error, note
   return (
     <div className="field sf-f" data-field={field}>
       <div className="sf-fl">
-        {group ? <span className="sf-l" id={`${id}-l`}>{label}</span> : <label htmlFor={id} id={`${id}-l`}>{label}</label>}
+        <div className="sf-lh">
+          {group ? <span className="sf-l" id={`${id}-l`}>{label}</span> : <label htmlFor={id} id={`${id}-l`}>{label}</label>}
+          {source === 'Set here' && <span className="sf-set" aria-hidden="true">Set here</span>}
+        </div>
         {what && <div className="sf-what" id={`${id}-what`}>{what}</div>}
       </div>
       <div className="sf-fc">
         {children}
         {error && <div className="field-err" id={`${id}-err`}>{error}</div>}
         {notes}
-        {source !== undefined && <div className="sf-src" id={`${id}-src`}><span>{source}</span></div>}
+        {/* A plain "Set here" is on the label's row, as SettingsForm's own fields say it: the line stays for a
+            screen reader, whose control it describes. */}
+        {source !== undefined && <div className={source === 'Set here' ? 'sf-src sr' : 'sf-src'} id={`${id}-src`}><span>{source}</span></div>}
       </div>
     </div>
   );

@@ -67,7 +67,8 @@ describe('TemplateStart', () => {
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/template-start.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     // The kit outlines its scratch card in the strong line, which reads as picked beside cards with a soft edge.
-    expect(css).toContain('.stf button.scratch{background:var(--surface);box-shadow:var(--sh-card)}');
+    // Its icon stands on the first line too, where every card's icon is.
+    expect(css).toContain('.stf button.scratch{align-items:flex-start;background:var(--surface);box-shadow:var(--sh-card)}');
     expect(css).not.toContain(':hover');
     // The ring of a picked card is the kit's own rule, which names the card's state and so outranks the one above.
     const kit = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles/cards.css`, 'utf8');

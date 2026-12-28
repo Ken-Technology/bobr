@@ -29,6 +29,9 @@
    which the code font draws as bold; the chip after it (a status that is not Available) is a word, in the text font */
 .ct .ct-list .dtbl-title{font-weight:400}
 .ct .ct-word{font-family:var(--sans)}
+/* a status with its word in a table's cell or a fact's row: a box as high as the mark and its word, so the word is on
+   the row's text line and the row is as high as its neighbours (inline, the mark hangs from the line's top) */
+.ct .ct-st{display:flex;align-items:center}
 
 /* one identity. Its facts are the kit's key and value rows, two lists side by side in the page-wide card; the
    Offers table is the kit's, in which Retires is the day and then the successor, each on its own line, and the
