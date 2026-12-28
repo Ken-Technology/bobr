@@ -371,6 +371,38 @@ describe('calls', () => {
     expect(fact('Cost').textContent).toBe('–');
   });
 
+  it("the open call's panel says its cost with the digits its row has: one rule for the column and the panel beside it", async () => {
+    // One cost of the list is under a cent, so the column writes four digits (costDigits): the dearer call's row
+    // reads $0.0114, and the panel that opens beside it says the same, in its chip and among its facts.
+    const call = (n: number, operation: string, cost_usd: number) => {
+      const id = `0193a1b2-0000-7000-8000-0000000007${n}0`;
+      return row({ id, call_id: id, operation, cost_usd });
+    };
+    const [dear, cheap] = [call(1, 'cost.dear', 0.0114), call(2, 'cost.cheap', 0.0004)];
+    const detailOf = (c: ReturnType<typeof row>, attempts = [c]): FixtureRoute => (
+      { method: 'GET', path: `/admin/v1/calls/${c.call_id}`, reply: () => ({ body: { call_id: c.call_id, attempts } }) });
+    const list = (rows: ReturnType<typeof row>[]): FixtureRoute => ({ method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: rows, next_cursor: '' } }) });
+    const chips = () => within(document.querySelector<HTMLElement>('.cpanel .sd-meta')!);
+    const { user } = renderWithApp({ routes: [list([dear, cheap]), detailOf(dear), detailOf(cheap)], hash: '#/calls' });
+    const line = await rowOf(/cost\.dear/);
+    expect(cell(line, 'Cost').textContent).toBe('$0.0114');
+    await user.click(line);
+    await waitFor(() => expect(document.querySelector('.cpanel .sd-meta')).not.toBeNull());
+    expect(chips().getByText('$0.0114')).toBeTruthy();
+    expect(chips().queryByText('$0.01')).toBeNull();
+    expect(fact('Cost').textContent).toBe('$0.0114');
+    cleanup();
+    // A column with no cost under a cent writes two digits, and so does the panel beside it.
+    const round = call(3, 'cost.round', 0.25);
+    const again = renderWithApp({ routes: [list([dear, round]), detailOf(dear), detailOf(round)], hash: '#/calls' });
+    const two = await rowOf(/cost\.dear/);
+    expect(cell(two, 'Cost').textContent).toBe('$0.01');
+    await again.user.click(two);
+    await waitFor(() => expect(document.querySelector('.cpanel .sd-meta')).not.toBeNull());
+    expect(chips().getByText('$0.01')).toBeTruthy();
+    expect(fact('Cost').textContent).toBe('$0.01');
+  });
+
   it('loads more, grouping a new attempt under a call already shown, and counts the calls', async () => {
     const D = '0193a1b2-0000-7000-8000-00000000000d';
     const D1 = row({ id: D, call_id: D, operation: 'search.embed', model: 'embed-1', started_at: '2026-11-23T11:30:00Z' });

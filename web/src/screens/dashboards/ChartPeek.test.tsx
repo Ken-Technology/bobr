@@ -59,8 +59,8 @@ describe('a chart opened large', () => {
 
   it('draws the plot, the series against the window before, and the calls behind it', async () => {
     const { calls: sent } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
-    // Four queries for the grid, two for the open chart: its plot and its table, the two that compare.
-    expect(queries(sent)).toHaveLength(6);
+    // Three queries for the grid, two for the open chart: its plot and its table, the two that compare.
+    expect(queries(sent)).toHaveLength(5);
     expect(queries(sent).filter((q) => q.compare).map((q) => [q.measures, q.by, q.interval, q.compare, q.order])).toEqual([
       [['cost_usd'], ['operation'], 'day', 'previous', '-cost_usd'], [['cost_usd'], ['operation'], undefined, 'previous', '-cost_usd'],
     ]);

@@ -23,6 +23,9 @@
 .spend .spend-num:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .spend .spend-unpriced{display:flex;align-items:center;gap:6px;margin:-8px 0 20px;font-size:13px;color:var(--muted)}
 
+/* under the daily chart's legend: the running day when nothing is spent in it yet, in words (Chart.tsx) */
+.spend .sp-today{margin:8px 0 0;font-size:12px;color:var(--muted)}
+
 /* budgets near a limit, under the month's figures: a row each, as a row of the Budgets list reads (the rows sit in
    .bud for its bar, its scope and its window): the state's mark first, the name, what it counts, its window with
    when it starts again and its bar with what it spent; then a link to that list */

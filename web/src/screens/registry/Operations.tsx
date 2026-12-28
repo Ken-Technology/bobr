@@ -40,6 +40,7 @@ import { ListBody, type ListEmpty } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { MenuChip } from '../../ui/MenuChip';
 import { RenameDrawer } from '../../ui/RenameDrawer';
+import { RouteTags } from '../../ui/RouteView';
 import { SearchField } from '../../ui/SearchField';
 import { dismissApplied, SetApplied } from '../../ui/SetApplied';
 import { StatusMark } from '../../ui/StatusIcon';
@@ -54,7 +55,6 @@ import { FAILING, health, type OpsUse, type OpUse, RANGE, slow, useOpsUse } from
 import {
   byName, editRole, effectiveRoute, levelSource, modelsRun, type OpView, opView, type Registry, served, SETTING_KEYS, specOf,
 } from './registry';
-import { RouteChips } from './RouteChips';
 import { FROM_LABEL, SETTING_LABEL, settingWords } from './Settings';
 
 export const TYPES: OperationSpec['type'][] = ['chat', 'embedding', 'rerank', 'transcription', 'speech', 'image', 'video', 'ocr', 'evaluation', 'external', 'realtime'];
@@ -170,7 +170,7 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
         if (!spec) return '';
         const { tiers, missing } = effectiveRoute(spec, v.settings.vendors?.value as string[] | undefined);
         if (missing) return <span className="rg-warn"><EntityLink kind="vendor" name={missing} preview={false} /> is not on the route</span>;
-        return <RouteChips tiers={tiers} />;
+        return <RouteTags tiers={tiers} />;
       },
     },
     {

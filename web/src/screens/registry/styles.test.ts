@@ -69,7 +69,8 @@ describe('registry stylesheets', () => {
   it("lets a drawer block's description take the block's width, and lines Add a vendor up with the fields", async () => {
     const css = await sheet('settings-form.css');
     expect(css).toContain('.sf .sf-bd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}');
-    expect(css).toContain('.sf .rowlist-add{margin-left:-10px}');
+    // The add button is flush in every form now, by the kit's own rule (ui/form.test.tsx).
+    expect(css).not.toContain('.rowlist-add');
   });
 
   it('holds no avatar rule the History card does not use', async () => {

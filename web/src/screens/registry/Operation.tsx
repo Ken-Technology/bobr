@@ -18,7 +18,7 @@ import { NOT_SET } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Tabs } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
-import { RouteView } from '../../ui/RouteView';
+import { RouteTags, RouteView } from '../../ui/RouteView';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { StatTile } from '../../ui/StatTile';
 import { StatusMark } from '../../ui/StatusIcon';
@@ -40,7 +40,6 @@ import {
   effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, needWords, type PickPolicy, type PrivacyCheck, privacyText, reasonWords,
   type Source, unmetHeadline,
 } from './registry';
-import { RouteChips } from './RouteChips';
 import { RouteEditorDrawer } from './RouteEditor';
 import { breakable, FromNote, type PromptRef, SETTING_LABEL, settingWords } from './Settings';
 import type { BulkResult } from '../../lib/changeSets';
@@ -150,7 +149,7 @@ function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: ()
             {model && !missing && tiers.length > 0 && (
               <div className="rg-kvr">
                 <dt>Vendors</dt>
-                <dd><RouteChips tiers={tiers} /></dd>
+                <dd><RouteTags tiers={tiers} /></dd>
               </div>
             )}
           </dl>

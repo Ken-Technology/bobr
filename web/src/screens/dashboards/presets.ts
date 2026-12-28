@@ -8,7 +8,10 @@
 // A preset picks each chart's kind by what the number is for. Cost and tokens has all three: stacked bars for a
 // sum made of parts (cost and reasoning tokens by the grouping, tokens in and out), a bar list for a ranking over
 // the range (the models that spend the most), and a line only where the trend is the point (cost per call, wasted
-// cost), drawn once for every call so no line lies on zero under another.
+// cost), drawn once for every call so no line lies on zero under another. The same holds on the other presets: a
+// sum that one key holds nearly all of (the cost Errors counts as wasted, what Cache saved, paid and read) is
+// stacked bars, where a line per key would be one line over a row of lines on zero. A stacked chart reads the
+// request of its grouping as a line does, so a chart's kind never adds a query.
 import type { components } from '../../api/schema';
 import type { Rest } from '../../ui/charts/fold';
 import { columnOf, labelFor, measureAt, measureLabel, OTHER, type QueryResult, type QueryRow } from '../analytics/analytics';
@@ -62,7 +65,12 @@ export const PRESETS: Dashboard[] = [
   },
   {
     name: 'errors', label: 'Errors', preset: true, by: 'operation', lead: 'calls', tiles: [],
-    charts: charts('error_rate', 'failed_calls', 'errors', 'fallback_rate', 'wasted_cost_usd', 'truncated_share'),
+    charts: [
+      ...charts('error_rate', 'failed_calls', 'errors', 'fallback_rate'),
+      // One operation wastes nearly all of it: the keys are the parts of each day's bar, not a line each.
+      { ...chart('wasted_cost_usd'), stacked: true },
+      chart('truncated_share'),
+    ],
   },
   {
     name: 'vendors', label: 'Vendors', preset: true, by: 'vendor', lead: 'calls', tiles: [],
@@ -71,7 +79,9 @@ export const PRESETS: Dashboard[] = [
   {
     name: 'cache', label: 'Cache', preset: true, by: 'operation', lead: 'calls', tiles: [],
     charts: [
-      ...charts('cache_share', 'cache_savings_usd', 'cache_write_premium_usd', 'cache_read_tokens', 'cache_write_tokens'),
+      chart('cache_share'),
+      // What the cache saved, cost and read is a sum the few keys that cache hold nearly all of: stacked bars.
+      ...['cache_savings_usd', 'cache_write_premium_usd', 'cache_read_tokens', 'cache_write_tokens'].map((m) => ({ ...chart(m), stacked: true })),
       { key: 'cache_status', title: 'Calls by cache status', type: 'line', span: 1, pinned: true, query: { measures: ['calls'], by: ['cache_status'] } },
     ],
   },

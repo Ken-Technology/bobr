@@ -10,7 +10,7 @@ import { type Column, DataTable } from './DataTable';
 import { FIELDS } from './filter.kit';
 import { FilterBuilder } from './FilterBuilder';
 import { ChangeDiff } from './ChangeDiff';
-import { NumberField, Section, Select, TextArea } from './form';
+import { KeyValueRows, NumberField, Section, Select, TextArea } from './form';
 import { Button, Card, Field, HeaderRoot, PageHeader, Panel, Pill, Segmented } from './kit';
 import { MessageCard } from './MessageCard';
 import { MoreMenu } from './MoreMenu';
@@ -571,8 +571,19 @@ export const kit: { title: string; render(): ReactNode }[] = [
               error="Pick a model the project has.">
               <Select value="" options={[{ value: 'large-1', label: 'large-1' }]} onChange={() => undefined} />
             </Field>
+            <Field layout="left" control="kit-headers" group label="Headers" hint="Sent with every request.">
+              <div role="group" aria-labelledby="kit-headers-l" aria-describedby="kit-headers-what">
+                <KeyValueRows value={{}} keyLabel="Header" valueLabel="Value" addLabel="Add header" onChange={() => undefined} />
+              </div>
+            </Field>
+            <Field layout="left" control="kit-show" group label="Show" hint="What a list opens on.">
+              <Segmented label="Show" value="all" options={[{ value: 'all', label: 'All' }, { value: 'mine', label: 'Mine' }]} onChange={() => undefined} />
+            </Field>
+            <Field layout="left" label="Note" hint="Shown to every reader.">
+              <TextArea value={'Two lines of a note,\nto see where its label stands.'} onChange={() => undefined} />
+            </Field>
           </div>
-          <small>layout left: label and help at the left, the control and its error at the right from 1024px; stacked when narrower</small>
+          <small>layout left: label and help at the left, the control and its error at the right from 1024px, the label on the control&apos;s first line whatever its height; stacked when narrower. An add button starts at the controls&apos; edge</small>
         </div>
       </div>
     ),

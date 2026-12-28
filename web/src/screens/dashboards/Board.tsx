@@ -24,7 +24,7 @@ import { ChartPeek } from './ChartPeek';
 import { DashBar, DashRange } from './DashBar';
 import { DashGrid } from './DashGrid';
 import type { Open } from './peek';
-import { type Plan, planFor, type Scope, windowOf } from './plan';
+import { type Plan, planFor, readAs, type Scope, windowOf } from './plan';
 import { cardOf, type ChartDef, type Dashboard, everyKey } from './presets';
 import { type Answer, useClock, useDashboard } from './useDashboard';
 
@@ -51,10 +51,15 @@ const ENDED_FAILED = new Set(['error_rate', 'failed_calls']);
 // says how many calls that list holds, since those are more than the rate counts: "96 calls with a failed
 // attempt", a line of its own under the comparison, whose change stays bold as in the tiles beside it. The count is
 // asked with the dashboard's own questions and the tile waits for it, so the row does not grow after it is drawn.
-function DashTile({ measure, drill, ...tile }: Omit<Parameters<typeof StatTile>[0], 'href'> & { measure: string; drill: { q: string; since: string; until: string } }) {
+// before is the tile's value in the window before, in words ("13,040 before"): its note line, so every tile of the
+// row has the same lines. An error rate says there what its link lists instead, when it lists any call. A row
+// where a tile has no window before to name gets no before, and then no tile has a note line.
+function DashTile({ measure, drill, before, ...tile }: Omit<Parameters<typeof StatTile>[0], 'href' | 'note'> & {
+  measure: string; drill: { q: string; since: string; until: string }; before?: string;
+}) {
   const listed = useFailedAttempts(ENDED_FAILED.has(measure) ? drill : null);
-  if (!listed.n || tile.value === NONE || tile.loading) return <StatTile {...tile} loading={tile.loading || listed.loading} href={callsHref(drill)} />;
-  return <StatTile {...tile} note={listed.words} href={callsHref(drill)} />;
+  if (tile.value === NONE || tile.loading) return <StatTile {...tile} loading={tile.loading || listed.loading} href={callsHref(drill)} />;
+  return <StatTile {...tile} loading={listed.loading} note={before === undefined ? undefined : listed.n ? listed.words : before} href={callsHref(drill)} />;
 }
 // How a comparison names the range and the window before it in a chart's legend. A fixed window has no such words.
 const WORDS: Record<string, [string, string]> = {
@@ -62,8 +67,9 @@ const WORDS: Record<string, [string, string]> = {
 };
 
 // useCards sends what a dashboard's cards draw and gives each card its own answer, by the chart's key: its request's,
-// with the keys the card does not name added up where they can be (cardOf). restOf is what each chart then says of
-// its rest, by the chart's key too: a title is any text, and two charts of a dashboard may have the same one.
+// read as the chart reads it when the plan had it share an answer of another shape (readAs), with the keys the card
+// does not name added up where they can be (cardOf). restOf is what each chart then says of its rest, by the
+// chart's key too: a title is any text, and two charts of a dashboard may have the same one.
 export function useCards(charts: ChartDef[], plan: Plan, waiting = false): {
   answerOf(id: string): Answer; reload(): void; cards: { plan: Plan; answerOf(key: string): Answer }; restOf(key: string): Rest | undefined;
 } {
@@ -72,7 +78,7 @@ export function useCards(charts: ChartDef[], plan: Plan, waiting = false): {
   const rests = new Map<string, Rest | undefined>();
   for (const c of charts) {
     const a = answerOf(plan.of[c.key]);
-    const card = a.data && cardOf(c, a.data);
+    const card = a.data && cardOf(c, readAs(plan.reads?.[c.key], a.data));
     answers[c.key] = card ? { ...a, data: card.data } : a;
     rests.set(c.key, card?.rest);
   }
@@ -134,6 +140,15 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
   const asking = unfiltered && ledger.loading;
   const first = unfiltered && ledger.data !== undefined && ledger.data.calls.length === 0;
   const byLabel = agents.length ? 'agent' : undefined;
+  // The tiles' numbers, from the totals of the answers the cards read.
+  const tiles = d.tiles.map((m) => {
+    const c = d.charts.find((x) => x.query.measures?.[0] === m);
+    const res = c ? answerOf(plan.of[c.key]) : undefined;
+    return { m, c, res, t: res?.data && totalOf(res.data, m) };
+  });
+  // Every tile of the row has the same lines: the note under the change is said only when each tile has a window
+  // before to name there.
+  const noted = tiles.every((x) => x.t && x.t.value !== null && x.t.previous !== undefined);
   const words = a.since && a.until ? undefined : WORDS[a.range];
   // A change of range, grouping or filter keeps an open chart open.
   const go = (patch: Partial<DashAddress>) => navigate((adhoc ? adhoc.href : dashHref)({ ...a, ...patch }));
@@ -178,16 +193,15 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
             <>
               {d.tiles.length > 0 && (
                 <div className="tiles dash-tiles">
-                  {d.tiles.map((m) => {
-                    const c = d.charts.find((x) => x.query.measures?.[0] === m);
-                    const res = c ? answerOf(plan.of[c.key]) : undefined;
-                    const t = res?.data && totalOf(res.data, m);
+                  {tiles.map(({ m, c, res, t }) => {
+                    const unit = res?.data ? columnOf(res.data, m).unit : undefined;
                     // The change against the window before, when that window had a value to compare with. Without
                     // one (a request that failed, a window before with nothing in it) the tile says no "vs".
                     const change = t && t.value !== null && t.previous ? delta((t.value - t.previous) / t.previous) : undefined;
                     return (
                       <DashTile key={m} measure={m} label={c?.title ?? m} loading={!res || res.loading}
-                        value={t && res?.data ? formatValue(t.value, columnOf(res.data, m).unit) : NONE}
+                        value={t && unit ? formatValue(t.value, unit) : NONE}
+                        before={noted && t && unit ? `${formatValue(t.previous!, unit)} before` : undefined}
                         delta={change ? { text: change, tone: 'neutral' } : undefined}
                         hint={!change ? undefined : a.since && a.until ? 'vs the window before' : (VS[a.range] ?? 'vs the window before')}
                         drill={drillQuery({ where, by: [], keys: [], measure: m, since: scope.since, until: scope.until })} />

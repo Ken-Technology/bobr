@@ -73,21 +73,29 @@ describe('BulkBar', () => {
     expect(bar.querySelector('.bulk-why')).toBeNull();
   });
 
-  it('counts with commas and draws a danger action red', () => {
+  it('counts with commas', () => {
     render(<BulkBar count={1204} noun="operations" onClear={() => undefined} actions={[{ key: 'delete', label: 'Delete', icon: 'trash', danger: true, run: () => undefined }]} />);
     const bar = screen.getByRole('group', { name: 'Selected operations' });
     expect(within(bar).getByText('1,204 selected')).toBeTruthy();
-    expect(within(bar).getByRole('button', { name: 'Delete' }).className).toContain('bulk-danger');
   });
 
-  it('draws a danger action with the fill and ring of the others, so a disabled one keeps its shape', () => {
+  it('draws a danger action as the others are drawn, last and after a divider: nothing failed, so nothing is red', async () => {
     render(<BulkBar count={3} noun="keys" onClear={() => undefined} actions={[
+      { key: 'delete', label: 'Delete', icon: 'trash', danger: true, run: () => undefined },
       { key: 'role', label: 'Change role', disabled: 'Pick only API keys and agents to change a role', run: () => undefined },
       { key: 'revoke', label: 'Revoke', danger: true, disabled: 'Pick only keys to revoke', run: () => undefined },
     ]} />);
     const bar = screen.getByRole('group', { name: 'Selected keys' });
     expect(within(bar).getByRole('button', { name: 'Change role' }).className).toBe('btn out sm');
-    expect(within(bar).getByRole('button', { name: 'Revoke' }).className).toBe('btn out sm bulk-danger');
+    expect(within(bar).getByRole('button', { name: 'Revoke' }).className).toBe('btn out sm');
+    expect(within(bar).getByRole('button', { name: 'Delete' }).className).toBe('btn out sm');
+    expect([...bar.children].map((c) => c.textContent || c.className)).toEqual([
+      '3 selected', 'Change role', 'bulk-div', 'Delete', 'Revoke', 'Clear', expect.stringContaining('Pick only keys to revoke'),
+    ]);
+    // The confirm the button opens carries the weight (BulkDrawer's danger): the bar has no red of its own.
+    const css = await sheetOf('bulk.css');
+    expect(css).not.toContain('bulk-danger');
+    expect(css.split('\n').filter((l) => l.startsWith('.bulk-bar') && l.includes('--red'))).toEqual([]);
   });
 });
 

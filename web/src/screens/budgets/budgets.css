@@ -50,11 +50,16 @@
 .bud .bud-type{color:var(--text-2)}
 
 /* the name gives way, so the list never scrolls sideways at any width: a table reads a cell with max-width 0 as
-   needing no room, so the name's cell takes what the other columns leave and its name is cut there; 220px is the
-   least it keeps. Under 1280px the list leaves out Type, then Window, then Scope (Budgets.tsx), and at each step
-   the used cell takes part of the room that came free */
+   needing no room, so the name's cell takes what the other columns leave; 220px is the least it keeps. A name
+   too long for that goes on to a second line, as a long scope does: the row's height has room for two, so the
+   row stays one height. It breaks after a hyphen where it has one, else where the line ends, and is cut only
+   after two lines, with all of it in its tooltip. At 1280px the other columns are at the least their own lines
+   need, so a 37-character quota name has no more room to take from them and is whole on two lines. Under 1280px
+   the list leaves out Type, then Window, then Scope (Budgets.tsx), and at each step the used cell takes part of
+   the room that came free */
 @media (min-width:768px){
-  .bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0}
+  .bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0;white-space:normal}
+  .bud .dtbl .dtbl-row > .dtbl-title > .dtbl-link{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin-block:-3px;line-height:17px;overflow:hidden;overflow-wrap:anywhere}
   .bud .dtbl .dtbl-name{max-width:100%}
 }
 @media (min-width:768px) and (max-width:1279px){

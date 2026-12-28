@@ -97,7 +97,8 @@ describe("the project's own dashboards", () => {
     expect(cards()).toEqual(SAVED);
     expect(screen.getByRole('button', { name: 'Group by: As saved' })).toBeTruthy();
     expect(queries(calls).map((q) => [q.grain, q.measures, q.by, q.where, q.interval])).toEqual([
-      [undefined, ['calls', 'cost_usd'], ['model'], 'operation:support.*', 'day'],
+      // The demo's cost by model is a bar list, a ranking over the range: no query of it asks for buckets.
+      [undefined, ['calls', 'cost_usd'], ['model'], 'operation:support.*', undefined],
       ['calls', ['calls', 'error_rate'], undefined, 'operation:support.*', undefined],
       [undefined, ['calls'], ['vendor'], 'operation:support.*', undefined],
       [undefined, ['calls', 'ttft_p95_ms'], ['operation'], 'operation:support.*', undefined],

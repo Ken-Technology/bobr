@@ -65,9 +65,10 @@ describe('the editor kit entries', () => {
     expect(go.disabled).toBe(true);
     await userEvent.type(screen.getByLabelText('Name'), 'support-cap');
     expect(go.disabled).toBe(false);
-    // Every field is in a section of the sheet's grid, Name first; an empty select says Not set.
-    expect([...dialog.querySelectorAll('.fsec > .fsec-h h3')].map((h) => h.textContent)).toEqual(['Name', 'Limit', 'Alerts']);
-    expect(dialog.querySelectorAll('.field').length).toBe(dialog.querySelectorAll('.fsec-body > .field').length);
+    // Every field is in a section of the sheet's grid, Name first, a field with its label at the left; an empty
+    // select says Not set.
+    expect([...dialog.querySelectorAll('.oe-name-sec > .field .field-t label, .fsec > .fsec-h h3')].map((h) => h.textContent)).toEqual(['Name', 'Limit', 'Alerts']);
+    expect(dialog.querySelectorAll('.field').length).toBe(dialog.querySelectorAll('.fsec-body > .field, .oe-name-sec > .field').length);
     expect((screen.getByLabelText('Starts over') as HTMLSelectElement).selectedOptions[0].textContent).toBe('Not set');
   });
 

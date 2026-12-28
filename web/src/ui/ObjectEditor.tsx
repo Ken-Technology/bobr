@@ -46,9 +46,9 @@ export interface ObjectEditorProps<S> {
   noun: string; // "budget", "operation": used in the title and the buttons
   object?: ApiObject; // the stored object; absent for a new one
   name?: string; // fixes a new object's name; without it a new object shows a Name field
-  nameHint?: string; // the help under the Name field, in place of the editor's own
-  // nameRowHint is a line for the Name row's left column, under its title, as a section's hint is: what the name
-  // is used for. Without it the column holds the title alone.
+  nameHint?: string; // the help beside the Name field, under its label, in place of the editor's own
+  // nameRowHint is the line under the label in place of that help, what the name is used for: the help then goes
+  // under the field.
   nameRowHint?: ReactNode;
   // savedNoun is what the save toast calls what was saved, in place of the noun, for a form that edits one part
   // of its object: "privacy and picks of" says "Saved the privacy and picks of support.private.", where the
@@ -358,6 +358,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
   const [broken, setBroken] = useState(false);
 
   const uid = useId();
+  const nameId = `${uid}-name`;
   const titleId = `${uid}-title`;
   const waitId = `${uid}-wait`;
   const scroll = useRef<HTMLDivElement>(null);
@@ -841,6 +842,10 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
 
   const behalfField = <BehalfField value={behalf} onChange={setBehalf} required={needsBehalf} error={errors.behalf} />;
   const ctxError = (f: string) => fieldErrors.find((e) => e.field === f && !e.shown)?.message;
+  // The Name field's help, which a line of the caller's own takes the place of beside the field, and what is wrong with it.
+  const nameHelp = p.nameHint ?? NAME_HINT;
+  const rowHint = !nothing(p.nameRowHint);
+  const nameError = ctxError('name');
   const ctx: FormContext<S> = {
     isNew, stored, name, readOnly: !editable,
     errorFor: ctxError,
@@ -934,28 +939,26 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
               </FormBoundary>
             </div>
           )}
-          {/* Name is a row of the sheet's grid like the form's own sections: its title at the left, with the
-              caller's line under it, and the field and its help at the right. The form says "Name" once: the
-              title is for the eye, and the field's label, which names it, is drawn for a screen reader only
-              (object-editor.css). */}
+          {/* Name is a row of the sheet's grid like the form's own sections, laid out as a settings field is: the
+              label and one line of help at the left, on the field's line, and the field at the right with what is
+              wrong with it (object-editor.css). */}
           {askName && (
             <div className="fsec oe-name-sec">
-              <div className="fsec-h"><h3 aria-hidden="true">Name</h3></div>
-              {!nothing(p.nameRowHint) && <div className="fsec-d">{p.nameRowHint}</div>}
-              <div className="fsec-body">
-                <Field label="Name" hint={p.nameHint ?? NAME_HINT} error={ctxError('name')} className="oe-name">
-                  {/* While a check runs the field takes no key, and keeps its look: readonly is how a field that
-                      only shows a value is drawn (form.css), which this one is not for the half second. */}
-                  <input className="input mono" value={name} autoComplete="off" spellCheck={false} readOnly={!editable}
-                    onChange={(e) => {
-                      if (locked) return;
-                      setName(e.target.value);
-                      setNote(null);
-                      setFieldErrors([]);
-                    }}
-                    onKeyDown={onEnter(() => void runReview())} />
-                </Field>
-              </div>
+              <Field layout="left" label="Name" control={nameId} hint={rowHint ? p.nameRowHint : nameHelp} error={nameError} className="oe-name">
+                {/* While a check runs the field takes no key, and keeps its look: readonly is how a field that
+                    only shows a value is drawn (form.css), which this one is not for the half second. */}
+                <input className="input mono" id={nameId} value={name} autoComplete="off" spellCheck={false} readOnly={!editable}
+                  aria-describedby={[`${nameId}-what`, rowHint && `${nameId}-help`, nameError && `${nameId}-err`].filter(Boolean).join(' ')}
+                  aria-invalid={nameError ? true : undefined}
+                  onChange={(e) => {
+                    if (locked) return;
+                    setName(e.target.value);
+                    setNote(null);
+                    setFieldErrors([]);
+                  }}
+                  onKeyDown={onEnter(() => void runReview())} />
+                {rowHint && <div className="field-hint" id={`${nameId}-help`}>{nameHelp}</div>}
+              </Field>
             </div>
           )}
           <fieldset ref={fields} className="oe-fields" disabled={locked} onInput={() => { brought.current ??= heldNow(); }}>

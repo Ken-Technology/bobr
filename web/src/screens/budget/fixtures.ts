@@ -99,6 +99,11 @@ function explainOf(status: BudgetStatus, counter: number, ledger: number): Budge
       where.push(`${f} NOT IN (${x.map((y) => `'${y}'`).join(', ')})`);
     }
   }
+  // Whose calls it counts, in the server's own words for a caller ("made by ci-bot"): a quota's page names it.
+  if (s.match?.caller?.length) {
+    words.push(`made by ${s.match.caller.join(' or ')}`);
+    where.push(`caller IN (${s.match.caller.map((x) => `'${x}'`).join(', ')})`);
+  }
   const split = s.split_by ?? [];
   const date = `${start.getUTCDate()} ${MONTHS[start.getUTCMonth()]} ${start.getUTCFullYear()}`;
   const w = s.window === 'total' ? `since ${date}` : s.window === 'week' ? `week from ${date}` : s.window === 'day' ? `day of ${date}` : `month of ${MONTHS[start.getUTCMonth()]} ${start.getUTCFullYear()}`;

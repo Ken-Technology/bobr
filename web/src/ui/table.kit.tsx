@@ -471,6 +471,20 @@ export const kit: { title: string; render(): ReactNode }[] = [
     ),
   },
   {
+    title: 'BulkBar with a delete: last, past a divider, and drawn as the actions beside it',
+    render: () => (
+      <div className="kit-row">
+        <It note="nothing failed, so nothing in the bar is red: the drawer the button opens has the red button">
+          <BulkBar count={3} noun="budgets" onClear={() => undefined} actions={[
+            { key: 'limit', label: 'Change limit', icon: 'pencil', run: () => undefined },
+            { key: 'pause', label: 'Turn off', icon: 'pause', run: () => undefined },
+            { key: 'delete', label: 'Delete', icon: 'trash', danger: true, run: () => undefined },
+          ]} />
+        </It>
+      </div>
+    ),
+  },
+  {
     title: 'BulkBar docked at the foot of its list',
     render: () => (
       <div className="kit-row">

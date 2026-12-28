@@ -56,8 +56,9 @@
   .rv .rv-rules{grid-template-columns:1fr;gap:2px;padding:14px}
   .rv .rv-rules dd + dt{margin-top:8px}
 }
-/* a route written as names (RouteNames): the arrow and the name after it break as one piece */
+/* a route written as names (RouteNames): the arrow and the name after it break as one piece. So does a limit with its
+   unit, in a row too narrow for them all */
 .rv-keep{white-space:nowrap}
 /* a route as tags (RouteTags): the tiers in a row that wraps, each tier its tags after its arrow */
 .rv-tags,.rv-tier{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}
-.rv-then{color:var(--faint)}
+.rv-then{display:inline-flex;align-items:center;color:var(--faint)}

@@ -4,10 +4,12 @@
 // The plan of a dashboard: the fewest POST /admin/v1/query requests that answer all its charts, and the
 // reader that turns an answer into what one chart draws. A query has one grain, one grouping, one filter and
 // is a series or a table, so the charts that agree on those four share a request, each a column of its
-// answer. A preset comes to two requests. Everything here is pure.
+// answer. A sum is also read from an answer in another shape, by adding up (Read): a chart over every call from
+// the answer split by a key, and a bar list from the answer over time of its own grouping. A preset comes to two
+// requests, and the one that mixes chart kinds to three. Everything here is pure.
 import {
-  buckets as bucketsOf, BYS, columnOf, type Interval, intervalOf, labelFor, linesFrom, measureLabel, measureOf, OTHER, type QueryResult, type QuerySpec,
-  tableFrom, totalOf, type Unit, windowFor,
+  buckets as bucketsOf, BYS, columnOf, type Interval, intervalOf, labelFor, linesFrom, measureLabel, measureOf, MEASURES, OTHER, type QueryResult, type QueryRow,
+  type QuerySpec, tableFrom, totalOf, type Unit, windowFor,
 } from '../analytics/analytics';
 import { TRACE_BYS, traceMeasure } from '../traces/list';
 import type { ChartDef, Dashboard } from './presets';
@@ -16,9 +18,13 @@ import type { ChartDef, Dashboard } from './presets';
 // none, undefined for each chart's own), the filter, and whether to ask the window before too.
 export interface Scope { since: string; until: string; interval: Interval; by?: string | null; where?: string; compare?: boolean }
 export interface Request { id: string; spec: QuerySpec }
-// Plan is the requests in the order to send them, the request each chart reads (by chart key), and the
-// bucket starts of the window.
-export interface Plan { requests: Request[]; of: Record<string, string>; buckets: string[] }
+// Read is how a chart reads an answer that was asked in another shape than its own, for a measure that adds up:
+// whole adds up the keys of each bucket (a chart over every call, from the answer split by a key), range adds up
+// the buckets of each key (a bar list, from the answer over time of the same grouping).
+export type Read = 'whole' | 'range';
+// Plan is the requests in the order to send them, the request each chart reads (by chart key), the bucket starts
+// of the window, and for a chart that reads another shape of answer than its own, how (reads, by chart key).
+export interface Plan { requests: Request[]; of: Record<string, string>; buckets: string[]; reads?: Record<string, Read> }
 
 // LIMIT is the keys a grouped chart names; the server folds the rest into _other.
 export const LIMIT = 8;
@@ -69,6 +75,9 @@ export function whereOf(c: ChartDef, scope: Scope): string {
   return [scope.where, c.query.where].map((w) => w?.trim()).filter(Boolean).join(' ');
 }
 const timed = (c: ChartDef): boolean => c.type === 'line';
+// adds says every measure of a chart is a ledger measure that adds up: its keys, and its buckets, sum to the whole.
+const adds = (c: ChartDef): boolean =>
+  (c.query.measures?.length ?? 0) > 0 && c.query.measures!.every((m) => MEASURES.some((x) => x.name === m && x.additive));
 // slotOf is what charts must agree on, the grain aside, to share a request.
 const slotOf = (c: ChartDef, scope: Scope): string => JSON.stringify([groupOf(c, scope) ?? '', whereOf(c, scope), timed(c)]);
 
@@ -87,6 +96,8 @@ export function planFor(d: Pick<Dashboard, 'lead' | 'charts'>, scope: Scope): Pl
   const leads = (side: Side): boolean => (side === 'attempts' || side === 'calls') && (leadGrain === 'both' || leadGrain === side);
   const requests: Request[] = [];
   const of: Record<string, string> = {};
+  // What each request is: its grain, grouping and filter, and whether it is a series.
+  const shapes = new Map<string, { side: Side; by?: string; where: string; timed: boolean }>();
   for (const c of d.charts) {
     const slot = slotOf(c, scope);
     const side: Side = sideOf(c) ?? (needed.get(slot)?.has('calls') ? 'calls' : 'attempts');
@@ -95,6 +106,7 @@ export function planFor(d: Pick<Dashboard, 'lead' | 'charts'>, scope: Scope): Pl
     if (!r) {
       const by = groupOf(c, scope);
       const where = whereOf(c, scope);
+      shapes.set(id, { side, by, where, timed: timed(c) });
       r = {
         id,
         spec: {
@@ -115,10 +127,74 @@ export function planFor(d: Pick<Dashboard, 'lead' | 'charts'>, scope: Scope): Pl
     for (const m of c.query.measures ?? []) if (!r.spec.measures!.includes(m)) r.spec.measures!.push(m);
     of[c.key] = id;
   }
+  // A request whose charts all draw sums is not sent when a series split by a key, on its grain and filter, is:
+  // that answer holds the same sums. A series over every call is its keys added up in each bucket, as the server
+  // folds every key it does not name into Others; a table by that same key is its buckets added up. The charts
+  // read that answer instead (Read), and the dashboard asks one request fewer.
+  const reads: Record<string, Read> = {};
+  for (const r of [...requests]) {
+    const mine = d.charts.filter((c) => of[c.key] === r.id);
+    const own = shapes.get(r.id)!;
+    if (own.timed ? own.by !== undefined : own.by === undefined) continue;
+    if (!mine.every(adds)) continue;
+    const host = requests.find((h) => {
+      const x = shapes.get(h.id)!;
+      return h !== r && x.timed && x.side === own.side && x.where === own.where && (own.timed ? x.by !== undefined : x.by === own.by);
+    });
+    if (!host) continue;
+    for (const c of mine) {
+      for (const m of c.query.measures!) if (!host.spec.measures!.includes(m)) host.spec.measures!.push(m);
+      of[c.key] = host.id;
+      reads[c.key] = own.timed ? 'whole' : 'range';
+    }
+    requests.splice(requests.indexOf(r), 1);
+  }
   // Every request ranks its keys by its first measure: the lead for the ledger's, so the cards agree on them.
   // A request with no measure at all (a chart that names none) leaves the order to the server.
   for (const r of requests) if (r.spec.measures!.length) r.spec.order = `-${r.spec.measures![0]}`;
-  return { requests, of, buckets: bucketsOf(scope.since, scope.until, scope.interval) };
+  return { requests, of, buckets: bucketsOf(scope.since, scope.until, scope.interval), ...(Object.keys(reads).length ? { reads } : {}) };
+}
+
+// readAs is an answer as a chart that did not ask for it reads it (Read); with no read it is the answer itself.
+// whole leaves one row per bucket, the keys' values added up measure by measure, and no key column. range leaves
+// one row per key, its buckets added up, ranked by the answer's first measure as the server ranks a table: the
+// first LIMIT keys by name, every other one and the answer's own Others in one last Others row. A measure that does
+// not add up has no sum: its value is none in every row. The window before is added up the same way, and the
+// totals are the answer's own: they are over every call whatever the split.
+export function readAs(read: Read | undefined, res: QueryResult): QueryResult {
+  const cols = res.columns.filter((c) => c.kind !== 'measure');
+  const key = cols.findIndex((c) => c.kind === 'key');
+  const time = cols.findIndex((c) => c.kind === 'time');
+  if (!read || key < 0 || (read === 'range' && time < 0)) return res;
+  const measures = res.columns.filter((c) => c.kind === 'measure');
+  const sums = measures.map((m) => m.additive ?? measureOf(m.name).additive);
+  const add = (into: (number | null)[], from: (number | null)[] | undefined) => {
+    sums.forEach((ok, i) => {
+      const v = from?.[i];
+      if (ok && v !== null && v !== undefined) into[i] = (into[i] ?? 0) + v;
+    });
+  };
+  const none = (): (number | null)[] => measures.map(() => null);
+  const rows = new Map<string, QueryRow>();
+  const keep = read === 'whole' ? time : key;
+  for (const r of res.rows) {
+    const k = keep < 0 ? '' : (r.keys[keep] ?? '');
+    let row = rows.get(k);
+    if (!row) rows.set(k, row = { keys: keep < 0 ? [] : [k], values: none() });
+    add(row.values, r.values);
+    if (r.previous) add(row.previous ??= none(), r.previous);
+  }
+  const columns = res.columns.filter((c) => c.kind === 'measure' || c.kind === (read === 'whole' ? 'time' : 'key'));
+  if (read === 'whole') return { ...res, columns, rows: [...rows.values()] };
+  const named = [...rows.values()].filter((r) => r.keys[0] !== OTHER).sort((a, b) => (b.values[0] ?? 0) - (a.values[0] ?? 0));
+  const rest = [...named.slice(LIMIT), ...(rows.has(OTHER) ? [rows.get(OTHER)!] : [])];
+  if (!rest.length) return { ...res, columns, rows: named };
+  const others: QueryRow = { keys: [OTHER], values: none() };
+  for (const r of rest) {
+    add(others.values, r.values);
+    if (r.previous) add(others.previous ??= none(), r.previous);
+  }
+  return { ...res, columns, rows: [...named.slice(0, LIMIT), others] };
 }
 
 // Shape is what one chart draws from its request's answer. lines are a line chart's, in rank order; rows a
@@ -139,7 +215,12 @@ export interface Shape {
   before?: (number | null)[];
 }
 
-export function shapeOf(c: ChartDef, scope: Scope, res: QueryResult, buckets: string[]): Shape {
+export function shapeOf(c: ChartDef, scope: Scope, given: QueryResult, buckets: string[]): Shape {
+  // An answer in another shape than the chart's own is one the plan had it share (Read): a series split by a key
+  // for a chart that is not split, or a series for a chart of the range. It is read as the chart's own would be.
+  const split = (c.query.measures?.length ?? 0) > 1 ? undefined : groupOf(c, scope);
+  const has = (kind: string) => given.columns.some((x) => x.kind === kind);
+  const res = timed(c) ? (split === undefined && has('key') ? readAs('whole', given) : given) : (has('time') ? readAs('range', given) : given);
   const measures = c.query.measures?.length ? c.query.measures : [res.columns.find((x) => x.kind === 'measure')?.name ?? 'calls'];
   const first = measures[0];
   const col = columnOf(res, first);
@@ -167,6 +248,13 @@ export function shapeOf(c: ChartDef, scope: Scope, res: QueryResult, buckets: st
   } else {
     // With no grouping the answer is one row with no key: the chart's own, named by its title.
     rows = tableFrom(res, col.additive, first).map(({ key, label, value }) => ({ key, label: by ? label : c.title, value }));
+    // A bar list is a ranking by the measure it draws, the largest first. The answer ranks its keys by the request's
+    // first measure, which is the dashboard's and need not be the chart's: a list of cost by model is not in the
+    // order of the models' calls. Others, and a key with no value, stay last (tableFrom).
+    if (c.type === 'bar') {
+      const named = rows.filter((r) => r.key !== OTHER && r.value !== null).sort((a, b) => b.value! - a.value!);
+      rows = [...named, ...rows.filter((r) => r.key === OTHER || r.value === null)];
+    }
   }
   // Several measures that add up, in one unit, are the parts the chart stacks: its total is all of them, as drawn.
   const whole = many && measures.every((m) => columnOf(res, m).additive && columnOf(res, m).unit === unit);

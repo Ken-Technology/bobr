@@ -19,6 +19,7 @@ import {
   openSaved,
   type QueryResult,
   type QueryRow,
+  type QuerySpec,
   type SavedView,
   savedNamed,
   saveQuery,
@@ -224,6 +225,39 @@ const BASE: View = { measure: 'cost_usd', by: 'operation', range: '24h' };
 function saved(name: string, query: SavedView['query'], extra: Partial<SavedView> = {}): SavedView {
   return { project: 'demo', name, owner: '', page: 'analytics', query, updated_at: '2026-11-20T10:00:00Z', updated_by: 'bobr', ...extra };
 }
+
+describe("the demo's day that still runs", () => {
+  // Right after midnight UTC a dashboard's last day drops to nearly nothing. The demo's calls do not: they go on
+  // across midnight hour by hour, and the day's bucket holds the calls made since midnight, as a real project's
+  // does. The drop is the chart drawing a part of a day beside whole days, which it marks with a dashed step.
+  const rows = (spec: QuerySpec, now: string) => (answer(spec, Date.parse(now)).body as QueryResult).rows;
+  const week = { measures: ['calls'], since: '2026-11-18T00:00:00Z', until: '2026-11-25T00:00:00Z', interval: 'day' as const };
+
+  it('holds the calls since midnight and no fewer: half an hour of them at half past', () => {
+    const days = rows(week, '2026-11-24T00:30:00Z');
+    expect(days.map((r) => r.keys[0]).at(-1)).toBe('2026-11-24T00:00:00Z');
+    const [yesterday, today] = days.slice(-2).map((r) => r.values[0] ?? 0);
+    // The day before is whole, some thousands of calls; today has the few of its first half hour.
+    expect(yesterday).toBeGreaterThan(1000);
+    expect(today).toBeGreaterThan(0);
+    expect(today).toBeLessThan(yesterday / 24);
+    // The same calls by hour: the hour that still runs holds what the day does.
+    const hours = rows({ measures: ['calls'], since: '2026-11-23T22:00:00Z', until: '2026-11-24T01:00:00Z', interval: 'hour' }, '2026-11-24T00:30:00Z');
+    expect(hours.map((r) => r.keys[0])).toEqual(['2026-11-23T22:00:00Z', '2026-11-23T23:00:00Z', '2026-11-24T00:00:00Z']);
+    expect(hours[2].values[0]).toBe(today);
+    // No hour is missing or empty around midnight: the last whole hours are like each other.
+    const [late, last] = hours.slice(0, 2).map((r) => r.values[0] ?? 0);
+    expect(Math.min(late, last)).toBeGreaterThan(Math.max(late, last) / 3);
+  });
+
+  it('grows through the day up to a whole day, and has no row before its first call', () => {
+    const today = (now: string) => rows(week, now).find((r) => r.keys[0] === '2026-11-24T00:00:00Z')?.values[0] ?? 0;
+    const through = ['2026-11-24T00:30:00Z', '2026-11-24T02:00:00Z', '2026-11-24T12:00:00Z', '2026-11-24T23:59:00Z'].map(today);
+    expect(through).toEqual([...through].sort((a, b) => a - b));
+    expect(new Set(through).size).toBe(4);
+    expect(through[3]).toBeGreaterThan(1000);
+  });
+});
 
 describe('the filter terms', () => {
   const f = (key: string, op: Filter['op'], values: string[], negate?: boolean): Filter => ({ key, op, values, negate });
@@ -536,7 +570,8 @@ describe('the demo fixture of task 20', () => {
     const seeded = await named('support-costs');
     expect(seeded).toMatchObject({ page: 'dashboard', owner: 'ana@example.com', query: {} });
     expect(seeded!.charts!.map((c) => [c.title, c.type, c.span])).toEqual([
-      ['Cost by model', 'line', 2], ['Error rate', 'number', 1], ['Calls by vendor', 'bar', 1], ['TTFT p95 by operation', 'bar', 1],
+      // No chart of it is a line per key with all but one on zero: the cost by model is a bar list.
+      ['Cost by model', 'bar', 1], ['Error rate', 'number', 1], ['Calls by vendor', 'bar', 1], ['TTFT p95 by operation', 'bar', 1],
     ]);
 
     const cost = { title: 'Cost', type: 'line', query: { measures: ['cost_usd'], by: ['model'] }, span: 2 };

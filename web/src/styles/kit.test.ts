@@ -166,10 +166,11 @@ describe('the refreshed rows, by their stylesheets', () => {
     // under both edges, and a cut edge fades over 32px to nothing at the header's own edge. The element name
     // outweighs shell/sections.css's rule for a section's tabs, whichever sheet loads last.
     expect(rules).toContain('header.hdr .hdr-bar > .tabs{flex-basis:calc(100% + 24px);max-width:none;margin:0 -8px -9px -16px;padding:0 16px;gap:16px}');
-    expect(rules).toContain('header.hdr .hdr-bar > .tabs[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}');
-    expect(rules).toContain('header.hdr .hdr-bar > .tabs[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent)}');
-    expect(rules).toContain('header.hdr .hdr-bar > .tabs[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent)}');
-    // The fade is as wide as the room useSideScroll keeps between the tab that is on and an edge.
+    // The fade starts where the cut tab does (--fade-start and --fade-end, which useSideScroll sets), 32px at least.
+    expect(rules).toContain('header.hdr .hdr-bar > .tabs[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - var(--fade-end,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-end,32px)/2),transparent);mask-image:linear-gradient(to right,#000 calc(100% - var(--fade-end,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-end,32px)/2),transparent)}');
+    expect(rules).toContain('header.hdr .hdr-bar > .tabs[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-start,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-start,32px)/2),transparent);mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-start,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-start,32px)/2),transparent)}');
+    expect(rules).toContain('header.hdr .hdr-bar > .tabs[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent,rgba(0,0,0,.35) calc(var(--fade-start,32px)/2),#000 var(--fade-start,32px),#000 calc(100% - var(--fade-end,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-end,32px)/2),transparent);mask-image:linear-gradient(to right,transparent,rgba(0,0,0,.35) calc(var(--fade-start,32px)/2),#000 var(--fade-start,32px),#000 calc(100% - var(--fade-end,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-end,32px)/2),transparent)}');
+    // That least fade is the room useSideScroll keeps between the tab that is on and an edge.
     const side = await sheet('../ui/sideScroll.ts');
     expect(side).toContain('const FADE = 32;');
   });
@@ -327,15 +328,13 @@ describe('kit.css: one look on every screen', () => {
     expect(css).toContain('.btn.out:disabled:hover,.btn.out[aria-disabled="true"]:hover{background:var(--surface)}');
     // An outline button at half opacity let the selection bar's violet through its fill and lost its ring.
     expect(css).not.toContain('.btn:disabled,.btn[aria-disabled="true"]{opacity');
-    // A disabled danger action is grey, not a faded red that reads as pink.
-    expect(await sheet('bulk.css')).toContain('.bulk-bar .btn.bulk-danger:not(:disabled){color:var(--red)}');
   });
 
   it('fades a row that scrolls sideways at the edge with more of it past it', async () => {
     const css = await sheet('kit.css');
-    expect(css).toContain('[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent calc(100% - 8px))}');
-    expect(css).toContain('[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent calc(100% - 8px))}');
-    expect(css).toContain('[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent 8px,#000 32px,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to right,transparent 8px,#000 32px,#000 calc(100% - 32px),transparent calc(100% - 8px))}');
+    expect(css).toContain('[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - var(--fade-end,32px)),transparent calc(100% - 8px));mask-image:linear-gradient(to right,#000 calc(100% - var(--fade-end,32px)),transparent calc(100% - 8px))}');
+    expect(css).toContain('[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-start,32px)),transparent calc(100% - 8px));mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-start,32px)),transparent calc(100% - 8px))}');
+    expect(css).toContain('[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent 8px,#000 var(--fade-start,32px),#000 calc(100% - var(--fade-end,32px)),transparent calc(100% - 8px));mask-image:linear-gradient(to right,transparent 8px,#000 var(--fade-start,32px),#000 calc(100% - var(--fade-end,32px)),transparent calc(100% - 8px))}');
   });
 });
 

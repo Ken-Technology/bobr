@@ -11,7 +11,8 @@
 // links to, from anywhere in it and by Enter: a key's page (#/agents/<name>), and for a row with no key, a person
 // or a caller of no known kind, its calls this month. J and K walk the rows. The name stays a link of its own, the
 // one a browser opens in a new tab, with the card that says what the key did and leads to its calls. The sort is
-// in the address (?sort=), and the footer says the tab in a sentence, then every caller of the project.
+// in the address (?sort=), and the footer says the tab in a sentence, then what all three tabs' rows spent: every
+// caller of the project, in the tabs' own nouns and never as "callers".
 import { Fragment, type ReactElement, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIKey, Change, SpendReport } from '../../api/types';
 import { count, money, stamp, stampFull, utcStamp } from '../../lib/format';
@@ -114,7 +115,8 @@ export const SPENDER_COLUMNS = (opts: {
     },
   };
   const name: Column<Spender> = {
-    key: 'name', header: 'Name', phone: 'title', hideable: false, sort: (a, b) => a.name.localeCompare(b.name),
+    // The Agents list names its rows in its first head, as every list of agents does; API keys and People keep "Name".
+    key: 'name', header: opts.tab === 'agents' ? 'Agent' : 'Name', phone: 'title', hideable: false, sort: (a, b) => a.name.localeCompare(b.name),
     cell: (r) => (
       <span className="ky-name">
         {r.key
@@ -208,7 +210,6 @@ const TAB: Record<KeysTab, { label: string; nouns: [one: string, many: string]; 
   keys: { label: 'API keys', nouns: ['key', 'keys'], search: 'Search keys' },
   people: { label: 'People', nouns: ['person', 'people'], search: 'Search people' },
 };
-const CALLERS: [one: string, many: string] = ['caller', 'callers'];
 const SHOW: { value: 'live' | 'revoked'; label: string }[] = [{ value: 'live', label: 'Live' }, { value: 'revoked', label: 'Revoked' }];
 // The address parameters that are no part of the filter: the scope, the sort and the open New key sheet.
 const KEEP = ['show', 'sort', 'new'];
@@ -341,17 +342,17 @@ function spentLine(rows: Spender[]): string {
   return known.some((usd) => usd > 0) ? `At least ${total} spent this month.` : '';
 }
 
-// everyone is the project's month by caller, whatever the tab: how many callers the answer names and what they
-// spent, the callers it folded into one row included. The calls with no caller are nobody's. more says the answer
-// folded callers, so the count is a least.
-function everyone(month: SpendReport | undefined): { callers: number; usd: number; more: boolean } | undefined {
+// everyone is the project's month by caller, whatever the tab: what the callers the answer names spent, the ones
+// it folded into one row included. The calls with no caller are nobody's. Nothing when the answer names no caller.
+function everyone(month: SpendReport | undefined): { usd: number } | undefined {
   const rows = (month?.rows ?? []).filter((r) => r.key || r.others);
-  const callers = rows.filter((r) => !r.others).length;
-  if (!callers) return undefined;
-  return { callers, usd: rows.reduce((sum, r) => sum + (r.cost_usd ?? 0), 0), more: rows.length > callers };
+  if (!rows.some((r) => !r.others)) return undefined;
+  return { usd: rows.reduce((sum, r) => sum + (r.cost_usd ?? 0), 0) };
 }
 
 // SPEND_BY_CALLER is where the footer's last sentence leads: this month's spend, a row a caller.
+// EVERYONE is who that sentence is about, in the three tabs' own nouns: every caller is on one of them.
+const EVERYONE = 'All agents, keys and people';
 const SPEND_BY_CALLER = `${href('spend')}?by=caller`;
 
 // Table draws a tab: the toolbar, the list with its footer, then the bar of the ticked rows. keys is undefined
@@ -362,7 +363,9 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, forme
   onEmpty?(empty: boolean): void;
 }) {
   const t = TAB[tab];
-  const nouns = admin ? t.nouns : CALLERS;
+  // The list's noun is the tab's for everyone: someone who is not an admin sees every caller on Agents, counted as
+  // its agents, so no footer of the tab says "callers".
+  const nouns = t.nouns;
   // Revoked is the scope of the two tabs that list keys, for the one who can read them.
   const scoped = admin && tab !== 'people';
   const revokedShown = scoped && query.get('show') === 'revoked';
@@ -467,15 +470,11 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, forme
   if (gone > 0 && !revokedShown) parts.push(<><a className="link" href={keysHref(tab, { revoked: true })}>{count(gone)} revoked</a>.</>);
   const spent = month.data && !revokedShown ? spentLine(tools.rows) : '';
   if (spent) parts.push(spent);
-  if (folded) parts.push(`Spend of callers past the top ${count(TOP)} is summed into one row.`);
-  if (!admin) parts.push('Only an admin sees which callers are keys.');
+  if (folded) parts.push(`Spend of ${t.nouns[1]} past the top ${count(TOP)} is summed into one row.`);
+  if (!admin) parts.push('Only an admin sees which of them are keys.');
   if (!callers && spendFailed) parts.push(<span className="ky-failed"><span>Could not read spend.</span><Button size="xs" onClick={again}>Try again</Button></span>);
   if (quotas.error !== undefined) parts.push(<span className="ky-failed"><span>Could not read the quotas.</span><Button size="xs" onClick={quotas.reload}>Try again</Button></span>);
-  if (all) {
-    const callers = all.callers === 1 ? '1 caller' : `${count(all.callers)} callers`;
-    const who = all.more ? `More than ${callers}` : all.callers === 1 ? callers : `All ${callers}`;
-    parts.push(<><a className="link" href={SPEND_BY_CALLER}>{who}</a> spent {money(all.usd)} this month.</>);
-  }
+  if (all) parts.push(<><a className="link" href={SPEND_BY_CALLER}>{EVERYONE}</a> spent {money(all.usd)} this month.</>);
   // Each sentence is a span of its own, a space between two.
   const footer = parts.length > 0 && parts.map((part, i) => <Fragment key={i}>{i > 0 && ' '}<span>{part}</span></Fragment>);
 

@@ -25,7 +25,7 @@ import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
-import { RouteLanes } from '../../ui/RouteView';
+import { RouteLanes, RouteTags } from '../../ui/RouteView';
 import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { type BulkResult, howMany } from '../../lib/changeSets';
@@ -47,7 +47,6 @@ import { ModelEditor } from './ModelForm';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, rateSpan, sourceText, span, unitRates } from './price';
 import { byName, editRole, priceUsd, type Registry, specOf } from './registry';
 import { RenameSaid } from './RenameSaid';
-import { RouteChips } from './RouteChips';
 import { RouteEditorDrawer } from './RouteEditor';
 import { UpstreamHeader, UpstreamNotice, UpstreamState, UpstreamStatus, useUpstreamStates } from './upstream';
 import { useUsage } from './usage';
@@ -152,7 +151,7 @@ const COLUMNS: Column<ApiObject>[] = [
       return out ? <span className="mb-out">{out}</span> : undefined;
     },
   },
-  { key: 'route', header: 'Route', nowrap: true, phone: 'hide', cell: (o) => <RouteChips tiers={specOf<ModelSpec>(o).route} /> },
+  { key: 'route', header: 'Route', nowrap: true, phone: 'hide', cell: (o) => <RouteTags tiers={specOf<ModelSpec>(o).route} /> },
 ];
 
 // The list's sort is in the address, written by the helper the Vendors and the Catalog lists use
