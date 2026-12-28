@@ -67,10 +67,11 @@ const InLayout = createContext(false);
 // onCopyLink), the link to the full page (with expandHref) and Close. meta is one fact or several: each
 // element in it, and each run of text, is a part of the bar of its own, the one that matters most first.
 // Every peek's bar is this one, at every width: K and J stand beside previous and next wherever the bar has
-// room for them, a 452px peek beside its list included. When the bar is too narrow the facts go first, one at
-// a time, the last first; then the keys, before the title is cut at all; then the id chip, cut to its first
-// letters and then gone; and only then the position, so a narrow peek still says "2 of 46". After that the
-// labels of the actions are cut, and last the title, with an ellipsis. Close never leaves the bar.
+// room for them, a 452px peek beside its list included. When the bar is too narrow the keys go first; then the
+// id chip is cut, to its first letters and then to its copy icon alone; then the facts go, one at a time, the
+// last first, so a trace's bar at 1280px still says whose it is and when it started; then the id chip goes
+// with what is left of the facts; and only then the position, so a narrow peek still says "2 of 46". After
+// that the labels of the actions are cut, and last the title, with an ellipsis. Close never leaves the bar.
 // menu is the peek's own actions as data (Edit, Revert, Undo): each is a small button in the bar, before Copy
 // link, and on a phone a row of the More menu at the end of the bar, before Copy link's row, so no action
 // stands alone on a line under the title. actions is for what is no plain action, a picker or a menu of the

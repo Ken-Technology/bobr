@@ -51,8 +51,7 @@
 .lb-foot{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:13px}
 .lb-warn{color:var(--red);font-weight:500}
 .lb-foot .btn .kbd{margin-left:2px}
-/* the key on the filled button is in the button's own ink: the muted grey is not readable on the fill */
-.lb-foot .btn.pri .kbd{border-color:color-mix(in srgb,currentColor 40%,transparent);color:inherit}
+/* the key on the filled button is in the button's own ink: the kit's rule (styles/kit.css) */
 
 @media (max-width:767px){
   /* the queue's button does not make a card's first line taller than the name: the status mark stands at the height

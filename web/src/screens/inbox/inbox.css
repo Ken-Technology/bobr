@@ -16,6 +16,9 @@
 .ib .ib-what{min-width:0;font-weight:400}
 /* The sentence is the row's headline: the one line in the heavier weight, so it reads first. Its names stay links. */
 .ib .ib-title{color:var(--text);font-weight:500;line-height:1.5;overflow-wrap:anywhere}
+/* a name in a sentence is one piece with the mark that ends it, as in a paragraph (styles/kit.css): the inbox's
+   sentences are no paragraphs */
+.ib .nm-whole{display:inline-block;max-width:100%;overflow-wrap:break-word}
 /* Sentences use proportional figures: the body's tabular ones give a hyphen and each digit one wide cell. */
 .ib .ib-title,.ib .ib-meta,.ib .ib-cost,.ib .ib-unrouted{font-variant-numeric:normal;font-feature-settings:"cv11" 1}
 /* what the item's calls cost, right under its sentence, in the regular weight: the sentence is the stronger line */
@@ -60,9 +63,6 @@
 .bulk-dr .ib-picks{margin:0 0 12px;padding-left:18px;line-height:1.5}
 .bulk-dr .ib-picks li{margin:2px 0}
 .bulk-dr .ib-skip{margin:0 0 12px;color:var(--muted)}
-
-/* the phone's Filters sheet, drawn outside .ib: the six groups wrap in the switch, so each name is whole */
-.panel.ib-fs .seg{flex-wrap:wrap;border-radius:18px;overflow:visible}
 
 @media (max-width:767px){
   /* The three tabs with their counts are 13px wider than a 390px screen at the kit's 16px between them, and the row

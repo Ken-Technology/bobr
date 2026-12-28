@@ -90,6 +90,27 @@ function NoSearch() {
   );
 }
 
+// Whole is a bar with no search whose first part is too wide for a phone, as the inbox's: a switch of six groups
+// and one filter. Asked to (phoneFold "all"), a phone's row is Filters alone, and the sheet holds both.
+function Whole() {
+  const [group, setGroup] = useState('all');
+  const [filter, setFilter] = useState('');
+  return (
+    <div className="kit-frame" style={{ overflow: 'visible' }}>
+      <Toolbar label="Inbox" phoneFold="all" filters={group === 'all' ? 0 : 1} onClear={() => {
+        setGroup('all');
+        setFilter('');
+      }}>
+        <Segmented label="Show" value={group} onChange={setGroup} options={[
+          { value: 'all', label: 'All', count: 13 }, { value: 'models', label: 'Models', count: 5 }, { value: 'vendors', label: 'Vendors', count: 2 },
+          { value: 'spend', label: 'Spend', count: 1 }, { value: 'quality', label: 'Quality', count: 4 }, { value: 'config', label: 'Config', count: 1 },
+        ]} />
+        <FilterBuilder fields={FIELDS} value={filter} onChange={setFilter} />
+      </Toolbar>
+    </div>
+  );
+}
+
 // OneHeight is a toolbar with what a page may put beside the kit's own controls: a select, a small button.
 function OneHeight() {
   const [q, setQ] = useState('');
@@ -213,6 +234,17 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <div className="kit-it grow">
           <NoSearch />
           <small>phoneFold: a phone&apos;s row is the range and Filters, with Group by and Add filter in the sheet. A wide row is whole, the group menu at its right edge. Without phoneFold a row with no search wraps</small>
+        </div>
+      </div>
+    ),
+  },
+  {
+    title: 'Toolbar with no search, folded whole on a phone: Filters alone, and every part in the sheet',
+    render: () => (
+      <div className="kit-row">
+        <div className="kit-it grow">
+          <Whole />
+          <small>phoneFold &quot;all&quot;: a phone&apos;s row is the Filters button, and its sheet holds the switch, which wraps there, and Add filter. A wide row is whole</small>
         </div>
       </div>
     ),

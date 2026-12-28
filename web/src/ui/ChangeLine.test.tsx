@@ -71,4 +71,26 @@ describe('ChangeLine', () => {
     const { container } = render(<p><ChangeLine text="Moved `tenant-a.support.classify`." /></p>);
     expect(container.querySelector('wbr')).toBeNull();
   });
+
+  it('keeps a name and the mark that ends it in one piece, so a line never breaks at its hyphen or starts with its full stop', () => {
+    // A hyphen is a place a line may break, and a phone read "large-" over "1" in a notice. The piece (the class
+    // nm-whole) goes to the next line as one in running text (styles/kit.css); the words are the same words.
+    const { container } = render(<p><ChangeLine text="Calls for `large-1`, then `fake-a/nimbus-2`. Not `small-1` (`fake-b`)" /></p>);
+    expect(container.textContent).toBe('Calls for large-1, then fake-a/nimbus-2. Not small-1 (fake-b)');
+    const pieces = [...container.querySelectorAll('.nm-whole')];
+    expect(pieces.map((w) => [w.tagName, w.textContent, w.firstElementChild!.className, w.children.length])).toEqual([
+      ['SPAN', 'large-1,', 'nm', 1], ['SPAN', 'fake-a/nimbus-2.', 'nm', 1], ['SPAN', 'small-1', 'nm', 1], ['SPAN', 'fake-b)', 'nm', 1],
+    ]);
+    // The name itself is the name alone: its mark is the piece's, after it.
+    expect(pieces.map((w) => w.firstElementChild!.textContent)).toEqual(['large-1', 'fake-a/nimbus-2', 'small-1', 'fake-b']);
+  });
+
+  it('keeps a linked name whole the same way, and leaves an id, a value or a field as it was', () => {
+    const { container } = render(<p><ChangeLine text="Added `fake-b`, as `b-large`, for `large-1`." names={new Map([['fake-b', 'vendor' as const], ['large-1', 'model' as const]])} /></p>);
+    expect(container.textContent).toBe('Added fake-b, as b-large, for large-1.');
+    expect([...container.querySelectorAll('.nm-whole')].map((w) => [w.textContent, w.firstElementChild!.tagName, w.firstElementChild!.className])).toEqual([
+      ['fake-b,', 'A', 'ent'], ['large-1.', 'A', 'ent'],
+    ]);
+    expect(screen.getByText('b-large').parentElement!.tagName).toBe('P');
+  });
 });

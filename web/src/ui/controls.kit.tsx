@@ -6,6 +6,7 @@
 // with a row that is off and the meter. Each entry shows every state once.
 import { type ReactNode, useState } from 'react';
 import { count } from '../lib/format';
+import { ChangeLine } from './ChangeLine';
 import { ButtonTabs } from './form';
 import { Combobox, MultiSelect } from './Combobox';
 import { Button, Icon, Kbd, Pill, Segmented, Tabs } from './kit';
@@ -32,6 +33,28 @@ const VIEWS = [
   { value: 'timeline', label: <Icon name="timeline" size={14} />, title: 'Timeline' },
   { value: 'graph', label: <Icon name="graph" size={14} />, title: 'Graph' },
 ];
+
+// GROUPS is a switch wider than a narrow sheet: an inbox's six groups with their counts.
+const GROUPS = [
+  { value: 'all', label: 'All', count: 13 }, { value: 'models', label: 'Models', count: 5 }, { value: 'vendors', label: 'Vendors', count: 2 },
+  { value: 'spend', label: 'Spend', count: 1 }, { value: 'quality', label: 'Quality', count: 4 }, { value: 'config', label: 'Config', count: 1 },
+];
+
+// InSheet draws a switch as a sheet holds it (the class sht is the sheet's): in 320px its six options take two
+// rows, and in a wide sheet one.
+function InSheet() {
+  const [group, setGroup] = useState('all');
+  return (
+    <div className="kit-row">
+      {[320, 560].map((width) => (
+        <div key={width} className="kit-it" style={{ width, maxWidth: '100%' }}>
+          <div className="sht"><Segmented label={`Show, ${width}px`} value={group} onChange={setGroup} options={GROUPS} /></div>
+          <small>{width === 320 ? 'narrower than its options: two rows in one rim, each name whole' : 'wide enough, where the screen is: one row, the pill it is everywhere'}</small>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 // Switches holds the value of each switch, so a press moves it.
 function Switches() {
@@ -178,7 +201,47 @@ export const kit: { title: string; render(): ReactNode }[] = [
       </div>
     ),
   },
+  {
+    title: 'A name in a sentence: one piece with the mark that ends it, in a note and in a paragraph',
+    render: () => (
+      <div className="kit-row">
+        {[240, 200, 168].map((width) => (
+          <div key={width} className="kit-it" style={{ width, maxWidth: '100%' }}>
+            <p className="note warn"><Icon name="warn" size={14} /><span><ChangeLine text="Calls for `large-1` now go to `fake-a/nimbus-2`, then to `small-1`." /></span></p>
+            <small>{width}px: a name goes to the next line whole, with its comma or full stop, never broken at its hyphen</small>
+          </div>
+        ))}
+        <div className="kit-it" style={{ width: 150, maxWidth: '100%' }}>
+          <p style={{ margin: 0, fontSize: 13 }}><ChangeLine text="Moved `tenant-a.support.classify.escalate`." /></p>
+          <small>a name longer than the line still wraps inside</small>
+        </div>
+      </div>
+    ),
+  },
   { title: 'Segmented: the default and the small size', render: () => <Switches /> },
+  {
+    title: 'Segmented in a sheet: it wraps where its options are wider than the sheet, and keeps one row where they fit',
+    render: () => <InSheet />,
+  },
+  {
+    title: 'An add button beside a picker: its label ends where the fields end, and on a line of its own its icon starts where they start',
+    render: () => (
+      <div className="kit-row">
+        {[420, 300].map((width) => (
+          <div key={width} className="kit-it" style={{ width, maxWidth: '100%' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <input className="input" aria-label={`Name, ${width}px`} defaultValue="fake-a" />
+              <div className="secf">
+                <Combobox aria-label={`Secret, ${width}px`} value="" options={[{ value: 'fake-a-key' }]} onChange={() => undefined} placeholder="Pick a stored secret" />
+                <Button size="sm" variant="ghost" icon="plus" className="secf-add">Store a new one</Button>
+              </div>
+            </div>
+            <small>{width === 420 ? 'beside the picker: the button\'s padding hangs outside the fields at the right' : 'in a narrow dialog the button has a line of its own, and its padding hangs outside at the left'}</small>
+          </div>
+        ))}
+      </div>
+    ),
+  },
   {
     title: 'Combobox and MultiSelect: their placeholders start at one x',
     render: () => (

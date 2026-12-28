@@ -573,6 +573,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <It note="no rows: the caller's own line">
             <DataTable rows={[]} columns={BRIEF} rowKey={id} label="Traces" empty="No traces match the filter." />
           </It>
+          <It note="no rows, in a card: the empty state is in the card's middle, not 8px to its right">
+            <div className="card" style={{ width: 360, maxWidth: '100%' }}>
+              <DataTable rows={[]} columns={BRIEF} rowKey={id} label="Models" />
+            </div>
+          </It>
         </div>
       </>
     ),
