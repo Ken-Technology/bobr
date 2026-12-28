@@ -83,9 +83,13 @@ describe('sessions', () => {
     // session with errors is an error, as the server counts it.
     expect((await within(rows[0]).findByRole('img', { name: '1 error' })).getAttribute('data-tone')).toBe('fail');
     expect(within(rows[1]).getByRole('img', { name: 'No errors' }).getAttribute('data-tone')).toBe('ok');
-    // The totals are plain numbers at the right of their columns, the cost and the errors too: no chip, no red
-    // count beside the mark that already says it failed. No errors is the table's dash, not a 0.
-    expect(table.querySelector('td .chip')).toBeNull();
+    // The counts are plain numbers at the right of their columns, the errors too: no red count beside the mark
+    // that already says it failed. No errors is the table's dash, not a 0. The cost is a measure, so it is the
+    // kit's chip, as a call's and a trace's are, at the right of its column like the numbers beside it.
+    const chips = [...table.querySelectorAll('td .chip')];
+    expect(chips.map((c) => c.textContent)).toEqual(['$0.01', '$0.0021', '$0.01']);
+    for (const c of chips) expect(c.closest('td')!.classList.contains('r')).toBe(true);
+    expect(table.querySelector('td .chip.fail, td .chip.warn')).toBeNull(); // neutral: no row's state is about its cost
     for (const row of rows) {
       const right = within(row).getAllByRole('cell').slice(-4);
       expect(right.map((c) => c.classList.contains('r'))).toEqual([true, true, true, true]);
@@ -387,19 +391,35 @@ describe('sessions', () => {
     expect(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: /^Remove filter:/ })).toBeTruthy();
   });
 
-  it('on a phone the switch between traces, sessions and users stays on the page, over the search', async () => {
+  it('on a phone the toolbar is the search and Filters, and the switch between traces, sessions and users is in the Filters sheet', async () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
     try {
       const { user } = renderWithApp({ routes: [list, detail], hash: '#/traces/sessions' });
       await screen.findByRole('table', { name: 'Sessions' });
       const bar = screen.getByRole('toolbar', { name: 'Sessions' });
-      await waitFor(() => expect([...bar.children].slice(0, 3).map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['pages', 'search', 'btn out tb-f']));
-      const scope = within(bar).getByRole('group', { name: 'Scope' });
-      await user.click(within(bar).getByRole('button', { name: 'Filters' }));
-      expect(within(screen.getByRole('dialog', { name: 'Filters' })).queryByRole('group', { name: 'Scope' })).toBeNull();
-      await user.click(screen.getByRole('button', { name: 'Done' }));
+      await waitFor(() => expect([...bar.children].slice(0, 2).map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['search', 'btn out tb-f']));
+      // The sessions are a scope off the list's default, every trace: the button counts it, as Calls counts Errors.
+      await user.click(within(bar).getByRole('button', { name: 'Filters, 1 set' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      expect(sheet.querySelector('.tbs-l')!.textContent).toBe('Show');
+      const scope = within(sheet).getByRole('group', { name: 'Scope' });
+      expect(within(scope).getByRole('button', { name: 'Sessions' }).getAttribute('aria-pressed')).toBe('true');
       await user.click(within(scope).getByRole('button', { name: 'Users' }));
       expect(location.hash).toBe('#/traces/users');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('on a phone Clear filters takes the filter away and goes back to every trace', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const { user } = renderWithApp({ routes: [list, detail], hash: '#/traces/sessions?range=7d&q=user%3Auser-7' });
+      await screen.findByRole('table', { name: 'Sessions' });
+      await user.click(await screen.findByRole('button', { name: 'Filters, 2 set' }));
+      await user.click(within(screen.getByRole('dialog', { name: 'Filters' })).getByRole('button', { name: 'Clear filters' }));
+      // The scope is the one thing left to clear: every trace, in the range the list had.
+      expect(location.hash).toBe('#/traces?range=7d');
     } finally {
       vi.unstubAllGlobals();
     }

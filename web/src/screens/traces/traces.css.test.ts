@@ -33,12 +33,33 @@ describe('traces.css: a trace beside its list', () => {
     expect(css).not.toContain('.pk-meta');
   });
 
-  it('the timeline indents its label by the tree row\'s own step and cap, and leaves a failed step\'s red to its mark', async () => {
+  it('the timeline indents its label by the tree row\'s own step and cap, and the bar of a step that failed is the failing series\' red', async () => {
     const css = await sheet();
     expect(css).toContain('.traces-page :is(.tv-row,.tv-tm-row){--step:18px;--cap:10;--in:calc(min(var(--depth),var(--cap)) * var(--step))}');
     expect(css).toMatch(/\.traces-page \.tv-main\{[^}]*padding:7px 8px 7px calc\(8px \+ var\(--in\)\)/);
     expect(css).toMatch(/\.traces-page \.tv-tm-label\{[^}]*padding-left:var\(--in\)/);
-    expect(css).not.toMatch(/\.tv-tm-bar\{[^}]*--red/);
+    // Every other bar keeps the first series' ink: only a row marked failed has a red bar.
+    expect(css).toContain('.traces-page .tv-tm-bar{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--series-1)}');
+    expect(css).toContain('.traces-page .tv-tm-row.failed .tv-tm-bar{background:var(--series-fail)}');
+  });
+
+  it('why the trace failed is in the text\'s tone after its red mark; on a phone the step\'s name wraps and its id has a line of its own', async () => {
+    const css = await sheet();
+    expect(css).toMatch(/\.trb-why\{[^}]*font-size:13px;[^}]*color:var\(--text\)/);
+    const phone = block(css, '@media (max-width:767px)');
+    // The name is whole: it wraps, and the line break before the id is drawn here, after the name and the action.
+    expect(phone).toMatch(/\.trb-detail \.sd-h h2\{[^}]*white-space:normal/);
+    expect(phone).toContain(".trb-detail .sd-h::after{content:'';order:4;flex-basis:100%;height:0}");
+    expect(phone).toMatch(/\.trb-detail \.sd-h \.idchip\{order:5;/);
+    // The picker's name takes two lines when it must, and is not cut on one.
+    expect(phone).toMatch(/\.trb-pick-b b\{[^}]*-webkit-line-clamp:2/);
+    expect(phone).not.toMatch(/\.trb-pick-b b\{[^}]*white-space:nowrap/);
+  });
+
+  it("on a phone the trace's name keeps its width in the page's header, so the id wraps under it instead of cutting it; a flag in an eval action's empty line is not split from its value", async () => {
+    const css = await sheet();
+    expect(block(css, '@media (max-width:767px)')).toContain('.tv-page .tv-hdr .hdr-bar > .title{flex-basis:auto}');
+    expect(css).toContain('.ev-pop .ev-flag{white-space:nowrap}');
   });
 
   it('a tree row keeps its cost at 1280px: the steps column is wide enough for four chips', async () => {
