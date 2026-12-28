@@ -22,6 +22,14 @@ describe('tenants stylesheet', () => {
     expect(phone()).not.toMatch(/dtbl-row|dtbl-aside|dtbl-lbl/);
   });
 
+  it('writes the kind of thing a pick or an override applies to in grey words, as the Budgets list writes a scope', async () => {
+    expect(css).toContain('.tn .tn-k{font-size:12.5px;color:var(--muted)}');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    expect(fs.readFileSync(`${dir}/../budgets/budgets.css`, 'utf8')).toContain('.bud .bud-k{font-size:12.5px;color:var(--muted)}');
+  });
+
   it('gives the quota tile twice a figure\'s width only when it holds a quota, and styles the row by its own class', () => {
     // Five even tiles; the fifth is wide only around a quota's line, not around the one word "None".
     expect(css).toMatch(/\.tn \.tn-tiles\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\)\}/);

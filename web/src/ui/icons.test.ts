@@ -77,15 +77,19 @@ describe('icons', () => {
     expect(REBUILD.filter((n) => !(n in ICONS))).toEqual([]);
   });
 
-  it('draws the chips of a call apart: a coin for cost, brackets around a letter for tokens, a building for a vendor', () => {
+  it('draws the chips of a call apart: a coin for cost, a letter for tokens, a building for a vendor', () => {
     const all = ICONS as Record<string, string>;
     // Each was a pile of the same shape (a stack of coins, two rings, two boxes), which read as one glyph at a
     // chip's 12px. A cost is one coin with its sign, and no pile of ellipses.
     expect(all.coin).toContain('<circle cx="12" cy="12" r="9"/>');
     expect(all.coin).not.toContain('<ellipse');
-    // Tokens are pieces of text: square brackets around a T, with no ring in it.
+    // Tokens are pieces of text: a letter T as large as the icon, with no ring around it. Three strokes, each at
+    // least 6 of the grid's 24 units long, so a chip's 12px draws every one: the T inside brackets was 5 units
+    // wide there, a smudge of two and a half pixels.
     expect(all.tokens).not.toContain('<circle');
-    expect(all.tokens).toContain('M8 4H5v16h3M16 4h3v16h-3');
+    expect(all.tokens).toBe('<path d="M5 8V5h14v3"/><path d="M12 5v14"/><path d="M9 19h6"/>');
+    const strokes = [...all.tokens.matchAll(/<path d="([^"]+)"/g)].map((m) => m[1]);
+    expect(strokes).toHaveLength(3);
     // A vendor is a company: a building on its ground line, not the two boxes of a server.
     expect(all.vendor).not.toContain('<rect');
     expect(all.vendor).toContain('M2.5 21h19');

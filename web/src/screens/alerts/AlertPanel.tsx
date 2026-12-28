@@ -207,7 +207,7 @@ function Details({ a, types, newest }: { a: AlertStatus; types: ChannelTypes; ne
   const last = lastChange(a.states ?? []);
   const details: [string, ReactNode][] = [
     // What the row showed, under the list's names: an alert with no series has neither a value nor a last change.
-    ...(worstSeries(a.states ?? []) ? [['Value', <Value a={a} />] as [string, ReactNode]] : []),
+    ...(worstSeries(a.states ?? []) ? [['Value', <Value a={a} named />] as [string, ReactNode]] : []),
     ...(last ? [['Last change', <LastChange at={last} event={newest} spec={s} now={now} />] as [string, ReactNode]] : []),
     ['Scope', <Scope where={s.where} />],
     ['By', s.by || 'one series'],

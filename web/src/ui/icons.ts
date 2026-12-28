@@ -68,8 +68,8 @@ export const ICONS = {
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   warn: '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>',
   tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/>',
-  // Tokens are pieces of text: a letter in square brackets.
-  tokens: '<path d="M8 4H5v16h3M16 4h3v16h-3"/><path d="M9.5 9h5M12 9v7"/>',
+  // Tokens are pieces of text: a letter, as large as the icon, so a chip's 12px still draws it.
+  tokens: '<path d="M5 8V5h14v3"/><path d="M12 5v14"/><path d="M9 19h6"/>',
   rows: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18"/>',
   inbox: '<path d="M3 13h5l1.5 3h5l1.5-3h5"/><path d="M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/>',
   // The icons of a trace's page: a step tree's three views, a link to copy, the way back from a peek that covers

@@ -90,15 +90,18 @@
 .panel.sht .fsec .fsec .fsec-body{max-width:none;margin-top:14px}
 .panel.sht .fsec .fsec .fsec-d{margin-top:2px}
 
-/* A switch in a sheet wraps where its options are wider than the sheet, so each option's name is whole: it ran out
-   of its rim on a wide screen and scrolled sideways on a phone. It keeps one row where they fit. The corner is
-   a single row's, half its height (16px for a field's 32px row, 18px for a phone's 36px): one row is the pill it
-   is everywhere, as a corner cannot be rounder than that, and two rows are a box with a row's corner. */
+/* A switch in a sheet wraps on a wide screen where its options are wider than the sheet, so each option's name is
+   whole: it ran out of its rim there. It keeps one row where they fit. The corner is a single row's, half its
+   height (16px for a field's 32px row): one row is the pill it is everywhere, as a corner cannot be rounder than
+   that, and two rows are a box with a row's corner.
+   On a phone it is one row inside its pill at every width (18px, half a phone's 36px row): options wider than the
+   sheet scroll sideways, as the kit's tabs do, and the end with more past it fades (kit.css, [data-more]). Two rows
+   inside one pill read as six loose buttons. */
 .sht .seg{flex:0 1 auto;flex-wrap:wrap;min-width:0;max-width:100%;border-radius:16px;overflow:visible}
 
 /* a phone: the sheet covers the screen, its sections stack, and a preview goes under the form */
 @media (max-width:767px){
-  .sht .seg{border-radius:18px}
+  .sht .seg{flex-wrap:nowrap;border-radius:18px;overflow-x:auto}
   .panel.sht,.panel.sht.wide,.panel.sht.split{top:0;right:0;bottom:0;left:0;width:auto}
   /* The bar: the title is one line, in what the more menu, Cancel and the filled button leave. Sheet measures it
      and, when it does not fit, has the buttons give room before the title moves (data-bar="short", below). */

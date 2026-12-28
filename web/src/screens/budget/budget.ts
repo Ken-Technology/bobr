@@ -187,8 +187,8 @@ export function burnSeries(points: Point[], forecast: Point[] | null, start: num
 }
 
 // alertBand is where the budget alerts: from its first alert mark up to the limit, named by the marks. None for a
-// budget whose only mark is the limit. The burn chart draws no band of it any more (a grey band with no entry in
-// the legend read as data): the chart card's line of words says the label.
+// budget whose only mark is the limit. No screen draws it any more: the burn chart draws each mark as a dashed
+// level line named with its percent (BurnChart.tsx).
 export function alertBand(alertAt: number[], limit: number): { from: number; to: number; label: string } | undefined {
   const marks = [...new Set(alertAt)].filter((f) => f > 0 && f < 1).sort((a, b) => a - b);
   if (!marks.length) return undefined;
@@ -314,11 +314,12 @@ export function alertWords(a: BudgetAlert): string {
 
 // delivery says where an alert went: delivered, the error that stopped it, to no one because the budget
 // names no channel (notify is the budget's channels; undefined while they are not known), or still
-// on its way.
+// on its way. NO_CHANNEL is that third line: the page ends it with the link that names one (Budget.tsx).
+export const NO_CHANNEL = 'No one was notified: the budget names no channel.';
 export function delivery(a: BudgetAlert, notify: string[] | undefined): { text: string; tone: 'ok' | 'warn' | 'muted' } {
   if (a.delivered_at) return { text: `Delivered ${dateTime(a.delivered_at)}`, tone: 'ok' };
   if (a.delivery_error) return { text: a.delivery_error, tone: 'warn' };
-  if (notify && !notify.length) return { text: 'No one was notified: the budget names no channel.', tone: 'muted' };
+  if (notify && !notify.length) return { text: NO_CHANNEL, tone: 'muted' };
   return { text: 'Not delivered yet', tone: 'muted' };
 }
 

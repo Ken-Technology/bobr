@@ -1651,6 +1651,30 @@ describe('kit', () => {
     expect([chip.className, chip.style.getPropertyValue('--id-max'), chip.firstElementChild!.children.length, chip.firstElementChild!.getAttribute('title')]).toEqual(['idchip', '', 0, null]);
   });
 
+  it('shows a short form of an id when given one: a press copies the whole id, and its name and its tooltip say the whole', async () => {
+    const user = userEvent.setup();
+    const id = 'batch_0194a3c05e1d7a008000000000000042';
+    const { rerender } = render(<IdChip value={id} label="job id" short="batch_…0042" />);
+    const chip = screen.getByRole('button', { name: `Copy the job id ${id}` });
+    // The short form is the one text drawn, with no part of the id beside it.
+    const shown = chip.firstElementChild as HTMLElement;
+    expect([shown.className, shown.textContent, shown.children.length]).toEqual(['idchip-v', 'batch_…0042', 0]);
+    expect(chip.textContent).toBe('batch_…0042');
+    // The whole id on hover, on the chip and on its text.
+    expect([chip.title, shown.title]).toEqual([`Copy the job id ${id}`, id]);
+    await user.click(chip);
+    expect(await navigator.clipboard.readText()).toBe(id);
+    // The copy is said as for any id chip, and the short form stays drawn.
+    expect(await screen.findByRole('button', { name: `Copied ${id}` })).toBe(chip);
+    expect([chip.title, shown.textContent]).toEqual(['Copied', 'batch_…0042']);
+    // A width holds the short form as it holds an id, and does not cut it in two.
+    rerender(<IdChip value={id} label="job id" short="batch_…0042" maxWidth={120} />);
+    expect([chip.className, chip.style.getPropertyValue('--id-max'), shown.children.length, shown.textContent]).toEqual(['idchip mid', '120px', 0, 'batch_…0042']);
+    // Without a short form the chip is as it was: the id drawn, and a tooltip that names what a press copies.
+    rerender(<IdChip value={id} label="job id" />);
+    expect([shown.textContent, shown.getAttribute('title')]).toEqual([id, null]);
+  });
+
   it('holds a page header\'s id chip to 168px, so a 32 or 36 character id does not push the bar to wrap', () => {
     const id = '0af7651916cd43dd8448eb211c80319c';
     render(<PageHeader title="invoke_agent support-bot" idChip={id} />);

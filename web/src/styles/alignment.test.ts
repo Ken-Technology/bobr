@@ -103,13 +103,18 @@ describe('small parts on a line', () => {
     expect(labels).toContain('.lb-foot .btn .kbd{margin-left:2px}');
   });
 
-  it('wraps a switch inside a sheet where its options are wider than the sheet, and keeps one row where they fit', async () => {
+  it('wraps a switch inside a sheet where its options are wider than the sheet, keeps one row where they fit, and on a phone scrolls it sideways in one row as a row of tabs does', async () => {
     const css = await sheet('sheet.css');
-    // It may shrink to the sheet's width and wrap; nothing scrolls sideways or runs out of the rim. The corner
-    // is a single row's (half its height, 16px for a 32px row and 18px for a phone's 36px), so one row is the
-    // pill it is everywhere and two rows are a box with that row's corner.
+    // On a wide screen it may shrink to the sheet's width and wrap; nothing runs out of the rim. The corner is a
+    // single row's (half its height, 16px for a 32px row), so one row is the pill it is everywhere and two rows
+    // are a box with that row's corner.
     expect(css).toContain('.sht .seg{flex:0 1 auto;flex-wrap:wrap;min-width:0;max-width:100%;border-radius:16px;overflow:visible}');
-    expect(phoneOf(css)).toContain('.sht .seg{border-radius:18px}');
+    // On a phone it is one row inside its pill (18px, half a phone's 36px row) at every width: options wider than
+    // the sheet scroll sideways there, as the kit's tabs do, and never wrap to a second row inside the pill.
+    expect(phoneOf(css)).toContain('.sht .seg{flex-wrap:nowrap;border-radius:18px;overflow-x:auto}');
+    // The end with more past it fades, by the mark Segmented sets on any row that scrolls (ui/sideScroll.ts). The
+    // mark names no element, so a switch in a sheet fades as a row of tabs does.
+    expect(await sheet('kit.css')).toContain('\n[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - var(--fade-end,32px)),transparent calc(100% - 8px));');
     // Elsewhere a switch is one row: it never wraps, and on a phone it scrolls sideways inside itself.
     const kit = await sheet('kit.css');
     expect(kit).toMatch(/\.seg\{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:999px;[^}]*flex:none\}/);

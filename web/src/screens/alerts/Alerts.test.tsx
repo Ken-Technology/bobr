@@ -579,9 +579,12 @@ describe('alert panel', () => {
     // The first rows are what the alert's row showed, under the list's own column names.
     expect([...rows.querySelectorAll('dt')].map((k) => k.textContent)).toEqual(['Value', 'Last change', 'Scope', 'By', 'Minimum calls', 'Holds for', 'Repeats', 'Channels']);
     const said = (key: string) => [...rows.querySelectorAll('dt')].find((k) => k.textContent === key)!.nextElementSibling as HTMLElement;
-    // The value now, the list's chip after its count of series, and when the state last changed: how long ago, then
-    // the minute. The newest event here is of another minute, so the row says the time alone.
-    expect(said('Value').textContent).toBe('2 series62%');
+    // The value now, the list's chip, and before it whose value it is: the series it was read from, by name, and how
+    // many series there are. The list's own cell has no room for the name and keeps the count alone. Then when the
+    // state last changed: how long ago, then the minute. The newest event here is of another minute, so the row says
+    // the time alone.
+    expect(said('Value').textContent).toBe('fake-a, the worst of 2 series62%');
+    expect(document.querySelector('.dtbl .al-value')!.textContent).toBe('2 series62%');
     expect(said('Value').querySelector('.chip')!.className).toBe('chip fail');
     expect(said('Last change').textContent).toBe(`12\u00a0min\u00a0ago${dateTime(before(12))}`);
     expect(said('Last change').querySelector('time')!.getAttribute('datetime')).toBe(before(12));

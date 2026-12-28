@@ -3,8 +3,8 @@
 
 // Peek is a detail beside its list: a trace, a call, a chart's calls. It is kit's side Panel (so Escape
 // and the close button are Panel's, and panels opened over each other still close one at a time) with
-// what a list needs in its bar: previous and next, where the row is in the list, the record's status, name
-// and id, a link to copy, a link to the full page when the thing has one, and the J and K keys. PeekLayout
+// what a list needs in its bar: the record's status, name and id, where the row is in the list, previous and
+// next, a link to copy, a link to the full page when the thing has one, and the J and K keys. PeekLayout
 // holds a toolbar, the list and its peek.
 // A peek does not navigate: it calls onPrev, onNext and onClose and the screen changes the address. A
 // screen pushes a history entry when a peek opens and replaces the address on previous and next (and on
@@ -61,24 +61,27 @@ const InLayout = createContext(false);
 // with a back chevron that closes it. Outside a PeekLayout (or inside its list) it floats over the page as a
 // side Panel does, over a scrim that dims the page area and closes the peek on a press; on a phone it is the
 // whole screen and has no scrim.
-// The bar reads, from the left: previous and next (with K and J beside them), position ("2 of 14"),
-// status (a StatusIcon), the title, idChip (an id as text is drawn as a copy chip; a node is drawn as it
-// is) and meta (a start time, a user); then, at the right, the caller's actions, Copy link (with link or
-// onCopyLink), the link to the full page (with expandHref) and Close. meta is one fact or several: each
-// element in it, and each run of text, is a part of the bar of its own, the one that matters most first.
+// The record leads the bar, from the left: status (a StatusIcon), the title, idChip (an id as text is drawn
+// as a copy chip; a node is drawn as it is) and meta (a start time, a user); then, at the right of the first
+// line, position ("2 of 14"), previous and next (with K and J beside them), the caller's actions, Copy link
+// (with link or onCopyLink), the link to the full page (with expandHref) and Close. meta is one fact or
+// several: each element in it, and each run of text, is a part of the bar of its own, the one that matters
+// most first.
 // Every peek's bar is this one, at every width: K and J stand beside previous and next wherever the bar has
 // room for them, a 452px peek beside its list included. In a bar with room (styles/peek.css: a title's place of
-// 720px or more) the moves, the status, the title and the id are one line (pk-head) and the facts stand after
-// it. In a narrower bar the id chip and the facts are a second line of the bar, under the moves and the title,
-// so the title has the first line, no fact is dropped and the id is never cut to make room: the chip is as wide
-// as its id, or as its screen holds it, and no narrower. When the first line is too narrow the keys go first,
-// then the labels of the actions are cut, then the title, with an ellipsis; the position goes only in a very
-// narrow bar, so a narrow peek still says "2 of 46". Close never leaves the bar.
+// 720px or more) the status, the title, the id and the facts are one line, the moves at its end, and a long
+// title is cut for them. In a narrower bar the id chip and the facts are a second line of the bar, under the
+// title and the moves, so the title has the first line's room, no fact is dropped and the id is never cut to
+// make room: the chip is as wide as its id, or as its screen holds it, and no narrower. When the first line is
+// too narrow the keys go first, then the labels of the actions are cut, then the title, with an ellipsis; the
+// position goes only in a very narrow bar, so a narrow peek still says "2 of 46". Close never leaves the bar.
+// The moves keep their place from row to row: the end of the first line, whatever the title's length.
 // menu is the peek's own actions as data (Edit, Revert, Undo): each is a small button in the bar, before Copy
 // link, and on a phone a row of the More menu at the end of the bar, before Copy link's row, so no action
 // stands alone on a line under the title. actions is for what is no plain action, a picker or a menu of the
 // screen's own; a text button passed there stays on the title's line on a phone, whole.
-// On a phone the id chip and the facts sit under the title, full size, a picker among the actions (a
+// On a phone previous and next follow the title too, the id chip and the facts sit under the title, full
+// size, a picker among the actions (a
 // RangeChip) is its icon alone, and Copy link is a row of the More menu, where its icon has no room. A peek in a layout starts at the top of
 // a phone's screen: the page's header is not drawn while it covers the list (styles/peek.css).
 // link has the peek copy the link itself and say so: true is the address of the page, which holds the open
@@ -200,6 +203,12 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
         <>
           <span className="pk-head">
           {inLayout && <IconButton icon="chevl" label="Back to the list" className="pk-back" onClick={onClose} />}
+          {has(status) && <span className="pk-st">{status}</span>}
+          <span id={titleId} className="pk-t" tabIndex={-1}>{title}</span>
+          {has(idChip) && <span className="pk-id">{typeof idChip === 'string' ? <IdChip value={idChip} /> : idChip}</span>}
+          </span>
+          {facts.length > 0 && <span className="pk-go pk-meta"><span>{facts.map((fact, i) => <Fragment key={i}>{fact}</Fragment>)}</span></span>}
+          {position && <span className="pk-go pk-pos"><span>{position}</span></span>}
           {moves && (
             <span className="pk-nav">
               <IconButton icon="chev" label="Previous" className="pk-prev" disabled={!onPrev} onClick={() => onPrev?.()} />
@@ -208,12 +217,6 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
               <span className="pk-go pk-keys" aria-hidden="true"><Kbd>J</Kbd></span>
             </span>
           )}
-          {position && <span className="pk-go pk-pos"><span>{position}</span></span>}
-          {has(status) && <span className="pk-st">{status}</span>}
-          <span id={titleId} className="pk-t" tabIndex={-1}>{title}</span>
-          {has(idChip) && <span className="pk-id">{typeof idChip === 'string' ? <IdChip value={idChip} /> : idChip}</span>}
-          </span>
-          {facts.length > 0 && <span className="pk-go pk-meta"><span>{facts.map((fact, i) => <Fragment key={i}>{fact}</Fragment>)}</span></span>}
           <span className="pk-brk" />
         </>
       }

@@ -505,6 +505,19 @@ describe('DataTable', () => {
     expect(css).toContain('.dtbl .dtbl-ck:has(input:disabled){cursor:default}');
   });
 
+  it('draws an unticked box in the dark theme as an empty box with the outline colour as its edge, as the light theme does', async () => {
+    // A browser fills an unticked box with grey in the dark theme: a filled square, which reads as a mark. There
+    // the box is drawn here: nothing in it, the outline's colour around it. A ticked or half-ticked box is the
+    // browser's in both themes, and the light theme's unticked box is too.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/../styles/datatable.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.dark .dtbl .dtbl-ck input:not(:checked,:indeterminate){-webkit-appearance:none;appearance:none;border:1px solid var(--line-strong);border-radius:3px;background:transparent}');
+    // No rule takes the browser's box from the light theme or from a ticked one.
+    expect(css.match(/appearance:none/g)).toHaveLength(2);
+  });
+
   it('shows the sort and reports a click, and never reorders rows the server ordered', async () => {
     const user = userEvent.setup();
     const onSort = vi.fn();
@@ -970,6 +983,35 @@ describe('DataTable, the refreshed row', () => {
     expect(phone).toContain('.dtbl.has-inl:is(:not(.brief),.two) .dtbl-row > :is(.dtbl-named:not(.dtbl-inl):not(.dtbl-aside),td:has([role="meter"])){order:5}');
     // Nothing about it reaches a wide screen.
     expect(css.slice(0, css.indexOf('@media (max-width:767px)'))).not.toContain('dtbl-inl');
+  });
+
+  it("orders a header that sorts and has help as name, mark, arrow: the mark stands 4px after the name and the arrow after the mark", async () => {
+    const columns = COLUMNS.map((c) => (c.key === 'name' ? { ...c, help: 'What a call is made for.' } : c.key === 'calls' ? { ...c, help: 'Calls in the last 7 days.' } : c));
+    render(<DataTable rows={OPS} columns={columns} rowKey={key} label="Operations" />);
+    // The parts are the same in every header: the button, with the name and then the arrow in it, and the mark
+    // after the button. jsdom lays nothing out, so where each is drawn is read from the sheet.
+    const left = screen.getByRole('columnheader', { name: /Operation/ });
+    expect(left.classList.contains('r')).toBe(false);
+    expect([...left.children].map((c) => c.className)).toEqual(['dtbl-sort', 'term-w flag flag-c dtbl-help']);
+    expect([...left.querySelector('.dtbl-sort')!.childNodes].map((n) => n.nodeName)).toEqual(['#text', 'svg']);
+    const css = await sheet();
+    const wide = css.slice(0, css.indexOf('@media (max-width:767px)'));
+    // The mark is the kit's 12px icon, 4px after the name wherever it follows one: a header with no sort, and a
+    // right-aligned one, whose button ends at its name.
+    expect(wide).toContain('.dtbl thead .dtbl-help{margin-left:4px}');
+    expect(/\.dtbl-sort\{([^}]*)\}/.exec(wide)![1]).toContain('gap:3px;');
+    // In a left-aligned header that sorts, the button keeps room between its name and its arrow for the mark and
+    // 4px on each side of it (4 + 12 + 4), and the mark moves back into it: the button ends 20px of gap and the
+    // arrow's 12px after the name (its 4px of padding and of margin cancel), and the mark starts 28px before that
+    // end, 4px after the name. Its 16px at the right (4px and the arrow) keep the cell as wide as its parts.
+    expect(wide).toContain('.dtbl thead th:not(.r) > .dtbl-sort:has(+ .dtbl-help){gap:20px}');
+    expect(wide).toContain('.dtbl thead th:not(.r) > .dtbl-sort + .dtbl-help{margin:0 16px 0 -28px}');
+    // A phone's bar of sort buttons is not this header: both rules are a wide screen's.
+    const at = wide.indexOf('.dtbl thead th:not(.r) > .dtbl-sort:has(');
+    expect(wide.lastIndexOf('@media (min-width:768px){', at)).toBeGreaterThan(wide.lastIndexOf('\n}\n', at));
+    // A right-aligned header keeps its arrow before the name, so its mark is the last thing in it, at the edge.
+    const right = screen.getByRole('columnheader', { name: /Calls/ });
+    expect([right.classList.contains('r'), [...right.children].map((c) => c.className)]).toEqual([true, ['dtbl-sort', 'term-w flag flag-c dtbl-help']]);
   });
 
   it('puts the sort arrow before the name of a right-aligned column, inside the column, and after the name of any other', async () => {

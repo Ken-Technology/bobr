@@ -9,7 +9,7 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject, SpendReport, SpendRow } from '../../api/types';
-import { type BulkResult, howMany } from '../../lib/changeSets';
+import type { BulkResult } from '../../lib/changeSets';
 import { ago, count, money, NONE, percent } from '../../lib/format';
 import { editRole } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
@@ -24,6 +24,7 @@ import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader } fr
 import { ListBody } from '../../ui/ListBody';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { dismissApplied, SetApplied } from '../../ui/SetApplied';
+import { Snippet } from '../../ui/Snippet';
 import { StatTile } from '../../ui/StatTile';
 import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
@@ -167,12 +168,17 @@ function keyColumns(act: ((k: TenantKeyItem, act: 'mode' | 'revoke') => void) | 
   ];
 }
 
-// Target is what a pick or an override applies to: an operation or a group, each a link, or every operation.
+// SET_KEY is the command that stores a tenant's key, which reads the key's value from standard input.
+const SET_KEY = 'bobr tenant-key set {{tenant}} <vendor> --value -';
+
+// Target is what a pick or an override applies to: an operation or a group, each a link, or every operation. The
+// kind is in grey words and the name in the color of the text, as a scope of the Budgets list is written.
 function Target({ operation, group, entity }: { operation?: string; group?: string; entity?: string }) {
   return (
     <span>
-      {operation ? <>operation <EntityLink kind="operation" name={operation} /></> : group ? <>group <EntityLink kind="group" name={group} /></> : 'every operation'}
-      {entity && `, entity ${entity}`}
+      {operation ? <><span className="tn-k">operation</span> <EntityLink kind="operation" name={operation} /></>
+        : group ? <><span className="tn-k">group</span> <EntityLink kind="group" name={group} /></> : 'every operation'}
+      {entity && <>, <span className="tn-k">entity</span> {entity}</>}
     </span>
   );
 }
@@ -385,11 +391,10 @@ export function TenantDetail({ tenant }: { tenant: string }) {
         icon="users" title={tenant} crumbs={CRUMBS}
         // The mark's words are on the page, so its icon is decoration and a screen reader hears the state once.
         status={settled && <StatusMark tone={state.tone} word={state.label} />}
-        facts={settled && answered(objects) && (
+        // How many keys, picks and overrides it has is each section's own count, so the header says none of them
+        // again: its facts are what no section says, a privacy requirement and the quota's budget.
+        facts={settled && answered(objects) && (privacy || q) && (
           <>
-            <Chip icon="key">{howMany(live.length, 'key')}</Chip>
-            <Chip icon="model">{howMany(picks.items.length, 'stored pick')}</Chip>
-            <Chip icon="layers">{howMany(mine.length, 'override')}</Chip>
             {privacy && <Chip icon="lock" title={PRIVACY}>privacy</Chip>}
             {q && <EntityLink kind="budget" name={q.budget} variant="tag" />}
           </>
@@ -420,7 +425,11 @@ export function TenantDetail({ tenant }: { tenant: string }) {
               {dotted ? <p className="tn-note">This tenant's keys cannot be read: its name is a path segment.</p> : (
                 <Guard label="Keys" loading={!keys.data} error={keys.error} stub="Tenant keys are not built yet." onRetry={keys.reload}>
                   {() => (live.length ? <DataTable brief twoLine label="Keys" rows={live} columns={keyColumnsNow.filter((c) => !keysOut.includes(c.key))} rowKey={(k) => k.id} subRows={keyUnder} /> : (
-                    <p className="tn-note">No live keys. Set one with <code className="mono">bobr tenant-key set {tenant} &lt;vendor&gt; --value -</code>.</p>
+                    // The command is the kit's code block, with its copy button; the tenant is written as a shell takes it.
+                    <div className="tn-nokeys">
+                      <p className="tn-note">No live keys. Set one from a terminal, with the vendor's name in place of &lt;vendor&gt;:</p>
+                      <Snippet label="Set a key" tabs={[{ value: 'set', label: 'Shell', lang: 'sh', code: SET_KEY }]} values={{ tenant }} />
+                    </div>
                   ))}
                 </Guard>
               )}

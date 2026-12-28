@@ -25,18 +25,20 @@
 .panel.peek:not(.modal){top:10px}
 .pk-scrim{position:absolute;inset:0;z-index:9;background:var(--scrim);opacity:.5;animation:pfade 200ms var(--ease) backwards}
 
-/* The peek's bar. At the left, in the title's place (.ph-t): back (only where the peek covers its list),
-   previous and next with their keys, the position, the status and the title, then the id chip and the meta's
-   facts (when it started, whose it is). At the right: the caller's actions, Copy link, the link to the full page
-   and close, which stay on the first line.
-   Where the title's place is 720px or wider (a wide peek from 1440px) there is room for one line: the moves, a
-   title, an id of 168px at most (a page header's width for one) and three facts after it. The parts before the
-   facts are one box there (.pk-head), so facts that still do not fit, after a long title, go under it whole.
+/* The peek's bar. The record leads it, in the title's place (.ph-t): back (only where the peek covers its list),
+   the status and the title, then the id chip and the meta's facts (when it started, whose it is); the first line
+   of that place ends with the position and previous and next with their keys. After it, at the right: the
+   caller's actions, Copy link, the link to the full page and close, which stay on the first line.
+   Where the title's place is 720px or wider (a wide peek from 1440px) there is room for one line: a title, an
+   id of 168px at most (a page header's width for one), three facts after it, and the moves at its end. The
+   parts before the facts are one box there (.pk-head), as wide as its words and no wider than what the facts
+   and the moves leave: a long title is cut, so the moves never leave the first line.
    Under 720px the bar has two lines, whatever the title's length, so it keeps one height from row to row as J
-   and K move through a list: the first is the moves, the status and the title, which takes the rest of it, and
-   the second is the id chip, as wide as its id, then the facts. The id chip is never cut to make room, and no
+   and K move through a list: the first is the status and the title, which takes the rest of it, then the moves,
+   and the second is the id chip, as wide as its id, then the facts. The id chip is never cut to make room, and no
    width hides it or a fact: facts that do not fit their line wrap as words do, and a single fact wider than the
-   line is cut inside it. The bar is as tall as its lines.
+   line is cut inside it. The bar is as tall as its lines. In both the moves end the first line, so Previous and
+   Next keep their place as a list is walked.
    What gives way when the first line is too narrow, in this order: the keys, K and J, each whole or gone (the
    list's footer says them too), and one that is gone leaves no gap: its box takes back the bar's 2px before it;
    the labels of text actions are cut; then the title is cut, with an ellipsis; the position goes only under
@@ -47,7 +49,7 @@
    240px or half the bar, so close and the other icons never leave it. */
 .peek .ph{align-items:flex-start;height:auto;min-height:44px;gap:2px;padding:7px 8px 6px 10px;min-width:0}
 .peek .ph-t{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;flex:1 1 0;min-width:min(240px,50%);height:auto;min-height:30px;margin:0;overflow:visible;container-type:inline-size;font-size:13.5px;font-weight:500;line-height:28px}
-.pk-head{display:flex;align-items:center;gap:2px;flex:0 1 auto;min-width:0;max-width:100%;height:30px}
+.pk-head{display:flex;align-items:center;gap:2px;flex:1 1 0;min-width:0;max-width:max-content;height:30px}
 .pk-back{display:none}
 .peek .pk-nav{display:contents}
 .pk-prev svg{transform:rotate(180deg)}
@@ -57,7 +59,11 @@
 .pk-keys{flex:0 1000000 25px;margin-left:-2px;font-weight:400}
 .pk-keys > *{width:20px;padding:0;margin:0 4px 0 0}
 .pk-pos{flex:none}
-.pk-pos > span{margin-left:4px;font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap}
+.pk-pos > span{margin:0 3px 0 8px;font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap}
+/* the moves end the first line: the first of them takes the room the title and the facts leave, and the last
+   key stands 12px before what follows the title's place */
+.peek .pk-pos,.peek :not(.pk-pos) + .pk-nav > .pk-prev{margin-left:auto}
+.peek .pk-nav > .pk-keys:last-child{margin-right:6px}
 .pk-st{display:inline-flex;align-items:center;flex:none;margin:0 -2px 0 6px}
 .pk-t{flex:0 1 auto;min-width:0;margin-left:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pk-t:focus-visible{border-radius:4px;outline-offset:-2px}
