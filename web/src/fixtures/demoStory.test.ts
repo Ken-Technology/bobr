@@ -218,8 +218,16 @@ describe('the demo is one project on every page', () => {
       const since = q.window === 'day' ? new Date(Math.floor(now.getTime() / DAY) * DAY).toISOString() : monthStart(now);
       const paid = await spend({ by: field, [field]: (q.caller ?? q.tenant)!, payer: 'operator', since });
       expect(q.spent_usd, q.budget).toBeCloseTo(paid.total.cost_usd, 6);
-      // A quota that blocks stopped its caller: nothing was spent past the call that crossed it.
-      if (q.at_limit === 'block') expect(q.spent_usd, q.budget).toBeLessThan(q.limit_usd * 1.05);
+      // A quota that blocks stopped its caller: nothing was spent past the call that crossed it. So what its calls
+      // of the window cost without the newest one is under the limit, whatever that call cost: one call of the
+      // person's can cost two thirds of a dollar, which no margin over her 5 dollars allows for.
+      if (q.at_limit === 'block' && q.spent_usd >= q.limit_usd) {
+        const term = q.caller !== undefined ? callerTerm(q.caller) : `tenant:${q.tenant}`;
+        const rows = await listed({ q: `${term} payer:operator`, since });
+        expect(costOf(rows), q.budget).toBeCloseTo(q.spent_usd, 6);
+        const newest = rows.reduce((a, r) => (r.started_at! > a.started_at! ? r : a));
+        expect(costOf(rows.filter((r) => r.call_id !== newest.call_id)), q.budget).toBeLessThan(q.limit_usd);
+      }
     }
   });
 
