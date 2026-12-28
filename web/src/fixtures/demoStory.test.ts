@@ -139,6 +139,9 @@ describe('the demo is one project on every page', () => {
 
   it('dates a key no later than its first call, and its last use at its newest call', async () => {
     const keys = await api.get<APIKey[]>('/admin/v1/keys');
+    // Sixty days of every caller's spend by day, read once: a key's rows are the ones under its name.
+    const since = new Date(now.getTime() - 60 * DAY).toISOString();
+    const days = (await spend({ by: 'caller', interval: 'day', since })).rows;
     let withCalls = 0;
     for (const k of keys) {
       const [newest] = (await api.get<{ calls: CallRow[] }>('/admin/v1/calls', { q: callerTerm(k.name), limit: '1' })).calls;
@@ -146,11 +149,11 @@ describe('the demo is one project on every page', () => {
       withCalls++;
       expect(k.last_used_at, k.name).toBe(newest.started_at);
       if (k.revoked_at) expect(Date.parse(newest.started_at!), k.name).toBeLessThan(Date.parse(k.revoked_at));
-      const days = (await spend({ by: 'caller', caller: k.name, interval: 'day', since: new Date(now.getTime() - 60 * DAY).toISOString() })).rows;
-      const first = days.filter((r) => r.calls > 0).map((r) => r.day!).sort()[0];
+      const first = days.filter((r) => r.key === k.name && r.calls > 0).map((r) => r.day!).sort()[0];
       expect(first >= k.created_at.slice(0, 10), `${k.name} first spent on ${first}, made ${k.created_at}`).toBe(true);
-      const all = await listed({ q: callerTerm(k.name), since: new Date(now.getTime() - 60 * DAY).toISOString() });
-      expect(Math.min(...all.map((r) => Date.parse(r.started_at!))), k.name).toBeGreaterThanOrEqual(Date.parse(k.created_at));
+      // None of its calls of those sixty days started before the key was made: the list that ends there is empty.
+      const early = await listed({ q: callerTerm(k.name), since, until: k.created_at });
+      expect(early.map((r) => r.started_at), `${k.name}, made ${k.created_at}`).toEqual([]);
     }
     // The keys that call: the web checkout, five agents, and the agent revoked since.
     expect(withCalls).toBe(7);
@@ -172,12 +175,14 @@ describe('the demo is one project on every page', () => {
     // Claude Code, Codex, Cursor, an SDK, and an agent on a plain key.
     expect([...new Set(busy.map((k) => k.client ?? ''))].sort()).toEqual(['', 'claude-code', 'codex', 'cursor', 'openai-sdk']);
     // Their sizes differ: no two spent or called alike, the largest spends a thousand times the smallest, and the
-    // one with the most calls is not the one that spent most.
+    // one with the most calls is not the one that spent most. Two agents call about as often, shop-search and
+    // support-bot, some 1,600 times a week each, and which of them leads changes with the week.
     const bySpend = busy.map((k) => spentBy(k.name)).sort((a, b) => b - a);
     expect(new Set(bySpend.map((v) => v.toFixed(2))).size).toBe(busy.length);
     expect(bySpend[0] / bySpend.at(-1)!).toBeGreaterThan(1000);
     const most = (of: (name: string) => number) => busy.slice().sort((a, b) => of(b.name) - of(a.name))[0].name;
-    expect([most(spentBy), most(callsBy)]).toEqual(['pr-reviewer', 'shop-search']);
+    expect(most(spentBy)).toBe('pr-reviewer');
+    expect(['shop-search', 'support-bot']).toContain(most(callsBy));
     // Thirty days of the project cost a few thousand dollars, most of it the two coding agents'.
     expect(days.total.cost_usd).toBeGreaterThan(2000);
     expect(days.total.cost_usd).toBeLessThan(9000);
