@@ -9,7 +9,7 @@ import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, at, FEEDBACK_TRACE,
 import { TRACES } from './fixtures_list';
 import { failedIn, summaryStatus } from './list';
 import { traceStatus } from './TraceBody';
-import { buildTree, type CallNode, FOLD, providerOf, splitPrompt, TRACE_ID, type TraceDetail, type TraceSpan, type TreeItem, treeRows, vendorNamed } from './traces';
+import { buildTree, type CallNode, FOLD, providerOf, splitPrompt, TRACE_ID, type TraceDetail, type TraceSpan, type TreeItem, treeRows, vendorNamed, vendorOf } from './traces';
 
 describe('treeRows', () => {
   it('puts the root at depth 0 and its children at 1', () => {
@@ -162,6 +162,25 @@ describe('buildTree', () => {
     expect(vendorNamed('fake', vendors)).toBe('fake'); // two vendors carry it and neither is named so: as written
     expect(vendorNamed('nobody', vendors)).toBe('nobody');
     expect(vendorNamed('fake-a', undefined)).toBe('fake-a'); // the registry could not be read
+  });
+
+  it('vendorOf is the registry\'s one vendor for that name, and none when the name leaves a choice or means no vendor', () => {
+    const vendors = [
+      { name: 'fake-a', spec: { adapter: 'fake' } }, { name: 'fake-b', spec: { adapter: 'fake' } },
+      { name: 'cloud-east', spec: { adapter: 'other', otel_provider: 'cloud.fake' } }, { name: 'plain', spec: { adapter: 'plainsdk' } },
+      { name: 'shared', spec: { adapter: 'shared' } }, { name: 'shared-west', spec: { adapter: 'shared' } },
+    ];
+    expect(vendorOf('fake-a', vendors)).toBe('fake-a');
+    expect(vendorOf('Fake-B', vendors)).toBe('fake-b');
+    expect(vendorOf('cloud.fake', vendors)).toBe('cloud-east');
+    expect(vendorOf('plainsdk.chat', vendors)).toBe('plain');
+    expect(vendorOf('fake', vendors)).toBeUndefined(); // two vendors carry it
+    // Two carry it and one is named so: the server chooses by the model's route, and may store the other.
+    expect(vendorOf('shared', vendors)).toBeUndefined();
+    expect(vendorNamed('shared', vendors)).toBe('shared');
+    expect(vendorOf('other', vendors)).toBeUndefined();
+    expect(vendorOf('nobody', vendors)).toBeUndefined();
+    expect(vendorOf('fake-a', undefined)).toBeUndefined(); // the registry could not be read
   });
 
   it("the demo's model steps name a vendor: the vendor of the step's ledger row, or the call node's last attempt", async () => {

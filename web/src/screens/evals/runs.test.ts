@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { parseFilter } from '../../ui/filter';
 import { importOf } from './evals';
 import { runs } from './fixtures';
-import { failedCases, kindWords, orderOf, RUN_FACETS, RUN_RANGES, runMs, runText, sinceOf, sortOf, spendStopped } from './runs';
+import { failedCases, failedWords, kindWords, orderOf, RUN_FACETS, RUN_RANGES, runMs, runText, sinceOf, sortOf, spendStopped } from './runs';
 
 describe('kindWords', () => {
   it('says each kind in words', () => {
@@ -117,6 +117,31 @@ describe('failedCases', () => {
   it('reads the candidate, not the baseline, of a run with both', () => {
     const two = { baseline: 'a', summary: { candidates: [{ ...side, candidate: 'a', scored: 10, passed: 4 }, { ...side, candidate: 'b', scored: 10, passed: 9 }] }, verdict: undefined };
     expect(failedCases(two)).toBe(1);
+  });
+});
+
+describe('failedWords', () => {
+  const side = runs['run-q1'].summary!.candidates[0];
+  const run = (repeats: number, scored: number, passed: number) => ({
+    baseline: undefined, repeats, summary: { candidates: [{ ...side, scored, passed }] }, verdict: { measure: 'score' } as never,
+  });
+
+  it('counts cases for a run that sends each case once', () => {
+    expect(failedWords(run(1, 10, 7))).toBe('3 cases failed');
+    expect(failedWords(run(1, 10, 9))).toBe('1 case failed');
+  });
+
+  it('counts answers for a run with repeats: the summary has one count per answer, not per case', () => {
+    // A suite of 10 cases at 3 repeats is 30 answers. One case that fails every repeat is 3 of them, and is one case.
+    expect(failedWords(run(3, 30, 27))).toBe('3 answers failed');
+    // A case that passes on the mean of its repeats while one of them fails: one answer, and no case.
+    expect(failedWords(run(3, 30, 29))).toBe('1 answer failed');
+  });
+
+  it('says nothing where no count is said', () => {
+    expect(failedWords(run(3, 30, 30))).toBeUndefined();
+    expect(failedWords({ baseline: undefined, repeats: 3, summary: null, verdict: undefined })).toBeUndefined();
+    expect(failedWords({ ...run(3, 30, 27), verdict: { measure: 'code_score' } as never })).toBeUndefined();
   });
 });
 

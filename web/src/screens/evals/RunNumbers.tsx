@@ -5,7 +5,7 @@
 // cost and latency in the kit's table (ui/DataTable.tsx), and the paired diff with its flips. The gate's
 // answer is the result at the top of the page now.
 import type { ReactElement, ReactNode } from 'react';
-import { count, duration, money, NONE, percent } from '../../lib/format';
+import { costDecimals, count, duration, money, NONE, percent } from '../../lib/format';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { Card, CardHeader, ErrorState } from '../../ui/kit';
@@ -70,8 +70,9 @@ function notes(c: CandidateSummary): ReactNode {
 const candidateKey = (c: CandidateSummary) => c.candidate;
 
 // candidateColumns are the Candidates table's columns. A cost or a latency the run did not record is no value:
-// the table draws its dash there.
-function candidateColumns(imported: boolean): Column<CandidateSummary>[] {
+// the table draws its dash there. digits is the decimals the candidates' costs share (costDecimals over them), so
+// they read against each other down the column.
+function candidateColumns(imported: boolean, digits: number): Column<CandidateSummary>[] {
   return [
     { key: 'candidate', header: 'Candidate', mono: true, cell: candidateKey },
     {
@@ -98,7 +99,7 @@ function candidateColumns(imported: boolean): Column<CandidateSummary>[] {
       ),
     },
     { key: 'notes', header: 'Notes', cell: notes },
-    { key: 'cost', header: 'Cost', align: 'right', cell: (c) => (recorded(c.cost_usd, imported) ? money(c.cost_usd) : null) },
+    { key: 'cost', header: 'Cost', align: 'right', cell: (c) => (recorded(c.cost_usd, imported) ? money(c.cost_usd, digits) : null) },
     {
       key: 'latency', header: 'Latency', align: 'right', nowrap: true,
       cell: (c) => (recorded(c.latency_p50_ms, imported) || recorded(c.latency_p95_ms, imported)
@@ -109,11 +110,13 @@ function candidateColumns(imported: boolean): Column<CandidateSummary>[] {
 
 function Candidates({ run }: { run: EvalRun }) {
   const cs = run.summary?.candidates ?? [];
+  const imported = run.kind === 'import';
+  const digits = costDecimals(cs.filter((c) => recorded(c.cost_usd, imported)).map((c) => c.cost_usd));
   return (
     <Card className="ev-card">
       <CardHeader title="Candidates" />
       {cs.length ? (
-        <DataTable label="Candidates" rows={cs} columns={candidateColumns(run.kind === 'import')} rowKey={candidateKey} />
+        <DataTable label="Candidates" rows={cs} columns={candidateColumns(imported, digits)} rowKey={candidateKey} />
       ) : (
         <p className="ev-none muted">{`No summary yet: the run is ${run.status}.`}</p>
       )}

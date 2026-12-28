@@ -287,8 +287,9 @@ describe('a run: cases', () => {
     expect(judge.getAttribute('href')).toBe('#/judges/helpful');
     expect(judge.className).toBe('chip ol sm');
     // What the answer cost and how long it took are the kit's measure chips, neutral: the case's state is not about them.
+    // The cost has the precision the case's answers share, so its digits are of one width (nums).
     expect([...d.querySelectorAll('.ev-ms > .chip')].map((c) => [c.textContent, c.className])).toEqual([
-      [money(0.0021), 'chip sm'], [duration(820), 'chip sm'],
+      [money(0.0021), 'chip sm nums'], [duration(820), 'chip sm'],
     ]);
     // The side's verdict is its row's, at the head of its column: no second mark says the call succeeded.
     expect(within(d).queryByText('Success')).toBeNull();
