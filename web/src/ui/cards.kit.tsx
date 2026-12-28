@@ -178,12 +178,13 @@ export const kit: { title: string; render(): ReactNode }[] = [
   { title: 'RadioCards in a row: equal widths at desktop width, stacked on a phone', render: () => <RadioRow /> },
   { title: 'TemplateGrid with from scratch', render: () => <Templates /> },
   {
-    title: 'TemplateGrid: a template that cannot be used says why, and a scratch card with a second line and its own icon',
+    title: 'TemplateGrid: a template that leaves the page ends in an arrow, one that cannot be used says why, and a scratch card with a second line and its own icon',
     render: () => (
       <TemplateGrid
         label="Start from a template"
         templates={[
           { key: 'chat', title: 'Chat reply', hint: 'Answers a person in a few sentences.', icon: 'prompt' },
+          { key: 'budget', title: 'A budget near its limit', hint: 'Set on the budget itself. Opens Spend, Budgets', icon: 'budget', leaves: true },
           { key: 'judge', title: 'Judge', hint: 'Scores an answer from 1 to 5.', icon: 'check', disabled: true, reason: 'No model of this project lists the type evaluation.' },
         ]}
         onPick={() => undefined}

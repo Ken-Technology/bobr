@@ -13,6 +13,7 @@ import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
 import { type Column, DataTable, type RowGroup, type Sort } from './DataTable';
 import { Button, Icon, IconButton, Segmented } from './kit';
 import { ListBody } from './ListBody';
+import { footOf } from './ListKeys';
 import { Meter } from './Meter';
 import { StatusIcon } from './StatusIcon';
 import { Toolbar } from './Toolbar';
@@ -648,6 +649,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
                 <DataTable rows={RUNS} columns={BRIEF} rowKey={id} label="Traces in a card" />
               </ListBody>
             </div>
+          </It>
+          <It note="ListKeys (footOf): a list with a row open in the peek beside it says the keys that walk it after the footer's words; not on a phone, where the peek lies over the list">
+            <ListBody label="Traces" count={4} footer={footOf('In the last 24 hours', true)}>
+              <DataTable rows={RUNS.slice(0, 2)} columns={BRIEF} rowKey={id} label="Traces with a row open" activeKey={RUNS[0].id} />
+            </ListBody>
           </It>
           <It note="a later page failed: the rows stay, the footer says why and offers Try again">
             <ListBody label="Traces" count={30} error="The server answered 503." onRetry={() => undefined}>

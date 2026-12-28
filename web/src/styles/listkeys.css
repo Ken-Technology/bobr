@@ -1,7 +1,7 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The keys that walk a list beside an open peek (ListKeys.tsx), in the list's footer after its words: the kit's
+/* The keys that walk a list beside an open peek (ui/ListKeys.tsx), in the list's footer after its words: the kit's
    key caps, then what they do, on one line. A phone shows the peek over the list, so the hint is not there. */
 .lkeys{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;color:var(--muted)}
 .lkeys > .kbd:last-of-type{margin-right:2px}

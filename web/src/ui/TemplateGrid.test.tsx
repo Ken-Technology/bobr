@@ -154,4 +154,25 @@ describe('TemplateGrid', () => {
     // No card of the grid is outlined in the color of an input's outline at rest.
     expect(/\.tcard[^{}:]*\{[^}]*line-strong/.test(css)).toBe(false);
   });
+
+  it('ends a template that leaves the page in the kit\'s arrow, from its flag, and no other card', async () => {
+    render(<TemplateGrid label="Start from a template" onPick={() => undefined} scratch={{ label: 'Custom rule', onPick: () => undefined }}
+      templates={[
+        { key: 'error-rate', title: 'Error rate spike', hint: 'The share of failed calls passes a percent.' },
+        { key: 'budget', title: 'A budget near its limit', hint: 'Set on the budget itself. Opens Spend, Budgets', leaves: true },
+      ]} />);
+    const [stays, leaves] = within(screen.getByRole('group', { name: 'Start from a template' })).getAllByRole('button');
+    // The arrow is the kit's icon at the card's end, for the eye: the hint says in words where the card goes.
+    const arrow = leaves.querySelector('.tcard-go svg')!;
+    expect(arrow.getAttribute('aria-hidden')).toBe('true');
+    expect(leaves.lastElementChild!.className).toBe('tcard-go');
+    expect(leaves.textContent).toBe('A budget near its limitSet on the budget itself. Opens Spend, Budgets');
+    expect(stays.querySelector('.tcard-go')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Custom rule' }).querySelector('.tcard-go')).toBeNull();
+    // The words keep the room: the arrow takes its own width at the card's end, on the title's line.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/cards.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.tcard-go{display:inline-flex;align-items:center;flex:none;height:19px;margin-left:auto;color:var(--muted)}');
+  });
 });

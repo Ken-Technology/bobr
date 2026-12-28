@@ -16,9 +16,6 @@ export interface AlertTemplate {
   to?: string; // a card that leaves for another page
 }
 
-// LEAVES is the mark of a card that opens another page in place of the sheet: the arrow the app's links out carry.
-export const LEAVES = '\u2192';
-
 export const TEMPLATES: AlertTemplate[] = [
   {
     key: 'error-rate', title: 'Error rate spike', hint: 'The share of failed calls passes a percent in a window of minutes.', icon: 'warn',
@@ -33,7 +30,7 @@ export const TEMPLATES: AlertTemplate[] = [
     name: 'slow-calls', spec: { measure: 'latency_p95_ms', window: '10m', condition: { op: '>', value: 5000 } },
   },
   // This card leaves the page: its line ends in the arrow of a link that does, where the others end in a full stop.
-  { key: 'budget', title: 'A budget near its limit', hint: `Set on the budget itself. Opens Spend, Budgets ${LEAVES}`, icon: 'budget', to: '#/budgets' },
+  { key: 'budget', title: 'A budget near its limit', hint: 'Set on the budget itself. Opens Spend, Budgets', icon: 'budget', to: '#/budgets' },
   {
     key: 'vendor', title: 'A vendor failing', hint: 'One vendor fails more than a number of calls in a few minutes.', icon: 'vendor',
     name: 'vendor-failing', spec: { measure: 'errors', by: 'vendor', window: '5m', condition: { op: '>', value: 10 } },

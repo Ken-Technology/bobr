@@ -49,7 +49,7 @@ export function AlertTemplates({ onPick, onCancel, unknown }: {
               <span>There is no template named <span className="mono">{unknown}</span>. Pick one of these, or start from a custom rule.</span>
             </p>
           )}
-          <TemplateGrid label="Start from a template" templates={TEMPLATES.map(({ key, title, hint, icon }) => ({ key, title, hint, icon }))}
+          <TemplateGrid label="Start from a template" templates={TEMPLATES.map(({ key, title, hint, icon, to }) => ({ key, title, hint, icon, leaves: !!to }))}
             onPick={onPick} scratch={{ label: 'Custom rule', hint: 'Pick the metric, the rule and the scope yourself.', onPick: () => onPick(CUSTOM) }} />
         </div>
       </div>

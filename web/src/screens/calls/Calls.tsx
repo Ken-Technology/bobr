@@ -47,7 +47,7 @@ import { groupCalls, outcomeOf, type Place, placeFromUrl, placeKey, placeOfView,
   viewSpec } from './calls';
 import { CallAttempts, callColumns, callDay, callId } from './columns';
 import { CALL_FIELDS, CALL_KEY_MENU, keyNeedsValue, refusedLine, SEARCH_FIELD, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
-import { footOf } from './ListKeys';
+import { footOf } from '../../ui/ListKeys';
 import { FIRST_CALL, SendCall } from './SendCall';
 import './calls.css';
 

@@ -25,7 +25,7 @@ import { RangeChip } from '../../ui/RangeChip';
 import { SearchField } from '../../ui/SearchField';
 import { StatTile } from '../../ui/StatTile';
 import { Toolbar } from '../../ui/Toolbar';
-import { footOf } from '../calls/ListKeys';
+import { footOf } from '../../ui/ListKeys';
 import { SendCall } from '../calls/SendCall';
 import {
   CR_RANGES, type CrRange, type CrRangeName, type CrRow, type CrTotals, crBytes, crHours, crHref, crRange, crRow, crRows, crTotals, notBuilt,
