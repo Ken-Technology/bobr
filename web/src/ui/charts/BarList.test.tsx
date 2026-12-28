@@ -43,11 +43,24 @@ describe('BarList', () => {
     expect(screen.getAllByRole('link').map((a) => a.getAttribute('title'))).toEqual(['Opens the calls with a failed attempt', null]);
   });
 
-  it('draws a failing row\'s bar in the failing color, a name in the code face when told, and taller rows when told', () => {
-    const { rerender } = render(<BarList label="Errors by model" format={money} rows={[{ key: 'large-1', label: 'large-1', value: 2, tone: 'fail', mono: true }, { key: 'rest', label: '2 others', value: 1 }]} />);
+  it('writes a name in the text face, whatever it names, and only a row told it is a raw id in the code font', () => {
+    // A model, an operation, a vendor, an agent and a group are names (docs/web.md, "A name"): no row of them says
+    // mono, and the list sets none in the code font. A trace's id is no name: its row says so.
+    render(<BarList label="Cost by key" format={money} rows={[
+      { key: 'large-1', label: 'large-1', value: 6 }, { key: 'support.reply', label: 'support.reply', value: 5 }, { key: 'fake-a', label: 'fake-a', value: 4 },
+      { key: 'support-bot', label: 'support-bot', value: 3 }, { key: 'support', label: 'support', value: 2 },
+      { key: '4bf92f3577b34da6', label: '4bf92f3577b34da6', value: 1, mono: true },
+    ]} />);
+    const names = [...screen.getByRole('list', { name: 'Cost by key' }).querySelectorAll('.hb-l')];
+    expect(names.map((n) => [n.textContent, n.className])).toEqual([
+      ['large-1', 'hb-l'], ['support.reply', 'hb-l'], ['fake-a', 'hb-l'], ['support-bot', 'hb-l'], ['support', 'hb-l'], ['4bf92f3577b34da6', 'hb-l mono'],
+    ]);
+  });
+
+  it('draws a failing row\'s bar in the failing color and taller rows when told', () => {
+    const { rerender } = render(<BarList label="Errors by model" format={money} rows={[{ key: 'large-1', label: 'large-1', value: 2, tone: 'fail' }, { key: 'rest', label: '2 others', value: 1 }]} />);
     const list = screen.getByRole('list', { name: 'Errors by model' });
     expect([...list.querySelectorAll('.hb-t')].map((t) => t.className)).toEqual(['hb-t fail', 'hb-t']);
-    expect([...list.querySelectorAll('.hb-l')].map((t) => t.className)).toEqual(['hb-l mono', 'hb-l']);
     expect(list.className).toBe('hbars');
     rerender(<BarList label="Errors by model" format={money} rows={[]} tall />);
     expect(screen.getByRole('list', { name: 'Errors by model' }).className).toBe('hbars tall');

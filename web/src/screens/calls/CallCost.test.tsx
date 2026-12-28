@@ -24,10 +24,10 @@ describe('one call\'s cost', () => {
 });
 
 describe('a column of costs', () => {
-  it("has the decimals the kit's costDecimals gives its amounts: two, or what the smallest amount under a cent takes", () => {
+  it("has the decimals the kit's costDecimals gives its amounts: two, or four with an amount under a cent, never more", () => {
     expect(costDigits([0.01, 0.68, 0.42])).toBe(2);
     expect(costDigits([0.01, 0.0042, 0.68])).toBe(4);
-    expect(costDigits([0.01, 0.000059, 0.68])).toBe(6);
+    expect(costDigits([0.01, 0.000059, 0.68])).toBe(4);
     expect(costDigits([0, undefined, 1.5])).toBe(2);     // a free call and a call with no cost need no more
     expect(costDigits([0.00996])).toBe(2);               // what two decimals write as a cent is one
     expect(costDigits([])).toBe(2);
@@ -40,8 +40,9 @@ describe('a column of costs', () => {
     expect(column.map((usd) => costText(usd, 4))).toEqual(['$0.0100', '$0.6800', '$0.0030', '$0.0010', '$0.0051', '$0.0123', '$1,204.5000', '$0.0000']);
     expect(column.map((usd) => costText(usd, 4))).toEqual(column.map((usd) => money(usd, 4)));
     expect([0.01, 0.68, 12, 0].map((usd) => costText(usd, 2))).toEqual(['$0.01', '$0.68', '$12.00', '$0.00']);
-    // An amount the decimals would write as nothing keeps its own digits: a cost never reads as zero.
-    expect(costText(0.00002, 4)).toBe('$0.000020');
+    // An amount under the least the decimals say reads as under it: a cost never reads as zero, and never gets
+    // more decimals than its column has.
+    expect(costText(0.00002, 4)).toBe('<$0.0001');
     // Without digits it is money's own.
     expect(costText(0.000059)).toBe('$0.000059');
   });
@@ -77,7 +78,7 @@ describe('a column of costs', () => {
 
   it('keeps the whole amount in the chip\'s tooltip when the digits cut it', () => {
     const cut = render(<CallCost usd={0.000059} status="ok" digits={4} />).container.querySelector('.chip')!;
-    expect(cut.textContent).toBe('$0.0001');
+    expect(cut.textContent).toBe('<$0.0001');
     // The kit's cost chip holds it: no wrapper stands between the chip and its cell.
     expect(cut.getAttribute('title')).toBe('$0.000059');
     expect(cut.parentElement!.tagName).toBe('DIV');
