@@ -86,6 +86,14 @@ describe('registry stylesheets', () => {
     expect(css).not.toMatch(/background:var\(--(amber|red|green)-bg\)/);
   });
 
+  it("writes the model names of Replace's Now, after column in the text face: the code font is for an id", async () => {
+    const css = await sheet('../replace/replace.css');
+    // The cell holds two model names and a sentence: all of it is the table's own face and size.
+    expect(css).toContain('.rp-page .rp-na{display:flex;flex-direction:column}');
+    expect(css).not.toMatch(/\.rp-na[^{}]*\{[^}]*font-family/);
+    expect(css).toContain('.rp-page .rp-na small{font-size:12px;color:var(--text-2)}');
+  });
+
   it('keeps an operation\'s thinking level on one line', async () => {
     expect(await sheet('registry.css')).toContain('.rg .rg-think{white-space:nowrap}');
   });

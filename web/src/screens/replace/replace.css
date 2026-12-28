@@ -29,8 +29,8 @@
 
 /* 2: the places, one table with a group row over each kind */
 .rp-page .dtbl-title{overflow-wrap:anywhere}
-/* was, then the new model after an arrow; each name stays whole */
-.rp-page .rp-na{display:flex;flex-direction:column;font-family:var(--mono);font-size:12px}
+/* was, then the new model after an arrow; each name stays whole, in the text face as every name is */
+.rp-page .rp-na{display:flex;flex-direction:column}
 .rp-page .rp-na .was,.rp-page .rp-na .now{white-space:nowrap}
 .rp-page .rp-na .was{color:var(--muted)}
 .rp-page .rp-then{display:inline-flex;align-items:center;color:var(--faint)}
@@ -38,7 +38,7 @@
 .rp-page .rp-val > .rp-then{margin:0 5px;vertical-align:-1px}
 .rp-page .rp-na .now{display:inline-flex;align-items:center;gap:6px}
 .rp-page .rp-nah{display:inline-flex;align-items:center;gap:5px}
-.rp-page .rp-na small{font-family:var(--sans);font-size:12px;color:var(--text-2)}
+.rp-page .rp-na small{font-size:12px;color:var(--text-2)}
 /* a cell's sentence after its status mark, and the level picked for it */
 .rp-page .rp-th{display:flex;flex-wrap:wrap;align-items:flex-start;gap:7px;color:var(--text-2)}
 .rp-page .rp-th > .rp-mark{margin-top:2px}
