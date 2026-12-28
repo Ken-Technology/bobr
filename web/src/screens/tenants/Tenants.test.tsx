@@ -253,6 +253,20 @@ describe('tenants', () => {
     expect(within(listTable()).getAllByRole('columnheader').filter((h) => h.querySelector('.dtbl-help'))).toHaveLength(1);
   });
 
+  it('says everything wrong with a tenant beside its name: the worst first, which the mark shows, then the rest', async () => {
+    // t2 has a stale pick; here its key fails too. The mark is red for the key, and the stale pick is still said:
+    // the Keys and Picks columns are plain counts and no longer say it.
+    const failing: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/tenant-keys',
+      reply: () => ({ body: { keys: KEYS.map((k) => (k.tenant === 't2' ? { ...k, health: { last_error_at: '2026-11-24T10:00:00Z', last_error_kind: 'auth', calls_30d: 3 } } : k)), next_cursor: '' } }),
+    };
+    renderWithApp({ routes: [failing, ...routes()], hash: '#/tenants' });
+    await waitFor(() => expect(why('t2')).toBe('1 key failing, 1 stale pick'));
+    expect(listRow('t2').querySelector('td.dtbl-ic [role="img"]')!.getAttribute('aria-label')).toBe('1 key failing');
+    expect(listRow('t2').querySelector('.tn-why')!.getAttribute('title')).toBe("Its last call on the key failed. The operation no longer allows the pick's model.");
+    expect(why('beta')).toBe(FAILING);
+  });
+
   it('opens the list filtered by a state, a quota and a number, from a link', async () => {
     const shown = () => within(listTable()).getAllByRole('rowheader').map((h) => h.querySelector('a')?.textContent);
     renderWithApp({ routes: routes(), hash: '#/tenants?status=failing' });

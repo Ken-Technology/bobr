@@ -11,6 +11,7 @@
 import { useMemo, useState } from 'react';
 import type { ApiObject, SpendReport } from '../../api/types';
 import { count, money } from '../../lib/format';
+import { howMany } from '../../lib/changeSets';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
@@ -55,10 +56,18 @@ const WHY: Partial<Record<TenantState['state'], string>> = {
 const PICKS_HELP = "Stored picks: the models chosen for this tenant on an operation or a group, in place of the operation's own.";
 
 // reason is why a tenant's mark is red or amber, in words beside its name ("1 key failing", "1 stale pick"): the
-// state's own words, in the color of the text, since the mark has the color. A tenant with nothing wrong has none.
+// state's own words, in the color of the text, since the mark has the color. The mark shows the worst thing; what
+// else is wrong follows it ("1 key failing, 1 stale pick"), so no failing key and no stale pick goes unsaid now
+// that Keys and Picks are plain counts. A tenant with nothing wrong has none.
 function reason(r: Listed) {
   const why = WHY[r.state.state];
-  return why ? <span className="tn-why" title={why}>{r.state.label}</span> : null;
+  if (!why) return null;
+  const rest: [string, string][] = [];
+  if (r.state.state !== 'failing' && r.failingKeys) rest.push([`${howMany(r.failingKeys, 'key')} failing`, WHY.failing!]);
+  if (r.state.state !== 'stale' && r.stalePicks) rest.push([howMany(r.stalePicks, 'stale pick'), WHY.stale!]);
+  const words = [r.state.label, ...rest.map(([w]) => w)].join(', ');
+  const title = [why, ...rest.map(([, t]) => t)].join('. ');
+  return <span className="tn-why" title={rest.length ? `${title}.` : title}>{words}</span>;
 }
 
 // columns are the list's columns. keysKnown and picksKnown say whether those reads answered.
