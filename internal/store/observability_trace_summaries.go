@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -293,6 +294,14 @@ func (s *PG) refreshTrace(ctx context.Context, m traceMark, ts core.TraceSetting
 	})
 }
 
+// summaryPass is where this process's own pass over the trace summaries stands (ScanTraceSummaries). It is kept
+// in memory, so every server start has one, and none is stored.
+type summaryPass struct {
+	mu   sync.Mutex
+	key  [2]string // the project and trace id of the last summary the pass read
+	done bool      // the pass has ended, or this process read the stored scan and makes none
+}
+
 // ScanTraceSummaries implements core.TraceStore: it reads the next limit summaries stored before migration 1210, in
 // key order after the key traces_summary_scan holds, marks dirty each that has no root_status, so RefreshTraces
 // rebuilds it with one, and moves the key past them, all in one transaction. When fewer than limit are left it
@@ -301,17 +310,28 @@ func (s *PG) refreshTrace(ctx context.Context, m traceMark, ts core.TraceSetting
 // summary it marked adds the root_status and deletes no summary for the project's sample rate or for tracing
 // turned off (refreshTrace). The scan marks a summary once: one whose rebuild fails is not marked again
 // (RefreshTraces) and keeps its empty root_status, and the key is past it.
+//
+// Such a summary is read again at the next server start. A process that finds no key stored makes one pass of its
+// own, from the first key, with the same reads and the same marks, and keeps its place in memory (summaryPass):
+// what failed for a moment, as on a busy database, is rebuilt then, and what never rebuilds fails once more and is
+// skipped again. No key is stored during that pass, so each summary it marks is the scan's (scanMarked): its mark
+// does not come back, and its rebuild deletes nothing. A process that read the stored key makes no pass of its own:
+// the scan it ran is its pass, so no summary is marked twice in one run.
 func (s *PG) ScanTraceSummaries(ctx context.Context, limit int) (bool, error) {
-	done := false
+	s.rescan.mu.Lock()
+	defer s.rescan.mu.Unlock()
+	done, stored, key := false, false, s.rescan.key
 	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
-		var key [2]string
-		err := tx.QueryRow(ctx, `SELECT project, trace_id FROM traces_summary_scan LIMIT 1 FOR UPDATE`).Scan(&key[0], &key[1])
-		if errors.Is(err, pgx.ErrNoRows) {
+		var at [2]string
+		err := tx.QueryRow(ctx, `SELECT project, trace_id FROM traces_summary_scan LIMIT 1 FOR UPDATE`).Scan(&at[0], &at[1])
+		switch {
+		case err == nil:
+			stored, key = true, at
+		case !errors.Is(err, pgx.ErrNoRows):
+			return err
+		case s.rescan.done:
 			done = true
 			return nil
-		}
-		if err != nil {
-			return err
 		}
 		rows, _ := tx.Query(ctx, `SELECT project, trace_id, root_status = '' FROM traces
 			WHERE (project, trace_id) > ($1, $2) ORDER BY project, trace_id LIMIT $3`, key[0], key[1], limit)
@@ -334,15 +354,26 @@ func (s *PG) ScanTraceSummaries(ctx context.Context, limit int) (bool, error) {
 				return err
 			}
 		}
-		if n < limit {
-			done = true
+		done = n < limit
+		switch {
+		case !stored:
+			return nil
+		case done:
 			_, err = tx.Exec(ctx, `DELETE FROM traces_summary_scan`)
-			return err
+		default:
+			_, err = tx.Exec(ctx, `UPDATE traces_summary_scan SET project = $1, trace_id = $2`, key[0], key[1])
 		}
-		_, err = tx.Exec(ctx, `UPDATE traces_summary_scan SET project = $1, trace_id = $2`, key[0], key[1])
 		return err
 	})
-	return done, err
+	if err != nil {
+		return false, err
+	}
+	if stored {
+		s.rescan.done = true
+	} else {
+		s.rescan.key, s.rescan.done = key, done
+	}
+	return done, nil
 }
 
 // GetTrace answers a trace's stored summary, or core.ErrNotFound.
