@@ -20,7 +20,7 @@ import { EntityLink } from '../../ui/EntityLink';
 import { NOT_SET, NumberField, RowList, Section, Select } from '../../ui/form';
 import { type Problem, useFormProblem } from '../../ui/formContext';
 import { Flag } from '../../ui/Flag';
-import { Button } from '../../ui/kit';
+import { IconButton } from '../../ui/kit';
 import { PromptPicker } from '../../ui/pickers';
 import { LEVEL_WORDS, ThinkingSelect } from '../../ui/ThinkingSelect';
 import { CacheFields } from './CacheFields';
@@ -259,16 +259,22 @@ export function inheritedFor(r: Registry, at:
   return out;
 }
 
-// Line is one field of the form, in the order every form field has: its label, its control, the form's problem
-// with it, one line of what it is, notes, and last where the value in force comes from, with Clear when this
-// level sets it. field is its data-field, the full dot path ("settings.model"). The control gets id and
-// aria-describedby.
-function Line({ k, field, id, group, source, error, onClear, children, notes, by }: {
+const SET_HERE = 'Set here';
+
+// Line is one field of the form, in two parts (sf-fl, sf-fc), which a sheet draws side by side in its two columns:
+// the label and one line of what the field is, then the control, the form's problem with it, notes, and last where
+// the value in force comes from. A field this level sets says so once, at the end of its label's row: "Set here"
+// and the x that clears it, one quiet control (sf-set); a level that may not clear it has the words alone. The
+// line under the control then says only what more there is to say (what the value stands over), so a plain "Set
+// here" is there for a screen reader alone. field is its data-field, the full dot path ("settings.model"). The
+// control gets id and aria-describedby.
+function Line({ k, field, id, group, source, here, error, onClear, children, notes, by }: {
   k: Drawn;
   field: string;
   id: string;
   group?: boolean; // the control is a group of controls: the label names it by aria-labelledby, not for=
   source: ReactNode;
+  here: boolean; // this level sets the field
   error?: string;
   onClear?(): void;
   children: ReactNode;
@@ -296,15 +302,25 @@ function Line({ k, field, id, group, source, error, onClear, children, notes, by
   const name = group ? <span className="sf-l" id={`${id}-l`}>{LABEL[k]}</span> : <label htmlFor={id} id={`${id}-l`}>{LABEL[k]}</label>;
   return (
     <div ref={root} className="field sf-f" data-field={field}>
-      {MORE[k] ? <div className="sf-lh">{name}<Flag compact icon="info" label={`About ${LABEL[k]}`} help={MORE[k]!} /></div> : name}
-      {children}
-      {error && <div className="field-err" id={`${id}-err`}>{error}</div>}
-      <div className="sf-what" id={`${id}-what`}>{WHAT[k]}</div>
-      {notes}
-      {by && <div className="sf-note sf-below">{by}</div>}
-      <div className="sf-from">
-        <div className="sf-src" id={`${id}-src`}><span>{source}</span></div>
-        {onClear && <Button size="xs" variant="ghost" className="sf-x" aria-label={`Clear ${LABEL[k]}`} onClick={clear}>Clear</Button>}
+      <div className="sf-fl">
+        <div className="sf-lh">
+          {name}
+          {MORE[k] && <Flag compact icon="info" label={`About ${LABEL[k]}`} help={MORE[k]!} />}
+          {here && (
+            <span className="sf-set">
+              <span aria-hidden="true">Set here</span>
+              {onClear && <IconButton icon="x" className="sf-x" label={`Clear ${LABEL[k]}`} onClick={clear} />}
+            </span>
+          )}
+        </div>
+        <div className="sf-what" id={`${id}-what`}>{WHAT[k]}</div>
+      </div>
+      <div className="sf-fc">
+        {children}
+        {error && <div className="field-err" id={`${id}-err`}>{error}</div>}
+        {notes}
+        {by && <div className="sf-note sf-below">{by}</div>}
+        <div className={here && source === SET_HERE ? 'sf-src sr' : 'sf-src'} id={`${id}-src`}><span>{source}</span></div>
       </div>
     </div>
   );
@@ -534,13 +550,18 @@ export function SettingsForm({
       return isSet(k, own[k]) ? `Set here: ${words(k, own[k])}, but this model ignores it` : <>Inherited: {was}, but this model ignores it</>;
     }
     if (isSet(k, own[k])) {
-      if (!from) return 'Set here';
-      return same(from.value, own[k]) ? <>Set here, the same as {fromName(from.from)}</> : <>Set here, over {valueOf(k, from.value)} from {fromName(from.from)}</>;
+      if (!from) return SET_HERE;
+      // The label's row says "Set here": the line under the control starts at what the value stands over, and a
+      // screen reader, whose control is described by this line alone, reads the two words first.
+      const start = <span className="sr">{SET_HERE}, </span>;
+      return same(from.value, own[k])
+        ? <>{start}<span className="sf-more">the same as {fromName(from.from)}</span></>
+        : <>{start}<span className="sf-more">over {valueOf(k, from.value)} from {fromName(from.from)}</span></>;
     }
     return from ? <>Inherited: {was}</> : `${NOT_SET}: ${UNSET_RUNS[k]}`;
   };
   const line = (k: Drawn, control: ReactNode, o: { group?: boolean; notes?: ReactNode } = {}) => (
-    <Line k={k} field={fieldOf(k)} id={ids(k).id} group={o.group} source={source(k)} error={errorOf(k)}
+    <Line k={k} field={fieldOf(k)} id={ids(k).id} group={o.group} source={source(k)} here={isSet(k, own[k])} error={errorOf(k)}
       notes={o.notes} by={below?.[k]}
       onClear={isSet(k, own[k]) && !locked(k) ? () => write({ [k]: undefined } as Partial<Settings>) : undefined}>
       {control}

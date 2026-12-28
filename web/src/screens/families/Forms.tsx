@@ -21,12 +21,15 @@ const CONFLICT = 'This family changed since you opened it. Close this and open i
 const SAME = 'Nothing to change: the family already does this.';
 const MOVED_SINCE = 'This family moved since you opened this. Close this and open Revert again to see its last move.';
 
-// FollowSwitch is the follow state: a switch for a user who may change the family, else text.
-// Picking the other value calls onPick; nothing is written until its dialog saves.
+// FOLLOW_WORD is a follow state as a person reads it, in the list's row and where the switch is not offered.
+export const FOLLOW_WORD: Record<Follow, string> = { latest: 'Latest', off: 'Off' };
+
+// FollowSwitch is the follow state on the family's page: a switch for a user who may change the family, else
+// text. Picking the other value calls onPick; nothing is written until its dialog saves.
 export function FollowSwitch({ name, spec, onPick }: { name: string; spec: FamilySpec; onPick(to: Follow): void }) {
   const session = useSession();
   const value = followOf(spec);
-  if (!can(session, editRole(spec))) return <span className="fm-follow">{value}</span>;
+  if (!can(session, editRole(spec))) return <span className="fm-follow">{FOLLOW_WORD[value]}</span>;
   return (
     <Segmented
       label={`Follow ${name}`}

@@ -8,6 +8,8 @@
 /* a block, where the form is drawn without fold: its title, one line of what it is for, then its fields */
 .sf .sf-block{display:flex;flex-direction:column;min-width:0}
 .sf .sf-block{padding-top:4px}
+/* in an editor's sheet the first block's heading is on the line of the section's title beside it */
+.oe-sheet .sf > .sf-block:first-child{padding-top:1px}
 .sf .sf-block + .sf-block{padding-top:20px;border-top:1px solid var(--line)}
 .sf .sf-block h4{margin:0;font-size:13px;font-weight:600;color:var(--text)}
 .sf .sf-bd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}
@@ -21,22 +23,33 @@
 /* what a fold holds, at the right of its title while it is closed: open, its hint says it */
 .fsec > .fsec-h > .sf-in{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;line-height:1.45;color:var(--muted)}
 .fsec:not(.closed) > .fsec-h > .sf-in{display:none}
+/* a phone has no room for it beside the title: every fold says it on a line of its own, under the title's text */
+@media (max-width:767px){
+  .fsec > .fsec-h > .sf-in{flex:1 1 100%;padding-left:22px}
+}
 
 /* Prose, not figures: the app's tabular figures draw a hyphen as wide as a digit ("eu - west - 1"). */
 .sf :is(.sf-bd,.sf-what,.sf-note,.sf-src){font-variant-numeric:normal;font-feature-settings:"cv11" 1}
 
-/* a field: its label, the control, what it is, notes, then where its value comes from, each on its own line and
-   left-aligned at every width */
-.sf .sf-f{gap:5px}
+/* a field, in two parts: its label and one line of what it is (sf-fl), then the control, notes and where its value
+   comes from (sf-fc). One under the other here; a sheet's section draws them side by side (below) */
+.sf .sf-f{gap:6px}
+.sf .sf-fl{display:flex;flex-direction:column;gap:2px;min-width:0}
+.sf .sf-fc{display:flex;flex-direction:column;gap:5px;min-width:0}
+.sf .sf-fl label{font-size:13px;font-weight:500;color:var(--text-2)}
 .sf .sf-l{font-size:13px;font-weight:500;color:var(--text-2)}
 .sf .sf-what{max-width:64ch;font-size:12.5px;line-height:1.4;color:var(--muted)}
 .sf .sf-note{font-size:12.5px;line-height:1.4;color:var(--muted)}
-.sf .sf-src{display:flex;align-items:center;gap:4px;min-height:24px;font-size:12.5px;line-height:1.4;color:var(--faint);overflow-wrap:anywhere}
+.sf .sf-src{font-size:12.5px;line-height:1.4;color:var(--faint);overflow-wrap:anywhere}
 .sf .sf-src > span{min-width:0}
-.sf .sf-from{display:flex;align-items:center;gap:6px;min-width:0}
-.sf .sf-x{flex:none;height:24px}
-/* a label with a help mark after it */
-.sf .sf-lh{display:flex;align-items:center;gap:6px;min-width:0}
+/* what a value set here stands over starts the line, so its first letter is a capital */
+.sf .sf-src .sf-more{display:inline-block}
+.sf .sf-src .sf-more::first-letter{text-transform:uppercase}
+/* a label's row: the label, a help mark after it, and at its end "Set here" with the x that clears the field, one
+   quiet control */
+.sf .sf-lh{display:flex;align-items:center;gap:6px;min-width:0;min-height:20px}
+.sf .sf-set{display:inline-flex;align-items:center;gap:2px;margin-left:auto;font-size:12.5px;line-height:20px;color:var(--faint);white-space:nowrap}
+.sf .sf-x{flex:none;width:20px;height:20px}
 
 /* the prompt: the picker, then by label or by a pinned version */
 .sf .sf-pr{display:flex;gap:8px;min-width:0;flex-wrap:wrap}
@@ -57,6 +70,23 @@
 .sf .sf-pick > .combo{flex:1 1 220px;min-width:0}
 .sf .sf-pick > .swt-row{flex:0 1 auto}
 .sf .sf-f > .rowlist,.sf .sf-f > .sf-flex{margin-top:6px}
+
+/* In an editor's sheet (the kit's object editor, oe-sheet) a field stands in the sheet's two columns: its label and
+   its one line of help where a section's title and hint stand, its control where a section's fields stand. The
+   section's own title and hint then go over its fields, across the sheet. A fold that is closed stays the kit's
+   one line. */
+@media (min-width:768px){
+  .oe-sheet .fsec.sf-sec:not(.closed){display:flex;flex-direction:column}
+  .oe-sheet .fsec.sf-sec:not(.closed) > .fsec-d{margin-top:2px}
+  .oe-sheet .fsec.sf-sec:not(.closed) > .fsec-body{margin-top:16px;gap:18px}
+  .oe-sheet .fsec.sf-sec > .fsec-body .sf-f{flex-direction:row;align-items:flex-start;gap:0 32px}
+  .oe-sheet .fsec.sf-sec > .fsec-body .sf-f > .sf-fl{flex:0 0 200px}
+  .oe-sheet .fsec.sf-sec > .fsec-body .sf-f > .sf-fc{flex:1 1 0}
+  .oe-sheet.split .fsec.sf-sec > .fsec-body .sf-f{column-gap:24px}
+  .oe-sheet.split .fsec.sf-sec > .fsec-body .sf-f > .sf-fl{flex-basis:176px}
+  /* the label's line is as high as a control, so the two share a middle */
+  .oe-sheet .fsec.sf-sec > .fsec-body .sf-f > .sf-fl{padding-top:6px}
+}
 
 @media (max-width:767px){
   .sf .sf-by{flex-basis:100%;width:100%}

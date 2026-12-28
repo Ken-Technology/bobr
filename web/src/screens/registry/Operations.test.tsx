@@ -214,6 +214,19 @@ describe('the operations list', () => {
     }
   });
 
+  it('on a phone the Filters button counts a type the switch cannot show once, as the chip it is', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const { user } = renderWithApp({ routes: all(), hash: '#/operations?type=image' });
+      await user.click(await screen.findByRole('button', { name: 'Filters, 1 set' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      expect(sheet.querySelectorAll('.fchip')).toHaveLength(1);
+      expect(within(sheet).getByRole('button', { name: 'Remove filter: Type is Image' })).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('says a type of the address the project has no operation of as a chip, as the switch has no option for it', async () => {
     const { user } = renderWithApp({ routes: all(), hash: '#/operations?type=image' });
     await screen.findByText('No operations match');
@@ -261,7 +274,7 @@ describe('the operations list', () => {
   it('sums the shown rows in the footer: their groups, and their calls and cost of the last 24 hours', async () => {
     renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
-    await waitFor(() => expect(totals()).toBe('2 groups · 1,683 calls and $196.73 in the last 24 hours'));
+    await waitFor(() => expect(totals()).toBe('2 groups, 1,683 calls and $196.73 in the last 24 hours'));
     // One group: its line names it, so the footer does not count groups.
     window.location.hash = '#/operations?group=support';
     await waitFor(() => expect(totals()).toBe('1,228 calls and $178.86 in the last 24 hours'));
@@ -286,22 +299,27 @@ describe('the operations list', () => {
       .toEqual(['No calls in the last 24 hours', 'none']);
     expect(['Calls, 24 hours', 'p95', 'Error rate'].map((h) => value('support.reply', h))).toEqual(['1,204', '4.1 s', '4.8%']);
     await waitFor(() => expect(value('support.reply', 'Cost, 24 hours')).toBe('$142.33'));
-    // A p95 from 5 s up and an error rate from 5% up are red; nothing else is.
-    expect(cell('search.embed', 'p95').querySelector('.dtbl-bad')?.textContent).toBe('6.8 s');
-    expect(cell('support.reply', 'p95').querySelector('.dtbl-bad')).toBeNull();
+    // A p95 from 5 s up is the row's state, said once: amber on its mark and on its chip. An error rate from 5% up is
+    // red, on the mark and in the number. Nothing else is tinted, so no row opens green and ends red.
+    expect([mark('search.embed').getAttribute('aria-label'), mark('search.embed').getAttribute('data-tone')])
+      .toEqual(['Slow: a p95 of 6.8 s over 455 calls in the last 24 hours', 'warn']);
+    expect(cell('search.embed', 'p95').querySelector('.chip')?.className).toBe('chip warn rg-p95');
+    expect(cell('support.reply', 'p95').querySelector('.chip')?.className).toBe('chip rg-p95');
     expect(cell('support.classify', 'Error rate').querySelector('.dtbl-bad')?.textContent).toBe('8.3%');
     expect(cell('support.reply', 'Error rate').querySelector('.dtbl-bad')).toBeNull();
+    expect(table().querySelectorAll('.dtbl-bad, .chip.fail, .chip.warn')).toHaveLength(2);
     // No call: it cost nothing, and there is no p95 or rate to say.
     expect(NUMBERS.map((h) => value('support.draft', h))).toEqual(['0', '–', '–', '$0.00']);
   });
 
-  it('draws the numbers plain and at the right: a measure chip is for a list of calls', async () => {
+  it('draws the p95 as the measure chip with the clock, and the counts and the money plain, all at the right', async () => {
     renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
     await waitFor(() => expect(value('support.reply', 'p95')).toBe('4.1 s'));
     for (const h of NUMBERS) {
-      expect([h, cell('support.reply', h).classList.contains('r'), cell('support.reply', h).querySelector('.chip')]).toEqual([h, true, null]);
+      expect([h, cell('support.reply', h).classList.contains('r'), cell('support.reply', h).querySelector('.chip') !== null]).toEqual([h, true, h === 'p95']);
     }
+    expect(cell('support.reply', 'p95').querySelector('.chip > svg')).toBeTruthy();
   });
 
   it('keeps the list when the last 24 hours cannot be read: the mark says so and the cells are empty', async () => {
@@ -321,7 +339,12 @@ describe('the operations list', () => {
     expect([model.className, model.getAttribute('href')]).toEqual(['chip ol', '#/models/small-1']);
     const family = within(row('support.draft')).getByRole('link', { name: 'swift' });
     expect([family.className, family.getAttribute('href')]).toEqual(['chip ol', '#/families/swift']);
-    expect(within(row('support.classify')).getByText('from group')).toBeTruthy();
+    // Where the model comes from is no second line under the tag: a screen reader hears it after the tag, and the
+    // tag's card says it (below). A family's tag has no card, so its tooltip does.
+    const from = within(row('support.classify')).getByText('from group');
+    expect([from.className, from.previousElementSibling?.className, from.parentElement?.className]).toEqual(['sr', 'chip ol', 'rg-model']);
+    expect(within(row('search.embed')).queryByText(/^from /)).toBeNull();
+    expect(family.getAttribute('title')).toBe('Family swift');
     const ab = within(row('support.reply')).getByText('A/B');
     expect([ab.className, ab.getAttribute('title')]).toEqual(['chip sm', 'Runs an A/B test']);
     const sensitive = within(row('support.draft')).getByText('Sensitive');
@@ -330,6 +353,16 @@ describe('the operations list', () => {
     // A vendor is its tag too, tier by tier in route order, as the Models list draws a route.
     const vendor = within(row('support.reply')).getByRole('link', { name: 'fake-a' });
     expect([vendor.className, vendor.getAttribute('href')]).toEqual(['chip ol', '#/vendors/fake-a']);
+  });
+
+  it("opens the registry's card from a model's tag: the last 24 hours as chips, and where the operation takes the model from", async () => {
+    const { user } = renderWithApp({ routes: all(), hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    await user.hover(within(row('support.classify')).getByRole('link', { name: 'small-1' }));
+    const card = await screen.findByRole('dialog', { name: 'Model small-1' });
+    await waitFor(() => expect(card.textContent).toContain('The operation takes this model from its group.'));
+    expect(within(card).getByRole('link', { name: 'Calls, last 24 hours' })).toBeTruthy();
+    expect(card.textContent).not.toContain('7 days');
   });
 
   it('draws the vendors of a route with an arrow between its tiers', async () => {
@@ -341,7 +374,9 @@ describe('the operations list', () => {
     renderWithApp({ routes: all(store), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
     expect([...row('support.reply').querySelectorAll('.rv-tier')].map((t) => [...t.querySelectorAll('a')].map((a) => a.textContent))).toEqual([['fake-a', 'fake-b'], ['fake-c']]);
-    expect(row('support.reply').querySelectorAll('.rv-then')).toHaveLength(1);
+    // The arrow is the kit's icon, named for a screen reader, not a text glyph.
+    const then = row('support.reply').querySelectorAll('.rv-then');
+    expect([then.length, then[0].getAttribute('aria-label'), then[0].textContent, then[0].querySelector('svg.i') !== null]).toEqual([1, 'then', '', true]);
   });
 
   it("heads each group with its name, a link to the group, how many operations it holds and what the group sets", async () => {
@@ -419,7 +454,7 @@ describe('the operations list', () => {
     expect(names()).toEqual(['search.embed', 'support.classify', 'support.draft', 'support.reply']);
   });
 
-  it('says where each cell goes in a phone row: the cost ends the first line, then the model, the vendors, the flags and three numbers', async () => {
+  it('says where each cell goes in a phone row: the flags and the cost on the name line, then the model and the vendors, then three numbers', async () => {
     const { user } = renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
     await waitFor(() => expect(value('support.reply', 'Cost, 24 hours')).toBe('$142.33'));
@@ -430,11 +465,11 @@ describe('the operations list', () => {
     expect(row('support.reply').querySelector('.rg-flags')?.textContent).toBe('A/B');
     expect(row('support.reply').querySelector('.rg-flags')?.closest('td')?.classList.contains('hide-phone')).toBe(false);
     expect(row('support.reply').querySelector('td.dtbl-aside .dtbl-v')?.textContent).toBe('$142.33');
-    // No header is drawn in the line: each number is followed by its noun (operations.css), which a singular keeps right.
+    // No cell is a line of its own with the table's label: the calls and the error rate carry theirs for the card's
+    // last line (operations.css), and the p95 between them is the chip, which the clock names.
     expect(row('support.reply').querySelectorAll('td.dtbl-named:not(.hide-phone)')).toHaveLength(0);
-    expect([...row('support.reply').querySelectorAll('.rg-n')].map((n) => n.getAttribute('data-unit'))).toEqual(['calls', 'p95', 'errors']);
-    // Where the model comes from is left off a phone too: the model's tag says the model.
-    expect(row('support.classify').querySelector('.rg-model .rg-src')?.classList.contains('hide-phone')).toBe(true);
+    expect([...row('support.reply').querySelectorAll('.rg-n, .rg-p95')].map((n) => n.getAttribute('data-label') ?? n.className))
+      .toEqual(['Calls, 24 hours', 'chip rg-p95', 'Errors']);
   });
 
   it('hides a column from the columns menu and sets the row height, and keeps both for the list', async () => {
