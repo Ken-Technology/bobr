@@ -39,7 +39,8 @@ const SEEDS: [ObjectKind, string, unknown][] = [
   ['group', 'support', { settings: { model: 'small-1', eval_gate: 'required' }, owners: ['ana@example.com'] }],
   ['group', 'search', { owners: ['ana@example.com'] }],
   ['group', 'agents', { owners: ['ana@example.com'] }],
-  // Its prompt and support.classify's are the bindings the prompts fixtures list.
+  // Its prompt and support.classify's are the bindings the prompts fixtures list. support.draft and agents.plan
+  // bind support.reply's prompt too: three bindings, so the prompts list shows its "+1".
   ['operation', 'support.reply', {
     group: 'support', type: 'chat',
     settings: {
@@ -60,11 +61,12 @@ const SEEDS: [ObjectKind, string, unknown][] = [
   ['operation', 'search.embed', { group: 'search', type: 'embedding', settings: { model: 'embed-1' } }],
   ['operation', 'search.rerank', { group: 'search', type: 'rerank', settings: { model: 'small-2' } }],
   ['operation', 'agents.plan', {
-    group: 'agents', type: 'chat', sensitive: true, settings: { model: 'large-1', vendors: ['fake-c', 'fake-a'], thinking: 'max' },
+    group: 'agents', type: 'chat', sensitive: true,
+    settings: { model: 'large-1', vendors: ['fake-c', 'fake-a'], thinking: 'max', prompt: { name: 'support/reply-system', label: 'production' } },
   }],
   // The operation the experiment draft-concise ran on: it follows group support's small-1, which has no thinking
   // control, so none is no mismatch.
-  ['operation', 'support.draft', { group: 'support', type: 'chat', settings: { thinking: 'none' } }],
+  ['operation', 'support.draft', { group: 'support', type: 'chat', settings: { thinking: 'none', prompt: { name: 'support/reply-system', label: 'production' } } }],
   // The operation the prompts fixtures bind billing/invoice-note v1 to.
   ['operation', 'billing.note', {
     group: 'support', type: 'chat', settings: { model: 'mid-1', thinking: 'none', prompt: { name: 'billing/invoice-note', version: 1 } },

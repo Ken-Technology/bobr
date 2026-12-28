@@ -20,7 +20,7 @@ describe('prompt rename (fixture)', () => {
     const list = await api.get<Summaries>('/admin/v1/prompts');
     const moved = list.prompts.find((p) => p.name === 'support/reply')!;
     expect(moved.labels).toEqual({ production: 1, staging: 2 });
-    expect(moved.bindings.map((b) => b.name)).toEqual(['support.reply']);
+    expect(moved.bindings.map((b) => b.name)).toEqual(['support.reply', 'support.draft', 'agents.plan']);
     expect(list.prompts.some((p) => p.name === 'support/reply-system')).toBe(false);
     await expect(rename('support/gone', 'support/x')).rejects.toMatchObject({ status: 404 });
     await expect(rename('support/tone', 'support/triage')).rejects.toMatchObject({ status: 409 });
