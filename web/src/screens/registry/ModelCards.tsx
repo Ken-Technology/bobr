@@ -3,7 +3,7 @@
 
 // The model page's cards that read beyond the model itself: the thinking levels and who uses each,
 // the catalog's facts, and every place that names the model.
-import { Fragment, type ReactElement, type ReactNode } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import type { ModelThinking, ThinkingLevel } from '../../api/types';
 import { count } from '../../lib/format';
@@ -93,14 +93,15 @@ export function ThinkingCard({ r, name, levels, words }: {
   const first = words?.vendors[0]?.vendor;
   const own = first !== undefined && ordered.some((l) => label(l) !== (LEVEL_WORD[l] ?? l));
   const them = filterHref('operations', { model: name });
-  // named is a level's operations by name, each the kit's link to its page, and the rest as a count.
+  // named is a level's operations, each the operation's tag as a list draws it, and the rest as a count. The line
+  // over the list says what the two sides are: a level, and the operations that run the model at it.
   const named = (names: string[]) => {
     if (!names.length) return <span className="muted">None</span>;
     const rest = names.length - NAMED;
     return (
       <span className="rg-level-ops">
-        {names.slice(0, NAMED).map((n, i) => <Fragment key={n}>{i > 0 && ', '}<EntityLink kind="operation" name={n} /></Fragment>)}
-        {rest > 0 && <>, <a className="rg-level-more" href={them}>and {count(rest)} more</a></>}
+        {names.slice(0, NAMED).map((n) => <EntityLink key={n} kind="operation" name={n} variant="tag" />)}
+        {rest > 0 && <a className="rg-level-more" href={them}>and {count(rest)} more</a>}
       </span>
     );
   };
@@ -111,13 +112,14 @@ export function ThinkingCard({ r, name, levels, words }: {
       </CardHeader>
       <div className="cb">
         {ordered.length ? (
-          <ul className="rg-levels">
+          <ul className="rg-levels" aria-label="Thinking levels and the operations at each">
+            <li className="rg-levels-h" aria-hidden="true"><span>Level</span><span>Operations</span></li>
             {ordered.map((l) => (
+              // What each vendor gets is a line of its own under the level and its operations, as wide as the card,
+              // so a row of tags does not squeeze it into two lines (registry.css orders it last).
               <li key={l}>
-                <div>
-                  {label(l)}
-                  {apart(l) && <div className="muted rg-hint">{apart(l)}</div>}
-                </div>
+                <div>{label(l)}</div>
+                {apart(l) && <div className="muted rg-hint rg-level-sent">{apart(l)}</div>}
                 {named(at(l))}
               </li>
             ))}

@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -421,16 +421,21 @@ describe("the week's changes", () => {
   it('shows what changed this week', async () => {
     const now = Date.now();
     const { calls, user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
-    const strip = await screen.findByRole('region', { name: 'Changed since last week' });
-    // Folded at first: one line, so the list keeps its height. It is the kit's folding section: its title is the
-    // button, and a chip beside it says how many changes it holds.
-    const fold = await within(strip).findByRole('button', { name: 'Changed since last week' });
-    expect(fold.className).toBe('fsec-tg');
+    // The week's changes are a button of the page's own in the toolbar's row, after Add filter: no line of their
+    // own above the toolbar. A chip in it says how many there are; nothing is listed until it is pressed.
+    const bar = await screen.findByRole('toolbar', { name: 'Identities' });
+    const fold = await within(bar).findByRole('button', { name: 'Changed since last week' });
+    expect(fold.closest('.tb-p')?.getAttribute('data-slot')).toBe('act');
     expect(fold.getAttribute('aria-expanded')).toBe('false');
     expect(document.getElementById(fold.getAttribute('aria-describedby')!)?.textContent).toBe('5 changes');
-    expect(within(strip).queryAllByRole('listitem').filter((li) => li.closest('[hidden]') === null)).toHaveLength(0);
+    expect(screen.queryByRole('region', { name: 'Changed since last week' })).toBeNull();
+    expect(bar.previousElementSibling?.matches('header')).toBe(true);
     await user.click(fold);
     expect(fold.getAttribute('aria-expanded')).toBe('true');
+    // The lines open under the toolbar, in the region the button names.
+    const strip = screen.getByRole('region', { name: 'Changed since last week' });
+    expect(fold.getAttribute('aria-controls')).toBe(strip.id);
+    expect(bar.nextElementSibling).toBe(strip);
     const [ask] = asked(calls, DIFF);
     const since = Date.parse(ask.get('since')!);
     expect(since).toBeGreaterThanOrEqual(now - WEEK);
@@ -448,20 +453,41 @@ describe("the week's changes", () => {
     // The button folds the lines again.
     await user.click(fold);
     expect(fold.getAttribute('aria-expanded')).toBe('false');
-    expect(strip.querySelector('.fsec-body')?.hasAttribute('hidden')).toBe(true);
+    expect(screen.queryByRole('region', { name: 'Changed since last week' })).toBeNull();
 
     cleanup();
     const again = renderWithApp({ routes: [diffReply(() => ({ body: diffAnswer(6) })), ...fixtures], hash: '#/catalog' });
-    const eleven = await screen.findByRole('region', { name: 'Changed since last week' });
-    expect(await within(eleven).findByText('11 changes')).toBeTruthy();
-    await again.user.click(within(eleven).getByRole('button', { name: 'Changed since last week' }));
+    const more = await screen.findByRole('button', { name: 'Changed since last week' });
+    expect(document.getElementById(more.getAttribute('aria-describedby')!)?.textContent).toBe('11 changes');
+    await again.user.click(more);
+    const eleven = screen.getByRole('region', { name: 'Changed since last week' });
     expect(within(eleven).getAllByRole('listitem')).toHaveLength(6);
     expect(within(eleven).getByText('and 5 more')).toBeTruthy();
   });
 
   it('says when nothing changed', async () => {
-    renderWithApp({ routes: [diffReply(() => ({ body: { changes: [] } })), ...fixtures], hash: '#/catalog' });
-    expect(await screen.findByText('Nothing changed in the catalog this week.')).toBeTruthy();
+    const { user } = renderWithApp({ routes: [diffReply(() => ({ body: { changes: [] } })), ...fixtures], hash: '#/catalog' });
+    // The button has no count, and what it opens says so.
+    const fold = await screen.findByRole('button', { name: 'Changed since last week' });
+    expect(fold.hasAttribute('aria-describedby')).toBe(false);
+    expect(fold.querySelector('.chip')).toBeNull();
+    await user.click(fold);
+    expect(within(screen.getByRole('region', { name: 'Changed since last week' })).getByText('Nothing changed in the catalog this week.')).toBeTruthy();
+  });
+
+  it('keeps the one folding line over the search on a phone, where the toolbar is the search and Filters', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
+      const strip = await screen.findByRole('region', { name: 'Changed since last week' });
+      const fold = await within(strip).findByRole('button', { name: 'Changed since last week' });
+      expect(fold.className).toBe('fsec-tg');
+      expect(document.getElementById(fold.getAttribute('aria-describedby')!)?.textContent).toBe('5 changes');
+      await user.click(fold);
+      expect(within(strip).getAllByRole('listitem')).toHaveLength(5);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('hides the strip while the diff is not built', async () => {
@@ -482,7 +508,9 @@ describe("the week's changes", () => {
   it('shows another diff error inside the strip, and the list still works', async () => {
     const diff = diffReply(() => ({ status: 500, body: { error: { code: 'internal', message: 'the catalog store is down' } } }));
     renderWithApp({ routes: [diff, ...fixtures], hash: '#/catalog' });
+    // A diff that was not read says so without a press: the lines' place is open, under the toolbar.
     const strip = await screen.findByRole('region', { name: 'Changed since last week' });
+    expect(screen.getByRole('button', { name: 'Changed since last week' }).getAttribute('aria-expanded')).toBe('true');
     // The kit's red line, said to a screen reader.
     const said = await within(strip).findByText('the catalog store is down');
     expect([said.className, said.getAttribute('role')]).toEqual(['field-err', 'alert']);

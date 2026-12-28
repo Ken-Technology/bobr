@@ -116,7 +116,9 @@ describe('registry stylesheets', () => {
     const wide = [...css.matchAll(/@media \(min-width:768px\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
     expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:first-child){padding-left:6px}');
     expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}');
-    expect(phone(css)).toContain('.rg .rg-n::after{content:" " attr(data-unit);');
+    // A phone's card has one shape: the calls and the error rate after their label, on the line the p95 chip is on.
+    expect(phone(css)).toContain('.rg .rg-n::before{content:attr(data-label) " ";');
+    expect(phone(css)).toContain('.rg .dtbl-row > td:is(:has(.rg-n),:has(.rg-p95)){order:6}');
   });
 
   it('leaves an override row to the kit table: no grid of its own', async () => {
@@ -176,7 +178,7 @@ describe('registry stylesheets', () => {
   // has no phone rule for it, only the one-sentence price the kit's only-phone shows.
   it("gives a phone's In cell one sentence for both prices, and no phone rule for the stacked figure", async () => {
     const css = await sheet('models-bulk.css');
-    expect(css).toContain('.rg .mb-phone{align-items:center;gap:6px;font-variant-numeric:tabular-nums}');
+    expect(css).toContain('.rg .mb-phone{font-variant-numeric:tabular-nums}');
     expect(phone(css)).toBe('');
   });
 
