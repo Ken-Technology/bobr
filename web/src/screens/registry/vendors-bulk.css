@@ -16,9 +16,10 @@
 .rg .vb-one > *{flex:none}
 .rg .vb-one > .vb-cut{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .rg .vb-host,.rg .vb-where{font-size:12px}
-/* Why a row's mark is not green: plain text in the secondary tone after the vendor's name, on its line. A window
+/* Why a row's mark is not green: plain text after the vendor's name, on its line, and a second thing of it: muted,
+   a size down, and 12px from the name (the table's 6px and 6px more), so the two do not read as one name. A window
    from 768px to 1151px has no room for it beside the columns that stay: the mark's tooltip says it there. */
-.rg .vb-why{color:var(--muted);font-weight:400;white-space:nowrap}
+.rg .vb-why{margin-left:6px;color:var(--muted);font-size:12.5px;font-weight:400;white-space:nowrap}
 @media (min-width:768px) and (max-width:1151px){
   .rg .vb-list .vb-why{display:none}
 }

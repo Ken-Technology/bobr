@@ -59,8 +59,9 @@
 .sf .sf-pr{display:flex;gap:8px;min-width:0;flex-wrap:wrap}
 .sf .sf-by{flex:0 0 160px;width:160px}
 .sf .sf-pv{flex:1 1 160px;min-width:0;max-width:none}
-/* A picked value that names a stored object (a group, a model, a prompt, a label, a vendor) is in mono, as names are
-   everywhere else; a placeholder stays sans. OperationForm's own pickers sit in .of, outside .sf. */
+/* A picked value that names a model, a prompt, a label or a vendor is in mono, as those are everywhere else; a
+   placeholder stays sans. An operation's group is a name in the text face and is not marked. OperationForm's own
+   pickers sit in .of, outside .sf. */
 :is(.sf,.of) .sf-name .combo-in:not(:placeholder-shown),:is(.sf,.of) select.sf-name:not(.sel-ph){font-family:var(--mono);font-size:12.5px}
 
 /* the cache block set here: its fields, set off from the Inherit / Set here choice */

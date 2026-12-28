@@ -126,9 +126,12 @@ export function FamilyList() {
       after: (r) => r.spec.locked && <Chip size="sm" icon="lock" title="Only an admin changes, moves or reverts it.">Locked</Chip>,
     },
     {
-      // A catalog family is an id, lab/line: the code font, as the catalog's own pages write it.
+      // A catalog family is the chip the Catalog list draws for it: its icon, the id (lab/line) in the code font,
+      // a link to the catalog filtered by it.
       key: 'catalog', header: 'Catalog family', phone: 'hide', sort: byText((r) => r.spec.catalog_family),
-      cell: (r) => <a className="ent mono" href={catalogFamilyHref(r.spec.catalog_family)}>{r.spec.catalog_family}</a>,
+      cell: (r) => (r.spec.catalog_family
+        ? <Chip outline mono size="sm" icon="book" href={catalogFamilyHref(r.spec.catalog_family)} aria-label={`Catalog family ${r.spec.catalog_family}`}>{r.spec.catalog_family}</Chip>
+        : null),
     },
     {
       key: 'current', header: 'Current', phone: 'line', phoneLabel: false, sort: byText((r) => r.spec.current),

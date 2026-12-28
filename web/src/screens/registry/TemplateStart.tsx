@@ -4,9 +4,9 @@
 // TemplateStart is the first step of New operation, New suite and New budget: a sheet that asks what the new thing
 // should do and offers the templates as cards, with the empty form as a card beside them. A template the project
 // cannot use yet is drawn off, with the reason in place of its hint. It keeps nothing: the editor that draws it
-// mounts its form on the pick, in a sheet of the same name and place. The step's own sheet is the kit's wider one
-// (template-start.css): two template cards of 320px beside the empty form's card need more than a form's 880px.
-// It has no filled button, since a card is the way on. Styled by template-start.css.
+// mounts its form on the pick, in a sheet of the same name, place and width: the step's sheet is the kit's sheet as
+// a form's is, so a pick moves no edge. In it the empty form's card comes first, then the templates two to a row
+// (template-start.css). It has no filled button, since a card is the way on.
 import type { ReactElement } from 'react';
 import { Icon, type IconName } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
@@ -33,7 +33,7 @@ export function TemplateStart({ title, icon, question, lede, templates, onPick, 
   onClose(): void;
 }): ReactElement {
   return (
-    <Sheet title={title} initialFocus="title" onClose={onClose} className="stf-sheet">
+    <Sheet title={title} initialFocus="title" onClose={onClose}>
       <div className="stf">
         <div className="stf-intro">
           {icon && <span className="tcard-kind"><Icon name={icon} size={18} /></span>}

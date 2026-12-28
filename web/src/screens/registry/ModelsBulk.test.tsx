@@ -389,15 +389,16 @@ describe('models list: built as every list is', () => {
       .toEqual([[['fake-a', '#/vendors/fake-a', 'chip ol']], [['fake-c', '#/vendors/fake-c', 'chip ol']]]);
   });
 
-  // A phone row is two lines: the mark, the name and the upstream state, then the types and the prices in one
-  // sentence. The route's tags and the Out column would take a third line, so a phone leaves them to the page.
-  it('draws a phone row in two lines: the state ends the first, the types and one price sentence make the second', async () => {
+  // A phone row: the mark, the name and the upstream state, then the types and the prices in one sentence, then what
+  // the list is read for, each on a line under its label (the kit's dtbl-named): who uses the model, its calls and
+  // their cost. The route's tags and the Out column would take more, so a phone leaves them to the page.
+  it('draws a phone row with the state at the end of its first line, the types and one price sentence on the second, then Used by, the calls and the cost under their labels', async () => {
     renderWithApp({ routes: routes([]), hash: '#/models' });
     const row = (await screen.findByRole('link', { name: 'large-1' })).closest('tr') as HTMLElement;
     const cells = [...row.querySelectorAll('td:not(.dtbl-ck):not(.dtbl-ic)')];
     expect(cells.map((c) => [c.querySelector('.dtbl-lbl')?.textContent, c.classList.contains('dtbl-aside'), c.classList.contains('dtbl-named'), c.classList.contains('hide-phone')])).toEqual([
       ['Types', false, false, false], ['In, per 1M', false, false, false], ['Out, per 1M', false, false, true], ['Route', false, false, true],
-      ['Used by', false, false, true], ['Calls, 24 hours', false, false, true], ['Cost, 24 hours', false, false, true],
+      ['Used by', false, true, false], ['Calls, 24 hours', false, true, false], ['Cost, 24 hours', false, true, false],
       ['Upstream', true, false, false],
     ]);
     // The In cell holds the wide screen's figure and, for a phone alone, both prices in words.

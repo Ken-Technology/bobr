@@ -52,17 +52,26 @@ describe('TemplateStart', () => {
     expect(intro.textContent).toBe('What should it do?A template fills the form.');
   });
 
-  it('gives the cards the room the design gives them: a wider sheet, and two template cards of 320px beside the empty one', async () => {
+  it('is as wide as the editor a pick opens: the kit\'s sheet, with the empty card first and the cards two to a row', async () => {
     const { sheet } = draw();
-    expect(sheet.classList.contains('stf-sheet')).toBe(true);
+    // The sheet takes no class that widens it: the kit's sheet is one width, the editor's.
+    expect(sheet.className.split(' ').filter((c) => c.startsWith('stf'))).toEqual([]);
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/template-start.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
-    // 1040px is the kit's wider sheet (styles/sheet.css, a sheet with a preview). Two cards of 320px and their 10px
-    // gap are 650px; the empty form's card has what is left, and never less than 220px.
-    expect(css).toContain('@media (min-width:768px){ .panel.stf-sheet:has(.stf){width:min(1040px,calc(100vw - 96px))} .stf > .stf-intro + div{grid-template-columns:minmax(0,650px) minmax(220px,1fr)} }');
-    // The grid is what follows the question: the rule above reaches it without the kit's own class.
-    expect(sheet.querySelector('.stf > .stf-intro + div')!.classList.contains('tpl')).toBe(true);
+    expect(css).not.toMatch(/[{;]width:/);
+    // One column of groups, the second (the empty form's) drawn first, and each group's cards two to a row, every
+    // row as high as the tallest.
+    expect(css).toContain('.stf > .stf-intro + div{grid-template-columns:minmax(0,1fr);gap:22px}');
+    expect(css).toContain('.stf > .stf-intro + div > div + div{order:-1}');
+    expect(css).toContain('.stf > .stf-intro + div > div > div{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr}');
+    // A phone's cards are one to a row.
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.stf > .stf-intro + div > div > div{grid-template-columns:minmax(0,1fr)}');
+    // The rules above reach the kit's grid, its groups and their rows without the kit's own classes.
+    const grid = sheet.querySelector('.stf > .stf-intro + div')!;
+    expect(grid.classList.contains('tpl')).toBe(true);
+    expect([...grid.querySelectorAll(':scope > div + div > div > button')].map((b) => b.querySelector('b')?.textContent)).toEqual(['Empty operation']);
+    expect(grid.querySelectorAll(':scope > div > div > button')).toHaveLength(3);
   });
 
   it('draws a template the project cannot use off, with the reason in place of its hint, and does not pick it', async () => {
@@ -89,14 +98,14 @@ describe('TemplateStart', () => {
     expect(on.close).toHaveBeenCalledTimes(1);
   });
 
-  it('draws the empty card at rest as every card is: the ring is for a card that is picked', async () => {
+  it('rings the empty card a step darker than a template, with no fill; the violet ring is for a card that is picked', async () => {
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/template-start.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    // The kit outlines its scratch card in the strong line, which reads as picked beside cards with a soft edge.
-    // Its icon stands on the first line too, where every card's icon is.
-    expect(css).toContain('.stf button.scratch{align-items:flex-start;background:var(--surface);box-shadow:var(--sh-card)}');
-    expect(css).not.toContain(':hover');
+    // The strong line inside the card's edge, and its icon on the first line, where every card's icon is.
+    expect(css).toContain('.stf button.scratch{align-items:flex-start;background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong)}');
+    // Under the pointer it keeps its ring: the kit's hover names one class fewer and would not reach it.
+    expect(css).toContain('.stf button.scratch:hover{background:var(--hover)}');
     // The ring of a picked card is the kit's own rule, which names the card's state and so outranks the one above.
     const kit = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles/cards.css`, 'utf8');
     expect(kit).toContain('.tcard.scratch.on,.tcard.scratch.on:hover{box-shadow:0 0 0 1.5px var(--violet)}');

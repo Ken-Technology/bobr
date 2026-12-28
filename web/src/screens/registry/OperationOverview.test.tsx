@@ -62,11 +62,13 @@ describe("an operation's last 24 hours", () => {
     return [q.get('q'), q.get('sort'), q.get('since')];
   };
   const status = () => document.querySelector('header.hdr .si-w') as HTMLElement | null;
+  // lines is every caption line under a tile's number.
+  const lines = (t: HTMLElement) => [...t.querySelectorAll('.tile-d')].map((d) => d.textContent);
 
   it('opens on the numbers of its row in the list, each a link to the calls it counts', async () => {
     const { calls } = await renderSettled({ routes: [today([1204, 0, 4100, 142.33]), ...all], hash: '#/operations/support.reply' });
     await waitFor(() => expect(said()).toEqual([
-      ['Calls', '1,204', 'Last 24 hours'], ['p95', '4.1\u00a0s', 'Last 24 hours'], ['Error rate', '0%', 'Last 24 hours'], ['Cost', '$142.33', 'Last 24 hours'],
+      ['Calls', '1,204', 'Last 24 hours'], ['p95', '4.1\u00a0s', 'Last 24 hours'], ['Error rate', '0%', '0 of 1,204 calls failed'], ['Cost', '$142.33', 'Last 24 hours'],
     ]));
     // One question, of this operation alone: one past the 50 with the most calls has its numbers here too.
     const asked = calls.filter((c) => c.path === '/admin/v1/query').map((c) => JSON.parse(c.body!) as { where: string; since: string });
@@ -123,27 +125,37 @@ describe("an operation's last 24 hours", () => {
     expect(ids(await behind('Cost'))).toEqual(ids(day.filter((r) => (r.cost_usd ?? 0) > 0)));
   });
 
-  it('says under the error rate what its link lists: the calls with a failed attempt, which the rate does not all count', async () => {
+  it('says with the error rate what it counts, and on a second line how many calls its link lists when that is another number', async () => {
     // 58 of 1,204 calls ended failed or refused (4.8%); 131 had an attempt that failed, and the next vendor answered 73.
     const { calls } = await renderSettled({ routes: [today([1204, 0.048, 4100, 142.33], 131), ...all], hash: '#/operations/support.reply' });
-    await waitFor(() => expect(said()[2]).toEqual(['Error rate', '4.8%', '131 calls with a failed attempt']));
+    await waitFor(() => expect(lines(tiles()[2])).toEqual(['58 of 1,204 calls failed', '131 had a failed attempt']));
+    expect(said()[2].slice(0, 2)).toEqual(['Error rate', '4.8%']);
     const asked = calls.filter((c) => c.path === '/admin/v1/query').map((c) => JSON.parse(c.body!) as { grain: string; measures: string[]; where: string; since: string });
     // The count is of the list's own filter and start.
     expect(asked[1]).toEqual({ grain: 'attempts', measures: ['calls'], where: 'operation:support.reply -status:ok', since: asked[0].since });
     expect(where(tiles()[2])).toEqual(['operation:support.reply -status:ok', null, asked[0].since]);
-    expect(tiles()[2].getAttribute('aria-label')).toBe('Error rate, 4.8%, 131 calls with a failed attempt');
+    expect(tiles()[2].getAttribute('aria-label')).toBe('Error rate, 4.8%, 58 of 1,204 calls failed, 131 had a failed attempt');
+    // The two lines share a row where the tile has the room.
+    expect(tiles()[2].classList.contains('beside')).toBe(true);
     // The other tiles keep the time they are of.
     expect(said().filter((_, i) => i !== 2).map((t) => t[2])).toEqual(Array(3).fill('Last 24 hours'));
   });
 
-  it('keeps the time under the error rate when the count of its list could not be read', async () => {
+  it('says the failed calls once when every call with a failed attempt ended failed', async () => {
+    await renderSettled({ routes: [today([1204, 0.048, 4100, 142.33], 58), ...all], hash: '#/operations/support.reply' });
+    await waitFor(() => expect(tiles()[2].getAttribute('aria-busy')).toBeNull());
+    expect(lines(tiles()[2])).toEqual(['58 of 1,204 calls failed']);
+    expect(tiles()[2].classList.contains('beside')).toBe(false);
+  });
+
+  it('keeps what the error rate counts when the count of its list could not be read', async () => {
     const day = today([1204, 0.048, 4100, 142.33]);
     const half: FixtureRoute = {
       method: 'POST', path: '/admin/v1/query',
       reply: (req, m) => ((JSON.parse(req.body ?? '{}') as { grain?: string }).grain === 'attempts' ? { status: 500, body: { error: { code: 'internal', message: 'no' } } } : day.reply(req, m)),
     };
     await renderSettled({ routes: [half, ...all], hash: '#/operations/support.reply' });
-    await waitFor(() => expect(said()[2]).toEqual(['Error rate', '4.8%', 'Last 24 hours']));
+    await waitFor(() => expect(lines(tiles()[2])).toEqual(['58 of 1,204 calls failed']));
     expect(where(tiles()[2])[0]).toBe('operation:support.reply -status:ok');
   });
 
@@ -266,11 +278,13 @@ describe("an operation's overview", () => {
     expect(facts().querySelector('svg')).toBeNull();
   });
 
-  it('says under the thinking scale whose levels it draws', async () => {
+  it('labels the thinking scale with whose levels it draws: the label is over the scale, not a sentence under it', async () => {
     await renderSettled({ routes: all, hash: '#/operations/support.reply' });
-    const takes = within(card('Thinking')).getByText(/^The levels/);
-    expect(takes.textContent).toBe('The levels large-1 takes.');
-    expect(within(takes).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
+    const label = within(card('Thinking')).getByText(/^Levels of/);
+    expect(label.textContent).toBe('Levels of large-1');
+    expect(within(label).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
+    expect(label.nextElementSibling?.className).toBe('ladder');
+    expect(within(card('Thinking')).queryByText(/takes\.$/)).toBeNull();
   });
 });
 

@@ -422,29 +422,44 @@ describe('the order of the catalog list', () => {
 });
 
 describe("the week's changes", () => {
-  it('shows what changed this week', async () => {
+  const toggle = () => screen.findByRole('button', { name: /^Changed this week/ });
+
+  it('is a filter in the toolbar, off as the list opens: a chip with how many changes the week holds', async () => {
     const now = Date.now();
-    const { calls, user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
-    // The week's changes are a button of the page's own in the toolbar's row, after Add filter: no line of their
-    // own above the toolbar. A chip in it says how many there are; nothing is listed until it is pressed.
+    const { calls } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
     const bar = await screen.findByRole('toolbar', { name: 'Identities' });
-    const fold = await within(bar).findByRole('button', { name: 'Changed since last week' });
-    expect(fold.closest('.tb-p')?.getAttribute('data-slot')).toBe('act');
-    expect(fold.getAttribute('aria-expanded')).toBe('false');
-    expect(document.getElementById(fold.getAttribute('aria-describedby')!)?.textContent).toBe('5 changes');
-    expect(screen.queryByRole('region', { name: 'Changed since last week' })).toBeNull();
+    const chip = await within(bar).findByRole('button', { name: 'Changed this week, 5 changes' });
+    // One of the page's quick filters, which the toolbar draws before the search; pressed says whether it is on.
+    expect(chip.closest('.tb-p')?.getAttribute('data-slot')).toBe('quick');
+    expect([chip.className, chip.getAttribute('aria-pressed'), chip.textContent]).toEqual(['ct-chg', 'false', 'Changed this week5']);
+    expect(chip.querySelector('.ct-chg-n')?.textContent).toBe('5');
+    // Off, nothing is listed and every identity is in the list.
+    expect(screen.queryByRole('region', { name: 'Changed this week' })).toBeNull();
     expect(bar.previousElementSibling?.matches('header')).toBe(true);
-    await user.click(fold);
-    expect(fold.getAttribute('aria-expanded')).toBe('true');
-    // The lines open under the toolbar, in the region the button names.
-    const strip = screen.getByRole('region', { name: 'Changed since last week' });
-    expect(fold.getAttribute('aria-controls')).toBe(strip.id);
-    expect(bar.nextElementSibling).toBe(strip);
+    await screen.findByRole('link', { name: 'acme/swift-1' });
+    expect(listed()).toHaveLength(5);
     const [ask] = asked(calls, DIFF);
     const since = Date.parse(ask.get('since')!);
     expect(since).toBeGreaterThanOrEqual(now - WEEK);
     expect(since).toBeLessThanOrEqual(now - WEEK + 60_000);
     expect(ask.get('limit')).toBe('500');
+  });
+
+  it('narrows the list to the identities that changed, says what changed over them, and lives in the address', async () => {
+    const { calls, user } = renderWithApp({ routes: fixtures, hash: '#/catalog?family=acme%2Fswift&order=-released' });
+    const bar = await screen.findByRole('toolbar', { name: 'Identities' });
+    await screen.findByRole('link', { name: 'acme/swift-1' });
+    await user.click(await toggle());
+    // On is a step of the history, beside the other filters and the order.
+    expect(window.location.hash).toBe('#/catalog?order=-released&family=acme%2Fswift&changed=week');
+    expect((await toggle()).getAttribute('aria-pressed')).toBe('true');
+    expect((await toggle()).className).toBe('ct-chg on');
+    // The rows are the identities the week's changes name: one added, one whose status changed.
+    await waitFor(() => expect(listed()).toEqual(['acme/swift-4', 'acme/swift-3']));
+    expect(loaded()).toBe('2 identities');
+    // The lines of what changed stand under the toolbar, over the rows.
+    const strip = screen.getByRole('region', { name: 'Changed this week' });
+    expect(bar.nextElementSibling).toBe(strip);
     expect(within(strip).getByRole('link', { name: 'acme/swift-4 added' }).getAttribute('href')).toBe('#/catalog/acme/swift-4');
     // A line's link is plain, not violet.
     expect(within(strip).getByRole('link', { name: 'acme/swift-4 added' }).className).toBe('ent');
@@ -454,71 +469,94 @@ describe("the week's changes", () => {
     expect(within(strip).getAllByRole('listitem')).toHaveLength(5);
     expect(within(strip).queryByText(/more$/)).toBeNull();
     expect(asked(calls, DIFF)).toHaveLength(1); // the same since on every render
-    // The button folds the lines again.
-    await user.click(fold);
-    expect(fold.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('region', { name: 'Changed since last week' })).toBeNull();
+    // The server is not asked for it: the filter is the browser's, over the rows the server sent.
+    expect(asked(calls, MODELS).every((query) => !query.has('changed'))).toBe(true);
+    // It stays through a change of another filter, and a second press takes it off again.
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Family is acme/swift' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/catalog?order=-released&changed=week'));
+    await user.click(await toggle());
+    expect(window.location.hash).toBe('#/catalog?order=-released');
+    expect((await toggle()).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByRole('region', { name: 'Changed this week' })).toBeNull();
+    await waitFor(() => expect(listed()).toHaveLength(5));
+  });
 
-    cleanup();
-    const again = renderWithApp({ routes: [diffReply(() => ({ body: diffAnswer(6) })), ...fixtures], hash: '#/catalog' });
-    const more = await screen.findByRole('button', { name: 'Changed since last week' });
-    expect(document.getElementById(more.getAttribute('aria-describedby')!)?.textContent).toBe('11 changes');
-    await again.user.click(more);
-    const eleven = screen.getByRole('region', { name: 'Changed since last week' });
+  it('opens on from the address, and Clear filters takes it off with the rest', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog?changed=week&q=swift-1' });
+    expect((await toggle()).getAttribute('aria-pressed')).toBe('true');
+    // No identity that changed matches the text: the list says a filter hides them all, and offers to clear it.
+    const none = (await screen.findByText('No identities match')).closest('.empty') as HTMLElement;
+    await user.click(within(none).getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/catalog'));
+    await waitFor(() => expect(listed()).toHaveLength(5));
+    expect((await toggle()).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('lists the first six changes and counts the rest', async () => {
+    renderWithApp({ routes: [diffReply(() => ({ body: diffAnswer(6) })), ...fixtures], hash: '#/catalog?changed=week' });
+    expect(await screen.findByRole('button', { name: 'Changed this week, 11 changes' })).toBeTruthy();
+    const eleven = await screen.findByRole('region', { name: 'Changed this week' });
     expect(within(eleven).getAllByRole('listitem')).toHaveLength(6);
     expect(within(eleven).getByText('and 5 more')).toBeTruthy();
   });
 
   it('says when nothing changed', async () => {
     const { user } = renderWithApp({ routes: [diffReply(() => ({ body: { changes: [] } })), ...fixtures], hash: '#/catalog' });
-    // The button has no count, and what it opens says so.
-    const fold = await screen.findByRole('button', { name: 'Changed since last week' });
-    expect(fold.hasAttribute('aria-describedby')).toBe(false);
-    expect(fold.querySelector('.chip')).toBeNull();
-    await user.click(fold);
-    expect(within(screen.getByRole('region', { name: 'Changed since last week' })).getByText('Nothing changed in the catalog this week.')).toBeTruthy();
+    // The chip has no count; on, the lines' place says so and no identity is listed.
+    const chip = await screen.findByRole('button', { name: 'Changed this week' });
+    expect(chip.querySelector('.ct-chg-n')).toBeNull();
+    await user.click(chip);
+    expect(within(await screen.findByRole('region', { name: 'Changed this week' })).getByText('Nothing changed in the catalog this week.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'acme/swift-1' })).toBeNull();
   });
 
-  it('keeps the one folding line over the search on a phone, where the toolbar is the search and Filters', async () => {
+  it("has it in a phone's Filters sheet, counted on the Filters button when it is on", async () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
     try {
       const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
-      const strip = await screen.findByRole('region', { name: 'Changed since last week' });
-      const fold = await within(strip).findByRole('button', { name: 'Changed since last week' });
-      expect(fold.className).toBe('fsec-tg');
-      expect(document.getElementById(fold.getAttribute('aria-describedby')!)?.textContent).toBe('5 changes');
-      await user.click(fold);
-      expect(within(strip).getAllByRole('listitem')).toHaveLength(5);
+      await screen.findByRole('link', { name: 'acme/swift-1' });
+      // No line over the toolbar: the toolbar is the search and Filters.
+      expect(screen.queryByRole('region', { name: 'Changed this week' })).toBeNull();
+      await user.click(await screen.findByRole('button', { name: 'Filters' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      await user.click(await within(sheet).findByRole('button', { name: 'Changed this week, 5 changes' }));
+      expect(window.location.hash).toBe('#/catalog?changed=week');
+      await user.click(within(sheet).getByRole('button', { name: 'Done' }));
+      expect(await screen.findByRole('button', { name: 'Filters, 1 set' })).toBeTruthy();
+      expect(within(screen.getByRole('region', { name: 'Changed this week' })).getAllByRole('listitem')).toHaveLength(5);
+      // In the server's order, as the list is with no order of the address.
+      await waitFor(() => expect(listed()).toEqual(['acme/swift-3', 'acme/swift-4']));
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it('hides the strip while the diff is not built', async () => {
+  it('draws no filter while the diff is not built, and reads the address without it', async () => {
     let answered = false;
     const diff = diffReply(() => {
       answered = true;
       return notFound('GET /admin/v1/catalog/diff is not built yet');
     });
-    renderWithApp({ routes: [diff, ...fixtures], hash: '#/catalog' });
+    renderWithApp({ routes: [diff, ...fixtures], hash: '#/catalog?changed=week' });
     await screen.findByRole('link', { name: 'acme/swift-1' });
     await waitFor(() => expect(answered).toBe(true));
     await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByText('Changed since last week')).toBeNull();
+    expect(screen.queryByText('Changed this week')).toBeNull();
     expect(screen.queryByText(/not built yet/)).toBeNull();
     expect(listed()).toHaveLength(5);
   });
 
-  it('shows another diff error inside the strip, and the list still works', async () => {
+  it('shows another diff error under the toolbar, and the list still works', async () => {
     const diff = diffReply(() => ({ status: 500, body: { error: { code: 'internal', message: 'the catalog store is down' } } }));
     renderWithApp({ routes: [diff, ...fixtures], hash: '#/catalog' });
     // A diff that was not read says so without a press: the lines' place is open, under the toolbar.
-    const strip = await screen.findByRole('region', { name: 'Changed since last week' });
-    expect(screen.getByRole('button', { name: 'Changed since last week' }).getAttribute('aria-expanded')).toBe('true');
+    const strip = await screen.findByRole('region', { name: 'Changed this week' });
+    expect(screen.getByRole('button', { name: 'Changed this week' }).getAttribute('aria-pressed')).toBe('false');
     // The kit's red line, said to a screen reader.
     const said = await within(strip).findByText('the catalog store is down');
     expect([said.className, said.getAttribute('role')]).toEqual(['field-err', 'alert']);
     expect(await screen.findByRole('link', { name: 'acme/swift-1' })).toBeTruthy();
+    expect(listed()).toHaveLength(5);
   });
 });
 

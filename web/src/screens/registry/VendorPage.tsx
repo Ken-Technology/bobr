@@ -62,15 +62,16 @@ const modelLink = (m: string) => <EntityLink kind="model" name={m} variant="tag"
 const fact = (label: string, value: ReactNode, title?: string) => <Chip title={title}><span className="faint">{label}</span>{value}</Chip>;
 
 // VendorFacts is the header's line of facts, a chip each, as the operation's and the model's pages have theirs:
-// the vendor's calls and spend of the last 24 hours, the range the lists' numbers are of (the chip opens those calls,
-// so it is outlined as every chip that links is), the project models that route to it, its former names and who
-// changed it last. Its version is the chip after its name.
+// the vendor's calls and spend of the last 24 hours, the range the lists' numbers are of (a fact, so the tinted
+// chip the model's page draws for its own, which here also opens those calls: a fact that leads somewhere stays
+// filled), the project models that route to it, its former names and who changed it last. Its version is the chip
+// after its name.
 function VendorFacts({ o, name, models }: { o: ApiObject; name: string; models: number }) {
   const day = useDayUse('vendor', name, o.former_names);
   return (
     <>
       {day.error ? fact(`Calls and spend, ${RANGE}`, 'Could not be read') : day.use && (
-        <Chip outline href={callsHref({ vendor: name, since: day.since })} title="Open these calls">
+        <Chip href={callsHref({ vendor: name, since: day.since })} title="Open these calls">
           <span className="faint">{`Last ${RANGE}`}</span>{howMany(day.use.calls, 'call')}, {money(day.use.cost)}
         </Chip>
       )}

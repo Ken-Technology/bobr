@@ -6,19 +6,19 @@
 // and Review are tabs of Models beside Catalog (shell/sections.ts), the one way to them: the toolbar draws no
 // switch of its own. The server filters the list and pages it by cursor, fifty identities at a time, so the
 // address is the state: each field's value under its key, the free text under q and the order under order. What
-// changed in the last week is a button of the page's own in the toolbar, which opens the lines under it (a phone,
-// whose toolbar is the search and Filters, keeps one folding line over it). A row also says what the project has of its
+// changed in the last week is a filter of the page's own in the toolbar, a chip that is on or off (changed=week in
+// the address): on, the list holds the identities the week's changes name, under the lines that say what changed.
+// A phone has it in the toolbar's Filters sheet, as every filter. A row also says what the project has of its
 // identity, from the project's own data: the vendors that list it, the model that is it and what that model bills.
 //
 // The server orders the list and takes no order of a person's choosing, so Released and Context sort in the
 // browser, once the whole list is here (no page left to load): a sort of the fifty rows of one page would put
 // the newest of them first, not the newest of the catalog.
-import { useId, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { api, ApiError, type Query } from '../../api/client';
 import type { ApiObject, ModelSpec } from '../../api/types';
 import { count, NONE, tokens } from '../../lib/format';
 import { useObjects } from '../../lib/objects';
-import { usePhone } from '../../lib/usePhone';
 import { useApi } from '../../lib/useApi';
 import { href, navigate, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -27,9 +27,8 @@ import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable, type Sort } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
-import { filterHref, termOf } from '../../ui/filter';
+import { filterHref, type Filters, termOf } from '../../ui/filter';
 import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
-import { Section } from '../../ui/form';
 import { Button } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { MoreChip } from '../../ui/MoreChip';
@@ -47,7 +46,10 @@ import type { CatalogDiff, CatalogModel, CatalogModelList, ListingList } from '.
 
 const PATH = '/admin/v1/catalog/models';
 const PAGE = 50;
-const WEEK_TITLE = 'Changed since last week';
+const WEEK_TITLE = 'Changed this week';
+// CHANGED is the filter's parameter in the address and WEEK_VALUE its one value: #/catalog?changed=week.
+const CHANGED = 'changed';
+const WEEK_VALUE = 'week';
 const SHOWN = 6; // lines of the week's changes before "and N more"
 const WEEK = 7 * 86400 * 1000;
 const STATUSES = ['ga', 'preview', 'deprecated', 'retired'];
@@ -102,52 +104,28 @@ function WeekLines({ changes }: { changes: CatalogDiff['changes'] }) {
   );
 }
 
-// WeekButton is the week's changes in the toolbar: a button of the page's own, after Add filter, with how many
-// there are in a chip. It opens WeekPanel under the toolbar, so the page has no line above the toolbar for them.
-// While the diff is read, and on a server without the diff route, it is not drawn.
-function WeekButton({ week, open, panel, onToggle }: { week: Week; open: boolean; panel: string; onToggle(): void }) {
-  const id = useId();
+// WeekToggle is the week's changes as a filter in the toolbar: a chip that is on or off, with how many changes the
+// week holds after its words. It is no button of the kit's, so the toolbar places it with the page's quick filters,
+// before the search. While the diff is read, and on a server without the diff route, it is not drawn.
+function WeekToggle({ week, on, onToggle }: { week: Week; on: boolean; onToggle(): void }) {
   const n = changesOf(week).length;
   return (
-    <Button variant="ghost" className="ct-week-b" aria-label={WEEK_TITLE} aria-expanded={open} aria-controls={open ? panel : undefined}
-      aria-describedby={n ? id : undefined} onClick={onToggle}>
+    <button type="button" className={on ? 'ct-chg on' : 'ct-chg'} aria-pressed={on} aria-label={n ? `${WEEK_TITLE}, ${howMany(n)}` : WEEK_TITLE}
+      title={on ? 'Show every identity' : 'Show only the identities that changed this week'} onClick={onToggle}>
       {WEEK_TITLE}
-      {n > 0 && <Chip size="sm" id={id} className="ct-week-n">{howMany(n)}</Chip>}
-    </Button>
+      {n > 0 && <span className="ct-chg-n">{count(n)}</span>}
+    </button>
   );
 }
 
-// WeekPanel is what WeekButton opens: the lines, or that nothing changed, or why the diff was not read.
-function WeekPanel({ week, id }: { week: Week; id: string }) {
+// WeekPanel is the lines under the toolbar while the filter is on: what changed, or that nothing did, or why the
+// diff was not read.
+function WeekPanel({ week }: { week: Week }) {
   const changes = changesOf(week);
   return (
-    <section id={id} className="ct-week ct-week-open" aria-label={WEEK_TITLE}>
+    <section className="ct-week" aria-label={WEEK_TITLE}>
       {week.error ? weekError(week.error) : changes.length ? <WeekLines changes={changes} /> : 'Nothing changed in the catalog this week.'}
     </section>
-  );
-}
-
-// WeekFold is the week's changes on a phone, whose toolbar is the search and Filters: one line over it, the kit's
-// folding section, which unfolds into the changes; closed, a chip says how many there are. A week with no change,
-// and a diff that could not be read, say so on the line.
-function WeekFold({ week }: { week: Week }) {
-  const changes = changesOf(week);
-  if (week.error || !changes.length) {
-    return (
-      <section className="ct-week" aria-label={WEEK_TITLE}>
-        <div className="ct-week-h">
-          <span className="ct-week-t">{WEEK_TITLE}</span>
-          {week.error ? weekError(week.error) : 'Nothing changed in the catalog this week.'}
-        </div>
-      </section>
-    );
-  }
-  return (
-    <div className="ct-week">
-      <Section fold defaultOpen={false} title={WEEK_TITLE} foldNote={howMany(changes.length)}>
-        <WeekLines changes={changes} />
-      </Section>
-    </div>
   );
 }
 
@@ -283,14 +261,23 @@ export function CatalogList() {
   const [more, setMore] = useState<More | null>(null);
   const [busy, setBusy] = useState(false);
   const [density, setDensity] = useDensity('catalog');
-  const phone = usePhone();
   const week = useWeek();
-  const weekId = useId();
-  const [weekShown, setWeekShown] = useState<boolean>();
+  // The week's filter: nothing while the diff is read or on a server without it. The address asks for it
+  // (changed=week); it narrows the rows once the diff is here, and a diff that was not read narrows nothing.
+  const hasWeek = !week.loading && !notBuilt(week.error);
+  const asked = query.get(CHANGED) === WEEK_VALUE;
+  const changedOn = asked && hasWeek && week.data !== undefined;
+  // The identities the week's changes name: a change of an offer names no identity, and is in the lines alone.
+  const changed = useMemo(
+    () => new Set((week.data?.changes ?? []).map((c) => subjectText(c.subject).identity).filter((id): id is string => id !== undefined)),
+    [week.data],
+  );
 
   // The pages Load more added, while the search they belong to is the current one.
   const added = more?.key === key ? more : null;
-  const models = [...(first.data?.models ?? []), ...(added?.models ?? [])];
+  const loaded = [...(first.data?.models ?? []), ...(added?.models ?? [])];
+  // The server filters by its fields and the text; the week's filter is the browser's, over the pages loaded.
+  const models = changedOn ? loaded.filter((m) => changed.has(m.id)) : loaded;
   const next = added ? added.next : (first.data?.next_cursor ?? '');
   // The headers sort once every identity of the filter is here; until then the rows keep the server's order,
   // whatever the address asks for.
@@ -314,6 +301,10 @@ export function CatalogList() {
   }
   // The fields' values as the filter builder reads them: "lab:acme status:ga".
   const terms = fromAddress(filters, '', FIELDS);
+  // go writes the filter into the address, a step of the history: the fields, the text and whether the week's
+  // filter is on, which stays through a change of the others. The order stays too, as it does through a clear.
+  const go = (f: Filters, text: string, weekOn = asked) =>
+    navigate(filterHref('catalog', { order: query.get('order') ?? '', ...f, q: text, [CHANGED]: weekOn ? WEEK_VALUE : '' }));
   // commit settles the typed text. A key:value word of a field joins the address as that field's value, where the
   // builder shows it as a chip, and leaves the search field; the other words are q. A term its field refuses, or
   // one the server cannot hold, is said under the field and changes nothing.
@@ -327,7 +318,7 @@ export function CatalogList() {
     }
     const to = toAddress(read.terms.map(termOf).join(' '), read.search, FIELDS);
     setTyped(to.q);
-    if (to.q !== q || read.terms.length) list.onChange({ ...filters, ...to.filters }, to.q);
+    if (to.q !== q || read.terms.length) go({ ...filters, ...to.filters }, to.q);
   };
 
   const loadMore = async () => {
@@ -349,16 +340,15 @@ export function CatalogList() {
   };
   const retry = first.error === undefined ? () => void loadMore() : retryable(first.error) ? again : undefined;
 
-  // The week's changes: nothing while the diff is read or on a server without it. A diff that was not read is
-  // open by itself, so its error shows without a press.
-  const hasWeek = !week.loading && !notBuilt(week.error);
-  const weekOpen = weekShown ?? week.error !== undefined;
-
   return (
     <>
       <SectionHeader tab="catalog" />
-      {hasWeek && phone && <WeekFold week={week} />}
-      <Toolbar label="Identities" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+      {/* The week's filter is no chip of the builder's, so the page counts it for a phone's Filters button and
+          clears it with the rest. */}
+      <Toolbar label="Identities" filters={asked && hasWeek ? 1 : 0} onClear={() => navigate(list.clear)}
+        canClear={list.filtering || (asked && hasWeek)}
+        end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+        {hasWeek && <WeekToggle week={week} on={asked} onToggle={() => go(filters, q, !asked)} />}
         <SearchField placeholder="Search the catalog" value={typed} error={refused} onCommit={commit} help={HELP}
           onChange={(text) => {
             setTyped(text);
@@ -367,15 +357,15 @@ export function CatalogList() {
         <FilterBuilder fields={FIELDS} value={terms}
           onChange={(text) => {
             const to = toAddress(text, q, FIELDS);
-            list.onChange(to.filters, to.q);
+            go(to.filters, to.q);
           }} />
-        {hasWeek && !phone && <WeekButton week={week} open={weekOpen} panel={weekId} onToggle={() => setWeekShown(!weekOpen)} />}
       </Toolbar>
-      {hasWeek && !phone && weekOpen && <WeekPanel week={week} id={weekId} />}
+      {/* The lines are under the toolbar while the filter is on. A diff that was not read says so without a press. */}
+      {hasWeek && (asked || week.error !== undefined) && <WeekPanel week={week} />}
       <ListBody label="Identities" className="ct-list" noun={['identity', 'identities']} density={density}
-        loading={first.loading && !first.data}
+        loading={(first.loading && !first.data) || (asked && week.loading)}
         error={first.error ?? added?.error} onRetry={retry}
-        count={models.length} filtered={list.filtering} onClear={() => navigate(list.clear)}
+        count={models.length} filtered={list.filtering || changedOn} onClear={() => navigate(list.clear)}
         empty={{
           icon: 'book', title: 'The catalog is empty',
           body: 'The catalog fills when bobr checks its sources, and someone with the change role can check them now.',

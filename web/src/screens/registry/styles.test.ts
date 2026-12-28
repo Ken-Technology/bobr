@@ -125,8 +125,9 @@ describe('registry stylesheets', () => {
     const wide = [...css.matchAll(/@media \(min-width:768px\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
     expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:first-child){padding-left:6px}');
     expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}');
-    // A phone's card has one shape: the calls and the error rate after their label, on the line the p95 chip is on.
-    expect(phone(css)).toContain('.rg .rg-n::before{content:attr(data-label) " ";');
+    // A phone's card has one shape: the calls and the error rate after their label, on the line the p95 chip is on,
+    // and the chip and the cost after theirs.
+    expect(phone(css)).toContain('.rg :is(.rg-n,.rg-lab)::before{content:attr(data-label) " ";');
     expect(phone(css)).toContain('.rg .dtbl-row > td:is(:has(.rg-n),:has(.rg-p95)){order:6}');
   });
 
@@ -220,11 +221,11 @@ describe('registry stylesheets', () => {
     expect(css).not.toContain('1199px');
   });
 
-  // The reason is one line in the secondary tone, never a pill. A window from 768px to 1151px has no room for it
+  // The reason is one line in the secondary tone, a size down and a gap from the name, never a pill. A window from 768px to 1151px has no room for it
   // beside the columns that stay: there the mark's tooltip and the vendor's page say it.
   it('says why a vendor row\'s mark is not green in plain text, and leaves it to the mark where a window has no room', async () => {
     const css = await sheet('vendors-bulk.css');
-    expect(css).toContain('.rg .vb-why{color:var(--muted);font-weight:400;white-space:nowrap}');
+    expect(css).toContain('.rg .vb-why{margin-left:6px;color:var(--muted);font-size:12.5px;font-weight:400;white-space:nowrap}');
     expect(css).toContain('@media (min-width:768px) and (max-width:1151px){\n  .rg .vb-list .vb-why{display:none}\n}');
   });
 

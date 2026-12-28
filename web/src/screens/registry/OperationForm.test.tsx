@@ -213,12 +213,15 @@ describe('operation form', () => {
     await waitFor(() => expect(levels(own)).toEqual(['Not set', 'Low', 'Medium', 'High']));
   });
 
-  it('marks the pickers whose values are names, so they draw them in mono', async () => {
+  it('marks the pickers whose values are model names, so they draw them in mono, and leaves the group in the text face', async () => {
     const { user } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.reply' });
     const drawer = await openEdit(user, 'support.reply');
-    for (const f of ['group', 'budget_model', 'settings.model']) {
+    for (const f of ['budget_model', 'settings.model']) {
       expect(drawer.querySelector(`[data-field="${f}"] .combo`)?.classList.contains('sf-name')).toBe(true);
     }
+    // A group's name is a name, as the page's header writes it: no code font.
+    expect((within(drawer).getByRole('combobox', { name: 'Group' }) as HTMLInputElement).value).toBe('support');
+    expect(drawer.querySelector('[data-field="group"] .combo')?.classList.contains('sf-name')).toBe(false);
   });
 
   it('picks a thinking level and a max tokens, and says both in the review', async () => {

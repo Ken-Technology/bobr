@@ -103,8 +103,8 @@
 .rg .cb .foot{margin-top:12px;font-size:12.5px;color:var(--muted)}
 .rg .cb .foot.rg-warn{color:var(--amber)}
 .rg .cb .foot.rg-warn+.foot{margin-top:4px}
-/* the line under the thinking scale that names whose levels it draws */
-.rg .cb .foot.rg-takes{margin-top:8px}
+/* the thinking scale's label, over it: whose levels it draws */
+.rg .cb .rg-takes{margin-top:2px;font-size:12.5px;color:var(--muted)}
 
 /* a model's thinking levels, each with the operations that run the model at it, under a line that names the two
    sides: "Level" and "Operations" */

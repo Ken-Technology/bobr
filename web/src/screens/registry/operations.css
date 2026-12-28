@@ -30,7 +30,8 @@
 .rg .op-tiles{margin-bottom:16px}
 
 /* A phone row has one shape, as the mock's card: the name, its flags and the cost; then the model and the vendors;
-   then the calls, the p95 chip and the error rate, the two numbers after their label. A second break keeps the
+   then the calls, the p95 chip and the error rate. Every number says what it is: the calls and the error rate
+   after their label, and so the p95's chip and the cost (rg-lab), in the label's muted words. A second break keeps the
    three numbers a line of their own whatever the line over them holds, and a row with no flag, or with no p95 and
    error rate, draws no empty cell. A group's row wraps, so what the group sets is read whole. */
 @media (max-width:767px){
@@ -40,7 +41,9 @@
   .rg .dtbl-row > td:is(:has(.rg-flags:empty),:has(.none.hide-phone)){display:none}
   .rg .dtbl[aria-label="Operations"] .dtbl-row::after{content:"";order:5;flex-basis:100%;height:0;margin-top:-6px}
   .rg .dtbl-row > td:is(:has(.rg-n),:has(.rg-p95)){order:6}
-  .rg .rg-n::before{content:attr(data-label) " ";font-size:12.5px;font-weight:400;color:var(--muted)}
+  .rg :is(.rg-n,.rg-lab)::before{content:attr(data-label) " ";font-size:12.5px;font-weight:400;color:var(--muted)}
+  .rg .rg-lab{display:inline-flex;align-items:center;gap:5px}
+  .rg .rg-lab::before{content:attr(data-label)}
   .rg .dtbl[aria-label="Operations"] tbody .dtbl-band > td{height:auto}
   .rg .rg-band{flex-wrap:wrap;gap:0 8px;padding:5px 0}
   .rg .rg-band-set{margin-left:0;overflow-wrap:anywhere;white-space:normal}

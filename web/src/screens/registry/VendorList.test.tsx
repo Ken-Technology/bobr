@@ -91,11 +91,11 @@ describe('vendor list: the header, the toolbar and the table', () => {
     // A tenant's own key at fake-a has no money: the row says so. Its new model also waits, which Last change says.
     expect(mark('fake-a').getAttribute('data-tone')).toBe('warn');
     expect(why('fake-a')?.textContent).toBe('1 tenant key has no money');
-    // fake-b's new version waits for a person: amber, and the row says so once, after the name, where every reason
-    // is: words that open the inbox on that kind, and nothing run into the change's time.
+    // fake-b's new version waits for a person: amber, and the row says so once, in Last change, where every row
+    // that waits says it: no reason after its name says it in other words.
     expect([mark('fake-b').getAttribute('data-tone'), mark('fake-b').getAttribute('aria-label')]).toEqual(['warn', 'New version needs you, in the inbox.']);
-    expect([why('fake-b')?.textContent, why('fake-b')?.getAttribute('href')]).toEqual(['New version needs you', '#/inbox?group=models&kind=new_version']);
-    expect(rowOf('fake-b').textContent).not.toContain('Needs you');
+    expect(why('fake-b')).toBeNull();
+    expect(rowOf('fake-b').textContent?.match(/needs you/gi)).toEqual(['Needs you']);
     // fake-a's mark says both states; the worse one is the reason in the row.
     expect(mark('fake-a').getAttribute('aria-label')).toBe('1 tenant key has no money: their calls skip this vendor. New model needs you, in the inbox.');
     expect(why('fake-j')).toBeNull();
@@ -142,8 +142,9 @@ describe('vendor list: the header, the toolbar and the table', () => {
   it('draws a vendor name as a plain link and the adapter as plain text in the secondary tone, and keeps the seven columns', async () => {
     await renderSettled({ routes: all, hash: '#/vendors' });
     const link = screen.getByRole('link', { name: 'fake-b' });
-    // dtbl-n is the table's own mark of a name with a reason after it: fake-b's new version waits for a person.
-    expect([link.className, link.getAttribute('href')]).toEqual(['dtbl-link dtbl-n', '#/vendors/fake-b']);
+    expect([link.className, link.getAttribute('href')]).toEqual(['dtbl-link', '#/vendors/fake-b']);
+    // dtbl-n is the table's own mark of a name with a reason after it: a tenant's key at fake-a has no money.
+    expect(screen.getByRole('link', { name: 'fake-a' }).className).toBe('dtbl-link dtbl-n');
     expect(link.closest('th')?.querySelector('.mono')).toBeNull();
     // A kind is plain text, as on every list: no chip.
     const kind = within(rowOf('fake-j')).getByText('mapped');
@@ -195,9 +196,19 @@ describe('vendor list: the header, the toolbar and the table', () => {
       .toEqual(['Price change, 2\u00a0h\u00a0ago', 'Price change, 2\u00a0h\u00a0ago: Needs you, open it in the inbox', '#/inbox?group=models&kind=price_change']);
     // The link's name says the state, so the state beside it is not read a second time.
     expect(state.getAttribute('aria-hidden')).toBe('true');
-    // Where the wait is the row's reason, it is said once, after the name.
-    expect(why('fake-b')?.textContent).toBe('New version needs you');
-    expect(last('fake-b').textContent).toBe('New version, 42\u00a0min\u00a0ago');
+    // One rule for every row that waits, read from the change's own state: a row whose mark is amber for the wait
+    // alone says it the same way, with the same mark, and has no other words for it after its name.
+    expect(why('fake-b')).toBeNull();
+    expect(last('fake-b').textContent).toBe('Needs youNew version, 42\u00a0min\u00a0ago');
+    const same = last('fake-b').firstElementChild as HTMLElement;
+    expect([same.className, same.getAttribute('data-tone'), same.textContent, same.getAttribute('aria-hidden')]).toEqual(['si-w', 'warn', 'Needs you', 'true']);
+  });
+
+  it('sets the reason apart from the name it follows: muted, a size down and a gap away', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/vendors-bulk.css`, 'utf8');
+    expect(css).toContain('.rg .vb-why{margin-left:6px;color:var(--muted);font-size:12.5px;font-weight:400;white-space:nowrap}');
   });
 
   it('keeps each cell to one line: the host beside the adapter, one privacy pill and how many more, a change that waits a link to the inbox', async () => {
@@ -226,12 +237,11 @@ describe('vendor list: the header, the toolbar and the table', () => {
     expect(within(key).getByText('+1').getAttribute('aria-label')).toBe('1 more header: X-Region');
     expect([...within(key).getByText('+1').classList]).toEqual(['chip', 'ol']);
     expect(key.getAttribute('title')).toBe('Key from secret fake-b-key. 1 extra header.');
-    // A change that waits is plain text, a link to the inbox, alone on its line: the row's mark and the words after
-    // the name say that it waits.
+    // A change that waits is plain text, a link to the inbox, after the state that says it waits, on one line.
     const needs = within(row).getByRole('link', { name: 'New version, 42\u00a0min\u00a0ago: Needs you, open it in the inbox' });
     expect(needs.className).toBe('ent');
     expect(needs.getAttribute('href')).toMatch(/^#\/inbox\?/);
-    expect(needs.closest('.vb-one')?.textContent).toBe('New version, 42\u00a0min\u00a0ago');
+    expect(needs.closest('.vb-one')?.textContent).toBe('Needs youNew version, 42\u00a0min\u00a0ago');
   });
 
   it('says a vendor with nothing declared, no key and no change in one muted line each', async () => {

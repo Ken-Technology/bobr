@@ -11,19 +11,19 @@
 .ct .ct-hint{font-size:12.5px}
 .ct .ct-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-/* the week's changes. On a phone: one line above the toolbar, the kit's folding section, which unfolds. A week with
-   no change is the line alone. Wider, they are a button in the toolbar (its chip takes no pointer of its own) that
-   opens the lines under the toolbar (ct-week-open) */
-.ct .ct-week{flex:none;padding:0 14px 0 20px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
-.ct .ct-week-h{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:44px;padding:4px 0}
-.ct .ct-week-t{font-size:14px;font-weight:600;color:var(--text)}
+/* the week's changes as a filter (Catalog.tsx): a chip in the toolbar that is on or off, as high as the controls
+   beside it. Off it is ringed, as a control at rest is; on it is filled with the tint of a picked part, as the
+   picked option of a switch is. Its count is quiet, in digits of one width. On, the lines of what changed stand
+   under the toolbar, over the rows they narrowed. */
+.ct .ct-chg{display:inline-flex;align-items:center;gap:6px;flex:none;height:30px;padding:0 12px;border:0;border-radius:999px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2);font-size:13px;font-weight:500;white-space:nowrap;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
+.ct .ct-chg:hover{background:var(--hover);color:var(--text)}
+.ct .ct-chg.on{background:var(--sel);box-shadow:none;color:var(--text)}
+.ct .ct-chg:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.ct .ct-chg-n{font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums}
+.ct .ct-week{flex:none;padding:10px 20px 12px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
 .ct .ct-lines{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--text-2)}
 .ct .ct-lines li{overflow-wrap:anywhere}
-.ct .ct-week .ct-note{padding:0;font-size:13px}
-.ct .ct-week-open{padding:10px 20px 12px;font-size:13px}
-.ct .ct-week-open .ct-note{margin-top:6px}
-.ct .ct-week-b{gap:8px}
-.ct .ct-week-n{pointer-events:none}
+.ct .ct-week .ct-note{margin-top:6px;padding:0;font-size:13px}
 
 /* the list (ListBody's ct-list). An identity keeps the normal weight on a phone too, where a row's title is medium,
    which the code font draws as bold; the chip after it (a status that is not Available) is a word, in the text font */
@@ -71,7 +71,7 @@
   .ct .ct-kv2{grid-template-columns:minmax(0,1fr);padding:0 14px 4px}
   .ct .ct-kv2 > .kv + .kv{border-top:1px solid var(--line)}
   .ct .ct-note,.ct .ct-names,.ct .ct-tl{padding-left:14px;padding-right:14px}
-  .ct .ct-week{padding:0 8px 0 16px}
+  .ct .ct-week{padding-left:16px;padding-right:16px}
   /* a phone's row has the room: nothing of Retires is cut there, and it is one line */
   .ct .ct-ret{display:inline;max-width:none}
   .ct .ct-ret > *{display:inline}

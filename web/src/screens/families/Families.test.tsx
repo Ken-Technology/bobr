@@ -87,7 +87,7 @@ describe('families', () => {
     expect(name.getAttribute('href')).toBe('#/families/swift');
     expect(name.className).not.toContain('mono');
     expect(within(swift).getByRole('img', { name: 'Waiting for acme/swift-4' }).getAttribute('data-tone')).toBe('warn');
-    expect(within(swift).getByRole('link', { name: 'acme/swift' }).getAttribute('href')).toBe('#/catalog?family=acme%2Fswift');
+    expect(within(swift).getByRole('link', { name: 'Catalog family acme/swift' }).getAttribute('href')).toBe('#/catalog?family=acme%2Fswift');
     expect(within(swift).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
     // Follow is a word in the row, never a live switch: what changes it is in the row's menu.
     expect(followCell('swift')).toBe('Latest');
@@ -359,6 +359,11 @@ describe('families', () => {
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Status', 'Family', 'Catalog family', 'Current', 'Follow', 'Next', '']);
     // No gutter before the mark: the first column is the status, as wide as the mark and the row's inset.
     expect((table.querySelector('tr.dtbl-hd > th') as HTMLElement).className).toContain('dtbl-ic');
+    // A catalog family is the chip the Catalog list draws for it: ringed, with its icon, the id in the code font, a
+    // link to the catalog filtered by it.
+    const family = within(rowOf('locked-swift')).getByRole('link', { name: /^Catalog family / });
+    expect([family.className, family.querySelector('svg') !== null]).toEqual(['chip sm ol mono', true]);
+    expect(family.getAttribute('href')).toBe(`#/catalog?family=${encodeURIComponent(family.textContent ?? '')}`);
     await user.click(screen.getByRole('button', { name: 'Columns' }));
     await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: 'Catalog family' }));
     expect(within(table).queryByRole('columnheader', { name: 'Catalog family' })).toBeNull();
