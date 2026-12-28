@@ -370,8 +370,8 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
     // where; a red count would say it a third time. Its header orders the list by it: the column is shown from
     // the start, so the traces with the most failed steps are one press away. A phone row holds it by name
     // ("Errors 2") and leaves it out for none, and the phone's sort row offers it.
-    { key: 'errors', header: 'Errors', align: 'right', sort: noSort, phone: 'line', phoneLabel: true, cell: (t) => (t.errors > 0 ? count(t.errors) : null) },
-    { key: 'steps', header: 'Steps', align: 'right', phone: 'line', phoneLabel: true, cell: (t) => count(t.spans) },
+    { key: 'errors', header: 'Errors', align: 'right', sort: noSort, phone: 'line', phoneLabel: true, phoneInline: true, cell: (t) => (t.errors > 0 ? count(t.errors) : null) },
+    { key: 'steps', header: 'Steps', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, cell: (t) => count(t.spans) },
     // Calls, Tags and Environment start hidden: nine named columns fit a 1280px window with the table's own room
     // between them, and these three wait in the columns menu.
     { key: 'calls', header: 'Calls', align: 'right', phone: 'hide', hidden: true, cell: (t) => count(t.calls) },

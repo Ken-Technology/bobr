@@ -506,21 +506,17 @@ describe('prompt cache', () => {
     expect(within(misses).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
-  // The stylesheet names only the screen's own pc- classes: the kit's parts are the kit's to style. One rule is
-  // let through, by its whole text: the sort arrow after its label, as on Traces, which the kit draws before the
-  // label of a column of numbers. The list had no sortable column when this test was written.
-  it('styles only its own pc- classes, and the side of the sort arrow', async () => {
+  // The stylesheet names only the screen's own pc- classes: the kit's parts are the kit's to style, the side of a
+  // sort arrow too (before the label of a column of numbers, inside the column).
+  it('styles only its own pc- classes', async () => {
     // Vitest hands a test every stylesheet as an empty string, so this one is read from disk. The app's
     // types leave Node's out, hence the module name in a variable and the one function named.
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
     const css = fs.readFileSync(`${dir}/prompt-cache.css`, 'utf8');
-    const ARROW = '.pc .dtbl .r .dtbl-sort{flex-direction:row;margin-right:-19px}';
     const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(rules.split(ARROW)).toHaveLength(2);                        // there, once
-    expect(rules).toMatch(/@media \(min-width:768px\)\{\s*\.pc \.dtbl \.r \.dtbl-sort\{/);   // not on a phone's sort chips
-    const classes = [...rules.replace(ARROW, '').matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1]);
+    const classes = [...rules.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1]);
     expect(classes).toContain('pc-who');
     expect(classes.filter((c) => c !== 'pc' && !c.startsWith('pc-'))).toEqual([]);
     expect(css).not.toContain('violet');
