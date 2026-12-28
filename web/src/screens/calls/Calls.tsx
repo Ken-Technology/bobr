@@ -340,7 +340,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   const after = at >= 0 ? groups.slice(at + 1).find((g) => callId(g)) : undefined;
   const peek = openId && (
     // The row's name stands in the bar while the call is read: the operation, as the row's own link says it.
-    <CallPanel id={openId} traceUrl={traceUrl} onClose={close} name={at >= 0 ? groups[at].latest.operation || openId : undefined}
+    // Its cost has the digits the Cost column has, so the panel and the row beside it say one amount.
+    <CallPanel id={openId} traceUrl={traceUrl} onClose={close} costDigits={digits} name={at >= 0 ? groups[at].latest.operation || openId : undefined}
       position={at >= 0 ? `${count(at + 1)} of ${count(groups.length)}` : undefined}
       onPrev={before ? () => replaceHash(here(callId(before))) : undefined}
       onNext={after ? () => replaceHash(here(callId(after))) : undefined} />
