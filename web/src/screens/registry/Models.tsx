@@ -51,7 +51,6 @@ import { RenameSaid } from './RenameSaid';
 import { RouteChips } from './RouteChips';
 import { RouteEditorDrawer } from './RouteEditor';
 import { UpstreamHeader, UpstreamNotice, UpstreamState, UpstreamStatus, useUpstreamStates } from './upstream';
-
 import './models-bulk.css';
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
