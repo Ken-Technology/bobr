@@ -19,6 +19,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -28,7 +29,7 @@ import { usePhone } from '../lib/usePhone';
 import { copyByField } from './copyByField';
 import { Flag } from './Flag';
 import { Icon, type IconName } from './Icon';
-import { MoreMenu } from './MoreMenu';
+import { HeaderFolds, type MoreItem, MoreMenu } from './MoreMenu';
 import { Popover } from './Popover';
 import { useSideScroll } from './sideScroll';
 import '../styles/kit-more.css';
@@ -344,10 +345,21 @@ function wordsOf(bar: Element, sel: string): HTMLElement[] {
   return statusOf(bar).flatMap((c) => [...(c.matches(sel) ? [c as HTMLElement] : []), ...c.querySelectorAll<HTMLElement>(sel)]);
 }
 
-// foldsOf are the buttons of a bar's actions that More takes, in the order drawn: none in a bar with a menu of
-// its own.
+// menusOf are the menus the page drew in a bar's actions: every More that is not the bar's own.
+function menusOf(acts: Element): Element[] {
+  return [...acts.querySelectorAll('.more')].filter((m) => !m.closest('.hdr-more'));
+}
+// hostOf is the page's menu that takes the rows of a bar's folded buttons: the first that is the kit's MoreMenu,
+// which marks itself in a header (data-hdr) and lists the rows the header hands it.
+function hostOf(acts: Element): Element | null {
+  return menusOf(acts).find((m) => m.matches('[data-hdr]')) ?? null;
+}
+// foldsOf are the buttons of a bar's actions that a menu takes, in the order drawn: the bar's More, or the
+// page's own menu when the bar has one (two More buttons side by side would read as one thing twice). A menu
+// the page drew by hand cannot take their rows, and a bar with only such a menu folds nothing: a button is
+// never hidden unless a menu holds it.
 function foldsOf(acts: Element): HTMLElement[] {
-  if ([...acts.querySelectorAll('.more')].some((m) => !m.closest('.hdr-more'))) return [];
+  if (menusOf(acts).length > 0 && !hostOf(acts)) return [];
   return [...acts.querySelectorAll<HTMLElement>(FOLDS)];
 }
 
@@ -380,6 +392,8 @@ export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, 
   const bar = useRef<HTMLDivElement>(null);
   const [look, setLook] = useState<Look>(WHOLE);
   const [folds, setFolds] = useState<Fold[]>([]);
+  // host is the page's own menu in the actions, when it has one that takes the folded rows.
+  const [host, setHost] = useState<Element | null>(null);
   // measured is the bar's width, its text and its folds at the last reading: a draw that changes none of them
   // measures nothing.
   const measured = useRef('');
@@ -411,9 +425,12 @@ export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, 
       measured.current = '';
       sayLook(WHOLE);
       sayFolds([]);
+      setHost(null);
       return;
     }
     const plain = box ? foldsOf(box) : [];
+    const own = box ? hostOf(box) : null;
+    setHost(own);
     const next: Fold[] = plain.map((b) => ({
       label: b.textContent?.trim() || b.getAttribute('aria-label') || b.title,
       off: b.matches(':disabled,[aria-disabled="true"]'),
@@ -421,8 +438,9 @@ export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, 
     }));
     const listed = JSON.stringify(next);
     sayFolds(next);
-    // More is measured with the bar: it is drawn after this draw, which measures again.
-    if (plain.length > 0 && !box?.querySelector(':scope > .hdr-more')) return;
+    // More is measured with the bar: it is drawn after this draw, which measures again. The page's own menu is
+    // in the bar already.
+    if (plain.length > 0 && !own && !box?.querySelector(':scope > .hdr-more')) return;
     const now = `${el.clientWidth} ${el.textContent} ${listed}`;
     if (!again && now === measured.current) return;
     measured.current = now;
@@ -445,8 +463,8 @@ export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, 
     const step = (more: Partial<Look>) => steps.push({ ...steps[steps.length - 1], ...more });
     if (plain.length) step({ acts: 'more' });
     if (worded) step({ bare: true });
-    // A folded bar hides its plain buttons (styles/kit.css), so the icons step is offered only when More holds
-    // them or there are none: never beside a menu of the page's own, where a plain button would only vanish.
+    // A folded bar hides its plain buttons (styles/kit.css), so the icons step is offered only when a menu holds
+    // them or there are none: never beside a menu the page drew by hand, where a plain button would only vanish.
     const loose = !!box && plain.length === 0 && box.querySelector(FOLDS) !== null;
     if (box && iconPri(box) && !loose) step({ acts: 'icons' });
     const was = MARKS.map((m) => el.getAttribute(m));
@@ -487,6 +505,7 @@ export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, 
       measured.current = '';
       sayLook(WHOLE);
       sayFolds([]);
+      setHost(null);
     }
   });
   // A status drawn without its word is named by it and says it in its tooltip; with its word back it is as the
@@ -529,6 +548,13 @@ export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, 
     const box = bar.current?.querySelector(':scope > .acts');
     if (box) foldsOf(box)[i]?.click();
   };
+  // rows are the folded buttons as a menu's rows: the bar's own More lists them, or the page's menu does.
+  const rows: MoreItem[] = folds.map((f, i) => ({ key: String(i), label: f.label, disabled: f.off, reason: f.why, run: () => press(i) }));
+  // The page's menu holds them only while the bar does not draw the buttons: in a folded bar on a phone.
+  const inMenu = phone && look.acts !== 'full' && host !== null;
+  // The same rows are the same value, so a menu draws again only when they change: rows is new at every draw.
+  const listed = JSON.stringify(folds);
+  const handed = useMemo(() => ({ items: inMenu ? rows : [], host }), [inMenu, host, listed]);
   const deep = !!crumbs?.length;
   const root = ctx?.root && ctx.root.label !== (deep ? crumbs![0].label : label) ? ctx.root : undefined;
   const project = ctx?.project;
@@ -584,12 +610,12 @@ export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, 
         <span className="sp" />
         {actions && (
           <div className="acts">
-            {phone && folds.length > 0 && (
+            {phone && folds.length > 0 && host === null && (
               <span className="hdr-more">
-                <MoreMenu items={folds.map((f, i) => ({ key: String(i), label: f.label, disabled: f.off, reason: f.why, run: () => press(i) }))} />
+                <MoreMenu items={rows} />
               </span>
             )}
-            {actions}
+            <HeaderFolds.Provider value={handed}>{actions}</HeaderFolds.Provider>
           </div>
         )}
       </div>

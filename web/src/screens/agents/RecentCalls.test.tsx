@@ -43,7 +43,7 @@ describe('RecentCalls', () => {
     expect(within(rows[0]).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/calls/c0');
     expect(within(rows[0]).getByRole('img', { name: 'Success' })).toBeTruthy();
     expect(within(rows[1]).getByRole('img', { name: 'Error' })).toBeTruthy();
-    expect(rows[0].textContent).toContain('420 ms');
+    expect(rows[0].textContent).toContain('420\u00a0ms');
     expect(rows[0].textContent).toContain('large-1');
     // The cells are the call list's, drawn under its class.
     expect(table.closest('.calls-page')).toBeTruthy();

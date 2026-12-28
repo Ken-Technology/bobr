@@ -149,10 +149,10 @@ describe('agents, API keys and people', () => {
     // Right after the name.
     expect(headers().indexOf('Last used')).toBe(headers().indexOf('Agent') + 1);
 
-    expect(value('support-bot', 'Last used')).toBe('1 h ago');
+    expect(value('support-bot', 'Last used')).toBe('1\u00a0h\u00a0ago');
     expect(cell('support-bot', 'Last used').querySelector('.dtbl-v [title]')?.getAttribute('title')).toBe('Dec 15, 11:00 UTC');
     expect(cell('support-bot', 'Last used').querySelector('.dtbl-v .muted')).not.toBeNull();
-    expect(value('admin', 'Last used')).toBe('3 min ago');
+    expect(value('admin', 'Last used')).toBe('3\u00a0min\u00a0ago');
     expect(value('dashboard-reader', 'Last used')).toBe('Dec 3');
     expect(value('ci-deploy', 'Last used')).toBe(NONE);
 
@@ -162,7 +162,7 @@ describe('agents, API keys and people', () => {
     expect(names()).toEqual(['admin', 'shop-search', 'pr-reviewer', 'ops-agent', 'ide-assist', 'support-bot', 'dashboard-reader', 'ci-deploy']);
     cleanup();
     await renderSettled({ routes: routes(), hash: '#/keys' });
-    expect(value('checkout-web', 'Last used', 'API keys')).toBe('5 h ago');
+    expect(value('checkout-web', 'Last used', 'API keys')).toBe('5\u00a0h\u00a0ago');
     cleanup();
     // A person is not a key.
     await renderSettled({ routes: routes(), hash: '#/people' });
@@ -254,7 +254,7 @@ describe('agents, API keys and people', () => {
     fireEvent.mouseEnter(within(row('support-bot')).getByRole('link', { name: 'support-bot' }));
     const card = await screen.findByRole('dialog', { name: 'support-bot' });
     const rows = () => Object.fromEntries([...card.querySelectorAll('.hc-row')].map((r) => [r.children[0].textContent, r.children[1].textContent]));
-    await waitFor(() => expect(rows()['Last failure']).toBe(`${errorWords('rate_limited')} on fake-a, 3 h ago`));
+    await waitFor(() => expect(rows()['Last failure']).toBe(`${errorWords('rate_limited')} on fake-a, 3\u00a0h\u00a0ago`));
     // The time keeps to one line: a card as narrow as this one would break it between the number and "ago".
     expect(card.querySelector('time')!.className).toBe('ky-ct');
     expect(await cssOf('keys.css')).toContain('.ky-ct{white-space:nowrap}');
@@ -728,7 +728,7 @@ describe('agents, API keys and people', () => {
     // Past its limit and letting the calls through is amber, as on Home: red is for a quota that blocks.
     expect(cell('support-bot', 'Quota').querySelector('.qt')!.className).toBe('qt warn');
     expect(cell('support-bot', 'Quota').querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
-    expect(within(row('support-bot')).getByRole('img', { name: 'Idle: last used 1 h ago' })).toBeTruthy();
+    expect(within(row('support-bot')).getByRole('img', { name: 'Idle: last used 1\u00a0h\u00a0ago' })).toBeTruthy();
     // The model it switched to is in the cell's card, with the amounts.
     fireEvent.mouseEnter(within(cell('support-bot', 'Quota')).getByRole('link'));
     const card = await screen.findByRole('dialog', { name: 'Budget quota.caller.support-bot' });

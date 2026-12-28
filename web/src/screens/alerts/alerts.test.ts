@@ -29,7 +29,7 @@ describe('sentence', () => {
 
   it('reads every op, unit and window', () => {
     expect(sentence(spec({ measure: 'latency_p95_ms', window: '30s', condition: { op: '>=', value: 2500 } })))
-      .toBe('Latency p95 is at or over 2.5 s in the last 0.5 minutes');
+      .toBe('Latency p95 is at or over 2.5\u00a0s in the last 0.5 minutes');
     expect(sentence(spec({ measure: 'fallback_share', window: '24h', condition: { op: '<=', value: 0.05 } })))
       .toBe('Fallback share is at or under 5.0% in the last 24 hours');
     expect(sentence(spec({ measure: 'price_drift', window: '1m', condition: { op: '>', value: 0.1 } })))
@@ -106,7 +106,7 @@ describe('formatValue', () => {
     expect(formatValue(0.62, 'error_rate')).toBe('62%');
     expect(formatValue(0.031, 'cache_share')).toBe('3.1%');
     expect(formatValue(12.5, 'cost_usd')).toBe('$12.50');
-    expect(formatValue(1840, 'latency_p95_ms')).toBe('1.8 s');
+    expect(formatValue(1840, 'latency_p95_ms')).toBe('1.8\u00a0s');
     expect(formatValue(1204, 'calls')).toBe('1,204');
   });
 });

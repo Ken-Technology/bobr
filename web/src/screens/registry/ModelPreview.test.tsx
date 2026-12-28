@@ -47,7 +47,7 @@ describe('the model card of the registry lists', () => {
     const chips = await screen.findByText('4,690 calls, 24 hours');
     expect(chips.className).toBe('chip');
     const line = chips.parentElement!;
-    expect([...line.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['4,690 calls, 24 hours', '$862.94', '4.1 s p95']);
+    expect([...line.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['4,690 calls, 24 hours', '$862.94', '4.1\u00a0s p95']);
     expect(line.querySelectorAll('.chip')[2].querySelector('svg')).toBeTruthy();
     expect(line.querySelector('.chip.fail, .chip.warn')).toBeNull();
     expect(rows()).toEqual({ Type: 'Chat', Vendors: 'fake-a, fake-b', 'Fallback tiers': '1', 'Per 1M tokens': '$3.00 in, $15.00 out' });

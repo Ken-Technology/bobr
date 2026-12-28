@@ -332,7 +332,7 @@ describe('model page', () => {
   it("says under its route when bobr stops sending to a vendor, with the server's numbers", async () => {
     const { calls } = await renderSettled({ routes: all, hash: '#/models/large-1' });
     const rules = await within(card('Route')).findByText('When a vendor keeps failing');
-    expect(rules.nextElementSibling?.textContent).toMatch(/^After 5 failures in a row, .* for 30 s, .* never longer than 1 hour\. .* for 5 minutes\. .* has run 5\.0 s,/);
+    expect(rules.nextElementSibling?.textContent).toMatch(/^After 5 failures in a row, .* for 30\u00a0s, .* never longer than 1 hour\. .* for 5 minutes\. .* has run 5\.0\u00a0s,/);
     expect(calls.filter((c) => c.path === '/admin/v1/status')).toHaveLength(1);
   });
 

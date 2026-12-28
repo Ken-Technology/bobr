@@ -1325,6 +1325,31 @@ describe('DataTable, the refreshed row', () => {
     expect(css).toContain('.dtbl .dtbl-after{display:inline-flex;align-items:center;gap:6px;flex:none}');
   });
 
+  it('draws a brief table\'s own last line when given one: where the whole list is, under the rows', async () => {
+    const cols: Column<Op>[] = [ICON, { ...COLUMNS[0], phone: 'title' }, { ...COLUMNS[1], phone: 'end' }];
+    const all = <a className="link" href="#/operations">All 12 operations</a>;
+    const { container, rerender } = render(<DataTable rows={OPS} columns={cols} rowKey={key} label="Operations" brief briefFooter={all} footer="5 operations" />);
+    // One cell across the table, after the rows: the list's own footer (footer) is still not a brief table's.
+    const foot = container.querySelector('table.dtbl.brief > tfoot.dtbl-bfoot')!;
+    expect(container.querySelectorAll('tfoot')).toHaveLength(1);
+    expect([foot.querySelectorAll('td').length, foot.querySelector('td')!.colSpan, foot.textContent]).toEqual([1, cols.length, 'All 12 operations']);
+    expect(screen.getByRole('link', { name: 'All 12 operations' }).getAttribute('href')).toBe('#/operations');
+    // A table with no rows says so and draws no line under that; a table that is not brief has its footer.
+    rerender(<DataTable rows={[]} columns={cols} rowKey={key} label="Operations" brief briefFooter={all} empty="None yet" />);
+    expect(container.querySelector('tfoot')).toBeNull();
+    rerender(<DataTable rows={OPS} columns={cols} rowKey={key} label="Operations" briefFooter={all} footer="5 operations" />);
+    expect([...container.querySelectorAll('tfoot')].map((f) => [f.className, f.textContent])).toEqual([['', '5 operations']]);
+    rerender(<DataTable rows={OPS} columns={cols} rowKey={key} label="Operations" brief briefFooter={false} />);
+    expect(container.querySelector('tfoot')).toBeNull();
+    const css = await sheet();
+    // The line is ruled off as a footer is, and starts where the rows' first cell does: it sets no left padding of
+    // its own on a wide screen, so the first cell's is its own, on the page and in a card.
+    expect(css).toContain('.dtbl.brief > .dtbl-bfoot td{height:40px;padding-top:0;padding-bottom:0}');
+    expect(css).toContain('.dtbl tfoot td{padding:12px 16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.dtbl.brief > .dtbl-bfoot td{display:flex;align-items:center;padding-left:14px;padding-right:12px}');
+  });
+
   it('is a brief table in a card: no header and one line a row on a phone, no sticky header, no footer', async () => {
     const cols: Column<Op>[] = [ICON, { ...COLUMNS[0], phone: 'title' }, { ...COLUMNS[2], phone: 'line' }, { ...COLUMNS[1], phone: 'end' }];
     const { container } = render(<DataTable rows={OPS} columns={cols} rowKey={key} label="Operations" brief stickyHeader footer="5 operations" />);

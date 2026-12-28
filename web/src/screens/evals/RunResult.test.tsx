@@ -98,7 +98,7 @@ describe('a run: the result', () => {
       ['Code checks score, against the baseline', '1.000 vs 1.000', '0.000, between 0.000 and 0.000, a drop of at most 0.020 allowed'],
       ['Cases scored', '33', 'on both sides'],
       ['Cost per answer', '$0.0012 vs $0.0012', 'about the same as variant:default'],
-      ['Latency, p95', '1.2 s vs 1.4 s', ''],
+      ['Latency, p95', '1.2\u00a0s vs 1.4\u00a0s', ''],
     ]);
   });
 
@@ -217,7 +217,7 @@ describe('a run: the result', () => {
       ["Score, against the suite's minimum", '0.710 vs 0.800', 'between 0.600 and 0.790'],
       ['Cases scored', '34', ''],
       ['Cost per answer', '$0.0012', ''],
-      ['Latency, p95', '1.4 s', ''],
+      ['Latency, p95', '1.4\u00a0s', ''],
     ]);
     expect(b.querySelector('.rr-others')).toBeNull();
   });
@@ -290,7 +290,7 @@ describe('a run: the result', () => {
       ['Code checks score', '1.000', 'between 0.898 and 1.000'],
       ['Cases scored', '34', ''],
       ['Cost per answer', '$0.0012', ''],
-      ['Latency, p95', '1.4 s', ''],
+      ['Latency, p95', '1.4\u00a0s', ''],
     ]);
     expect(b.querySelector('.rr-others')).toBeNull();
   });

@@ -297,12 +297,12 @@ describe('the operations list', () => {
       .toEqual(['Failing: 8.3% of 24 calls failed in the last 24 hours', 'fail']);
     expect([mark('support.draft').getAttribute('aria-label'), mark('support.draft').getAttribute('data-tone')])
       .toEqual(['No calls in the last 24 hours', 'none']);
-    expect(['Calls, 24 hours', 'p95', 'Error rate'].map((h) => value('support.reply', h))).toEqual(['1,204', '4.1 s', '4.8%']);
+    expect(['Calls, 24 hours', 'p95', 'Error rate'].map((h) => value('support.reply', h))).toEqual(['1,204', '4.1\u00a0s', '4.8%']);
     await waitFor(() => expect(value('support.reply', 'Cost, 24 hours')).toBe('$142.33'));
     // A p95 from 5 s up is the row's state, said once: amber on its mark and on its chip. An error rate from 5% up is
     // red, on the mark and in the number. Nothing else is tinted, so no row opens green and ends red.
     expect([mark('search.embed').getAttribute('aria-label'), mark('search.embed').getAttribute('data-tone')])
-      .toEqual(['Slow: a p95 of 6.8 s over 455 calls in the last 24 hours', 'warn']);
+      .toEqual(['Slow: a p95 of 6.8\u00a0s over 455 calls in the last 24 hours', 'warn']);
     expect(cell('search.embed', 'p95').querySelector('.chip')?.className).toBe('chip warn rg-p95');
     expect(cell('support.reply', 'p95').querySelector('.chip')?.className).toBe('chip rg-p95');
     expect(cell('support.classify', 'Error rate').querySelector('.dtbl-bad')?.textContent).toBe('8.3%');
@@ -315,7 +315,7 @@ describe('the operations list', () => {
   it('draws the p95 as the measure chip with the clock, and the counts and the money plain, all at the right', async () => {
     renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
-    await waitFor(() => expect(value('support.reply', 'p95')).toBe('4.1 s'));
+    await waitFor(() => expect(value('support.reply', 'p95')).toBe('4.1\u00a0s'));
     for (const h of NUMBERS) {
       expect([h, cell('support.reply', h).classList.contains('r'), cell('support.reply', h).querySelector('.chip') !== null]).toEqual([h, true, h === 'p95']);
     }

@@ -327,7 +327,7 @@ describe('experiment page', () => {
     const row = await metricRow('latency_ms');
     expect(within(row).getByText('0 ms')).toBeTruthy();
     expect(within(row).queryByText('-0 ms')).toBeNull();
-    expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change 0 ms, interval \u2212180 ms to +60 ms');
+    expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change 0\u00a0ms, interval \u2212180\u00a0ms to +60\u00a0ms');
   });
 
   it("draws one scale per row, and leaves the verdict's color to its mark", async () => {

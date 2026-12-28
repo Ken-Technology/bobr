@@ -42,6 +42,9 @@ function fixedTo(x: number, d: number): string {
 // BIG is the units a count or an amount is cut to, by the axis's longest reach.
 const BIG: [number, string][] = [[1e9, 'B'], [1e6, 'M'], [1e3, 'k']];
 
+// NB is the no-break space lib/format.ts puts between a duration's number and its unit: an axis label is the same text.
+const NB = '\u00a0';
+
 // onOneAxis words v as one gridline among ticks. The axis has one unit, the one its longest reach is written in:
 // seconds from one second up, and for a count or an amount thousands, millions or billions when every gridline
 // over zero is a thousand or more. It has one precision: the decimals that reach has in the app's own short form
@@ -52,8 +55,8 @@ function onOneAxis(v: number, unit: string, ticks: readonly number[]): string {
   let [scale, before, after, least] = [1, '', '', 0];
   if (unit === 'ratio') [scale, after, least] = [0.01, '%', reach * 100 < 9.95 ? 1 : 0];
   else if (unit === 'ms') {
-    if (Math.round(reach) < 1000) after = ' ms';
-    else [scale, after, least] = [1000, ' s', reach / 1000 < 9.95 ? 1 : 0];
+    if (Math.round(reach) < 1000) after = `${NB}ms`;
+    else [scale, after, least] = [1000, `${NB}s`, reach / 1000 < 9.95 ? 1 : 0];
   } else {
     if (unit === 'usd') before = '$';
     // An axis with a gridline under a thousand is short enough whole: "500", "1,000", "1,500", not "0.5k".
@@ -87,9 +90,9 @@ export function axisText(v: number, unit: string, ticks: readonly number[] | und
     return whole(Math.abs(p) < 9.95 ? p * 10 : p) ? percent(v) : `${sig4(p)}%`;
   }
   if (unit === 'ms') {
-    if (Math.round(v) < 1000) return whole(v) ? duration(v) : `${sig4(v)} ms`;
+    if (Math.round(v) < 1000) return whole(v) ? duration(v) : `${sig4(v)}${NB}ms`;
     const s = Number((v / 1000).toPrecision(12));
-    return whole(s < 9.95 ? s * 10 : s) ? duration(v) : `${sig4(s)} s`;
+    return whole(s < 9.95 ? s * 10 : s) ? duration(v) : `${sig4(s)}${NB}s`;
   }
   if (unit !== 'usd') return v >= 1000 ? tokens(v) : whole(v) ? count(v) : sig4(v);
   if (v >= 1000) return '$' + tokens(v);

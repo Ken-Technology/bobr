@@ -64,7 +64,7 @@ describe('LineChart', () => {
   it('words the y labels as one axis: a caller that words one value with axisText gets one unit and one precision down the axis', () => {
     const ms: LineSeries[] = [{ key: 'p95', label: 'p95', points: [4200, 4100, 4500, 4300, 3900, 3400, 4400] }];
     const { unmount } = draw({ series: ms, format: duration, axis: (v) => axisText(v, 'ms') });
-    expect(texts('g > text')).toEqual(['0 s', '2.0 s', '4.0 s', '6.0 s']);
+    expect(texts('g > text')).toEqual(['0\u00a0s', '2.0\u00a0s', '4.0\u00a0s', '6.0\u00a0s']);
     unmount();
     const rate: LineSeries[] = [{ key: 'errors', label: 'errors', points: [0.02, 0.11, 0.05, 0.03, 0.14, 0.04, 0.02] }];
     draw({ series: rate, format: percent, axis: (v) => axisText(v, 'ratio') });

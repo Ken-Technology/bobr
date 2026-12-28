@@ -114,7 +114,11 @@ describe('the kit page\'s table group', () => {
   it('shows the list body loading, empty, filtered to nothing and failed', () => {
     const { container } = draw('ListBody: loading, empty, filtered to nothing, an error');
     expect(screen.getByRole('status', { name: 'Loading traces' })).toBeTruthy();
-    expect(container.querySelectorAll('.lbody-skr')).toHaveLength(4);
+    expect(screen.getByRole('status', { name: 'Loading traces' }).querySelectorAll('.lbody-skr')).toHaveLength(4);
+    // A skeleton stands where its list's rows will: a status and no checkbox, a checkbox and no status, neither.
+    const lead = (name: string) => screen.getByRole('status', { name }).getAttribute('data-lead');
+    expect(['Loading traces', 'Loading runs', 'Loading suites', 'Loading variables'].map(lead)).toEqual([null, 'icon', 'box', 'none']);
+    expect(container.querySelectorAll('.lbody-b.dot')).toHaveLength(4 + 3);
     expect(screen.getByText('No traces yet')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Send a call' })).toBeTruthy();
     expect(screen.getByText('Nothing matches these filters.')).toBeTruthy();

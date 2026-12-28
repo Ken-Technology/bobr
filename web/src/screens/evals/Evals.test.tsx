@@ -747,7 +747,7 @@ describe('a run', () => {
     expect(within(row).getByText('1 grader error').getAttribute('data-tone')).toBe('warn');
     expect(candidateCell(row, 'Notes').textContent).toBe('1 grader error');
     expect(candidateCell(row, 'Cost').textContent).toBe(money(0.0712));
-    expect(candidateCell(row, 'Latency').textContent).toBe('p50 820 ms · p95 1.4 s');
+    expect(candidateCell(row, 'Latency').textContent).toBe('p50 820\u00a0ms · p95 1.4\u00a0s');
     expect(screen.getByText('Cost', { selector: '.rt-props dt' }).nextElementSibling!.textContent).toBe(`${money(0.0712)} of ${money(1)}`);
   });
 

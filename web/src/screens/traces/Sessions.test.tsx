@@ -102,7 +102,7 @@ describe('sessions', () => {
     expect(shown[0]).toBe(''); // the status mark
     expect(shown[1]).toBe('user-7');
     expect(shown[2]).toMatch(/^Nov 24, \d\d:\d\d$/);
-    expect(shown.slice(3)).toEqual(['15 min ago', '2', '3', '$0.01', '1']);
+    expect(shown.slice(3)).toEqual(['15\u00a0min\u00a0ago', '2', '3', '$0.01', '1']);
     expect(cells(rows[2])[1]).toBe(NONE); // a session with no user
     expect(within(rows[0]).getByRole('link', { name: 'sess-42' }).getAttribute('href')).toBe('#/traces/sessions/sess-42');
     expect(within(rows[0]).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
@@ -633,7 +633,7 @@ describe('sessions', () => {
     expect(within(cards[0]).getByRole('img', { name: 'Success' })).toBeTruthy();
     // A trace has here the status its row has in the trace list: one that went on after a failed step recovered.
     expect(within(cards[1]).getByRole('img', { name: 'Recovered' }).getAttribute('data-tone')).toBe('warn');
-    expect(within(cards[0]).getByText(duration(summary(1).duration_ms))).toBeTruthy(); // the duration chip
+    expect(within(cards[0]).getByText(duration(summary(1).duration_ms).replace('\u00a0', ' '))).toBeTruthy(); // the duration chip; a text query reads a no-break space as a space
     expect(within(within(cards[0]).getByRole('article', { name: 'Input message' })).getByText('Where is my order 1042?')).toBeTruthy();
     expect(within(within(cards[0]).getByRole('article', { name: 'Output message' })).getByText('It ships on Tuesday.')).toBeTruthy();
     expect(cards[0].querySelector('pre.tl-text, .tl-text')).toBeNull();

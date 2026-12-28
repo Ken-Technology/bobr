@@ -1012,14 +1012,42 @@ describe('kit', () => {
       expect(barOf(cut.container).getAttribute('data-acts')).toBe('icons');
     });
 
-    it("leaves a page's own menu, a button that opens a layer and a wrapped button out of More", () => {
+    it("folds the plain buttons into the page's own menu when the bar has one: its rows first, then the menu's own", async () => {
       onPhone();
       lay(['more', 'icons']);
-      const own = render(<PageHeader icon="ops" title="support.reply" actions={<><Button>Rename</Button><MoreMenu items={[{ key: 'del', label: 'Delete', run: () => {} }]} /><Button variant="primary">Edit</Button></>} />);
-      // Two More buttons side by side would read as one thing twice: a bar with a menu of its own folds nothing.
-      expect(barOf(own.container).hasAttribute('data-acts')).toBe(false);
+      const press = vi.fn();
+      const user = userEvent.setup();
+      const own = render(<PageHeader icon="bot" title="support-bot"
+        actions={<><Button href="#/calls?caller=support-bot">See its calls</Button><Button disabled title="Only an admin renames.">Rename</Button><Button onClick={press}>Duplicate</Button><MoreMenu label="More for agent support-bot" items={[{ key: 'del', label: 'Revoke', danger: true, run: () => {} }]} /><Button variant="primary">Set quota</Button></>} />);
+      // Two More buttons side by side would read as one thing twice: the bar draws none of its own, and the
+      // page's menu takes the buttons the bar no longer draws.
+      const bar = barOf(own.container);
+      expect(bar.getAttribute('data-acts')).toBe('more');
       expect(own.container.querySelector('.hdr-more')).toBeNull();
+      expect(screen.getAllByRole('button', { name: /^More/ })).toHaveLength(1);
+      await user.click(screen.getByRole('button', { name: 'More for agent support-bot' }));
+      const rows = screen.getAllByRole('menuitem');
+      expect(rows.map((r) => [r.textContent, r.getAttribute('aria-disabled'), r.title])).toEqual([
+        ['See its calls', null, ''], ['RenameOnly an admin renames.', 'true', 'Only an admin renames.'], ['Duplicate', null, ''], ['Revoke', null, ''],
+      ]);
+      // A row presses the button it stands for.
+      await user.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
+      expect(press).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('menu')).toBeNull();
       own.unmount();
+      vi.restoreAllMocks();
+      // While the actions fit beside the title the buttons are drawn, and the menu holds its own rows alone.
+      lay(['full', 'more', 'icons']);
+      const fits = render(<PageHeader icon="bot" title="support-bot"
+        actions={<><Button>Rename</Button><MoreMenu items={[{ key: 'del', label: 'Revoke', run: () => {} }]} /><Button variant="primary">Set quota</Button></>} />);
+      expect(barOf(fits.container).hasAttribute('data-acts')).toBe(false);
+      await user.click(screen.getByRole('button', { name: 'More' }));
+      expect(screen.getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['Revoke']);
+    });
+
+    it('leaves a button that opens a layer and a wrapped button out of More', () => {
+      onPhone();
+      lay(['more', 'icons']);
       const { container } = render(<PageHeader icon="ops" title="Operations"
         actions={<><Button aria-haspopup="dialog">Views</Button><span className="pop-wrap"><Button>Columns</Button></span><Button>New group</Button><Button variant="primary">New operation</Button></>} />);
       expect(barOf(container).getAttribute('data-acts')).toBe('more');
@@ -1027,16 +1055,23 @@ describe('kit', () => {
       expect(screen.getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['New group']);
     });
 
-    it('never hides a plain button that no menu holds: beside a menu of the page, the filled button is not drawn as its icon', () => {
+    it('never hides a plain button that no menu holds: beside a menu that is not the kit\'s, nothing folds and the filled button is not drawn as its icon', () => {
       onPhone();
-      // Only the drawing with the filled button as its icon would fit: that drawing hides every plain button, and
-      // a bar with a menu of its own has no More to hold them.
+      // Only the drawing with the filled button as its icon would fit: that drawing hides every plain button. A
+      // menu the page drew by hand cannot take their rows, and the bar draws no More beside it.
       lay(['icons']);
-      const menu = <MoreMenu items={[{ key: 'del', label: 'Delete', run: () => {} }]} />;
-      const own = render(<PageHeader icon="ops" title="support.reply" actions={<><Button>Rename</Button>{menu}<Button variant="primary" icon="plus">New version</Button></>} />);
+      const hand = <div className="more"><button type="button" aria-haspopup="menu" aria-label="More">…</button></div>;
+      const own = render(<PageHeader icon="ops" title="support.reply" actions={<><Button>Rename</Button>{hand}<Button variant="primary" icon="plus">New version</Button></>} />);
       expect(barOf(own.container).hasAttribute('data-acts')).toBe(false);
       expect(own.container.querySelector('.hdr-more')).toBeNull();
       own.unmount();
+      // The kit's menu holds the button's row, so the bar may fold all the way: the button is in the menu.
+      const menu = <MoreMenu items={[{ key: 'del', label: 'Delete', run: () => {} }]} />;
+      const held = render(<PageHeader icon="ops" title="support.reply" actions={<><Button>Rename</Button>{menu}<Button variant="primary" icon="plus">New version</Button></>} />);
+      expect(barOf(held.container).getAttribute('data-acts')).toBe('icons');
+      fireEvent.click(screen.getByRole('button', { name: 'More' }));
+      expect(screen.getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['Rename', 'Delete']);
+      held.unmount();
       // With no plain button beside the menu nothing would vanish, so the icon is still the step.
       const bare = render(<PageHeader icon="ops" title="support.reply" actions={<>{menu}<Button variant="primary" icon="plus">New version</Button></>} />);
       expect(barOf(bare.container).getAttribute('data-acts')).toBe('icons');

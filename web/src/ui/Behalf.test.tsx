@@ -78,6 +78,15 @@ describe('useBehalf', () => {
     expect(status()).toBe('sends OPS-142, dry run Checked from the app');
   });
 
+  it('never breaks its example ticket id in two: a narrow dialog wraps the hint before "OPS-142", not inside it', () => {
+    // A browser may break a line after a hyphen. A word joiner after it takes that break away and draws nothing,
+    // so the id reads as it always did and stays on one line in a 380px dialog.
+    expect(BEHALF_HINT).toBe('The person or issue you make this change for, such as OPS-\u2060142.');
+    expect(BEHALF_HINT.replace('\u2060', '')).toBe('The person or issue you make this change for, such as OPS-142.');
+    // No hyphen in it is followed by a place a line may break.
+    expect(BEHALF_HINT).not.toMatch(/-(?!\u2060)\S/);
+  });
+
   it('refuses a value that cannot travel in a header', async () => {
     const user = await setup(KEY);
     const field = screen.getByLabelText('On behalf of');

@@ -460,7 +460,7 @@ describe("an agent's page", () => {
     expect(rows).toHaveLength(5);
     expect(within(rows[0]).getByRole('img', { name: 'Success' })).toBeTruthy();
     expect(rows[0].textContent).toContain('fake-small');
-    expect(rows[0].textContent).toContain('7 ms');
+    expect(rows[0].textContent).toContain('7\u00a0ms');
     // The traces were asked for, and none is listed.
     expect(calls.find((c) => c.path === '/admin/v1/traces')?.query.get('q')).toBe('trace_id:c0,c1,c2,c3,c4');
     expect(screen.getByRole('link', { name: 'See all calls' }).getAttribute('href')).toBe(MONTH);

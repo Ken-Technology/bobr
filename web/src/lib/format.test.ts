@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  ago, compact, compactMoney, count, dateShort, dateTime, dateYear, decimal, delta, duration, money, NONE, percent, sig4, stamp, stampFull, timeOfDay, tokens, twoDecimals, units, utcStamp, utcTime,
+  ago, compact, compactMoney, costDecimals, count, dateShort, dateTime, dateYear, decimal, delta, duration, money, NONE, percent, sig4, stamp, stampFull, timeOfDay, tokens, twoDecimals, units, utcStamp, utcTime,
   utcWhen,
 } from './format';
 
@@ -34,6 +34,29 @@ describe('format', () => {
     expect(money(0.9999)).toBe('$1.00');
     expect(money(0)).toBe('$0.00');
     expect(money(-3.5)).toBe('-$3.50');
+  });
+
+  it('writes the amounts of a column at one precision: the decimals its smallest amount needs, for every row', () => {
+    // Cents, unless an amount under a cent is in the column: then the decimals its two significant digits take.
+    expect(costDecimals([0.03, 1.2, 18.5])).toBe(2);
+    expect(costDecimals([0.03, 0.0042, 0.012])).toBe(4);
+    expect(costDecimals([0.00042, 3])).toBe(5);
+    expect(costDecimals([0, 0.5])).toBe(2);
+    expect(costDecimals([])).toBe(2);
+    // Never more than six: a column is not widened for one stray amount.
+    expect(costDecimals([0.0000001, 3])).toBe(6);
+    expect(money(0.03, 4)).toBe('$0.0300');
+    expect(money(0.0042, 4)).toBe('$0.0042');
+    expect(money(0.012, 4)).toBe('$0.0120');
+    expect(money(-0.012, 4)).toBe('-$0.0120');
+    expect(money(1204.5, 4)).toBe('$1,204.5000');
+    expect(money(18.5, 2)).toBe('$18.50');
+    expect(money(0, 4)).toBe('$0.0000');
+    // An amount the column's decimals would round to nothing keeps its own digits: a cost never reads as zero.
+    expect(money(0.0000001, 6)).toBe('$0.00000010');
+    // With no decimals given an amount is written as it always was.
+    expect(money(0.0042)).toBe('$0.0042');
+    expect(money(0.03)).toBe('$0.03');
   });
 
   it('has one helper for amounts, and one for where a whole amount has no room', async () => {
@@ -128,21 +151,36 @@ describe('format', () => {
 
   it('writes a change in points and in seconds when told the unit', () => {
     // pts: the difference of two shares, each a fraction as percent takes it.
-    expect(delta(0.021, 'pts')).toBe('+2.1 pts');
-    expect(delta(-0.008, 'pts')).toBe('\u22120.8 pts');
-    expect(delta(0, 'pts')).toBe('0.0 pts');
+    expect(delta(0.021, 'pts')).toBe('+2.1\u00a0pts');
+    expect(delta(-0.008, 'pts')).toBe('\u22120.8\u00a0pts');
+    expect(delta(0, 'pts')).toBe('0.0\u00a0pts');
     // s: the difference of two times, in milliseconds as duration takes them.
-    expect(delta(-400, 's')).toBe('\u22120.4 s');
-    expect(delta(1250, 's')).toBe('+1.3 s');
-    expect(delta(-12_000, 's')).toBe('\u221212.0 s');
-    expect(delta(20, 's')).toBe('0.0 s');
+    expect(delta(-400, 's')).toBe('\u22120.4\u00a0s');
+    expect(delta(1250, 's')).toBe('+1.3\u00a0s');
+    expect(delta(-12_000, 's')).toBe('\u221212.0\u00a0s');
+    expect(delta(20, 's')).toBe('0.0\u00a0s');
   });
 
   it('writes durations', () => {
-    expect(duration(820)).toBe('820 ms');
-    expect(duration(1400)).toBe('1.4 s');
-    expect(duration(30_000)).toBe('30 s');
-    expect(duration(9_990)).toBe('10 s');
+    expect(duration(820)).toBe('820\u00a0ms');
+    expect(duration(1400)).toBe('1.4\u00a0s');
+    expect(duration(30_000)).toBe('30\u00a0s');
+    expect(duration(9_990)).toBe('10\u00a0s');
+  });
+
+  it('never lets a line break between a number and its unit: the space there is a no-break space', () => {
+    // "(was 10 s)" stays whole in a sentence that wraps, and so does "28 min ago" in a narrow card.
+    const now = new Date(2026, 10, 23, 16, 30, 0);
+    const said = [
+      duration(820), duration(1400), duration(30_000),
+      ago(new Date(2026, 10, 23, 16, 2, 0).toISOString(), now), ago(new Date(2026, 10, 23, 14, 3, 0).toISOString(), now),
+      delta(0.021, 'pts'), delta(-400, 's'),
+    ];
+    expect(said).toEqual(['820\u00a0ms', '1.4\u00a0s', '30\u00a0s', '28\u00a0min\u00a0ago', '2\u00a0h\u00a0ago', '+2.1\u00a0pts', '\u22120.4\u00a0s']);
+    for (const text of said) expect(text).not.toContain(' ');
+    // Words alone, and a date, keep their plain space: they may wrap where a sentence does.
+    expect(ago(new Date(2026, 10, 23, 16, 29, 30).toISOString(), now)).toBe('just now');
+    expect(ago(new Date(2026, 10, 20, 9, 0, 0).toISOString(), now)).toBe('Nov 20');
   });
 
   it('writes times in local time', () => {
@@ -152,8 +190,8 @@ describe('format', () => {
     expect(dateTime(at)).toBe('Nov 23, 14:03');
     const now = new Date(2026, 10, 23, 16, 30, 0);
     expect(ago(new Date(2026, 10, 23, 16, 29, 30).toISOString(), now)).toBe('just now');
-    expect(ago(new Date(2026, 10, 23, 16, 27, 0).toISOString(), now)).toBe('3 min ago');
-    expect(ago(at, now)).toBe('2 h ago');
+    expect(ago(new Date(2026, 10, 23, 16, 27, 0).toISOString(), now)).toBe('3\u00a0min\u00a0ago');
+    expect(ago(at, now)).toBe('2\u00a0h\u00a0ago');
     expect(ago(new Date(2026, 10, 20, 9, 0, 0).toISOString(), now)).toBe('Nov 20');
   });
 
@@ -207,11 +245,11 @@ describe('stamp', () => {
 
   it('is how long ago within a day, then the date, with the year only when it is not now\'s', () => {
     const now = new Date(2026, 11, 2, 12, 0);
-    expect(stamp(at(2026, 11, 2, 9, 0), now)).toBe('3 h ago');
+    expect(stamp(at(2026, 11, 2, 9, 0), now)).toBe('3\u00a0h\u00a0ago');
     expect(stamp(at(2026, 10, 26), now)).toBe('Nov 26');
     expect(stamp(at(2025, 10, 26), now)).toBe('Nov 26, 2025');
     // Within a day of now it is how long ago, across a new year too.
-    expect(stamp(at(2026, 11, 31, 23, 0), new Date(2027, 0, 1, 1, 0))).toBe('2 h ago');
+    expect(stamp(at(2026, 11, 31, 23, 0), new Date(2027, 0, 1, 1, 0))).toBe('2\u00a0h\u00a0ago');
     expect(stamp(at(2026, 11, 30), new Date(2027, 0, 1, 1, 0))).toBe('Dec 30, 2026');
   });
 

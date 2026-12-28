@@ -4,12 +4,13 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { ChangeDiff, diffOf } from './ChangeDiff';
+import { ChangeDiff, diffOf, fieldLines } from './ChangeDiff';
 
-// said is each changed field as it reads: its place, then its lines with their marks.
+// said is each changed field as it reads: its place, then its lines with their marks, the words for a screen
+// reader among them.
 const said = () => [...document.querySelectorAll<HTMLElement>('.cdiff > .cdiff-f')].map((f) => [
   f.querySelector(':scope > dt')!.textContent,
-  ...[...f.querySelectorAll<HTMLElement>(':scope > dd > *')].map((l) => l.textContent),
+  ...[...f.querySelectorAll<HTMLElement>(':scope > dd > .cdiff-l')].map((l) => l.textContent),
 ]);
 
 describe('diffOf', () => {
@@ -62,13 +63,55 @@ describe('diffOf', () => {
   });
 });
 
+// lines are a field's lines as a person reads them: the mark, the key under the field's place, then the value, or
+// the old value and the new one of a line that says both.
+const lines = (before: unknown, after: unknown, path = ['f']) =>
+  fieldLines({ path, ...(before === undefined ? {} : { before }), ...(after === undefined ? {} : { after }) })
+    .map((l) => [l.mark, l.key.join(' › '), ...('before' in l ? [l.before] : []), ...('after' in l ? [l.after] : [])]);
+
+describe('fieldLines', () => {
+  it('says a value that changed as one line, old then new', () => {
+    expect(lines(0.64, 0.8)).toEqual([['', '', 0.64, 0.8]]);
+    expect(lines('low', 'medium')).toEqual([['', '', 'low', 'medium']]);
+    expect(lines(true, false)).toEqual([['', '', true, false]]);
+    // A list whose order changed is read whole, old then new.
+    expect(lines(['ana', 'bo'], ['bo', 'ana'])).toEqual([['', '', ['ana', 'bo'], ['bo', 'ana']]]);
+  });
+
+  it('marks an added field + and a removed one −, each on a line of its own', () => {
+    expect(lines(undefined, 60)).toEqual([['+', '', 60]]);
+    expect(lines('old', undefined)).toEqual([['−', '', 'old']]);
+    // A field that holds fields is a line for each of them, every one with its mark.
+    expect(lines(undefined, { input: 0.4, output: 1.2, source: 'catalog' })).toEqual([['+', 'input', 0.4], ['+', 'output', 1.2], ['+', 'source', 'catalog']]);
+    expect(lines({ rpm: 60, burst: { size: 5 } }, undefined)).toEqual([['−', 'rpm', 60], ['−', 'burst › size', 5]]);
+    // A list of parts is a line for each field of each part, under the part's place in the list.
+    expect(lines(undefined, [{ vendor: 'fake-a', weight: 1 }, { vendor: 'fake-b', weight: 3 }])).toEqual([
+      ['+', '1 › vendor', 'fake-a'], ['+', '1 › weight', 1], ['+', '2 › vendor', 'fake-b'], ['+', '2 › weight', 3],
+    ]);
+    // A list of plain words, and a part that holds nothing, is one line.
+    expect(lines(undefined, ['ana', 'bo'])).toEqual([['+', '', ['ana', 'bo']]]);
+    expect(lines(undefined, {})).toEqual([['+', '', {}]]);
+  });
+
+  it('says the words a list lost and the ones it gained apart, and a text of several lines too', () => {
+    expect(lines(['ana'], ['cy'])).toEqual([['−', '', ['ana']], ['+', '', ['cy']]]);
+    expect(lines('Be short.', 'Be kind.\nBe short and clear.')).toEqual([['−', '', 'Be short.'], ['+', '', 'Be kind.\nBe short and clear.']]);
+    // A field whose shape changed: what it held, then what it holds.
+    expect(lines('auto', { mode: 'fixed', level: 2 })).toEqual([['−', '', 'auto'], ['+', 'mode', 'fixed'], ['+', 'level', 2]]);
+  });
+});
+
 describe('ChangeDiff', () => {
-  it('marks each changed line as before or after, and folds what did not change', async () => {
+  it('draws old then new on one line, the old value quiet, with the sides named for a screen reader, and folds what did not change', async () => {
     const user = userEvent.setup();
     render(<ChangeDiff before={{ price: { input: 0.4, output: 1.6 }, enabled: true }} after={{ price: { input: 0.5, output: 1.6 }, enabled: true }} />);
-    expect(said()).toEqual([['price › input', '−Before: 0.4', '+After: 0.5']]);
-    expect(document.querySelector('.cdiff del')!.textContent).toBe('−Before: 0.4');
-    expect(document.querySelector('.cdiff ins')!.textContent).toBe('+After: 0.5');
+    expect(screen.getByRole('heading', { name: 'Changed fields' })).toBeTruthy();
+    expect(said()).toEqual([['price › input', 'Before: 0.4 → After: 0.5']]);
+    const line = document.querySelector('.cdiff-l') as HTMLElement;
+    expect([...line.querySelectorAll('del,ins')].map((e) => [e.tagName, e.textContent])).toEqual([['DEL', 'Before: 0.4'], ['INS', 'After: 0.5']]);
+    // The arrow is drawn for the eye: the two words say the sides to a screen reader.
+    expect(line.querySelector('.cdiff-to')!.getAttribute('aria-hidden')).toBe('true');
+    // What the change left alone is one closed fold.
     const fold = screen.getByRole('button', { name: 'Unchanged' });
     expect(fold.getAttribute('aria-expanded')).toBe('false');
     expect(fold.closest('.fsec')!.querySelector('.fsec-h .chip')!.textContent).toBe('2 fields');
@@ -78,10 +121,18 @@ describe('ChangeDiff', () => {
     expect(screen.getByText('1.6').closest('[hidden]')).toBeNull();
   });
 
-  it('draws one line for a field that was added or removed, and an object as rows, never as JSON', () => {
-    render(<ChangeDiff before={{ note: 'old' }} after={{ limits: { rpm: 60 } }} />);
-    expect(said()).toEqual([['note', '−Before: old'], ['limits', '+After: rpm60']]);
-    expect(document.querySelector('.cdiff ins .vrows')).toBeTruthy();
+  it('marks every added line + and every removed line −, a field that holds fields a line for each, never one mark for a box of lines and never JSON', () => {
+    render(<ChangeDiff before={{ note: 'old' }} after={{ price: { input: 0.4, output: 1.2, source: 'catalog' } }} />);
+    expect(said()).toEqual([
+      ['note', '−Removed: old'],
+      ['price', '+Added: input0.4', '+Added: output1.2', '+Added: sourcecatalog'],
+    ]);
+    expect([...document.querySelectorAll('.cdiff-m')].map((m) => [m.textContent, m.getAttribute('aria-hidden')])).toEqual([
+      ['−', 'true'], ['+', 'true'], ['+', 'true'], ['+', 'true'],
+    ]);
+    expect([...document.querySelectorAll('.cdiff-l')].map((l) => l.tagName)).toEqual(['DEL', 'INS', 'INS', 'INS']);
+    expect(document.querySelector('.cdiff')!.textContent).not.toMatch(/[{}"]/);
+    // Nothing stayed: no fold of unchanged fields.
     expect(screen.queryByRole('button', { name: 'Unchanged' })).toBeNull();
   });
 
@@ -91,14 +142,18 @@ describe('ChangeDiff', () => {
     expect(document.querySelector('.cdiff')).toBeNull();
   });
 
-  it('draws a changed line by its mark and a tint, and never as struck-out text', async () => {
+  it('draws the old value quiet and the new one in the text color: never struck, never tinted, never red or green', async () => {
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
-    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/changediff.css`, 'utf8');
-    expect(css).toMatch(/\.cdiff del,\.cdiff ins\{[^}]*text-decoration:none/);
-    expect(css).toMatch(/\.cdiff del\{background:var\(--well\);color:var\(--muted\)\}/);
-    // No red and no green: those say failing and passing, and a change is neither.
-    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/red|green|violet/);
-    expect([...new Set([...css.matchAll(/var\((--[a-z-]+)\)/g)].map((m) => m[1]))].sort()).toEqual(['--line', '--mono', '--muted', '--text', '--well']);
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/changediff.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.cdiff del{color:var(--muted);text-decoration:none}');
+    expect(css).toContain('.cdiff ins{text-decoration:none}');
+    // A field's box is one grid: the marks, the keys under the field, the values, so the values start at one x.
+    expect(css).toContain('.cdiff-f > dd{display:grid;grid-template-columns:auto fit-content(55%) minmax(0,1fr);align-items:baseline;gap:4px 8px;margin:0;padding:7px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;line-height:1.5}');
+    expect(css).toContain('.cdiff-l{display:contents}');
+    expect(css).toContain('.cdiff-both{grid-column:1 / -1}');
+    // No red and no green: those say failing and passing, and a change is neither. No tint behind a line either.
+    expect(css).not.toMatch(/red|green|violet|background/);
+    expect([...new Set([...css.matchAll(/var\((--[a-z-]+)\)/g)].map((m) => m[1]))].sort()).toEqual(['--line', '--mono', '--muted']);
   });
 });

@@ -512,7 +512,7 @@ describe('tenants', () => {
     // The date and its author on one line that may end in an ellipsis: the tooltip has both.
     expect(keyCell('fake-k', 'Created')).toBe('Nov 1 by ana@example.com');
     expect(cellAt('Keys', k, 'Created').querySelector('.dtbl-cut')!.getAttribute('title')).toBe('Nov 1 by ana@example.com');
-    expect(keyCell('fake-k', 'Last OK')).toBe('3 min ago');
+    expect(keyCell('fake-k', 'Last OK')).toBe('3\u00a0min\u00a0ago');
     expect(keyCell('fake-k', 'Last error')).toBe(NONE);
     expect(keyCell('fake-k', 'Calls, 30 days')).toBe('1,204');
     expect(gets(calls, '/admin/v1/tenants/acme/keys')).toHaveLength(1);
@@ -610,8 +610,8 @@ describe('tenants', () => {
     const err = cellAt('Keys', keyRow('fake-k'), 'Last error');
     // The row says its state once, with the mark before the vendor: the cells after it are plain words.
     const keyMark = keyRow('fake-k').querySelector('td.dtbl-ic [role="img"]') as HTMLElement;
-    expect([keyMark.dataset.tone, keyMark.getAttribute('aria-label')]).toEqual(['fail', 'Failing: auth, 2 h ago']);
-    expect(err.querySelector('.dtbl-v')?.textContent).toBe('auth, 2 h ago');
+    expect([keyMark.dataset.tone, keyMark.getAttribute('aria-label')]).toEqual(['fail', 'Failing: auth, 2\u00a0h\u00a0ago']);
+    expect(err.querySelector('.dtbl-v')?.textContent).toBe('auth, 2\u00a0h\u00a0ago');
     expect(table('Keys').querySelectorAll('[data-tone]')).toHaveLength(1);
     expect(within(keyRow('fake-k')).queryByText('exclusive', { selector: '.chip' })).toBeNull();
     // The keys are the kit's short table in a card, as the picks, the overrides and the spend tables are. A phone

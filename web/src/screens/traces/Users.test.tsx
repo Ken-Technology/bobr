@@ -54,7 +54,7 @@ describe('users', () => {
     const rows = rowsOf(table);
     // No errors is the table's dash, not a 0.
     expect(rows.map((r) => [within(r).getByRole('rowheader').textContent, ...cells(r)])).toEqual([
-      ['user-7', '', '12', '2', '$0.05', '3', '2 h ago'],
+      ['user-7', '', '12', '2', '$0.05', '3', '2\u00a0h\u00a0ago'],
       ['user-8', '', '4', '1', '$1.25', NONE, 'just now'],
     ]);
     // Their failing traces could not be read here (the fixture has no trace route), so a user with errors is an

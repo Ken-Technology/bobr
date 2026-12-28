@@ -636,11 +636,11 @@ describe('key helpers', () => {
   it('stamp shows the year only for a date from another year, and stampFull always has it, with the time', () => {
     const now = new Date(2026, 11, 2, 12, 0);
     const at = (y: number, mo: number, d: number, h = 9, mi = 30) => new Date(y, mo, d, h, mi).toISOString();
-    expect(stamp(at(2026, 11, 2, 9, 0), now)).toBe('3 h ago');
+    expect(stamp(at(2026, 11, 2, 9, 0), now)).toBe('3\u00a0h\u00a0ago');
     expect(stamp(at(2026, 10, 26), now)).toBe('Nov 26');
     expect(stamp(at(2025, 10, 26), now)).toBe('Nov 26, 2025');
     // Within a day it is "ago", even across a new year.
-    expect(stamp(at(2026, 11, 31, 23, 0), new Date(2027, 0, 1, 1, 0))).toBe('2 h ago');
+    expect(stamp(at(2026, 11, 31, 23, 0), new Date(2027, 0, 1, 1, 0))).toBe('2\u00a0h\u00a0ago');
     expect(stamp(at(2026, 11, 30), new Date(2027, 0, 1, 1, 0))).toBe('Dec 30, 2026');
     expect(stampFull(at(2026, 10, 26, 14, 3))).toBe('Nov 26, 2026, 14:03');
   });

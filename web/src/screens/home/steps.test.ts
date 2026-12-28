@@ -56,9 +56,9 @@ describe('the get-started steps', () => {
 
   it('say when the last call and the last eval run were, and lead to their lists', () => {
     const call = step(reads({ calls: { calls: [{ call_id: 'c1', started_at: '2026-03-10T11:57:00Z' }], next_cursor: '' } as unknown as StartReads['calls'] }), 'call');
-    expect([call.done, call.fact, call.href]).toEqual([true, 'Last call 3 min ago', '#/calls']);
+    expect([call.done, call.fact, call.href]).toEqual([true, 'Last call 3\u00a0min\u00a0ago', '#/calls']);
     const run = step(reads({ runs: { runs: [{ id: 'r1', created_at: '2026-03-10T10:00:00Z' }] } as unknown as StartReads['runs'] }), 'eval');
-    expect([run.done, run.fact]).toEqual([true, 'Last run 2 h ago']);
+    expect([run.done, run.fact]).toEqual([true, 'Last run 2\u00a0h\u00a0ago']);
   });
 
   it('count an agent once a live key made for a client has called, and say how many agents the Agents tab lists', () => {

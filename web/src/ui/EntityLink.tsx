@@ -462,6 +462,9 @@ const versionWords = (v: number) => (v > 0 ? `v${count(v)}` : 'draft');
 // of a record has one look. The kit page shows every kind as a tag.
 // version is a prompt's version, written after the name in the code font and grey: "support/reply-system v3",
 // one link, to that version of the prompt; version 0 is "draft", and opens the prompt.
+// icon replaces the kind's icon in a tag, for a record whose own type says more than its kind: a channel's tag
+// shows a Slack channel's hash or a webhook's globe. The card's tile keeps the kind's icon, and a name in a line
+// of text has no icon.
 // href replaces the address the name opens, for a list whose rows open beside it: Home's trace name opens the
 // trace in the peek. The card's "Open" link still goes to the record's own page.
 // preview (default: the kinds that have one) opens the card on hover and on keyboard focus; Escape or
@@ -475,9 +478,9 @@ const versionWords = (v: number) => (v > 0 ? `v${count(v)}` : 'draft');
 // first brings focus back to the name and closes it. A link drawn inside an open card (another link's, or a
 // HoverCard's) is a plain link whatever preview and card say: the hook turns itself off there.
 // A caller with no key says where its link goes in its tooltip, "Calls by ana@example.com": it has no page.
-export function EntityLink({ kind, name, children, mono = MONO.includes(kind), preview, variant = 'text', card, version, href: to, className, ...rest }: {
+export function EntityLink({ kind, name, children, mono = MONO.includes(kind), preview, variant = 'text', card, version, href: to, icon, className, ...rest }: {
   kind: EntityKind; name: string; children?: ReactNode; mono?: boolean; preview?: boolean; variant?: 'text' | 'tag'; card?: ReactNode;
-  version?: number; href?: string;
+  version?: number; href?: string; icon?: IconName;
 } & LinkProps) {
   const own = card !== undefined && card !== null && card !== false;
   const has = (preview ?? true) && (own || PREVIEW.includes(kind));
@@ -493,7 +496,7 @@ export function EntityLink({ kind, name, children, mono = MONO.includes(kind), p
       <a title={kind === 'caller' ? `Calls by ${name}` : undefined} {...rest} {...hover.events} ref={hover.ref} href={to ?? page}
         className={cls.filter(Boolean).join(' ')}
         aria-describedby={hover.open ? hover.id : rest['aria-describedby']}>
-        {tag && <Icon name={KIND_ICON[kind]} size={12} />}
+        {tag && <Icon name={icon ?? KIND_ICON[kind]} size={12} />}
         {tag && mono ? <span className="mono">{text}</span> : text}
         {version !== undefined && <>{' '}<span className="mono ent-ver">{versionWords(version)}</span></>}
       </a>

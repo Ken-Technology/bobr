@@ -219,7 +219,7 @@ describe('playground', () => {
     // Only the call with a capture: the sensitive one has none. A row is the kit table's: its time, model,
     // vendor and the whole id as text, where a tooltip held it.
     const table = await within(panel).findByRole('table', { name: 'Calls' });
-    expect(cellsOf(table)).toEqual([['When', 'Model', 'Vendor', 'Call'], ['2 h ago', 'large-1', 'fake-a', CAPTURED]]);
+    expect(cellsOf(table)).toEqual([['When', 'Model', 'Vendor', 'Call'], ['2\u00a0h\u00a0ago', 'large-1', 'fake-a', CAPTURED]]);
     // The model and the vendor are names, in the text face; only the call's id is in the code font.
     expect([...table.querySelectorAll('tbody th, tbody td')].map((td) => td.classList.contains('mono') || td.querySelector('.mono') !== null))
       .toEqual([false, false, false, true]);
@@ -406,7 +406,7 @@ describe('playground', () => {
       else expect(within(col).queryByText(/^variant /)).toBeNull();
       // The measures of the call are chips; a token count says which way it went.
       const chips = [...col.querySelectorAll('.pg-meta > .chip:not(a)')].map((c) => c.textContent);
-      expect(chips).toEqual([...(n === 2 ? ['variant b'] : []), '12 tokens in', '5 tokens out', '$0.000022', '840 ms', `v${n}`]);
+      expect(chips).toEqual([...(n === 2 ? ['variant b'] : []), '12 tokens in', '5 tokens out', '$0.000022', '840\u00a0ms', `v${n}`]);
       expect(within(col).getByTitle('12 tokens in')).toBeTruthy();
       expect(within(col).getByRole('link', { name: `0193f0b7-2a10-7e55-8c3d-00000000000${n}` }).getAttribute('href')).toBe(`#/calls/0193f0b7-2a10-7e55-8c3d-00000000000${n}`);
     }
