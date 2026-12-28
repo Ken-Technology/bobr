@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Home's four summary tables: at most five rows each and a link to the whole list. Every table starts with the
+// Home's four summary tables: at most five rows each, under a heading with a link to the whole list. Every table starts with the
 // row's status, then its name, a linked name with a card, and a row that is not green says why in a pill after it.
 // The keys and the budgets are the get-started row's reads; the other reads are made here, after the row's.
 import { type ReactElement, type ReactNode, useCallback } from 'react';
@@ -10,7 +10,6 @@ import { ago, costDecimals, count, money, NONE, percent, utcStamp } from '../../
 import { useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
-import { nameBreaks } from '../../ui/ChangeLine';
 import { Chip, CostChip, DurationChip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { entityHref, EntityLink } from '../../ui/EntityLink';
@@ -140,36 +139,45 @@ const stateOf = (b: BudgetStatus) => shownState(b.spec, b.state);
 // it is not ok: "103% used: $5.17 of $5.00, blocking". The cell itself says the state once, in the row's mark.
 const usedWhole = (b: BudgetStatus) => `${percent(b.used)} used: ${usedText(b)}${stateOf(b) === 'ok' ? '' : `, ${STATE_WORDS[stateOf(b)]}`}`;
 
-// A budget's name is never cut: a quota's name holds its caller's and is often longer than its cell, so it goes on
-// to a second line, after a dot or a hyphen as on the Budgets list (nameBreaks). The link's tooltip holds it whole
-// too; the card's title is cut as a card's is.
+// CUT is how many letters of a long name its cell never cuts.
+const CUT = 8;
+
+// BudgetName is a budget's name on one line. A quota's name holds its caller's and is often longer than its cell, and
+// what tells one from another is its end: so a name longer than two such ends is two pieces, the first cut with an
+// ellipsis where the cell ends and the last eight letters always whole (home.css), as the kit cuts an id. The link's
+// tooltip and its name for a screen reader are the whole name.
+function BudgetName({ name }: { name: string }): ReactElement {
+  const at = name.length > 2 * CUT ? name.length - CUT : name.length;
+  return <><span className="hm-cut-a">{name.slice(0, at)}</span>{at < name.length && <span className="hm-cut-z">{name.slice(at)}</span>}</>;
+}
+
 // A budget's reset day is the day in the budget's own time zone (dayIn), in its card and in its column, as the
 // Budgets list and Spend say it: the browser's clock would name the day before, west of the budget's zone.
 const BUDGETS: Column<BudgetStatus>[] = [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (b) => <StatusMark value={stateOf(b)} of="budget" /> },
   { key: 'name', header: 'Budget',
     cell: (b) => (
-      <EntityLink kind="budget" name={b.name} className="hm-long" title={b.name} card={(
+      <EntityLink kind="budget" name={b.name} className="hm-long" title={b.name} aria-label={b.name} card={(
         <HoverCard title={b.name} icon="budget" aside={<StatusMark value={stateOf(b)} of="budget" word />}
           chips={<Chip size="sm">{usedText(b)}</Chip>} note={STATE_SENTENCE[stateOf(b)]}
           rows={b.resets_at ? [['Resets', dayIn(b.resets_at, b.spec.timezone)]] : []}
           links={[{ label: 'Open budget', href: entityHref('budget', b.name) }]} />
       )}>
-        {nameBreaks(b.name)}
+        <BudgetName name={b.name} />
       </EntityLink>
     ) },
   // The bar across the cell (the kit's meter, in the color the Budgets page gives the row: its state's, the one the
-  // mark beside it shows), and under it the percent, then the amounts (usedLine). A budget past its limit says what
-  // that does to its calls, in the bar's color, so the color is not the only thing that tells one overrun from
-  // another. Amounts too long for one line go on to a second, never cut; the cell's tooltip holds the share, the
-  // amounts and the state in one sentence. A phone row keeps the short bar and the percent (home.css).
+  // mark beside it shows), and under it, on one line, the percent and the limit it is of (usedLine). A budget past its
+  // limit says what that does to its calls, in the bar's color, so the color is not the only thing that tells one
+  // overrun from another. The cell's tooltip holds the share, the amounts and the state in one sentence. A phone row
+  // keeps the short bar and the percent (home.css).
   { key: 'used', header: 'Used', phone: 'end', cell: (b) => {
     const line = usedLine(b);
     return (
       <span className="hm-used" title={usedWhole(b)}>
         <Meter size="sm" className="hm-mtr" value={b.used} label={`${b.name} used`} tone={fillTone(b.used, ticks(b.spec), blocks(b.spec), b.state) || undefined} />
         <span className="hm-used-t">
-          <b>{percent(b.used)}</b> <small>{line.text}{line.over && <>, <span className={line.over.tone === 'fail' ? 'hm-over' : 'hm-over hm-through'}>{line.over.word}</span></>}</small>
+          <b>{percent(b.used)}</b> <small><span className="hm-used-a">{line.text}</span>{line.over && <>, <span className={line.over.tone === 'fail' ? 'hm-over' : 'hm-over hm-through'}>{line.over.word}</span></>}</small>
         </span>
       </span>
     );
@@ -177,18 +185,17 @@ const BUDGETS: Column<BudgetStatus>[] = [
   { key: 'resets', header: 'Resets', align: 'right', phone: 'hide', cell: (b) => b.resets_at && dayIn(b.resets_at, b.spec.timezone) },
 ];
 
-// all is a brief table's last line (the kit's briefFooter): how many the whole list holds, as a link to that list.
-// The table shows the five that spent most; "All 8 operations" says there are more and where. While the number is not
-// read it is the words alone. The agents' line always is: the Agents list also holds keys with a role that were made
-// for no client, which are no rows of Home's table, so its number is not theirs.
-function all(n: number | undefined, [one, many]: [string, string], to: string): ReactElement {
-  return <a className="link" href={to}>{n === undefined ? `All ${many}` : n === 1 ? `1 ${one}` : `All ${count(n)} ${many}`}</a>;
-}
+// total is a brief table's last line (the kit's briefFooter): how many there are in all, in plain words. The table
+// shows the five that spent most, and the way to the others is the heading's "See all". The agents are the connected
+// ones, as Home's step Connect an agent counts them.
+const total = (n: number, one: string): string => `${count(n)} ${n === 1 ? one : `${one}s`}`;
 
-// AllOperations is that line for the operations: the week's query answers five rows and no total, so the number
-// is the registry's, the list the Model column already reads (lib/objects shares the request).
-function AllOperations(): ReactElement {
-  return all(useObjects('operation').data?.length, ['operation', 'operations'], href('operations'));
+// OperationsTotal is that line for the operations: the week's query answers five rows and no total, so the number
+// is the registry's, the list the Model column already reads (lib/objects shares the request). It keeps its line
+// while the list loads.
+function OperationsTotal(): ReactElement {
+  const n = useObjects('operation').data?.length;
+  return <>{n === undefined ? '\u00a0' : total(n, 'operation')}</>;
 }
 
 // part is a block's body: what went wrong with its read, its empty state, or its table in a card.
@@ -222,11 +229,9 @@ export function nothingToList({ admin, now, keys, budgets, callers, operations, 
 // Summary draws nothing until every read has answered once, so the one block of a new project does not flash
 // before the tables. A row opens what its name links to, from anywhere in it and by Enter: the row is the tab stop,
 // and the right arrow goes on to the name's link, where the card opens. started says the
-// get-started row stands above: it fills its next step, the page's one filled thing, so the block of a new project
-// offers that same step (next: the step's words and its address) as an outline button beside the link to the
-// written quickstart, and no button until the row knows its next step. Without the row the block's button is the
-// page's filled one, to the sheet that sends a call: next names it, "Send your first call" when the caller gives
-// none.
+// get-started row stands above: it fills its next step, the page's one next step, so the block of a new project has
+// no button, only the link to the written quickstart. Without the row the block's button is the page's filled one, to
+// the sheet that sends a call: next names it, "Send your first call" when the caller gives none.
 export function Summary({ admin, now, keys, budgets, callers, operations, traces, started, next }: SummaryReads & {
   started?: boolean; next?: { label: string; href: string };
 }): ReactElement | null {
@@ -242,8 +247,7 @@ export function Summary({ admin, now, keys, budgets, callers, operations, traces
     return (
       <Card>
         <EmptyState className="sm" icon="table" title="Nothing to list yet"
-          action={started
-            ? next && <Button size="sm" href={next.href}>{next.label}</Button>
+          action={started ? undefined
             : <Button size="sm" variant="primary" href={next?.href ?? QUICKSTART}>{next?.label ?? 'Send your first call'}</Button>}
           link={started ? QUICKSTART_DOCS : undefined}>
           Agents, operations, traces and budgets show here after the first call.
@@ -262,14 +266,14 @@ export function Summary({ admin, now, keys, budgets, callers, operations, traces
           {part([keys, callers], rows.length,
             { icon: 'bot', title: 'No agents yet', text: 'An agent is a key a coding tool or a script calls with.', action: 'Connect an agent', to: CONNECT },
             <DataTable brief label="Agents by spend this week" rows={rows.slice(0, ROWS)} columns={AGENTS} rowKey={(a) => a.name}
-              onRowClick={(a) => navigate(agentHref(a))} briefFooter={all(undefined, ['agent', 'agents'], href('agents'))} />)}
+              onRowClick={(a) => navigate(agentHref(a))} briefFooter={total(rows.length, 'agent')} />)}
         </Block>
       )}
       <Block id="hm-ops" icon="ops" title="Operations" sub="by spend this week" all={{ href: href('operations') }}>
         {part([operations], ops.length,
           { icon: 'ops', title: 'No spend this week', text: 'An operation shows here once it is called.', action: 'Open Operations', to: href('operations') },
           <DataTable brief label="Operations by spend this week" rows={ops} columns={OPERATIONS} rowKey={(o) => o.name}
-            onRowClick={(o) => navigate(opHref(o))} briefFooter={<AllOperations />} />)}
+            onRowClick={(o) => navigate(opHref(o))} briefFooter={<OperationsTotal />} />)}
       </Block>
       <Block id="hm-traces" icon="trace" title="Recent traces" all={{ href: href('traces') }}>
         {part([traces], recent.length,

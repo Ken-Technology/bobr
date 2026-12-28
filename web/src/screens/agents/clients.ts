@@ -39,6 +39,14 @@ export function clientIcon(client: string): IconName {
 export const PRESETS = ['claude', 'codex', 'cursor', 'opencode', 'gemini'] as const;
 export type Preset = (typeof PRESETS)[number];
 
+// presetClient is a preset's words and icon: those of the client it is for, and the command's own for the one agent
+// that is no client a key is made for. The presets are the command's list, not the grid's: it has no MCP client and
+// no SDK, and it has Gemini CLI.
+export function presetClient(p: Preset): { title: string; icon: IconName } {
+  const slug = p === 'claude' ? 'claude-code' : p;
+  return { title: lookup(CLIENT_LABEL, slug) ?? 'Gemini CLI', icon: clientIcon(slug) };
+}
+
 export interface ConnectClient {
   slug: string;
   title: string; // its card in the grid
@@ -136,7 +144,7 @@ export const CLIENTS: ConnectClient[] = [
 
 // JUST_A_KEY is the grid's scratch card: a key with no client, used wherever its owner likes.
 export const JUST_A_KEY: ConnectClient = {
-  slug: 'key', title: 'Just a key', sheet: 'Create a key', icon: 'key', role: 'call', tabs: [],
+  slug: 'key', title: 'Just a key', sheet: 'New key', icon: 'key', role: 'call', tabs: [],
   hint: 'Name it, pick its role and use it where you like.', start: 'Make one call with the key.',
 };
 

@@ -8,10 +8,11 @@ import type { components } from '../../api/schema';
 import { useApi } from '../../lib/useApi';
 import { Chip } from '../../ui/Chip';
 import { copyByField } from '../../ui/copyByField';
-import { EmptyState, ErrorState, Field, Icon, IconButton, Segmented } from '../../ui/kit';
+import { EmptyState, ErrorState, Field, Icon, IconButton } from '../../ui/kit';
+import { RadioCards } from '../../ui/RadioCards';
 import { Snippet } from '../../ui/Snippet';
 import { toast } from '../../ui/Toast';
-import { type Preset, PRESETS } from './clients';
+import { type Preset, presetClient, PRESETS } from './clients';
 import './agents.css';
 
 type SkillList = components['schemas']['SkillList'];
@@ -20,8 +21,9 @@ const SKILL_DOCS = {
   label: 'How skills reach an agent', href: 'https://github.com/Ken-Technology/bobr/blob/main/docs/surfaces/skills.md#how-skills-reach-an-agent', newTab: true,
 };
 
-// Skills is the skills the server carries and the command that installs them, starting on the client's preset.
-// It draws no box of its own: the section it sits in gives it its place and its gaps.
+// Skills is the skills the server carries and the command that installs them, starting on the client's preset. The
+// agent is picked as the quickstart picks how you call, with the kit's pills, from the agents the command knows: that
+// list is not the grid's, and the line beside the heading says whose it is. It draws no box of its own: the section it sits in gives it its place and its gaps.
 export function Skills({ preset: first = 'claude' }: { preset?: Preset }) {
   const { data, error, reload } = useApi<SkillList>('/admin/v1/skills');
   const [preset, setPreset] = useState<Preset>(first);
@@ -53,8 +55,9 @@ export function Skills({ preset: first = 'claude' }: { preset?: Preset }) {
       <div className="ag-install">
         <div className="ag-client-h">
           <h4>Install them</h4>
-          <Segmented<Preset> label="Agent" value={preset} options={PRESETS.map((p) => ({ value: p, label: p }))} onChange={setPreset} />
+          <span className="muted">The agents <span className="mono">bobr skills install</span> knows.</span>
         </div>
+        <RadioCards<Preset> label="Agent" layout="row" pill value={preset} onChange={setPreset} options={PRESETS.map((p) => ({ value: p, ...presetClient(p) }))} />
         {/* One tab, so the snippet draws no strip: "Shell" is the line over the command, as in the config. */}
         <Snippet label="Install command" tabs={[{ value: preset, label: 'Shell', code: command }]} />
         <p className="ag-hint">

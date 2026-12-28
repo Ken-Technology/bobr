@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { fillSnippet } from '../../ui/Snippet';
-import { CLIENT_LABEL, clientIcon, clientLabel, clientOf, CLIENTS, ENV_TAB, firstTab, JUST_A_KEY, suggestName } from './clients';
+import { CLIENT_LABEL, clientIcon, clientLabel, clientOf, CLIENTS, ENV_TAB, firstTab, JUST_A_KEY, PRESETS, presetClient, suggestName } from './clients';
 
 describe('clients', () => {
   it('names the six clients a key can be made for', () => {
@@ -43,6 +43,17 @@ describe('the clients of the connect flow', () => {
     expect(CLIENTS.filter((c) => c.role === 'change').map((c) => c.slug)).toEqual(['claude-code', 'codex', 'cursor', 'opencode', 'mcp']);
     expect(CLIENTS.map((c) => c.skills)).toEqual(['claude', 'codex', 'cursor', 'opencode', 'claude', undefined]);
     expect(clientOf('openai-sdk')?.role).toBe('call');
+  });
+
+  it("name the agents the skills' install command takes by the client's own words and mark, and the one that is no client by its own", () => {
+    expect(PRESETS.map((p) => [p, presetClient(p).title, presetClient(p).icon])).toEqual([
+      ['claude', clientLabel('claude-code'), clientIcon('claude-code')], ['codex', clientLabel('codex'), clientIcon('codex')],
+      ['cursor', clientLabel('cursor'), clientIcon('cursor')], ['opencode', clientLabel('opencode'), clientIcon('opencode')], ['gemini', 'Gemini CLI', 'plug'],
+    ]);
+  });
+
+  it('make a key alone under the words New key has', () => {
+    expect([JUST_A_KEY.title, JUST_A_KEY.sheet]).toEqual(['Just a key', 'New key']);
   });
 
   it('fill the address into every file and never the key', () => {

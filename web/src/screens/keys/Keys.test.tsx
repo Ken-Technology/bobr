@@ -115,10 +115,10 @@ describe('keys', () => {
     expect(made('ci-deploy').textContent).toMatch(/ by ana$/);
     expect(made('admin').getAttribute('title')).toMatch(/ by bootstrap$/);
     expect(made('admin').textContent).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4} by bootstrap$/);
-    // What else binds a key, its tenant and its grants, is a count after its role, with the rest on its hover.
+    // What else binds a key, its tenant and its grants, is a count after its role, which names them on its hover.
     const bot = within(row('support-bot')).getByText('+2');
-    expect(bot.getAttribute('title')).toBe('2 grants');
-    expect(row('ci-deploy').querySelector('.ky-more')).toBeNull();
+    expect([bot.className, bot.getAttribute('title')]).toEqual(['chip sm ol', expect.stringMatching(/^\S.+, .+\S$/)]);
+    expect(within(row('ci-deploy')).queryByText(/^\+\d/)).toBeNull();
     expect(screen.getByRole('link', { name: '1 revoked' }).closest('.lbody-foot')).not.toBeNull();
 
     await scope(user, 'Revoked');
@@ -136,7 +136,7 @@ describe('keys', () => {
     await renderSettled({ routes: keyFixtures(), hash: '#/keys' });
     expect(names('API keys')).toEqual(['checkout-web']);
     const bound = within(row('checkout-web', 'API keys')).getByText('+1');
-    expect(bound.getAttribute('title')).toBe('Bound to tenant tenant-a');
+    expect(bound.getAttribute('title')).toBe('Tenant tenant-a');
     expect(screen.getByRole('link', { name: '1 revoked' }).closest('.lbody-foot')).not.toBeNull();
     cleanup();
     await renderSettled({ routes: keyFixtures(), hash: '#/keys?show=revoked' });
@@ -250,16 +250,16 @@ describe('the three tabs', () => {
     expect(counted()).toBe('4 people');
   });
 
-  it('keeps New key and Connect an agent in one order on every tab, and fills the last one on Agents and on API keys', async () => {
+  it("keeps New key and Connect an agent in one order on every tab, and fills the tab's own action", async () => {
     const header = () => document.querySelector('header.hdr') as HTMLElement;
     const filled = () => [...header().querySelectorAll('.btn.pri')].map((b) => b.textContent);
     const order = () => [...header().querySelectorAll('.btn')].map((b) => b.textContent);
-    for (const tab of ['agents', 'keys']) {
+    for (const [tab, own] of [['agents', 'Connect an agent'], ['keys', 'New key']]) {
       await renderSettled({ routes: all(), hash: `#/${tab}` });
       expect([tab, order()]).toEqual([tab, ['New key', 'Connect an agent']]);
-      expect([tab, filled()]).toEqual([tab, ['Connect an agent']]);
-      expect(within(header()).getByRole('link', { name: 'Connect an agent' }).className).toBe('btn pri sm');
-      expect(within(header()).getByRole('button', { name: 'New key' }).className).toBe('btn out sm');
+      expect([tab, filled()]).toEqual([tab, [own]]);
+      expect(within(header()).getByRole('link', { name: 'Connect an agent' }).className).toBe(tab === 'agents' ? 'btn pri sm' : 'btn out sm');
+      expect(within(header()).getByRole('button', { name: 'New key' }).className).toBe(tab === 'keys' ? 'btn pri sm' : 'btn out sm');
       cleanup();
     }
     // Nobody is made on People: the same two buttons in the same places, and none filled.
@@ -528,12 +528,12 @@ describe('the header, the first action and the New key sheet', () => {
   const buttons = () => [...header().querySelectorAll('.btn')].map((b) => [b.textContent, b.classList.contains('pri'), b.querySelector('svg') !== null]);
   const empty = () => document.querySelector('.empty') as HTMLElement;
 
-  it('puts the outline button first and the filled one last, with its plus, in the same places on each tab', async () => {
+  it('keeps the two buttons in the same places on each tab, the one it fills with its plus', async () => {
     await renderSettled({ routes: all(), hash: '#/agents' });
     expect(buttons()).toEqual([['New key', false, false], ['Connect an agent', true, true]]);
     cleanup();
     await renderSettled({ routes: all(), hash: '#/keys' });
-    expect(buttons()).toEqual([['New key', false, false], ['Connect an agent', true, true]]);
+    expect(buttons()).toEqual([['New key', true, true], ['Connect an agent', false, false]]);
     cleanup();
     // Nobody is made on People: no filled button there.
     await renderSettled({ routes: all(), hash: '#/people' });
@@ -612,6 +612,20 @@ describe('the header, the first action and the New key sheet', () => {
     cleanup();
     await renderSettled({ routes: [me('read'), ...all()], hash: '#/agents?new' });
     expect(screen.queryByRole('dialog', { name: 'New key' })).toBeNull();
+  });
+});
+
+describe("the Quota header's help", () => {
+  it('stands 4px from its word, and the sort arrow comes after it', async () => {
+    await renderSettled({ routes: all(), hash: '#/agents' });
+    // The mark is the kit's, beside the sort button and not in it.
+    const head = screen.getAllByRole('columnheader').find((h) => h.querySelector('.dtbl-help'))!;
+    expect(head.querySelector('.dtbl-sort')!.nextElementSibling!.classList.contains('dtbl-help')).toBe(true);
+    const fs = (await import(/* @vite-ignore */ 'node:fs' as string)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/keys.css`, 'utf8');
+    // The arrow is drawn over the room the mark keeps after it, so between the word and the mark nothing stands.
+    expect(css).toMatch(/\.ky \.dtbl-hd :has\(> \.dtbl-help\) > \.dtbl-sort svg\{position:absolute;/);
+    expect(css).toMatch(/\.ky \.dtbl thead \.dtbl-help\{margin:0 \d+px 0 4px\}/);
   });
 });
 

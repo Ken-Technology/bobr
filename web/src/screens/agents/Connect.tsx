@@ -87,7 +87,7 @@ function ConnectSheet({ client: c }: { client: ConnectClient }) {
   const values = { mcp: `${location.origin}/mcp`, base: location.origin, key: made?.secret ?? '<your key>' };
   return (
     // Nothing is made yet, so the outline button cancels; once the key exists there is nothing to cancel, and it
-    // closes. The one filled button is the step that matters: Create a key until the key exists, then Done.
+    // closes. The one filled button is the step that matters: Create key until the key exists, then Done.
     <Sheet title={c.sheet} onClose={close} cancelLabel={made ? 'Close' : 'Cancel'} className="ag cn"
       primary={admin && (made ? <Button variant="primary" onClick={close}>Done</Button> : <CreateKeyButton form={form} state={step} />)}>
       {/* Each section is a numbered step. The kit counts them, so one a client has not leaves no gap. */}
@@ -115,17 +115,16 @@ function ConnectSheet({ client: c }: { client: ConnectClient }) {
       )}
       {admin && (
         <Section number title="First call" hint={c.start}>
-          {/* Until the key is made the step is its number, its name and what to do there, and nothing else: there
-              is no key to wait for yet, and no sentence says so. */}
-          {made && (
-            <div>
-              {/* A live line, on the page before its words: a screen reader hears "Connected" when it arrives. */}
-              <p className="cn-live" role="status">
-                {usedAt !== undefined && <StatusMark value="ok" word label="Connected. The key was used." size={14} />}
-              </p>
-              <FirstCall wait={wait} hint={`Checks every 3 seconds for a call from ${made.name}.`} />
-            </div>
-          )}
+          {/* Until the key is made there is no key to wait for and nothing is asked: the wait's box says so, and what
+              starts it. */}
+          <div>
+            {/* A live line, on the page before its words: a screen reader hears "Connected" when it arrives. */}
+            <p className="cn-live" role="status">
+              {usedAt !== undefined && <StatusMark value="ok" word label="Connected. The key was used." size={14} />}
+            </p>
+            <FirstCall wait={wait} idle={made ? undefined : 'Create the key, and this checks every 3 seconds for its first call.'}
+              hint={made && `Checks every 3 seconds for a call from ${made.name}.`} />
+          </div>
         </Section>
       )}
       {/* After the wait, which is the step that follows the config: the skills are more to read, and above it they

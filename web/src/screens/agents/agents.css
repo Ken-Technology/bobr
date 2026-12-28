@@ -19,7 +19,6 @@
 .ag .ag-client-h h4{margin:0;font-size:13px;font-weight:600}
 .ag .ag-client-h .muted{font-size:12.5px}
 .ag .ag-install{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
-.ag .ag-install .seg{margin-left:auto}
 
 /* skills */
 .ag .ag-skills{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
@@ -27,10 +26,6 @@
 .ag .ag-skills li:first-child{border-top:0;padding-top:4px}
 .ag .ag-skill-h{display:flex;align-items:center;gap:8px;font-weight:500}
 .ag .ag-skills p{margin:4px 0 0;font-size:13px}
-
-@media (max-width:767px){
-  .ag .ag-install .seg{margin-left:0;max-width:100%;overflow-x:auto}
-}
 
 /* Connect an agent's own: the intro over the grid, and the live line of the sheet. The page's column is
    the kit's .content, the sections' numbers the kit's (Section number), and a section's two columns and gaps the

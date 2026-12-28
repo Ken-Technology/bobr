@@ -77,13 +77,12 @@ describe("Home's summary on the demo", () => {
     expect(within(block).getByText('against the 24 hours before')).toBeTruthy();
     expect(within(block.querySelector<HTMLElement>('.tiles')!).getAllByRole('link').map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual(
       tiles.map((t) => [[t.label, t.value, t.delta?.text, t.hint].filter(Boolean).join(', '), t.href]));
-    // The link at the right of its heading is the one every block has there, to its whole list: the calls.
+    // The last link of its heading is the one every block has there, to its whole list: the calls.
     const all = within(block).getByRole('link', { name: 'All calls' });
     expect([all.getAttribute('href'), all.className, all.parentElement!.className]).toEqual(['#/calls', 'qlink', 'blk-h']);
-    // The quiet way to the sheet that sends a call leads to no list: it has a line of its own under the tiles.
+    // The quiet way to the sheet that sends a call stands before it, in the same heading.
     const send = within(block).getByRole('link', { name: 'Send another call' });
-    expect([send.getAttribute('href'), send.className, send.parentElement!.className]).toEqual(['#/quickstart', 'qlink', 'hm-send']);
-    expect(block.querySelector('.tiles')!.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([send.getAttribute('href'), send.className, send.parentElement!.className, send.parentElement!.nextElementSibling]).toEqual(['#/quickstart', 'qlink', 'blk-end', all]);
     // The page is the kit's column, with the blocks in order.
     const column = document.querySelector('main .content')!;
     expect([...column.querySelectorAll(':scope > section, :scope > .hm-grid > section')].map((s) => s.querySelector('h2')!.textContent)).toEqual(
@@ -111,17 +110,18 @@ describe("Home's summary on the demo", () => {
     expect(within(block).getByRole('link', { name: 'See all Agents' }).getAttribute('href')).toBe('#/agents');
   });
 
-  it('ends the Agents and the Operations tables with a link to the whole list, which says how many operations there are', async () => {
+  it('ends the Agents and the Operations tables with how many there are, in plain words: the way to the list is the heading\'s link alone', async () => {
     await renderSettled({ hash: '#/home', routes: demo });
     const operations = (await api.get<ApiObject[]>('/admin/v1/objects/operation')).length;
-    const foot = (table: string) => {
-      const a = screen.getByRole('table', { name: table }).querySelector<HTMLAnchorElement>('tfoot.dtbl-bfoot a')!;
-      return [a.textContent, a.getAttribute('href')];
-    };
-    // The table shows the five that spent most: its last line says where the others are. The Agents list also holds
-    // the keys with a role that were made for no client, which are no rows here, so that line names no number.
-    expect(foot(TABLES[0])).toEqual(['All agents', '#/agents']);
-    await waitFor(() => expect(foot(TABLES[1])).toEqual([`All ${count(operations)} operations`, '#/operations']));
+    const agents = (await api.get<APIKey[]>('/admin/v1/keys')).filter((k) => !k.revoked_at && k.client).length;
+    const foot = (table: string) => screen.getByRole('table', { name: table }).querySelector('tfoot.dtbl-bfoot')?.textContent;
+    // The table shows the five that spent most: its last line says how many there are in all.
+    expect(operations).toBeGreaterThan(rowsOf(TABLES[1]).length);
+    expect(foot(TABLES[0])).toBe(`${count(agents)} agents`);
+    await waitFor(() => expect(foot(TABLES[1])).toBe(`${count(operations)} operations`));
+    for (const [region, to] of [['Agents', '#/agents'], ['Operations', '#/operations']]) {
+      expect(screen.getByRole('region', { name: region }).querySelectorAll(`a[href="${to}"]`), region).toHaveLength(1);
+    }
     // The traces and the budgets have no such line: the traces are read five at a time.
     expect(screen.getByRole('table', { name: TABLES[2] }).querySelector('tfoot')).toBeNull();
     expect(screen.getByRole('table', { name: TABLES[3] }).querySelector('tfoot')).toBeNull();
@@ -139,6 +139,7 @@ describe("Home's summary on the demo", () => {
     // The heading is the kit's (ui/BlockHead): the link reads "See all" and names its list for a screen reader.
     // Needs you leads to the Inbox, which its heading does not name, so its link is the words alone; the day's
     // numbers are no list, so their link names the one behind them, "All calls".
+    // The way to the sheet that sends a call stands before the day's link, in the heading's own end (.blk-end).
     const all = [...document.querySelectorAll<HTMLAnchorElement>('.blk-h > a.qlink')];
     expect(all.map((a) => [a.closest('section')!.querySelector('h2')!.textContent, a.textContent, a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual([
       ['Needs you', 'See all', null, '#/inbox'], ['Last 24 hours', 'All calls', null, '#/calls'],
@@ -220,10 +221,12 @@ describe("Home's summary on the demo", () => {
     expect(within(screen.getByRole('region', { name: 'Budgets' })).getByRole('link', { name: 'See all Budgets' }).getAttribute('href')).toBe('#/budgets');
     // A row is the bar across the cell and, under it, the percent, then the amounts.
     for (const r of rowsOf(name)) {
-      // the name may go on to a second line after a dot, and at a hyphen before a letter, as on the Budgets list:
-      // its text is whole, and so is its tooltip
-      expect([link(r).className, link(r).title]).toEqual(['ent hm-long', nameOf(r)]);
-      expect(link(r).querySelectorAll('wbr')).toHaveLength(nameOf(r)!.match(/[./](?=.)|-(?=[A-Za-z])/g)?.length ?? 0);
+      // the name stays on one line: a long one is two pieces, and the first is cut where the cell ends, so a cut
+      // name keeps its last eight letters. Its text is whole, and so are its tooltip and its name for a screen reader.
+      const whole = nameOf(r)!;
+      expect([link(r).className, link(r).title, link(r).getAttribute('aria-label'), link(r).querySelector('wbr')]).toEqual(['ent hm-long', whole, whole, null]);
+      expect([...link(r).children].map((c) => [c.className, c.textContent])).toEqual(
+        whole.length > 16 ? [['hm-cut-a', whole.slice(0, -8)], ['hm-cut-z', whole.slice(-8)]] : [['hm-cut-a', whole]]);
       const used = r.querySelector('.hm-used')!;
       expect([...used.children].map((c) => c.className)).toEqual(['mtr sm hm-mtr', 'hm-used-t']);
       expect([...used.children[1].children].map((c) => c.tagName)).toEqual(['B', 'SMALL']);
@@ -233,27 +236,23 @@ describe("Home's summary on the demo", () => {
     }
   });
 
-  it("never cuts a budget's name or its amounts: the name goes on to a second line, and so do amounts too long for one", () => {
+  it("keeps a budget's row one line: its name is cut in the middle, and its amounts end in an ellipsis before the word about its calls", () => {
     expect(rule('.hm-used')).toContain('flex-direction:column');
     // No padding of its own: the bar and the line under it fit the table's row.
     expect(rule('.hm-used')).not.toContain('padding');
     expect(rule('.hm-mtr')).toContain('width:100%');
-    // The amounts wrap, at every width: no rule keeps them on one line or ends them in an ellipsis.
-    expect(rule('.hm-used-t')).toContain('white-space:normal');
-    for (const part of ['nowrap', 'overflow:hidden', 'text-overflow']) expect(rule('.hm-used-t')).not.toContain(part);
-    // The name wraps at every width too, in lines short enough for two to fit the row every table has. It breaks
-    // where the name has a place to (the test above), and inside a part only when the part is wider than the cell.
-    const phoneAt = css.lastIndexOf('@media (max-width:767px)');
+    // The line under the bar never wraps. What gives way in a cell too narrow for it is the amounts.
+    expect(rule('.hm-used-t')).toContain('white-space:nowrap');
+    for (const part of ['min-width:0', 'overflow:hidden', 'text-overflow:ellipsis']) expect(rule('.hm-used-a')).toContain(part);
+    // The name never wraps either: its first piece gives way, its last eight letters never do.
     const long = rule('.hm-grid .dtbl .hm-long');
-    for (const part of ['display:inline-block', 'max-width:100%', 'line-height:17px', 'white-space:normal', 'overflow-wrap:anywhere']) expect(long).toContain(part);
-    for (const part of ['overflow:hidden', 'text-overflow']) expect(long).not.toContain(part);
-    // The rule stands outside every width's block: its line starts at the margin.
-    expect(css.split('\n').filter((line) => line.includes('.hm-long'))).toEqual([`.hm-grid .dtbl .hm-long${long}`]);
-    expect(phoneAt).toBeGreaterThan(css.indexOf('.hm-grid .dtbl .hm-long{'));
+    for (const part of ['display:inline-flex', 'max-width:100%', 'white-space:nowrap']) expect(long).toContain(part);
+    for (const part of ['min-width:0', 'overflow:hidden', 'text-overflow:ellipsis']) expect(rule('.hm-cut-a')).toContain(part);
+    expect(rule('.hm-cut-z')).toBe('{flex:none}');
     // What a budget past its limit does to its calls is never broken, and has the bar's color: red, or amber.
-    expect([rule('.hm-over'), rule('.hm-over.hm-through')]).toEqual(['{font-weight:500;color:var(--red);white-space:nowrap}', '{color:var(--amber)}']);
+    expect([rule('.hm-over'), rule('.hm-over.hm-through')]).toEqual(['{flex:none;font-weight:500;color:var(--red)}', '{color:var(--amber)}']);
     // A phone row keeps the short bar and the percent, as the mock's does.
-    const phone = css.slice(phoneAt);
+    const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
     expect(phone).toContain('.hm-used small{display:none}');
     expect(phone).toContain('.hm-used{flex-direction:row;');
   });
@@ -452,23 +451,20 @@ describe("Home's summary on a project with less", () => {
     const { calls } = await renderSettled({ hash: '#/home', routes: nothing });
     const block = screen.getByRole('region', { name: 'Last 24 hours' });
     expect(within(block).queryByRole('link')).toBeNull();
-    // Each tile is its name and a dash. Why is said once for the four, beside the heading, and nowhere else on the page.
+    // Each tile is its name, a dash and why in words. The heading says nothing beside its title.
     expect(within(block).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(
-      ['Spend', 'Calls', 'Error rate', 'p95 latency'].map((l) => `${l}, –`));
-    expect(block.querySelector('.tile-d')).toBeNull();
-    expect(block.querySelector('.blk-h .blk-sub')!.textContent).toBe('No calls yet');
-    expect(document.querySelector('main')!.textContent!.match(/No calls/g)).toHaveLength(1);
-    expect(within(block).queryByText('against the 24 hours before')).toBeNull();
+      ['Spend', 'Calls', 'Error rate', 'p95 latency'].map((l) => `${l}, –, No calls yet`));
+    expect([...block.querySelectorAll('.tile-d')].map((d) => d.textContent)).toEqual(Array.from({ length: 4 }, () => 'No calls yet'));
+    expect(block.querySelector('.blk-h .blk-sub')).toBeNull();
     expect(screen.getByText('Nothing to list yet')).toBeTruthy();
-    // The row above fills its next step, so the block offers that same step, in the step's words and to the
-    // step's address, as an outline button beside the quiet link to the written quickstart: one next step on the page.
+    // The row above fills its next step, the page's one, so the block has no button: only the quiet link to the
+    // written quickstart.
     const next = screen.getByRole('region', { name: 'Get started' }).querySelector<HTMLAnchorElement>('a.stepc.next')!;
     expect([next.querySelector('b')!.textContent, next.getAttribute('href')]).toEqual(['Add a vendor key', '#/vendors']);
     const empty = screen.getByText('Agents, operations, traces and budgets show here after the first call.').closest('.empty')!;
     expect(empty.querySelector('.empty-i')).toBeTruthy();
     const links = [...empty.querySelectorAll('a')];
     expect(links.map((a) => [a.textContent, a.className, a.getAttribute('href'), a.target])).toEqual([
-      ['Add a vendor key', 'btn out sm', '#/vendors', ''],
       ['Read the quickstart', 'qlink', 'https://github.com/Ken-Technology/bobr/blob/main/docs/quickstart.md', '_blank']]);
     for (const name of TABLES) expect(screen.queryByRole('table', { name })).toBeNull();
     // With no operation to list, the Model column's lists are not read.
@@ -537,13 +533,13 @@ describe("Home's summary on a project with less", () => {
       budget('quota.caller.ci-deploy', 1.03, { hard: true, match: { caller: ['ci-deploy'] } }, 'exhausted'),
       budget('quota.caller.ide-assist', 1.3, { mode: 'observe', match: { caller: ['ide-assist'] } }, 'over'),
       budget('support-monthly', 1.1, { switch_to: 'small-1', match: { group: ['support'] } }, 'over'),
-      // Counted in calls, and split by tenant: the limit is in the budget's own unit, and a split keeps its amounts.
+      // Counted in calls, and split by tenant: the limit is in the budget's own unit, and a split's is each tenant's.
       budget('metered-op', 1.2, { metric: 'calls', mode: 'observe', match: { operation: ['support.reply'] } }, 'over', { spent: 60 }),
       budget('tenant-cap', 1.05, { mode: 'observe', split_by: ['tenant'] }, 'over', { bucket_counts: { over: 1, ok: 2 } }),
     ];
     await renderSettled({ hash: '#/home', routes: withRoute('/admin/v1/budgets', { budgets }) });
     const lines = Object.fromEntries(rowsOf(TABLES[3]).map((r) => {
-      const over = r.querySelector('.hm-used-t small > span');
+      const over = r.querySelector('.hm-used-t .hm-over');
       return [nameOf(r), [r.querySelector('.hm-used-t')!.textContent, over?.textContent, over?.className, within(r).getByRole('meter').querySelector('i')!.className]];
     }));
     expect(lines).toEqual({
@@ -551,11 +547,11 @@ describe("Home's summary on a project with less", () => {
       'quota.caller.ide-assist': ['130% of $50.00, still calling', 'still calling', 'hm-over hm-through', 'mtr-fill warn'],
       'support-monthly': ['110% of $50.00, switched', 'switched', 'hm-over hm-through', 'mtr-fill warn'],
       'metered-op': ['120% of 50 calls, still calling', 'still calling', 'hm-over hm-through', 'mtr-fill warn'],
-      'tenant-cap': ['105% $52.50 across 3 tenants, $50.00 each, still calling', 'still calling', 'hm-over hm-through', 'mtr-fill warn'],
+      'tenant-cap': ['105% of $50.00 each, still calling', 'still calling', 'hm-over hm-through', 'mtr-fill warn'],
     });
-    // A budget under its limit says what it spent of it, and no word after.
+    // A budget under its limit says the limit its percent is of, and no word after: the cell's tooltip has the amounts.
     const under = budget('fake-a-monthly', 0.41, { match: { vendor: ['fake-a'] } }, 'ok');
-    expect([usedLine(under as never), usedLine({ ...under, state: 'alert', used: 0.9, spent: 45 } as never)]).toEqual([{ text: '$20.50 of $50.00' }, { text: '$45.00 of $50.00' }]);
+    expect([usedLine(under as never), usedLine({ ...under, state: 'alert', used: 0.9, spent: 45 } as never)]).toEqual([{ text: 'of $50.00' }, { text: 'of $50.00' }]);
   });
 
   it("says a budget's reset day in the budget's time zone, in its row and in its card, wherever the browser is", async () => {

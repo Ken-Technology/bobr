@@ -40,7 +40,7 @@ describe('new key', () => {
     // key is a section of its own, after the role it belongs to.
     expect(dialog.classList.contains('sht')).toBe(true);
     expect(within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Key', 'Role', 'Tenant']);
-    expect([...dialog.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Create a key']);
+    expect([...dialog.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Create key']);
     // Four roles, least to most, as the kit's stacked cards, each its word over its line; call is the default.
     const roles = within(dialog).getByRole('radiogroup', { name: 'Role' });
     expect(roles.className).toBe('rcards');
@@ -58,7 +58,7 @@ describe('new key', () => {
     // Only a call key is bound to a tenant: the section goes with the field.
     expect(within(dialog).queryByLabelText('Tenant (optional)')).toBeNull();
     expect(within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Key', 'Role']);
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     // Shown once, as Connect an agent and the quickstart show a key: a read-only field, Copy key and the amber note.
     const key = (await within(dialog).findByRole('textbox', { name: 'Key' })) as HTMLInputElement;
     expect([key.value, key.readOnly]).toEqual([DEMO_KEY, true]);
@@ -69,7 +69,7 @@ describe('new key', () => {
     expect(sent).toHaveLength(1);
     expect(JSON.parse(sent[0].body!)).toEqual({ name: 'ci-runner', role: 'read' });
     expect(sent[0].headers['X-Bobr-Reason']).toBeUndefined();
-    expect(within(dialog).queryByRole('button', { name: 'Create a key' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Create key' })).toBeNull();
     // The role is the key's now: the cards and the fields that went with them are gone.
     expect(within(dialog).queryByRole('radiogroup', { name: 'Role' })).toBeNull();
     expect(roleMade(dialog)).toBe("This key's role is Read. Also read everything: the registry, spend, calls and the audit trail.");
@@ -137,7 +137,7 @@ describe('new key', () => {
     await open();
     const dialog = screen.getByRole('dialog', { name: 'New key' });
     await user.type(within(dialog).getByLabelText('Key name'), 'ci-runner');
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Done' }));
     expect(location.hash).toBe('#/keys');
     await back();
@@ -156,7 +156,7 @@ describe('new key', () => {
     const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
     await user.click(screen.getByRole('button', { name: 'New key' }));
     const dialog = screen.getByRole('dialog', { name: 'New key' });
-    const create = within(dialog).getByRole('button', { name: 'Create a key' }) as HTMLButtonElement;
+    const create = within(dialog).getByRole('button', { name: 'Create key' }) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
     await user.type(within(dialog).getByLabelText('Key name'), '  ');
     expect(create.disabled).toBe(true);
@@ -181,7 +181,7 @@ describe('new key', () => {
     const note = within(dialog).getByLabelText('Note (optional)');
     expect(note.getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     await user.type(note, 'new storefront');
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     const sent = posts(calls);
     expect(JSON.parse(sent[0].body!)).toEqual({ name: 'shop-web', role: 'call', tenant: 'tenant-a' });
     expect(sent[0].headers['X-Bobr-Reason']).toBe('new storefront');
@@ -199,7 +199,7 @@ describe('new key', () => {
     await user.type(within(dialog).getByLabelText('Key name'), 'release-bot');
     await user.type(within(dialog).getByLabelText('Tenant (optional)'), 'tenant-a');
     await user.click(within(dialog).getByRole('radio', { name: 'Change' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     expect(JSON.parse(posts(calls)[0].body!)).toEqual({ name: 'release-bot', role: 'change' });
   });
 
@@ -208,16 +208,16 @@ describe('new key', () => {
     await user.click(screen.getByRole('button', { name: 'New key' }));
     const dialog = screen.getByRole('dialog', { name: 'New key' });
     await user.type(within(dialog).getByLabelText('Key name'), 'Bad Name');
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     expect(within(dialog).getByText('Use 1 to 128 lowercase letters, digits, dots, dashes or underscores, starting with a letter or digit.')).toBeTruthy();
     expect(posts(calls)).toHaveLength(0);
     await user.clear(within(dialog).getByLabelText('Key name'));
     await user.type(within(dialog).getByLabelText('Key name'), 'support-bot');
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     const taken = await within(dialog).findByText('A key named support-bot already exists. Choose another name.');
     // The message is the Name field's own.
     expect(within(dialog).getByLabelText('Key name').getAttribute('aria-describedby')).toBe(taken.id);
-    expect(within(dialog).getByRole('button', { name: 'Create a key' }).hasAttribute('disabled')).toBe(false);
+    expect(within(dialog).getByRole('button', { name: 'Create key' }).hasAttribute('disabled')).toBe(false);
     expect(within(dialog).queryByRole('alert')).toBeNull();
   });
 
@@ -230,7 +230,7 @@ describe('new key', () => {
     await user.click(screen.getByRole('button', { name: 'New key' }));
     const dialog = screen.getByRole('dialog', { name: 'New key' });
     await user.type(within(dialog).getByLabelText('Key name'), 'ci');
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     expect(await within(dialog).findByText('Key ci is a former name of key ci-2, and its calls count there. Choose another name.')).toBeTruthy();
   });
 
@@ -243,7 +243,7 @@ describe('new key', () => {
     await user.type(note, 'line one');
     note.focus();
     await user.paste('\tline two');
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     expect(within(dialog).getByText('Keep the note under 1000 bytes, on one line.')).toBeTruthy();
     expect(posts(calls)).toHaveLength(0);
   });
@@ -256,7 +256,7 @@ describe('new key', () => {
     await user.click(screen.getByRole('button', { name: 'New key' }));
     const dialog = screen.getByRole('dialog', { name: 'New key' });
     await user.type(within(dialog).getByLabelText('Key name'), 'ci-runner');
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     expect((await within(dialog).findByRole('alert')).textContent).toBe('this key cannot create keys');
     expect(within(dialog).getByLabelText('Key name').getAttribute('aria-invalid')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -272,8 +272,8 @@ describe('new key', () => {
     const dialog = screen.getByRole('dialog', { name: 'New key' });
     expect(document.activeElement).toBe(within(dialog).getByLabelText('Key name'));
     await user.type(within(dialog).getByLabelText('Key name'), 'ci-runner');
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
-    // Create a key, which had the focus, is gone: the focus is on the next thing to press, inside the sheet.
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
+    // Create key, which had the focus, is gone: the focus is on the next thing to press, inside the sheet.
     const copy = await within(dialog).findByRole('button', { name: 'Copy key' });
     expect(document.activeElement).toBe(copy);
     await user.keyboard('{Escape}');
@@ -289,7 +289,7 @@ describe('new key', () => {
     await user.type(within(dialog).getByLabelText('Key name'), 'ci-runner');
     within(dialog).getByLabelText('Note (optional)').focus();
     await user.paste('x'.repeat(1001));
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     expect(within(dialog).getByText('Keep the note under 1000 bytes, on one line.')).toBeTruthy();
     expect(posts(calls)).toHaveLength(0);
   });
@@ -307,7 +307,7 @@ describe('new key', () => {
     await user.click(screen.getByRole('button', { name: 'New key' }));
     const dialog = screen.getByRole('dialog', { name: 'New key' });
     await user.type(within(dialog).getByLabelText('Key name'), 'late-key');
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     await waitFor(() => expect(answer).toBeDefined());
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog', { name: 'New key' })).toBeNull();
@@ -331,7 +331,7 @@ describe('new key', () => {
     const dialog = screen.getByRole('dialog', { name: 'New key' });
     await user.type(within(dialog).getByLabelText('Key name'), 'ops-admin');
     await user.click(within(dialog).getByRole('radio', { name: 'Admin' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     await waitFor(() => expect(answer).toBeDefined());
     // The request is on its way with the role it was sent with: a press on another card changes nothing.
     await user.click(within(dialog).getByRole('radio', { name: 'Call' }));
@@ -357,7 +357,7 @@ describe('new key', () => {
     const dialog = screen.getByRole('dialog', { name: 'New key' });
     await user.type(within(dialog).getByLabelText('Key name'), 'ops-admin');
     await user.click(within(dialog).getByRole('radio', { name: 'Admin' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     await waitFor(() => expect(roleMade(dialog)).toBe("This key's role is Read. Also read everything: the registry, spend, calls and the audit trail."));
   });
 
@@ -374,7 +374,7 @@ describe('new key', () => {
     const cards = () => within(dialog).getAllByRole('radio').map((r) => (r as HTMLInputElement).disabled);
     await user.type(name, 'ci-runner');
     expect([name.readOnly, tenant.readOnly, cards()]).toEqual([false, false, [false, false, false, false]]);
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     await waitFor(() => expect(answer).toBeDefined());
     await waitFor(() => expect(cards()).toEqual([true, true, true, true]));
     expect([name.readOnly, tenant.readOnly]).toEqual([true, true]);
@@ -443,7 +443,7 @@ describe('connect an agent', () => {
     const name = await within(sheet).findByLabelText('Key name');
     await user.clear(name);
     await user.type(name, 'late-agent');
-    await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Create key' }));
     await waitFor(() => expect(answer).toBeDefined());
     await user.click(within(sheet).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Connect Cursor' })).toBeNull());

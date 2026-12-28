@@ -4,16 +4,14 @@
 /* An agent's page: the kit's column (.content), its blocks 28px apart. */
 .agp{display:flex;flex-direction:column;gap:28px}
 /* three chart cards, then three cards of facts; one column under 1024px, where a third of the column is too
-   narrow for a chart. The chart cards of a row are one height, the tallest's: each holds a plot, and a short bar
-   list keeps its rows at the top of its card. The cards of facts (agp-cards) are each as tall as what they hold,
-   their buttons 16px under their last fact: stretched to the tallest, the short ones held a hole over their
-   buttons. In one column each card is as tall as what it holds. */
+   narrow for a chart. The cards of a row are one height, the tallest's: a short bar list keeps its rows at the top
+   of its card, and a card of facts its buttons at its foot, on one line with those beside it. In one column each
+   card is as tall as what it holds. */
 .agp .agp-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch}
-.agp .agp-cards{align-items:start}
 .agp .agp-block{display:flex;flex-direction:column;gap:10px;min-width:0}
 /* a card of facts, with its buttons under them */
 .agp .agp-card{display:flex;flex-direction:column;min-width:0}
-.agp .agp-body{display:flex;flex-direction:column;gap:10px;padding:8px 16px 16px;font-size:13.5px}
+.agp .agp-body{display:flex;flex-direction:column;flex:1 0 auto;gap:10px;padding:8px 16px 16px;font-size:13.5px}
 .agp .agp-body p{margin:0;color:var(--muted);font-size:13px}
 /* what the failed attempts card says under its bars: the red swatch, then what red means there */
 .agp .agp-key{display:inline-flex;align-items:baseline;gap:6px;min-width:0}
