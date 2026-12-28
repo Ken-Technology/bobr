@@ -325,14 +325,12 @@ describe('batch jobs', () => {
     const chip = hdr.getByRole('button', { name: `Copy the id ${esc.job.id}` });
     await user.click(chip);
     expect(await navigator.clipboard.readText()).toBe(esc.job.id);
-    // The chip shows the id's last eight characters, the short id the line over the title and the list's Job column
-    // write. jsdom lays nothing out, so the sheet says it: the kit's chip keeps an id's last four letters whole, and
-    // here the part before them is four letters wide and shows its end.
+    // The chip shows the short id the line over the title and the list's Job column write, through the kit's own
+    // short form: no rule of this screen reaches into the chip.
     expect(document.querySelector('.crumb-here')!.textContent).toBe(shortId(esc.job.id));
-    expect(chip.querySelector('.idchip-z')!.textContent).toBe(shortId(esc.job.id).slice(-4));
-    expect(chip.querySelector('.idchip-a')!.textContent!.slice(-4)).toBe(shortId(esc.job.id).slice(0, 4));
+    expect(chip.querySelector('.idchip-v')!.textContent).toBe(shortId(esc.job.id));
     expect(chip.querySelector('.idchip-v')!.getAttribute('title')).toBe(esc.job.id);
-    expect(await sheet()).toContain('.bj .hdr-bar > .idchip.mid .idchip-a{flex:none;display:flex;justify-content:flex-end;width:calc(4ch - .04em);text-overflow:clip}');
+    expect(await sheet()).not.toContain('.idchip');
     const done = statusOf('completed');
     expect(hdr.getByText(done.word).closest('[data-tone]')!.getAttribute('data-tone')).toBe(done.tone);
     const info = document.querySelector('.bj-info') as HTMLElement;

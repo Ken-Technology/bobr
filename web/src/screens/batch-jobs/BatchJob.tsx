@@ -187,6 +187,7 @@ export function BatchJob({ id }: { id: string }) {
         title={gone ? 'Batch job' : j?.operation || shortId(id)}
         label={gone ? 'Batch job' : shortId(id)}
         idChip={gone ? undefined : id}
+        idShort={shortId(id)}
         status={j && <StatusMark value={j.state} word />}
         crumbs={[{ label: 'Batch', href: href('batch') }]}
         // The job's calls are a link a person sees as one: an outline button of the header, beside Refresh. It
