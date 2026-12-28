@@ -45,8 +45,9 @@ export function tabRows(tab: KeysTab, rows: Spender[]): Spender[] {
   return rows.filter((r) => r.kind !== undefined && kinds.includes(r.kind));
 }
 
-// agentKeys is the keys the Agents tab lists: the live keys of kind agent. Home's Agents table and its "See all"
-// count call it, so the two pages name the same agents.
+// agentKeys is the keys the Agents tab lists: every live key of kind agent. Home's Agents table starts from it and
+// lists fewer, by design: only the keys made for a client (home/steps.ts connectedAgents). A key with a role above
+// call that nobody connected is a row of the Agents tab and no row of Home's table.
 export function agentKeys(keys: APIKey[] | undefined): APIKey[] {
   return (keys ?? []).filter((k) => !k.revoked_at && kindOf(k) === 'agent');
 }

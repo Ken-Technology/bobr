@@ -3,14 +3,14 @@
 
 // The quickstart, "Send your first call": pick how you call, make a key in place, copy a snippet that is already
 // filled in, and watch the call arrive. QuickstartSheet is the sheet its address opens. It is a sheet a person
-// reads and copies from, not an editor: its one filled button is the bar's, the step's own next action: it copies
-// the snippet, then opens the call. In a project with no chat model the snippet cannot run yet: a warning over the
-// snippet says so, with "Add a model" as an outline button. The key lives in this component's state only, so
-// closing the sheet forgets it.
+// reads and copies from, not an editor: its one filled button is the next thing to do (Fill). In a project with
+// no chat model the snippet cannot run yet: a warning over the snippet says so, with "Add a model". The key lives
+// in this component's state only, so closing the sheet forgets it.
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import type { CallList } from '../../api/types';
 import { NAME, useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { Section } from '../../ui/form';
 import { Button, Icon } from '../../ui/kit';
@@ -31,6 +31,8 @@ export const QUICKSTART = '#/quickstart';
 const CONNECT = '#/agents?connect=';
 // Where a project gets its first model: the Models list, whose own first step it is.
 const ADD_MODEL = '#/models';
+// The ledger's newest call that went through. One object for every draw, so the read is made once.
+const PASSED = { status: 'ok', limit: 1 };
 
 // Quick is one open quickstart: what was picked, the key made here, the snippet as it shows, and the wait.
 interface Quick {
@@ -44,7 +46,21 @@ interface Quick {
   values: Record<string, string>;
   code: string; // the filled code of the tab that shows, each value written for the tab's language
   noModel: boolean; // both lists were read and the project has no chat model
+  known: boolean; // both lists have answered, or could not be read: whether a model is missing is settled
   wait: FirstCallWait;
+}
+
+// Fill is the step whose button is the sheet's one filled button, the first thing still to do: add a model while
+// the project has none, then make the key, then copy the snippet, and open the call once one arrived. The button of
+// every other step is an outline: "Copy snippet" too, while a call with the snippet as it stands would fail or
+// has no key in it. A person who cannot make a key has no key button, so the snippet is their next step. Nothing is
+// filled until the lists say whether a model is missing, so the fill never moves from one button to another.
+type Fill = 'model' | 'key' | 'copy' | 'call';
+function fillOf(q: Quick, admin: boolean): Fill | undefined {
+  if (q.wait.call) return 'call';
+  if (!q.known) return undefined;
+  if (q.noModel) return 'model';
+  return admin && !q.made ? 'key' : 'copy';
 }
 
 // picked is the way its caller holds (the address); without one the sheet keeps the pick itself.
@@ -87,7 +103,8 @@ function useQuick(picked?: How, onHow?: (how: How) => void): Quick {
   return {
     how, setHow, lang: tab.value, setLang, made, setMade, tabs, values, code: fillSnippet(tab.code, values, tab.lang),
     // A list that is loading, or that could not be read, says nothing about the project's models.
-    noModel: Boolean(operations.data && models.data) && !target.model, wait,
+    noModel: Boolean(operations.data && models.data) && !target.model,
+    known: [operations, models].every((r) => r.data !== undefined || r.error !== undefined), wait,
   };
 }
 
@@ -96,31 +113,35 @@ function useQuick(picked?: How, onHow?: (how: How) => void): Quick {
 const WAITING = 'Stay on this sheet. The call shows here when it lands.';
 const ARRIVED = 'The call that ran your snippet.';
 
-// home says the sheet stands over Home, which reads again when the sheet closes (home/Home.tsx).
-function Steps({ q, first, home }: { q: Quick; first: boolean; home?: boolean }): ReactElement {
+// home says the sheet stands over Home, which reads again when the sheet closes (home/Home.tsx). fill is the step
+// whose button is filled (Fill).
+function Steps({ q, first, home, fill }: { q: Quick; first: boolean; home?: boolean; fill?: Fill }): ReactElement {
   const call = q.wait.call;
   return (
     <div className="qs-steps">
       <Section number title="How you call" hint="Pick what you have at hand. Each one sends the same call.">
         <div className="qs-picks">
           <RadioCards<How> label="How you call" layout="row" pill value={q.how} onChange={q.setHow} options={HOWS} />
+          {/* The arrow stays with its word: a non-breaking space joins them, and the label is one piece that
+              never breaks (quickstart.css), so it moves to a new line whole. */}
           <Button className="qs-agent" href={CONNECT} icon="bot" title="Opens Connect an agent">
-            An agent<Icon name="arrow" size={14} />
+            <span className="qs-agent-l">An agent{'\u00a0'}<Icon name="arrow" size={14} /></span>
           </Button>
         </div>
       </Section>
       <Section number title="Key" hint="Made here, for this snippet, and filled in below.">
-        <KeyStep made={q.made} onMade={q.setMade} />
+        <KeyStep made={q.made} onMade={q.setMade} primary={fill === 'key'} />
       </Section>
       <Section number title="Snippet" hint="The server's address, a model this project has and the key are filled in.">
         {/* The snippet of a project with no chat model holds a placeholder, and a call with it fails: the warning
-            stands over the code, with the way to a model as an outline button: the sheet's one filled button is
-            the bar's. A call that went through all the same ends it; a refused or failed one does not. */}
+            stands over the code, with the way to a model, the sheet's filled button until a call arrives: adding
+            one is the first thing to do. A call that went through all the same ends it; a refused or failed one
+            does not. */}
         {q.noModel && call?.status !== 'ok' && (
           <div className="note warn qs-nomodel">
             <Icon name="warn" size={14} />
             <span>This project has no chat model yet, so the snippet names <span className="mono">{NO_MODEL}</span> and a call with it fails. Add a model, then the snippet names it.</span>
-            <Button size="sm" href={ADD_MODEL}>Add a model</Button>
+            <Button size="sm" variant={fill === 'model' ? 'primary' : 'outline'} href={ADD_MODEL}>Add a model</Button>
           </div>
         )}
         {/* A key made here is in the code, and bobr shows it only now: the snippet says so, as Connect's does. */}
@@ -147,28 +168,31 @@ async function copySnippet(code: string): Promise<void> {
   toast('Copied the snippet.');
 }
 
-// QuickstartSheet is the sheet. Its one filled button copies the snippet until a call arrived, then opens the call,
-// in a project with no chat model too: "Add a model", in the warning over the snippet, is an outline button.
+// QuickstartSheet is the sheet. Its bar's button copies the snippet until a call arrived, then opens the call. It
+// is the sheet's filled button once the steps before it are done (Fill): until then it is an outline that copies
+// all the same, and the filled button is "Add a model" or "Create a key", the step still missing.
 // home says the sheet was opened from Home, for the line that says Home updates when it closes.
 // The outline button reads "Close", as on every sheet that saves nothing; the sheet's chevron is named Close too.
 // On a phone the title stays on the bar's one line: "Copy snippet" gives its second word for the room (SheetExtra)
 // and still says what it does; "Open the call" fits beside the title as it is. how is the way picked, held by the caller (the address), and onHow
 // hears a pick; without them the sheet keeps the pick itself.
-// Its title fits the project: "Send your first call" where the ledger is known to hold no call, and "Send a
-// call", the words of the button that opens it, in a project that has calls. The ledger is read once, when the
-// sheet opens, so the call this sheet waits for does not rename it.
+// Its title is the name Home gives the way here: "Send your first call" until a call went through, so also after
+// a first call that was refused or failed, and "Send another call" after. Until the ledger has said which, and
+// when it cannot be read, it is "Send a call". The ledger is asked once, when the sheet opens, for its newest call
+// that went through, so the call this sheet waits for does not rename it.
 export function QuickstartSheet({ onClose, how, onHow, home }: { onClose(): void; how?: How; onHow?(how: How): void; home?: boolean }): ReactElement {
   const q = useQuick(how, onHow);
-  const ledger = useApi<CallList>('/admin/v1/calls', { limit: 1 });
+  const fill = fillOf(q, can(useSession(), 'admin'));
+  const ledger = useApi<CallList>('/admin/v1/calls', PASSED);
   const first = !!ledger.data && !(ledger.data.calls ?? []).length;
   const call = q.wait.call;
   const id = call ? call.call_id || call.id : undefined;
   const primary = id
     ? <Button variant="primary" onClick={() => navigate(href('calls', id))}>Open the call</Button>
-    : <Button variant="primary" icon="copy" onClick={() => void copySnippet(q.code)}>Copy <SheetExtra>snippet</SheetExtra></Button>;
+    : <Button variant={fill === 'copy' ? 'primary' : 'outline'} icon="copy" onClick={() => void copySnippet(q.code)}>Copy <SheetExtra>snippet</SheetExtra></Button>;
   return (
-    <Sheet title={first ? 'Send your first call' : 'Send a call'} onClose={onClose} cancelLabel="Close" primary={primary}>
-      <Steps q={q} first={first} home={home} />
+    <Sheet title={!ledger.data ? 'Send a call' : first ? 'Send your first call' : 'Send another call'} onClose={onClose} cancelLabel="Close" primary={primary}>
+      <Steps q={q} first={first} home={home} fill={fill} />
     </Sheet>
   );
 }

@@ -60,6 +60,9 @@
 .qs-picks{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
 .qs-picks .qs-agent{height:32px}
 .qs-picks .qs-agent svg{color:var(--muted)}
+/* its words and its arrow are one piece that never breaks: the arrow sits on the words' line, after the
+   non-breaking space that ends them */
+.qs-agent-l{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
 
 /* the snippet's code keeps its lines: a line longer than the box (the curl line that ends in a backslash, on a
    phone) scrolls sideways inside the box, which the kit's code block allows, and never wraps its backslash onto a

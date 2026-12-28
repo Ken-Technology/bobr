@@ -14,6 +14,8 @@ export const QUICKSTART = href('quickstart');
 export const QUICKSTART_DOCS: { label: string; href: string; newTab: boolean } = {
   label: 'Read the quickstart', href: 'https://github.com/Ken-Technology/bobr/blob/main/docs/quickstart.md', newTab: true,
 };
+// CALLS is the Calls list, the whole list behind the day's four numbers.
+export const CALLS = href('calls');
 // CONNECT opens the Agents tab with the grid of clients to connect.
 export const CONNECT = `${href('agents')}?connect=`;
 

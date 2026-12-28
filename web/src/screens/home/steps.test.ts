@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { APIKey, ApiObject } from '../../api/types';
 import { agentKeys } from '../keys/spenders';
 import { CONNECT, QUICKSTART } from './links';
-import { connectedAgents, type StartReads, stepsOf } from './steps';
+import { connectedAgents, passedCall, type StartReads, stepsOf } from './steps';
 import { agentRows } from './summary';
 
 const NOW = new Date('2026-03-10T12:00:00Z');
@@ -68,6 +68,17 @@ describe('the get-started steps', () => {
     // One went through before the newest, which failed: done, and the fact is still when the last call was.
     const both = step(reads({ calls: calls({ status: 'error', started_at: '2026-03-10T11:57:00Z' }), passed: calls({ status: 'ok', started_at: '2026-03-10T11:00:00Z' }) }), 'call');
     expect([both.done, both.fact, both.href]).toEqual([true, 'Last call 3\u00a0min\u00a0ago', '#/calls']);
+  });
+
+  it('find the call that went through in either read, also when the row is hidden and only that one was made', () => {
+    const list = (...status: string[]) => ({ calls: status.map((s, i) => ({ call_id: `c${i}`, status: s })), next_cursor: '' }) as unknown as StartReads['calls'];
+    expect(passedCall({})).toBeUndefined();
+    expect(passedCall({ calls: list('refused') })).toBeUndefined();
+    expect(passedCall({ calls: list('refused'), passed: list() })).toBeUndefined();
+    expect(passedCall({ calls: list('ok') })?.call_id).toBe('c0');
+    expect(passedCall({ calls: list('error'), passed: list('ok') })?.status).toBe('ok');
+    // The row is hidden: no newest call was read, and the newest that went through was.
+    expect(passedCall({ passed: list('ok') })?.status).toBe('ok');
   });
 
   it('count a model once a tier of its route names a vendor', () => {
