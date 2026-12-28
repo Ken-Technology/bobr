@@ -16,7 +16,15 @@
 /* a cell's chips wrap under each other where its column is short of room: a call that failed and also fell back
    has two after its vendor, and a narrow card's table must not scroll sideways for the second */
 .dtbl .calls-cell{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0}
-.dtbl .calls-tg{width:24px;height:24px;margin:0 -2px}
+/* a cost stands in a column of costs at the right of its cell: its figures are as wide as each other, so the
+   points of a column line up */
+.dtbl .calls-cost{font-variant-numeric:tabular-nums}
+/* the chip that shows a call's attempts is a button around the kit's chip, with no box of its own: the chip's
+   outline answers the pointer and says that the attempts show, and the focus ring is the button's */
+.dtbl .calls-tg{position:relative;display:inline-flex;flex:none;margin:0;padding:0;border:0;border-radius:5px;background:transparent;font:inherit;color:inherit;cursor:pointer}
+.dtbl .calls-tg > span{transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
+.dtbl .calls-tg:hover > span,.dtbl .calls-tg[aria-expanded="true"] > span{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text)}
+.dtbl .calls-tg:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 /* a call's attempts, in the row under it. A line starts where the call's row starts: its mark under the row's
    status icon and its words under the row's name, and a line that wraps goes on under the name. Those two places
    are the kit's, and not the same on a page, beside an open call and on a phone, so no number of them is written
@@ -39,9 +47,27 @@
 @media (max-width:767px){
   .dtbl .calls-name > :first-child{max-width:100%}
   .dtbl .calls-atts{padding-right:16px}
+  /* an attempt wraps to a second line here, so each keeps clear of the next: its own lines stand closer to
+     each other than to another attempt's */
+  .dtbl .calls-att{padding:5px 0}
+  /* under a thumb the attempts chip's hit area is taller than its box, as a tag's is */
+  .dtbl .calls-tg::after{content:"";position:absolute;inset:-8px -2px}
   /* a chip's cell shows no label on a phone, so one with no value would be a dash that says nothing: a failed
      call's line is its duration and its vendor */
   .calls-page .dtbl[aria-label="Calls"] .dtbl-row > td:not(.dtbl-named):not(.dtbl-aside):has(> .dtbl-v > .none){display:none}
+  /* A call's card is two lines, every card. The first: the operation, how the call ended, who called, and at
+     its end when it started. The caller is the part that gives way: it starts with no width and takes what the
+     line has left, so it is cut with an ellipsis and the name is not (the call's own page has all of it). The
+     second: what answered and what it took, and it never wraps. Its cells start with no width, so the row
+     keeps them on one line, and grow to what they hold and no further: the duration and the cost (the cells that are a chip alone) always whole, the model and the vendor
+     in what those leave. */
+  .dtbl .calls-by{flex:1 1 0;min-width:0;max-width:max-content;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:400;color:var(--muted)}
+  .calls-page .dtbl[aria-label="Calls"] .dtbl-row{column-gap:6px}
+  .calls-page .dtbl[aria-label="Calls"] .dtbl-row > td:not(.dtbl-ic):not(.dtbl-aside){flex:1 1 0;min-width:0;max-width:max-content;overflow:hidden;white-space:nowrap}
+  .calls-page .dtbl[aria-label="Calls"] .dtbl-row > td:not(.dtbl-ic):not(.dtbl-aside):not(:has(> .dtbl-v > .calls-cell)){flex:none}
+  /* a tag or a name longer than its share of the line is cut inside its own box, which stays whole */
+  .calls-page .dtbl[aria-label="Calls"] .calls-cell{flex-wrap:nowrap;max-width:100%}
+  .calls-page .dtbl[aria-label="Calls"] .calls-cell > *{flex:0 1 auto;min-width:0;overflow:hidden}
 }
 
 /* the trace of the call's attributes: the id to copy (the kit's chip, cut where the line is short), then the links */

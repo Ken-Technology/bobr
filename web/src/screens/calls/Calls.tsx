@@ -8,18 +8,21 @@
 //
 // It is built as the trace list is (screens/traces/TraceList.tsx), from the kit's parts and nothing of its own:
 //   PeekLayout     holds the toolbar and the list. The toolbar goes in its toolbar slot.
-//   Toolbar        the scope, the saved view, the range, the search, Add filter, then columns and row height: the
-//                  kit's one order, in which the parts are written here too.
+//   Toolbar        the scope, the saved view, the range, the search, Add filter, then columns and row height,
+//                  each handed to the kit, which places them: the page orders nothing. A phone has the search
+//                  and Filters, and the scope with the rest in the Filters sheet.
 //   ListBody       the list's skeleton, error, empty and filtered-empty states, its count and Load more.
-//   DataTable      the rows: the status mark first, the operation, then chips for one call's measures.
+//   DataTable      the rows: the status mark first, the operation, then chips for one call's measures. A phone's
+//                  card is two lines (columns.tsx, calls.css).
 //   CallPanel      the open call, the layout's peek: beside the list, and over it on a phone.
 // A change of the list adds a step to the history (go); typing in the search replaces the address, so one Back
 // undoes one search. Opening and closing a call are steps too; previous and next replace the address.
-import { type ReactElement, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactElement, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, ApiError, type Query } from '../../api/client';
 import type { ApiObject, CallList, CallRow, SettingsSpec } from '../../api/types';
 import { count, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -37,11 +40,13 @@ import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
+import { costDigits } from './CallCost';
 import { CallPanel } from './CallPanel';
 import { groupCalls, outcomeOf, type Place, placeFromUrl, placeKey, placeOfView, placeQuery, rangeOf, RANGES, rangeWords, readText, sortCalls, sortOf, sortParam, terms, textOf,
   viewPath, viewSpec } from './calls';
 import { CallAttempts, callColumns, callDay, callId } from './columns';
 import { CALL_FIELDS, CALL_KEY_MENU, keyNeedsValue, refusedLine, SEARCH_FIELD, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
+import { footOf } from './ListKeys';
 import { FIRST_CALL, SendCall } from './SendCall';
 import './calls.css';
 
@@ -108,6 +113,17 @@ function useCallList(request: Query) {
   const current: List = list.key === key ? list : { key, rows: list.rows, next: '', loading: true };
   return { ...current, more: () => load(current.next), retry: () => load(current.failed ?? '') };
 }
+
+// ROOMY is a window wide enough that the list beside an open call holds two more columns, the duration and the
+// cost, between the operation and when it started: the peek has a width of its own, so the list has what the
+// window leaves. Under it the list keeps the two it always had, and never scrolls sideways for the others.
+const ROOMY = '(min-width: 1200px)';
+function watchRoomy(fn: () => void): () => void {
+  const m = window.matchMedia?.(ROOMY);
+  m?.addEventListener('change', fn);
+  return () => m?.removeEventListener('change', fn);
+}
+const isRoomy = () => window.matchMedia?.(ROOMY).matches ?? false;
 
 // useNow is the time a range ends: it moves only with key, the list's address, so opening a call asks nothing new.
 function useNow(key: string): Date {
@@ -254,7 +270,11 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
     if (!next.delete(id)) next.add(id);
     return next;
   });
-  const cols = useColumns('calls', callColumns({ now, href: here, days: byDay, sortable: true, open: attempts, onToggle: toggle, nowrap: true }));
+  const phone = usePhone();
+  const roomy = useSyncExternalStore(watchRoomy, isRoomy);
+  // Every cost of the column has the digits the cheapest call shown needs, so the chips end at one edge.
+  const digits = costDigits(groups.map((g) => g.cost));
+  const cols = useColumns('calls', callColumns({ now, href: here, days: byDay, sortable: true, open: attempts, onToggle: toggle, nowrap: true, costDigits: digits, phone, beside: roomy }));
 
   // typing is the place a search being typed started from, and the address typing left. Each pause replaces the
   // address; the commit puts the first one back in its entry and adds the settled search after it.
@@ -344,7 +364,6 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   const any = useApi<CallList>(probing ? '/admin/v1/calls' : null, { limit: 1 });
   const outside = probing && !any.loading && (any.error !== undefined || (any.data?.calls ?? []).length > 0);
   const where = rangeWords(place, now);
-  const moreLabel = `Load ${count(PAGE)} more`;
   // A first page the server refused (400) with no row of the list before left on screen is a state of its own:
   // the server's sentence in the list's place, and the way back to a range it takes. It is for an address whose
   // dates may be what was refused (since=yesterday), or that holds nothing else to refuse. A refused filter with
@@ -360,7 +379,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
     const n = loaded.length;
     empty = {
       icon: 'filter', title: `None of the latest ${count(n)} ${n === 1 ? 'call' : 'calls'} ${onlyFailed ? 'ended in an error' : 'match these filters'}`,
-      body: 'Older calls are not loaded yet.', action: <Button held={list.loading} onClick={list.more}>{moreLabel}</Button>,
+      body: 'Older calls are not loaded yet.', action: <Button held={list.loading} onClick={list.more}>Load more</Button>,
     };
   } else if (onlyFailed) {
     empty = {
@@ -437,10 +456,12 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   );
 
   // The footer is the count, then the range, as every list's is: "46 calls · In the last 24 hours". The API counts no
-  // total, so while older calls can be loaded ListBody says how many are loaded.
+  // total, so while older calls can be loaded ListBody says how many are loaded, and its button is "Load more".
+  // The zone is said once: by the header of Started on a wide screen, and by the footer on a phone, whose cards
+  // have no header. A day row is the day alone. Beside an open call the footer has the keys that walk the list.
   const nouns: [string, string] = place.outcome === 'failed' ? ['call with an error', 'calls with an error'] : ['call', 'calls'];
-  // The day row says the zone, at every width: a phone row has no column head to say it.
-  const dayRow = (day: string) => (day ? { key: day, label: `${day} · UTC` } : '');
+  const ranged1 = where ? where[0].toUpperCase() + where.slice(1) : '';
+  const foot = phone ? [ranged1, 'Times in UTC'].filter(Boolean).join(' · ') : ranged1;
 
   return (
     <div className="calls-page">
@@ -456,10 +477,10 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
           error={list.error} onRetry={list.retry}
           count={groups.length} filtered={filtered} onClear={clearFilters} empty={empty}
           // After "Load more" ListBody puts the focus on the first call the page brought.
-          onMore={list.next ? list.more : undefined} moreLabel={moreLabel} busy={list.loading}
-          footer={where ? where[0].toUpperCase() + where.slice(1) : undefined}>
+          onMore={list.next ? list.more : undefined} busy={list.loading}
+          footer={footOf(foot, at >= 0)}>
           <DataTable label="Calls" rows={groups} columns={cols.columns} rowKey={(g) => callId(g) || String(groups.indexOf(g))} stickyHeader density={density}
-            groupBy={byDay ? (g) => dayRow(callDay(g, now)) : undefined}
+            groupBy={byDay ? (g) => callDay(g, now) : undefined}
             // The rows come ordered (sortCalls): the table shows the sort and hands a header press to the address.
             serverSort sort={sort} onSort={(next: Sort) => go({ sort: sortParam(next) })}
             onRowClick={(g) => { if (callId(g)) navigate(here(callId(g))); }} activeKey={openId}

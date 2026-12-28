@@ -88,19 +88,21 @@ const pick = (user: UserEvent, name: string) => user.click(within(strip()).getBy
 const pane = (name: 'input' | 'output' | 'attributes' | 'feedback') => document.querySelector<HTMLElement>(`.cpanel [role="tabpanel"][data-step="${name}"]`)!;
 // fact is a row of an open call's attributes: the value beside its label.
 const fact = (label: string) => within(document.querySelector<HTMLElement>('.cpanel .pfacts')!).getByText(label, { selector: 'dt' }).nextElementSibling as HTMLElement;
-// headWords are a column head's own words. A head with a note (Tier, Attempt, TTFT) also holds the note's tooltip,
-// hidden until the word is hovered or focused: that is not part of its name.
+// headWords are a column head's own words. A head with a note (Tier, Attempt, TTFT) also holds the kit's help
+// mark after its name, with the note's tooltip: that is not part of its name.
 const headWords = (h: HTMLElement) => {
   const own = h.cloneNode(true) as HTMLElement;
-  own.querySelectorAll('[role="tooltip"]').forEach((t) => t.remove());
+  own.querySelectorAll('.dtbl-help, [role="tooltip"]').forEach((t) => t.remove());
   return own.textContent;
 };
 const heads = () => within(table()).getAllByRole('columnheader').map(headWords);
-// noteOf is what a head's word says on hover and on keyboard focus: the kit's Term, a tooltip the word is
-// described by. It has no title, which a keyboard and a phone cannot read.
-const noteOf = (word: HTMLElement) => {
-  expect(word.hasAttribute('title')).toBe(false);
-  const tip = document.getElementById(word.getAttribute('aria-describedby') ?? '')!;
+// noteOf is what a head says it means: the kit's help mark after its name (Column.help), a tooltip the mark is
+// described by, on hover, on keyboard focus and on a press. It has no title, which a keyboard and a phone cannot read.
+const noteOf = (name: string) => {
+  const head = within(table()).getAllByRole('columnheader').find((h) => headWords(h) === name)!;
+  const mark = head.querySelector<HTMLElement>('.dtbl-help .term')!;
+  expect(mark.hasAttribute('title')).toBe(false);
+  const tip = document.getElementById(mark.getAttribute('aria-describedby') ?? '')!;
   expect(tip.getAttribute('role')).toBe('tooltip');
   return tip.textContent;
 };
@@ -148,8 +150,8 @@ describe('calls', () => {
     expect(table().closest('.peek-list')).toBeTruthy();                       // the list side of the layout
     expect(bar().closest('.peek-tb')).toBeTruthy();                           // the toolbar in its slot
     expect(rows()).toHaveLength(3);                                           // four attempt rows, three calls
-    // The day row says the zone, at every width: it is the twin of the line "Times in UTC" the list had over it.
-    expect(days()).toEqual(['Today, Nov 23 · UTC']);
+    // The zone is said once, by the header of Started: a day row is the day alone.
+    expect(days()).toEqual(['Today, Nov 23']);
     expect(a.firstElementChild!.classList.contains('dtbl-ic')).toBe(true);    // the status, first
     expect(within(a).getByRole('img', { name: 'Success' })).toBeTruthy();
     const name = within(a).getByRole('link', { name: 'support.reply' });
@@ -178,19 +180,66 @@ describe('calls', () => {
     expect(a.getAttribute('aria-current')).toBe('true');
   });
 
-  it('puts a call on two lines on a phone: the time at the end of the first, then duration, cost, the model and the vendor', async () => {
+  it('marks for a phone what its row holds on a wide screen, and keeps three columns beside an open call', async () => {
     const { user } = renderWithApp({ routes, hash: '#/calls' });
     await rowOf(/support\.reply/);
     await showColumns(user, 'Tier', 'Attempt', 'Cache', 'TTFT');
     const a = await rowOf(/support\.reply/);
     expect(td(a, 'Started (UTC)').classList.contains('dtbl-aside')).toBe(true);
     for (const h of ['Duration', 'Cost', 'Model', 'Vendor']) expect(td(a, h).className, h).not.toMatch(/hide-phone|dtbl-aside/);
-    // A chip says what it is; the vendor's name does not, so its label shows: "Vendor fake-b".
-    expect(td(a, 'Vendor').classList.contains('dtbl-named')).toBe(true);
     for (const h of ['Duration', 'Cost', 'Model']) expect(td(a, h).classList.contains('dtbl-named'), h).toBe(false);
-    for (const h of ['Tokens', 'Caller', 'Tier', 'Attempt', 'Cache', 'TTFT']) expect(td(a, h).classList.contains('hide-phone'), h).toBe(true);
+    for (const h of ['Tokens', 'Tier', 'Attempt', 'Cache', 'TTFT']) expect(td(a, h).classList.contains('hide-phone'), h).toBe(true);
     const kept = within(table()).getAllByRole('columnheader').filter((h) => h.hasAttribute('data-keep')).map((h) => h.textContent);
-    expect(kept).toEqual(['Status', 'Operation', 'Started (UTC)']);            // what stays beside an open call
+    expect(kept).toEqual(['Status', 'Operation', 'Started (UTC)']);            // what stays beside an open call in a window with no more room
+  });
+
+  describe('on a phone', () => {
+    beforeEach(() => {
+      vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('puts a call on two lines: the operation, how it ended, who called and the time, then the model, the vendor, the duration and the cost', async () => {
+      const B2 = row({ id: B, call_id: B, operation: 'support.classify', model: 'small-1', vendor: 'fake-b', started_at: '2026-11-23T11:50:00Z', caller: 'ci-bot' });
+      renderWithApp({ routes: [only([A2, A1, B2])], hash: '#/calls' });
+      const a = await rowOf(/support\.reply/);
+      const b = await rowOf(/support\.classify/);
+      const cells = (r: HTMLElement) => [...r.children].filter((c) => !c.classList.contains('hide-phone')) as HTMLElement[];
+      const label = (c: HTMLElement) => c.querySelector('.dtbl-lbl')?.textContent ?? (c.classList.contains('dtbl-ic') ? 'Status' : 'Operation');
+      // The card's order: the mark, the name, the time, then the second line.
+      expect(cells(b).map(label)).toEqual(['Status', 'Operation', 'Started (UTC)', 'Model', 'Vendor', 'Duration', 'Cost']);
+      expect(td(b, 'Started (UTC)').classList.contains('dtbl-aside')).toBe(true);
+      // No cell of the second line shows its label: no line is spent on "Vendor fake-b".
+      for (const c of cells(b).slice(3)) expect(c.classList.contains('dtbl-named'), label(c)).toBe(false);
+      expect(cell(b, 'Vendor').textContent).toBe('fake-b');
+      // Who called is on the first line, after the name.
+      expect(within(b.querySelector<HTMLElement>('.dtbl-title .calls-by')!).getByRole('link', { name: 'ci-bot' }).getAttribute('href')).toBe('#/agents/ci-bot');
+      // How the call ended is there too; the vendor is its name alone. A call with no caller says none.
+      const name = a.querySelector<HTMLElement>('.dtbl-title .calls-name')!;
+      expect(within(name).getByRole('button', { name: 'Fallback: show attempts' })).toBeTruthy();
+      expect(cell(a, 'Vendor').textContent).toBe('fake-b');
+      expect(name.querySelector('.calls-by')).toBeNull();
+    });
+
+    it('says the zone in the footer, where the cards have no header to say it', async () => {
+      renderWithApp({ routes, hash: '#/calls' });
+      await rowOf(/support\.reply/);
+      expect(days()).toEqual(['Today, Nov 23']);
+      expect(more()).toBe('In the last 24 hours · Times in UTC');
+    });
+
+    it('has the search and Filters, and the scope in the Filters sheet', async () => {
+      const { user } = renderWithApp({ routes, hash: '#/calls' });
+      await rowOf(/support\.reply/);
+      await waitFor(() => expect(within(bar()).getByRole('button', { name: 'Filters' })).toBeTruthy());
+      // The row is folded to the search and Filters: the scope is the sheet's, under "Show".
+      expect(bar().classList.contains('fold')).toBe(true);
+      expect((bar().children[0] as HTMLElement).dataset.slot).toBe('search');
+      await user.click(within(bar()).getByRole('button', { name: 'Filters' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      await user.click(within(within(sheet).getByRole('group', { name: 'Scope' })).getByRole('button', { name: 'Errors' }));
+      expect(hashQuery().get('outcome')).toBe('failed');
+    });
   });
 
   it('shows tier, attempt, cache and TTFT when they are turned on, the caller always, and says what the short heads mean', async () => {
@@ -212,10 +261,9 @@ describe('calls', () => {
     expect(cell(b, 'TTFT').textContent).toBe('420 ms');
     // A caller is a link: an API key's to its agent.
     expect(within(cell(b, 'Caller')).getByRole('link', { name: 'ci-bot' }).getAttribute('href')).toBe('#/agents/ci-bot');
-    const head = within(table().querySelector('thead')!);
-    expect(noteOf(head.getByText('Tier'))).toBe('The route tier that answered: 0 is the first choice, 1 the first fallback. Filters, the CLI and the API count it the same way.');
-    expect(noteOf(head.getByText('Attempt'))).toBe('How many tries the call took. More than 1 means a try failed and bobr tried again or moved on to the next vendor.');
-    expect(noteOf(head.getByText('TTFT'))).toBe('Time to first token: how long until the first part of the answer arrived. Only a streamed call has one.');
+    expect(noteOf('Tier')).toBe('The route tier that answered: 0 is the first choice, 1 the first fallback. Filters, the CLI and the API count it the same way.');
+    expect(noteOf('Attempt')).toBe('How many tries the call took. More than 1 means a try failed and bobr tried again or moved on to the next vendor.');
+    expect(noteOf('TTFT')).toBe('Time to first token: how long until the first part of the answer arrived. Only a streamed call has one.');
   });
 
   it("says why a call did not answer beside its vendor, why a locked call's text is not stored, and puts an older call under its day", async () => {
@@ -252,7 +300,7 @@ describe('calls', () => {
     expect(cell(refused, 'Tokens').textContent).toBe('–');
     expect(cell(refused, 'Cost').textContent).toBe('–');
     // The day is the row above; the cell is the time alone, and its tooltip the whole stamp.
-    expect(days()).toEqual(['Today, Nov 23 · UTC', 'Nov 20 · UTC']);
+    expect(days()).toEqual(['Today, Nov 23', 'Nov 20']);
     expect(cell(refused, 'Started (UTC)').textContent).toBe('14:03:27');
     expect(within(cell(refused, 'Started (UTC)')).getByTitle('Nov 20, 14:03:27 UTC')).toBeTruthy();
   });
@@ -260,14 +308,17 @@ describe('calls', () => {
   it('opens the attempts in a row under their call, each a link to the call', async () => {
     const { user } = renderWithApp({ routes, hash: '#/calls' });
     const a = await rowOf(/support\.reply/);
-    expect(screen.getAllByRole('button', { name: 'Show attempts' })).toHaveLength(1);   // only call A has two rows
-    const toggle = within(cell(a, 'Vendor')).getByRole('button', { name: 'Show attempts' });
+    expect(screen.getAllByRole('button', { name: /show attempts$/ })).toHaveLength(1);   // only call A has two rows
+    // The chip that says the call fell back is the button: no chevron stands after it.
+    const toggle = within(cell(a, 'Vendor')).getByRole('button', { name: 'Fallback: show attempts' });
+    expect(toggle.querySelector('.chip')!.textContent).toBe('Fallback');
+    expect(cell(a, 'Vendor').querySelector('.ibtn')).toBeNull();
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('list', { name: 'Attempts' })).toBeNull();
 
     await user.click(toggle);
     expect(window.location.hash).toBe('#/calls');   // the button opens the attempts, not the call
-    expect(within(cell(a, 'Vendor')).getByRole('button', { name: 'Hide attempts' }).getAttribute('aria-expanded')).toBe('true');
+    expect(within(cell(a, 'Vendor')).getByRole('button', { name: 'Fallback: hide attempts' }).getAttribute('aria-expanded')).toBe('true');
     const lines = within(screen.getByRole('list', { name: 'Attempts' })).getAllByRole('link');
     expect(lines).toHaveLength(2);
     expect(lines[0].textContent).toContain('Attempt 1');
@@ -295,7 +346,7 @@ describe('calls', () => {
     const { user } = renderWithApp({ routes: failed, hash: '#/calls' });
     const line = await rowOf(/support\.failed/);
     expect(cell(line, 'Cost').textContent).toBe('–');
-    await user.click(within(cell(line, 'Vendor')).getByRole('button', { name: 'Show attempts' }));
+    await user.click(within(cell(line, 'Vendor')).getByRole('button', { name: /show attempts$/ }));
     const attempts = within(screen.getByRole('list', { name: 'Attempts' })).getAllByRole('link');
     for (const a of attempts) {
       expect(within(a).getByTitle('No cost recorded').textContent).toBe('–');
@@ -320,14 +371,14 @@ describe('calls', () => {
     expect(said()).toBe('3 loaded');                                              // the server has more
     expect(more()).toBe('In the last 24 hours');                                  // the range, beside a count that is not its total
     expect(cell(a, 'Cost').textContent).toBe('$0.01');
-    expect(screen.queryByRole('button', { name: 'Show attempts' })).toBeNull();   // call A has one row loaded
+    expect(screen.queryByRole('button', { name: /show attempts$/ })).toBeNull();   // call A has one row loaded
 
-    await user.click(screen.getByRole('button', { name: 'Load 100 more' }));
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(rows()).toHaveLength(4));   // A1 joins call A, D is new
     expect(said()).toBe('4 calls');                         // and that was the last page
     expect(more()).toBe('In the last 24 hours');
     expect(cell(await rowOf(/support\.reply/), 'Cost').textContent).toBe('$0.02');
-    expect(screen.getAllByRole('button', { name: 'Show attempts' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /show attempts$/ })).toHaveLength(1);
     expect(lastList(calls).query.get('cursor')).toBe('p2');
     expect(lastList(calls).query.get('limit')).toBe('100');
     expect(screen.queryByRole('button', { name: /^Load/ })).toBeNull();
@@ -421,7 +472,7 @@ describe('calls', () => {
     };
     const { user } = renderWithApp({ routes: [paged], hash: '#/calls' });
     await rowOf(/support\.classify/);
-    await user.click(screen.getByRole('button', { name: 'Load 100 more' }));
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
     const foot = await waitFor(() => {
       const f = document.querySelector<HTMLElement>('.lbody-foot [role="alert"]');
       expect(f).toBeTruthy();
@@ -624,7 +675,7 @@ describe('calls', () => {
     const { user } = renderWithApp({ routes: [paged], hash: '#/calls?outcome=failed' });
     expect(await screen.findByText('None of the latest 2 calls ended in an error')).toBeTruthy();
     expect(screen.getByText('Older calls are not loaded yet.')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Load 100 more' }));
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await rowOf(/support\.failed/)).toBeTruthy();
   });
 
@@ -1084,7 +1135,7 @@ describe('calls: the toolbar', () => {
     expect(within(table().querySelector('thead')!).getAllByRole('button').map((b) => b.textContent)).toEqual(['Started (UTC)', 'Duration', 'Cost']);
     expect(listed()).toEqual(['sort.slow', 'sort.dear', 'sort.mid']);
     expect(sorts()).toEqual([['Started (UTC)', 'descending']]);
-    expect(days()).toEqual(['Today, Nov 23 · UTC', 'Yesterday, Nov 22 · UTC']);
+    expect(days()).toEqual(['Today, Nov 23', 'Yesterday, Nov 22']);
     const asked = lists(calls).length;
 
     // The first press on Cost is the highest first.
@@ -1123,7 +1174,7 @@ describe('calls: the toolbar', () => {
     expect(window.location.hash).toBe('#/calls?q=vendor%3Afake-a');
     expect(listed()).toEqual(['sort.slow', 'sort.dear', 'sort.mid']);
     expect(sorts()).toEqual([['Started (UTC)', 'descending']]);
-    expect(days()).toEqual(['Today, Nov 23 · UTC', 'Yesterday, Nov 22 · UTC']);
+    expect(days()).toEqual(['Today, Nov 23', 'Yesterday, Nov 22']);
     expect(cell(await rowOf(/sort\.mid/), 'Started (UTC)').textContent).toBe('13:40:00');
     await press('Started (UTC)');
     expect(window.location.hash).toBe('#/calls?q=vendor%3Afake-a&sort=started');
@@ -1140,7 +1191,7 @@ describe('calls: the toolbar', () => {
     expect(within(table()).getByRole('columnheader', { name: 'Cost' }).getAttribute('aria-sort')).toBe('descending');
     expect(days()).toEqual([]);
     window.location.hash = '#/calls?sort=tokens';
-    await waitFor(() => expect(days()).toEqual(['Today, Nov 23 · UTC']));
+    await waitFor(() => expect(days()).toEqual(['Today, Nov 23']));
     expect(within(table()).getByRole('columnheader', { name: 'Started (UTC)' }).getAttribute('aria-sort')).toBe('descending');
     expect(listed()).toEqual(['support.reply', 'support.classify', 'agents.plan']);
   });
