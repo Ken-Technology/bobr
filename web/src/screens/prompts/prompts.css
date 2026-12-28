@@ -24,6 +24,19 @@
 .pr .pr-unit{margin-left:4px;white-space:nowrap}
 /* what binds a prompt: a few tags and a count */
 .pr .pr-used{display:inline-flex;flex-wrap:wrap;gap:4px;min-width:0}
+/* In the list's cell they are one line (Bound's fit). The sizer holds the tags as they were when they wrapped, so the
+   cell asks the table for what it did then: all on a line where there is room, its widest tag where there is none.
+   It is one line high, so the cell stands on its line's baseline as a tag does, is not seen and has no text: the
+   stylesheet writes each tag's words from data-w, after the room its icon takes. The tags themselves lie over it,
+   out of the cell's own measure, and never wrap: Bound draws the ones that fit. Left alone with the count, the one
+   tag gives way and its words are cut. */
+.pr .pr-fit{position:relative;display:block;min-width:0}
+.pr .pr-fit-size{display:flex;flex-wrap:wrap;gap:4px;height:22px;overflow:hidden;visibility:hidden}
+.pr .pr-fit-size > .chip::after{content:attr(data-w)}
+.pr .pr-fit-size > .chip[data-ic]::before{content:"";flex:none;width:12px;height:12px;margin-left:-1px}
+.pr .pr-fit > .pr-used{position:absolute;inset:0;display:flex;flex-wrap:nowrap}
+.pr .pr-fit > .pr-one > .chip:first-child{flex:0 1 auto;min-width:0}
+.pr .pr-fit .pr-cut{min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* the delete drawer's list of the prompts it deletes */
 .pr .pr-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
 

@@ -189,7 +189,8 @@ export function List() {
       key: 'changed', header: 'Last change', phone: 'hide',
       cell: (p) => <span className="pr-ell">{ago(p.updated_at)} <span className="muted">by {p.updated_by}</span></span>,
     },
-    { key: 'bound', header: 'Used by', phoneLabel: true, cell: (p) => (p.bindings.length ? <Bound name={p.name} bindings={p.bindings} /> : null) },
+    // One line whatever binds the prompt: as many of its first two tags as the cell has room for, then the count.
+    { key: 'bound', header: 'Used by', phoneLabel: true, cell: (p) => (p.bindings.length ? <Bound name={p.name} bindings={p.bindings} fit /> : null) },
     {
       // The header names the range in the words every list of stored things does ("Calls, 24 hours"), in one piece:
       // a right-aligned header draws its pieces in reverse.
