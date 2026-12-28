@@ -66,8 +66,9 @@ func (s *PG) PutView(ctx context.Context, v core.View) error {
 
 // PutViewIfUnchanged is PutView for a writer that read the view first: it replaces the stored view only while its
 // UpdatedAt is still readAt, and creates none. A view written or deleted since is ErrConflict. So is a view the
-// owner does not have while readAt is the UpdatedAt of the project's shared one of the name, which is what a read of
-// the owner's own answers: the sentence says the view is the project's.
+// owner does not have while the project has a shared one of the name, which is what a read of the owner's own
+// answers: with that view's UpdatedAt as readAt the sentence says the view is the project's, and with any other it
+// says the owner's own was deleted or the project's changed (viewRefusal).
 func (s *PG) PutViewIfUnchanged(ctx context.Context, v core.View, readAt time.Time) error {
 	return s.putView(ctx, v, viewRead, readAt)
 }
@@ -136,10 +137,12 @@ func (s *PG) putView(ctx context.Context, v core.View, expects viewExpects, read
 // it only words the error: nothing is decided from it. readAt is the updated_at a writer read, nil for one that
 // read nothing. It reads the view of v's owner and the project's shared one of the name: an owner's view that is not
 // there while the shared one has the updated_at that was read is the shared one, read at the owner's address. With
-// any other updated_at the writer read a view of the owner's own, and that one was deleted.
+// any other updated_at, beside a shared view, two things can have happened, and nothing stored tells them apart:
+// the writer read a view of the owner's own and that one was deleted, or read the shared one and that one was
+// written since. The sentence says both (ownGoneOrSharedChanged). With no shared view the owner's own was deleted.
 func (s *PG) viewRefusal(ctx context.Context, v core.View, readAt *time.Time) error {
 	var page string
-	gone, shared, wasRead := true, false, readAt != nil
+	gone, shared, sharedRead, wasRead := true, false, false, readAt != nil
 	rows, _ := s.pool.Query(ctx, `SELECT owner, page, coalesce(updated_at = $4::timestamptz, false) FROM views
 		WHERE project = $1 AND owner IN ($2, '') AND name = $3`, v.Project, v.Owner, v.Name, readAt)
 	var owner, p string
@@ -148,7 +151,7 @@ func (s *PG) viewRefusal(ctx context.Context, v core.View, readAt *time.Time) er
 		if owner == v.Owner {
 			gone, page = false, p
 		} else {
-			shared = isRead
+			shared, sharedRead = true, isRead
 		}
 		return nil
 	}); err != nil {
@@ -156,8 +159,10 @@ func (s *PG) viewRefusal(ctx context.Context, v core.View, readAt *time.Time) er
 	}
 	board, toBoard := page == core.ViewPageDashboard, v.Page == core.ViewPageDashboard
 	switch {
-	case gone && shared:
+	case gone && sharedRead:
 		return core.Errorf(core.ErrConflict, "view %s is the project's shared view, not your own: send the write with shared=true", v.Name)
+	case gone && wasRead && shared:
+		return ownGoneOrSharedChanged(v.Name)
 	case gone && wasRead:
 		return core.Errorf(core.ErrConflict, "view %s was deleted since it was read", v.Name)
 	case !gone && board && !toBoard:
@@ -174,6 +179,15 @@ func (s *PG) viewRefusal(ctx context.Context, v core.View, readAt *time.Time) er
 	return core.Errorf(core.ErrConflict, "view %s was changed by another write at the same time; send it again", v.Name)
 }
 
+// ownGoneOrSharedChanged is the conflict of a write or a delete at an owner's address that names an updated_at,
+// when the owner has no view of the name and the project's shared one has another updated_at. Either the owner's
+// own view was read and deleted since, or the shared one was read there (a read falls back to it) and written
+// since. One sentence covers both, and sends the caller to read again: it does not name shared=true, which would
+// send the reader of a deleted view of their own on to the project's.
+func ownGoneOrSharedChanged(name string) error {
+	return core.Errorf(core.ErrConflict, "Your own view %s was deleted, or the project's view %s changed since it was read. Read it again.", name, name)
+}
+
 // DeleteView deletes one view; owner "" is a shared one. No such view is ErrNotFound; an owner's view that is not
 // there while the project has a shared one of the name is ErrConflict, as TakeView says.
 func (s *PG) DeleteView(ctx context.Context, project, owner, name string) error {
@@ -188,7 +202,8 @@ func (s *PG) DeleteView(ctx context.Context, project, owner, name string) error 
 // the owner's address answers that shared view, so it is the one the caller means, and the delete is ErrConflict
 // with the sentence a write there gets: it names shared=true, and nothing is deleted. With readAt that holds only
 // while the shared view's UpdatedAt is readAt. Any other readAt was read of a view of the owner's own that shadowed
-// the shared one and is deleted now: ErrNotFound, so its reader is not sent on to delete the project's view.
+// the shared one and is deleted now, or of the shared one, written since: ErrConflict too, with the sentence a
+// write there gets (ownGoneOrSharedChanged), which sends nobody on to delete the project's view.
 func (s *PG) TakeView(ctx context.Context, project, owner, name string, readAt *time.Time) (core.View, error) {
 	v, err := scanView(s.pool.QueryRow(ctx, `DELETE FROM views WHERE project = $1 AND owner = $2 AND name = $3
 		AND ($4::timestamptz IS NULL OR updated_at = $4) RETURNING `+viewColumns, project, owner, name, readAt))
@@ -196,18 +211,21 @@ func (s *PG) TakeView(ctx context.Context, project, owner, name string, readAt *
 		return v, err
 	}
 	// The read comes after the refused delete, so it only words the error.
-	var stored, shared bool
+	var stored, shared, sharedRead bool
 	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM views WHERE project = $1 AND owner = $2 AND name = $3),
+		EXISTS (SELECT 1 FROM views WHERE project = $1 AND owner = '' AND name = $3),
 		EXISTS (SELECT 1 FROM views WHERE project = $1 AND owner = '' AND name = $3
 			AND ($4::timestamptz IS NULL OR updated_at = $4))`,
-		project, owner, name, readAt).Scan(&stored, &shared); err != nil {
+		project, owner, name, readAt).Scan(&stored, &shared, &sharedRead); err != nil {
 		return core.View{}, err
 	}
 	switch {
 	case stored && readAt != nil:
 		return core.View{}, core.Errorf(core.ErrConflict, "view %s was changed by another write since it was read", name)
-	case !stored && shared && owner != "":
+	case !stored && sharedRead && owner != "":
 		return core.View{}, core.Errorf(core.ErrConflict, "view %s is the project's shared view, not your own: send the delete with shared=true", name)
+	case !stored && shared && owner != "":
+		return core.View{}, ownGoneOrSharedChanged(name)
 	}
 	return core.View{}, core.Errorf(core.ErrNotFound, "view %s not found", name)
 }
