@@ -288,11 +288,12 @@ export function jobCalls(data: ReturnType<typeof batchData>, now: Date): CallRow
   return rows;
 }
 
-// batchRoutes answers the list (filtered by state and operation, two jobs a page with a cursor), each job, and each
-// explain, from data.
-export function batchRoutes(data: ReturnType<typeof batchData>): FixtureRoute[] {
+// batchRoutes answers the list (filtered by state and operation, pageSize jobs a page with a cursor), each job, and
+// each explain, from data. A page is two jobs unless pageSize says, so a test of Load more has a second page; the
+// last page has no next cursor.
+export function batchRoutes(data: ReturnType<typeof batchData>, pageSize = 2): FixtureRoute[] {
   const explains = [data.running, data.escalated, data.completed];
-  const PAGE = 2;
+  const PAGE = pageSize;
   return [
     {
       method: 'GET',
@@ -330,4 +331,6 @@ export function batchRoutes(data: ReturnType<typeof batchData>): FixtureRoute[] 
 const DEMO = batchData(new Date(BORN), true);
 setFixed('batch-jobs', jobCalls(DEMO, new Date(BORN)));
 
-export const fixtures: FixtureRoute[] = batchRoutes(DEMO);
+// The demo has three jobs and a server's page holds many more, so its list is one page: no next cursor, and no
+// "Load more" under jobs that are all there are.
+export const fixtures: FixtureRoute[] = batchRoutes(DEMO, 50);

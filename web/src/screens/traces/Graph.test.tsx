@@ -146,6 +146,57 @@ describe('trace view: graph', () => {
     expect(size(svg)).toEqual([w, h]);
   });
 
+  it('says what its lines mean in a legend at the end of its bar: a sample of each kind of line the graph draws, and its word', async () => {
+    renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
+    const svg = await drawing();
+    const legend = screen.getByRole('list', { name: 'Lines' });
+    // It is the bar's last part, at the graph's top right corner: it takes no room from the drawing and lies on no node.
+    expect(legend.parentElement!.className).toBe('graph-bar');
+    expect(legend.parentElement!.lastElementChild).toBe(legend);
+    expect(svg.contains(legend)).toBe(false);
+    const items = () => within(screen.getByRole('list', { name: 'Lines' })).getAllByRole('listitem');
+    // The agent run has all three: a solid line to a step its step started, a dashed one to the step that started
+    // next, and the red branch to the step that failed. A sample is drawn by the rules its edges are drawn by.
+    expect(items().map((li) => [li.textContent, li.querySelector('path')!.getAttribute('class')])).toEqual([
+      ['Calls', 'graph-edge'], ['Next', 'graph-edge graph-edge-next'], ['Failed', 'graph-edge graph-fail'],
+    ]);
+    // The word is the legend; the sample is not read out, and each entry says the whole in a sentence on hover.
+    expect(items().map((li) => [li.querySelector('svg')!.getAttribute('aria-hidden'), li.getAttribute('title')])).toEqual([
+      ['true', 'Solid: a step started this step'], ['true', 'Dashed: the step that started next'], ['true', 'Red: the branch to a step that failed'],
+    ]);
+    // The samples are not edges of the drawing.
+    expect(edgesOf(svg).some((e) => e.closest('.graph-legend'))).toBe(false);
+    cleanup();
+    // A graph with no failing edge and no next edge has no entry for either: the legend says only what is drawn.
+    const plain = { ...graphAgentRun, edges: graphAgentRun.edges.filter((e) => e.kind === 'calls').map((e) => ({ ...e, failing: false })) };
+    renderWithApp({ routes: [graphRoute(() => ({ body: plain })), ...routes], hash: hashOf(AGENT_TRACE) });
+    await drawing();
+    expect(items().map((li) => li.textContent)).toEqual(['Calls']);
+    cleanup();
+    // One with no line has no legend.
+    const alone = { ...graphAgentRun, nodes: graphAgentRun.nodes.slice(0, 1), edges: [] };
+    renderWithApp({ routes: [graphRoute(() => ({ body: alone })), ...routes], hash: hashOf(AGENT_TRACE) });
+    await drawing();
+    expect(screen.queryByRole('list', { name: 'Lines' })).toBeNull();
+  });
+
+  it('the last node is as far from the bottom of the drawing as the first is from its top, and a drawing smaller than its box sits in its middle both ways', async () => {
+    renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
+    const svg = await drawing();
+    const [, y, , h] = box(svg);
+    const tops = nodesOf(svg).map((g) => Number(/translate\(\S+ (\S+)\)/.exec(g.getAttribute('transform')!)![1]));
+    expect(Math.min(...tops) - y).toBe(24);
+    expect(y + h - (Math.max(...tops) + NODE_H)).toBe(24);
+    // jsdom lays nothing out, so the sheet says the rest: the box is a flex box and the drawing's margins are auto,
+    // so room the drawing does not take is shared above and below it as it is at its sides, and a drawing larger
+    // than the box starts at its top left and scrolls.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/graph.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toMatch(/\.traces-page \.graph-canvas\{[^}]*display:flex/);
+    expect(css).toContain('.traces-page .graph-svg{display:block;flex:none;margin:auto}');
+  });
+
   it('opens at its own size in a box with room for it, never over it', async () => {
     const [, , w, h] = own(graphAgentRun);
     roomFor(w * 3, h * 3);

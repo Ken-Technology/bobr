@@ -13,11 +13,15 @@
 
 /* the summary: what it counts and its facts on the left, what it spent on the right. The facts are a line each:
    the sentence and three facts are as tall as the figure, its bar and its line, so no empty band is left under
-   either side */
+   either side. With a fourth fact, or a sentence of two lines, the left side is the taller one: the right side is
+   a column as tall as the card's row, its figure at the top beside the sentence and its bar with the line under it
+   at the foot beside the last fact (.bdt-sum-foot), so neither side ends before the other */
 .bdt .bdt-sum{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:24px;padding:18px 20px}
 .bdt .bdt-sentence{margin:0 0 10px;font-size:14.5px;font-weight:500;line-height:1.45;overflow-wrap:anywhere}
 .bdt .bdt-facts{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--text-2)}
 .bdt .bdt-asked{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:12px 0 0;font-size:13px;overflow-wrap:anywhere}
+.bdt .bdt-sum-used{display:flex;flex-direction:column}
+.bdt .bdt-sum-foot{margin-top:auto}
 .bdt .bdt-sum-used .lb{font-size:13px;color:var(--muted)}
 .bdt .bdt-sum-used .big{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:2px 0 10px}
 .bdt .bdt-sum-used .dl{margin-top:8px;font-size:12.5px;color:var(--muted)}

@@ -91,7 +91,11 @@ describe('agents, API keys and people', () => {
     expect(cell('ci-deploy', 'Created').querySelector('[title]')!.getAttribute('title')).toMatch(/by ana@example\.com$/);
     // The footer's sentences, and no other: the tab's revoked keys, what the rows listed spent, then the
     // project's month. No how-to line, and what a quota counts is the Quota header's help.
-    expect(line()).toMatch(/^1 revoked\. \$[\d,.]+ spent this month\. All \d+ callers spent \$[\d,.]+ this month\.$/);
+    expect(line()).toMatch(/^1 revoked\. \$[\d,.]+ spent this month\. All agents, keys and people spent \$[\d,.]+ this month\.$/);
+    // The count before them is the list's noun, and no sentence says "callers": the last one names the three tabs, a link to Spend by caller.
+    expect(document.querySelector('.lbody-foot [role="status"]')!.textContent).toBe('8 agents');
+    expect(document.querySelector('.lbody-foot')!.textContent).not.toMatch(/caller/);
+    expect(within(document.querySelector<HTMLElement>('.lbody-foot')!).getByRole('link', { name: 'All agents, keys and people' }).getAttribute('href')).toBe('#/spend?by=caller');
     // What the rows listed spent is their Spend cells added up, each rounded to the cent.
     const spent = /^1 revoked\. (\$[\d,.]+) spent this month\./.exec(line())![1];
     expect(Math.abs(cents(spent) - names().reduce((n, name) => n + cents(value(name!, 'Spend this month')), 0))).toBeLessThanOrEqual(names().length);
@@ -143,7 +147,7 @@ describe('agents, API keys and people', () => {
       'The last request the key authenticated, to about a minute. People signed in to the app are not keys.',
     );
     // Right after the name.
-    expect(headers().indexOf('Last used')).toBe(headers().indexOf('Name') + 1);
+    expect(headers().indexOf('Last used')).toBe(headers().indexOf('Agent') + 1);
 
     expect(value('support-bot', 'Last used')).toBe('1\u00a0h\u00a0ago');
     expect(cell('support-bot', 'Last used').querySelector('.dtbl-v [title]')?.getAttribute('title')).toBe('Dec 15, 11:00 UTC');
@@ -278,7 +282,7 @@ describe('agents, API keys and people', () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });
     withCreated();
     const marks = (h: string) => ['dtbl-title', 'dtbl-aside', 'dtbl-named', 'hide-phone'].filter((c) => cell('support-bot', h).classList.contains(c)).join(' ');
-    expect(marks('Name')).toBe('dtbl-title');
+    expect(marks('Agent')).toBe('dtbl-title');
     // The client's icon, the role's chip, a number with its noun and the quota's bar say what they are: no label.
     for (const h of ['Client', 'Role', 'Spend this month', 'Quota', 'Calls, 7 days']) expect([h, marks(h)]).toEqual([h, '']);
     // The last use is a date, which a label names.
@@ -346,7 +350,7 @@ describe('agents, API keys and people', () => {
     expect(gone.textContent).toBe('Dec 12 by bo');
     expect(gone.getAttribute('title')).toMatch(/^Revoked Dec 12, 2026, \d{2}:\d{2} by bo@example\.com$/);
     // Right after the name.
-    expect(headers().indexOf('Revoked')).toBe(headers().indexOf('Name') + 1);
+    expect(headers().indexOf('Revoked')).toBe(headers().indexOf('Agent') + 1);
     // The quota's own sheet still lets a blocking budget's name wrap on a phone, for the lists that draw QuotaCell.
     const quota = await cssOf('quota.css');
     expect(quota.slice(quota.indexOf('@media (max-width:767px)'))).toMatch(/\.qt \.qt-bud\{width:auto;min-width:0;overflow:visible;white-space:normal;overflow-wrap:anywhere\}/);
@@ -371,7 +375,8 @@ describe('agents, API keys and people', () => {
 
   it("shows someone who is not an admin the name and the usage, and none of a key's columns", async () => {
     await renderSettled({ routes: [me('read'), ...routes()], hash: '#/agents' });
-    expect(headers()).toEqual(['Name', 'Spend this month', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
+    // The Agents list heads its first column "Agent"; API keys and People keep "Name".
+    expect(headers()).toEqual(['Agent', 'Spend this month', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
   });
 
   it('takes every status term out of the filter when Revoked is picked: two states, a negated one, and the one in the address', async () => {
@@ -429,7 +434,7 @@ describe('agents, API keys and people', () => {
     // The first press of a number is its highest first.
     await user.click(head('Calls, 7 days'));
     expect(names().slice(0, 3)).toEqual(['support-bot', 'admin', 'ci-deploy']);
-    await user.click(head('Name'));
+    await user.click(head('Agent'));
     expect(names()).toEqual(['admin', 'ci-deploy', 'dashboard-reader', 'ide-assist', 'ops-agent', 'pr-reviewer', 'shop-search', 'support-bot']);
   });
 
@@ -526,12 +531,13 @@ describe('agents, API keys and people', () => {
     expect(headers()).not.toContain('Kind');
     expect(value('checkout-web', 'Spend this month')).toMatch(/^\$[\d,.]+$/);
     expect(screen.queryByRole('group', { name: 'Show' })).toBeNull();
-    expect(screen.getByText('Only an admin sees which callers are keys.')).toBeTruthy();
-    // They are callers, of no known kind: the line and the count say so.
-    expect(document.querySelector('.lbody-foot [role="status"]')!.textContent).toBe('11 callers');
-    expect(line()).toMatch(/^\$[\d,.]+ spent this month\. .*Only an admin sees which callers are keys\.$/);
+    expect(screen.getByText('Only an admin sees which of them are keys.')).toBeTruthy();
+    // The count is the list's noun, as an admin's is, and no sentence of the footer says "callers".
+    expect(document.querySelector('.lbody-foot [role="status"]')!.textContent).toBe('11 agents');
+    expect(line()).toMatch(/^\$[\d,.]+ spent this month\. .*Only an admin sees which of them are keys\.$/);
+    expect(document.querySelector('.lbody-foot')!.textContent).not.toMatch(/caller/);
     // Every caller is listed already: no second sum of them.
-    expect(line()).not.toMatch(/callers spent/);
+    expect(line()).not.toMatch(/people spent/);
     expect(within(table()).queryByRole('button', { name: /Revoke/ })).toBeNull();
     expect(calls.filter((c) => c.path === '/admin/v1/keys' || c.path === '/admin/v1/changes')).toHaveLength(0);
   });
@@ -612,16 +618,17 @@ describe('agents, API keys and people', () => {
     await renderSettled({ routes: folded(), hash: '#/keys' });
     expect(value('checkout-web', 'Spend this month', 'API keys')).toBe('$40.00');
     expect(names('API keys')).not.toContain('');
-    expect(screen.getByText('Spend of callers past the top 1,000 is summed into one row.')).toBeTruthy();
+    expect(screen.getByText('Spend of keys past the top 1,000 is summed into one row.')).toBeTruthy();
     expect(line()).toMatch(/^1 revoked\. \$40\.00 spent this month\. /);
-    // The project's line counts the folded callers' spend, and says the callers it names are not all of them.
-    expect(line()).toMatch(/More than 1 caller spent \$42\.00 this month\.$/);
+    // The last line counts the folded spend too, and names no number of spenders to be a least.
+    expect(line()).toMatch(/All agents, keys and people spent \$42\.00 this month\.$/);
+    expect(document.querySelector('.lbody-foot')!.textContent).not.toMatch(/caller/);
     cleanup();
     // A key with no row of its own may be among the folded ones: its spend is not known, and no sentence sums it.
     await renderSettled({ routes: folded(), hash: '#/agents' });
     expect(value('ci-deploy', 'Spend this month')).toBe('–');
-    expect(screen.getByText('Spend of callers past the top 1,000 is summed into one row.')).toBeTruthy();
-    expect(line()).toMatch(/^1 revoked\. Spend of callers past the top 1,000 is summed into one row\. /);
+    expect(screen.getByText('Spend of agents past the top 1,000 is summed into one row.')).toBeTruthy();
+    expect(line()).toMatch(/^1 revoked\. Spend of agents past the top 1,000 is summed into one row\. /);
     cleanup();
     // With some rows known the sentence says the least.
     await renderSettled({ routes: [answer([['support-bot', 40, 300], ['_other', 2, 10]]), ...keyFixtures()], hash: '#/agents' });
@@ -634,10 +641,10 @@ describe('agents, API keys and people', () => {
     const spent = () => [answer([['checkout-web', 40, 300], ['triage-agent', 5, 20]]), NO_QUOTAS, ...keyFixtures()];
     await renderSettled({ routes: spent(), hash: '#/agents' });
     expect(names()).not.toContain('triage-agent');
-    expect(line()).toBe('1 revoked. $0.00 spent this month. All 2 callers spent $45.00 this month.');
+    expect(line()).toBe('1 revoked. $0.00 spent this month. All agents, keys and people spent $45.00 this month.');
     cleanup();
     await renderSettled({ routes: spent(), hash: '#/keys' });
-    expect(line()).toBe('1 revoked. $40.00 spent this month. All 2 callers spent $45.00 this month.');
+    expect(line()).toBe('1 revoked. $40.00 spent this month. All agents, keys and people spent $45.00 this month.');
     cleanup();
     await renderSettled({ routes: spent(), hash: '#/agents?show=revoked' });
     expect(value('triage-agent', 'Spend this month')).toBe('$5.00');
@@ -654,7 +661,7 @@ describe('agents, API keys and people', () => {
     await renderSettled({ routes: [byWindow, ...keyFixtures()], hash: '#/keys' });
     expect(value('checkout-web', 'Calls, 7 days', 'API keys')).toBe('90');
     expect(line()).toMatch(/^1 revoked\. \$40\.00 spent this month\. /);
-    expect(screen.getByText('Spend of callers past the top 1,000 is summed into one row.')).toBeTruthy();
+    expect(screen.getByText('Spend of keys past the top 1,000 is summed into one row.')).toBeTruthy();
     cleanup();
     await renderSettled({ routes: [byWindow, ...keyFixtures()], hash: '#/people' });
     expect(value('ana@example.com', 'Spend this month', 'People')).toBe('$3.00');
@@ -672,7 +679,7 @@ describe('agents, API keys and people', () => {
     expect(names('API keys')).toEqual(['checkout-web']);
     expect(line()).toMatch(/^1 revoked\. \$40\.00 spent this month\. /);
     // Nobody made those calls: the project's line counts one caller, and not their $5.00.
-    expect(line()).toMatch(/1 caller spent \$40\.00 this month\.$/);
+    expect(line()).toMatch(/All agents, keys and people spent \$40\.00 this month\.$/);
     expect(screen.queryByText(/top 1,000/)).toBeNull();
     cleanup();
     await renderSettled({ routes: some(), hash: '#/people' });
@@ -826,7 +833,7 @@ describe('a row, the sort and the footer of a tab', () => {
     const usage = answer([['ci-deploy', 40, 10], ['support-bot', 5, 300], ['admin', 20, 70]]);
     const { user } = await renderSettled({ routes: [usage, ...keyFixtures()], hash: '#/agents?sort=name' });
     expect(names()).toEqual(['admin', 'ci-deploy', 'dashboard-reader', 'ide-assist', 'ops-agent', 'pr-reviewer', 'shop-search', 'support-bot']);
-    expect(within(table()).getByRole('columnheader', { name: /Name/ }).getAttribute('aria-sort')).toBe('ascending');
+    expect(within(table()).getByRole('columnheader', { name: /^Agent/ }).getAttribute('aria-sort')).toBe('ascending');
     // The first press of a number is its highest first, a minus in the address; the next turns it.
     await user.click(head('Calls, 7 days'));
     expect(location.hash).toBe('#/agents?sort=-calls');
@@ -862,31 +869,30 @@ describe('a row, the sort and the footer of a tab', () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });
     expect(said()).toBe('8 agents');
     // Three sentences after the count, one line at 1280px: the revoked keys, the tab's spend, the project's month.
-    const all = /^1 revoked\. (\$[\d,.]+) spent this month\. All ([\d,]+) callers spent (\$[\d,.]+) this month\.$/.exec(more())!;
+    const all = /^1 revoked\. (\$[\d,.]+) spent this month\. All agents, keys and people spent (\$[\d,.]+) this month\.$/.exec(more())!;
     expect(all).not.toBeNull();
     // The tab's spend is its rows' added up, each rounded to the cent.
     expect(Math.abs(cents(all[1]) - names().reduce((n, name) => n + cents(value(name!, 'Spend this month')), 0))).toBeLessThanOrEqual(names().length);
-    all.splice(1, 1);
     // The revoked ones are one press away, and so is Spend, by caller.
     expect(within(foot()).getByRole('link', { name: '1 revoked' }).getAttribute('href')).toBe('#/agents?show=revoked');
     // What a quota counts is neither a sentence of the footer nor a paragraph under the table.
     expect(foot().textContent).not.toContain('A quota counts');
     expect(document.querySelector('.ky-notes')).toBeNull();
-    // The last sentence counts every caller of the project, whatever the tab.
-    expect(within(foot()).getByRole('link', { name: `All ${all[1]} callers` }).getAttribute('href')).toBe('#/spend?by=caller');
+    // The last sentence is what every caller of the project spent, whatever the tab, in the three tabs' own words.
+    expect(within(foot()).getByRole('link', { name: 'All agents, keys and people' }).getAttribute('href')).toBe('#/spend?by=caller');
     cleanup();
     await renderSettled({ routes: routes(), hash: '#/keys' });
     expect(said()).toBe('1 key');
-    expect(more()).toMatch(new RegExp(`^1 revoked\\. \\$[\\d,.]+ spent this month\\. All ${all[1]} callers spent \\${all[2]} this month\\.$`));
+    expect(more()).toMatch(new RegExp(`^1 revoked\\. \\$[\\d,.]+ spent this month\\. All agents, keys and people spent \\${all[2]} this month\\.$`));
     cleanup();
     await renderSettled({ routes: routes(), hash: '#/people' });
     expect(said()).toBe('4 people');
-    expect(more()).toMatch(new RegExp(`^\\$[\\d,.]+ spent this month\\. All ${all[1]} callers spent \\${all[2]} this month\\.$`));
+    expect(more()).toMatch(new RegExp(`^\\$[\\d,.]+ spent this month\\. All agents, keys and people spent \\${all[2]} this month\\.$`));
     cleanup();
     // Revoked says how many are listed, and the project's line still.
     await renderSettled({ routes: routes(), hash: '#/agents?show=revoked' });
     expect(said()).toBe('1 agent');
-    expect(more()).toBe(`All ${all[1]} callers spent ${all[2]} this month.`);
+    expect(more()).toBe(`All agents, keys and people spent ${all[2]} this month.`);
   });
 
   it("says what a quota counts in the Quota header's help, a mark of its own beside the name: the name sorts, the mark explains", async () => {
@@ -925,10 +931,10 @@ describe('a row, the sort and the footer of a tab', () => {
     const usage = answer([['ci-deploy', 40, 10], ['support-bot', 5, 300], ['ana@example.com', 2, 3], ['', 100, 9]]);
     const { user } = await renderSettled({ routes: [usage, NO_QUOTAS, ...keyFixtures()], hash: '#/agents' });
     expect(said()).toBe('8 agents');
-    expect(more()).toBe('1 revoked. $45.00 spent this month. All 3 callers spent $47.00 this month.');
+    expect(more()).toBe('1 revoked. $45.00 spent this month. All agents, keys and people spent $47.00 this month.');
     await user.type(screen.getByPlaceholderText('Search agents'), 'support');
     expect(said()).toBe('1 of 8 agents');
-    expect(more()).toBe('1 revoked. $5.00 spent this month. All 3 callers spent $47.00 this month.');
+    expect(more()).toBe('1 revoked. $5.00 spent this month. All agents, keys and people spent $47.00 this month.');
   });
 
   it('on a phone the Filters button counts Revoked, the switch off Live, and Clear filters shows the live keys', async () => {
