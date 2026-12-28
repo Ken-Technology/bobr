@@ -95,9 +95,11 @@ const local = (s: string) => (s.includes('@') ? s.slice(0, s.indexOf('@')) : s);
 // client, role and dates) are there only when the key list was read (admin): someone who is not an admin has
 // the name and the usage. quotas are the callers' quotas by name and rates their error rates; neither has a
 // value while it loads or when it could not be read. who names who created and revoked each key; mine marks the
-// key you are signed in with. Each column's phone places its cell in the two-line row below 768px; phone says the
-// screen is that narrow now: Created is then on, in the second line, with who made the key written out, as a
-// phone has no hover to hold it.
+// key you are signed in with. Each column's phone places its cell in a phone's card below 768px, which is at most
+// five lines (keys.css): the name with its status, the client and the role, the calls and the spend on one line,
+// each number followed by what it counts, the quota's bar beside its words, and the last use. The error rate and
+// who made the key are left to a wider screen and to the key's page. phone is no longer read: the card is the
+// same whatever drew it.
 export const SPENDER_COLUMNS = (opts: {
   tab: KeysTab; admin: boolean; who: Map<string, Authors>; mine?(k: APIKey): boolean; revoked?: boolean;
   quotas?: Map<string, Quota>; rates?: Map<string, ErrorRate>; former?: Map<string, string[]>; now: Date; phone?: boolean;
@@ -116,7 +118,7 @@ export const SPENDER_COLUMNS = (opts: {
     cell: (r) => (
       <span className="ky-name">
         {r.key
-          ? <AgentLink row={r} state={keyState(r.key, opts.quotas?.get(r.name), opts.now, r.calls_7d)} rate={opts.rates?.get(r.name)} former={opts.former?.get(r.name)} now={opts.now} />
+          ? <AgentLink row={r} state={keyState(r.key, opts.quotas?.get(r.name), opts.now, r.calls_7d)} quota={opts.quotas?.get(r.name)} former={opts.former?.get(r.name)} now={opts.now} />
           : <a className="ent ky-ell" href={callerLink(r.name, opts.now)} title={r.name}>{r.name}</a>}
         {r.key && opts.mine?.(r.key) && <Pill tone="outline" title="You are signed in with this key">you</Pill>}
       </span>
@@ -130,27 +132,29 @@ export const SPENDER_COLUMNS = (opts: {
   const used: Column<Spender> = {
     // A key not used since the server started recording has no last use: newest first lists it last. stamp, as
     // Created: a last use in another year gives its year.
-    key: 'used', header: <span title={USED_HINT}>Last used</span>, label: 'Last used', phone: 'line', phoneLabel: true, phoneInline: true, sortFirst: 'desc',
-    cell: (r) => (r.key?.last_used_at ? <span className="ky-nw muted" title={`${utcStamp(r.key.last_used_at)} UTC`}>{stamp(r.key.last_used_at)}</span> : '-'),
+    key: 'used', header: <span title={USED_HINT}>Last used</span>, label: 'Last used', phone: 'line', phoneLabel: true, sortFirst: 'desc',
+    cell: (r) => (r.key?.last_used_at ? <span className="ky-nw ky-used muted" title={`${utcStamp(r.key.last_used_at)} UTC`}>{stamp(r.key.last_used_at)}</span> : '-'),
     sort: (a, b) => (a.key?.last_used_at ?? '').localeCompare(b.key?.last_used_at ?? ''),
   };
   const client: Column<Spender> = {
-    key: 'client', header: 'Client', phone: 'line', phoneLabel: true, phoneInline: true,
+    // The client's icon and its words say what they are, and the role's chip does: neither takes a label on a phone.
+    key: 'client', header: 'Client', phone: 'line', phoneLabel: false,
     cell: (r) => (r.key?.client ? <span className="ky-client"><Icon name={clientIcon(r.key.client)} size={14} />{clientLabel(r.key.client)}</span> : '-'),
     sort: (a, b) => (clientLabel(a.key?.client) ?? '').localeCompare(clientLabel(b.key?.client) ?? ''),
   };
   const role: Column<Spender> = {
-    key: 'role', header: 'Role', phone: 'line', phoneLabel: true, phoneInline: true,
+    key: 'role', header: 'Role', phone: 'line', phoneLabel: false,
     cell: (r) => (r.key ? <RoleCell k={r.key} /> : '-'),
     sort: (a, b) => (a.role ?? '').localeCompare(b.role ?? ''),
   };
   const month: Column<Spender> = {
-    key: 'month', header: 'Spend this month', align: 'right', phone: 'end', sortFirst: 'desc',
-    cell: (r) => (r.month_usd === undefined ? '-' : money(r.month_usd)), sort: (a, b) => num(a.month_usd) - num(b.month_usd),
+    // A phone's card has no header over a number, so each is followed by what it counts there (keys.css, ky-n).
+    key: 'month', header: 'Spend this month', align: 'right', phone: 'line', phoneLabel: false, sortFirst: 'desc',
+    cell: (r) => (r.month_usd === undefined ? '-' : <span className="ky-n" data-unit="this month">{money(r.month_usd)}</span>), sort: (a, b) => num(a.month_usd) - num(b.month_usd),
   };
   const quota: Column<Spender> = {
     // Sorted by the share used, a row with no quota under every row with one.
-    key: 'quota', header: 'Quota', help: QUOTA_LINE, phone: 'line', phoneLabel: true, sortFirst: 'desc',
+    key: 'quota', header: 'Quota', help: QUOTA_LINE, phone: 'line', phoneLabel: false, sortFirst: 'desc',
     cell: (r) => {
       const q = opts.quotas?.get(r.name);
       return q ? <QuotaLine q={q} /> : '-';
@@ -158,11 +162,12 @@ export const SPENDER_COLUMNS = (opts: {
     sort: (a, b) => num(opts.quotas?.get(a.name)?.share) - num(opts.quotas?.get(b.name)?.share),
   };
   const calls: Column<Spender> = {
-    key: 'calls', header: 'Calls, 7 days', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, sortFirst: 'desc',
-    cell: (r) => (r.calls_7d === undefined ? '-' : count(r.calls_7d)), sort: (a, b) => num(a.calls_7d) - num(b.calls_7d),
+    key: 'calls', header: 'Calls, 7 days', align: 'right', phone: 'line', phoneLabel: false, sortFirst: 'desc',
+    cell: (r) => (r.calls_7d === undefined ? '-' : <span className="ky-n" data-unit={r.calls_7d === 1 ? 'call, 7 days' : 'calls, 7 days'}>{count(r.calls_7d)}</span>),
+    sort: (a, b) => num(a.calls_7d) - num(b.calls_7d),
   };
   const errors: Column<Spender> = {
-    key: 'errors', header: 'Error rate, 7 days', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, sortFirst: 'desc',
+    key: 'errors', header: 'Error rate, 7 days', align: 'right', phone: 'hide', sortFirst: 'desc',
     cell: (r) => {
       const rate = opts.rates?.get(r.name);
       return rate ? <ErrorCell rate={rate} /> : '-';
@@ -173,14 +178,11 @@ export const SPENDER_COLUMNS = (opts: {
   const created: Column<Spender> = {
     // The date and who made the key on one line, "Nov 26 by ana", as Revoked writes who revoked it; the hover has
     // the time and the whole address. Off until ticked in the columns menu, so the table keeps to its box at
-    // 1280px. On a phone, which has no hover, it is on, a line of the row's second half with the address whole:
-    // "Nov 26 by ana@example.com".
-    key: 'created', header: 'Created', sortFirst: 'desc',
-    ...(opts.phone ? { phone: 'line', phoneLabel: true } : { phone: 'hide', hidden: true }),
+    // 1280px, and left off a phone's card: the key's page says who made it.
+    key: 'created', header: 'Created', sortFirst: 'desc', phone: 'hide', hidden: true,
     cell: (r) => {
       if (!r.key) return '-';
       const by = madeBy(r);
-      if (opts.phone) return `${stamp(r.key.created_at)}${by ? ` by ${by}` : ''}`;
       return <span className="ky-nw" title={when(r.key.created_at, by)}>{stamp(r.key.created_at)}{by ? ` by ${local(by)}` : ''}</span>;
     },
     sort: (a, b) => (a.key?.created_at ?? '').localeCompare(b.key?.created_at ?? ''),
@@ -190,7 +192,7 @@ export const SPENDER_COLUMNS = (opts: {
     cell: (r) => {
       if (!r.key?.revoked_at) return '-';
       const by = opts.who.get(r.key.name)?.revoked;
-      return <span className="ky-nw" title={`Revoked ${when(r.key.revoked_at, by)}`}>{stamp(r.key.revoked_at)}{by ? ` by ${local(by)}` : ''}</span>;
+      return <span className="ky-nw ky-gone" title={`Revoked ${when(r.key.revoked_at, by)}`}>{stamp(r.key.revoked_at)}{by ? ` by ${local(by)}` : ''}</span>;
     },
     sort: (a, b) => (a.key?.revoked_at ?? '').localeCompare(b.key?.revoked_at ?? ''),
   };
