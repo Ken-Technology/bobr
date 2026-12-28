@@ -25,15 +25,22 @@
 @media (prefers-reduced-motion:reduce){
   .si[data-tone="run"],.si[data-tone="running"]{animation:none}
 }
-/* StatusMark with its word: the icon, then the status in words */
-.si-w{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
-.si-w > .si{vertical-align:0}
+/* StatusMark with its word: the icon, then the status in words. In a line of text the mark sits on the line's
+   baseline by its word: the word is what the box is aligned by, and the icon is centred beside it. With the icon
+   as the first part the box stood on the icon's foot, and its word 2 to 3px over the words around it. */
+.si-w{display:inline-flex;align-items:baseline;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
+.si-w > .si{align-self:center;vertical-align:0}
 
 /* Chip: one measure or tag of a row. Neutral unless it is the row's problem. It holds one short value: no tabular
    digits, so a hyphen in a name keeps its own width. sm is the 20px chip of a tree row; ol is a tag, a hairline box
    with no fill. */
 .chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px;border-radius:6px;background:var(--hover);color:var(--text-2);font-size:12.5px;line-height:1;white-space:nowrap;flex:none;font-variant-numeric:normal}
 .chip svg{color:var(--muted);margin-left:-1px}
+/* A chip that starts with an icon stands, in a line of text, on its icon's foot, which is 2.25px under its
+   text's baseline (2px in the small chip): it is set down by that, so its text is on the line's baseline as the
+   text of a chip with no icon is. A chip in a row of chips is centred by the row, and this says nothing there. */
+.chip:has(> svg:first-child){vertical-align:-2.25px}
+.chip.sm:has(> svg:first-child){vertical-align:-2px}
 .chip.ok{background:var(--green-bg);color:var(--green)}
 /* run is the green of running, the one green of passing: bobr at work ("Catching up") */
 .chip.run{background:var(--green-bg);color:var(--green)}

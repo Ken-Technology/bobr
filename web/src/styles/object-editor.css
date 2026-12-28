@@ -48,6 +48,11 @@
    first element. */
 .oe-sheet .oe-scroll{flex:none;min-height:auto;padding:0;overflow:visible}
 .oe-sheet .oe-fields:not(:has(> .fsec:first-child,> :first-child > .fsec:first-child,> :first-child > :first-child > .fsec:first-child)){padding-top:22px}
+/* A note over the form's first section (what the sheet does, what Review waits for) has no rule under it: the
+   section after it draws no line above, where the note's last line sat on it. The note is the form's first
+   element, in the form's own box or two as above, and holds no section itself: a box of sections before a
+   section is no note. Once, for every editor's form. */
+.oe-sheet .oe-fields > :not(.fsec):not(:has(.fsec)):first-child + .fsec,.oe-sheet .oe-fields > :first-child > :not(.fsec):not(:has(.fsec)):first-child + .fsec,.oe-sheet .oe-fields > :first-child > :first-child > :not(.fsec):not(:has(.fsec)):first-child + .fsec{border-top:0}
 .oe-sheet .oe-foot{flex:1;min-width:0;padding:0;border-top:0}
 /* The footer is in the page from the start, for the line it will carry, and hidden while it has nothing to say:
    the sheet then draws no footer bar (sheet.css). */

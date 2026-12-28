@@ -298,13 +298,14 @@ describe('Peek', () => {
     expect(css).toContain('.pk-keys > *{width:20px;padding:0;margin:0 4px 0 -2px}');
     expect(css).not.toContain('@container (max-width:439px)');
     // The facts are parts of one line that wraps what does not fit onto a line that is not shown: each is whole
-    // or gone, the last first, so the time (the first) is the last to go. The box gives way before the id chip.
+    // or gone, the last first, so the time (the first) is the last to go.
     expect(css).toContain('.pk-go{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;flex:0 1 auto;height:28px;min-width:0;overflow:hidden}');
     expect(css).toContain('.pk-meta{flex-shrink:1000000000000}');
     expect(css).toContain('.pk-meta > span{display:contents;font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap}');
     expect(css).toContain('.pk-meta > span > *{flex:none;margin-left:8px}');
-    // The id chip is cut down to 56px before the title is cut at all, and the title may be cut to nothing.
-    expect(css).toContain('.pk-id > *{flex:0 1000 auto;min-width:56px;margin-left:8px}');
+    // The id chip is cut down to 56px before a fact goes: a million times before the facts' box gives way, so
+    // the Session and the time stay beside a short id. The title is cut last, and may be cut to nothing.
+    expect(css).toContain('.pk-id > *{flex:0 1000000000000000000 auto;min-width:56px;margin-left:8px}');
     expect(css).toContain('.pk-t{flex:0 1 auto;min-width:0;margin-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
     // The position is never cut: it is whole until the rule above takes it.
     expect(css).toContain('.pk-pos{flex:none}');

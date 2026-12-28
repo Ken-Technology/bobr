@@ -95,6 +95,8 @@
 .cc-h{display:flex;align-items:flex-start;gap:8px;min-width:0;margin-bottom:12px}
 .cc-t{min-width:0}
 .cc-t h3{margin:0;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* the subtitle is one line where the card has the room, and wraps on a phone, where a sentence (where a budget
+   alerts) was cut at the card's edge */
 .cc-t p{margin:1px 0 0;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* the spacer takes no gap of its own: the title has all the room the total leaves */
 .cc-sp{flex:1;margin-left:-8px}
@@ -185,6 +187,8 @@ a.tile:hover .go,a.tile:focus-visible .go{color:var(--muted)}
   /* the total takes a tap 7px above and below it */
   a.cc-v{position:relative}
   a.cc-v::after{content:"";position:absolute;inset:-7px -4px}
+  /* a chart card's subtitle wraps here: one line cut a sentence at the card's edge */
+  .cc-t p{white-space:normal;overflow:visible;overflow-wrap:anywhere}
   .rcard-b{padding-left:14px}
   .rcards-row{flex-direction:column}
   /* pills stay pills: they wrap in their row, 32px high as on a wide screen, which a finger can press */

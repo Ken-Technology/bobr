@@ -7,7 +7,8 @@
 import { type ReactNode, useState } from 'react';
 import { count } from '../lib/format';
 import { ButtonTabs } from './form';
-import { Button, Icon, Pill, Segmented } from './kit';
+import { Combobox, MultiSelect } from './Combobox';
+import { Button, Icon, Kbd, Pill, Segmented } from './kit';
 import { Meter } from './Meter';
 import { MoreMenu } from './MoreMenu';
 import { Progress } from './Progress';
@@ -102,6 +103,12 @@ export const kit: { title: string; render(): ReactNode }[] = [
             <Button variant="danger">Revoke key</Button>
           </span>
         </It>
+        <It note="a key hint in a button: in the filled one it takes the button's text color">
+          <span className="chips" style={{ gap: 8 }}>
+            <Button variant="primary">Next <Kbd>Enter</Kbd></Button>
+            <Button>Skip <Kbd>S</Kbd></Button>
+          </span>
+        </It>
         <It note="danger with an icon, small, and off: faint like any button that is off">
           <span className="chips" style={{ gap: 8 }}>
             <Button variant="danger" icon="trash">Delete view</Button>
@@ -172,6 +179,17 @@ export const kit: { title: string; render(): ReactNode }[] = [
     ),
   },
   { title: 'Segmented: the default and the small size', render: () => <Switches /> },
+  {
+    title: 'Combobox and MultiSelect: their placeholders start at one x',
+    render: () => (
+      <div className="kit-it" style={{ display: 'flex', flexDirection: 'column', gap: 8, width: 280 }}>
+        <Combobox aria-label="Model" value="" options={[{ value: 'large-1' }, { value: 'small-1' }]} onChange={() => undefined} placeholder="Pick a model" />
+        <MultiSelect aria-label="Models" value={[]} options={[{ value: 'large-1' }, { value: 'small-1' }]} onChange={() => undefined} placeholder="Pick models" />
+        <MultiSelect aria-label="Models picked" value={['large-1']} options={[{ value: 'large-1' }, { value: 'small-1' }]} onChange={() => undefined} placeholder="Add a model" />
+        <small>a single select, a multi-select with nothing picked, and one with a chip: the placeholder is 10px in on the first two</small>
+      </div>
+    ),
+  },
   {
     title: 'ButtonTabs with counts',
     render: () => (

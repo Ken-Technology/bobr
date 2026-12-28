@@ -369,8 +369,14 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <It note="red only when it is the row's problem: slow, failed, or over its cost">
             <span className="chips"><DurationChip ms={5500} slowMs={5000} /><DurationChip ms={402} fail /><TokensChip n={3400000} /><CostChip usd={18.5} fail /></span>
           </It>
+          <It note="amber when it only warns (warn): an alert on the time is pending, a budget is near its limit; red wins">
+            <span className="chips"><DurationChip ms={4200} warn /><CostChip usd={9.2} warn /><CostChip usd={18.5} warn fail /></span>
+          </It>
           <It note="a reason: red when the step failed, amber when it only warns">
             <span className="chips"><Chip size="sm" tone="fail">timeout</Chip><Chip size="sm" tone="warn">retried</Chip></span>
+          </It>
+          <It note="in a line of text a status mark with its word, a chip and a chip with an icon sit on the text's baseline">
+            <p className="kit-line" style={{ margin: 0, fontSize: 13 }}>The run is <StatusMark value="ok" word /> and took <DurationChip ms={820} /> for <Chip>3 steps</Chip>, the last <StatusMark value="error" word /> after <Chip size="sm" icon="clock">210 ms</Chip>.</p>
           </It>
         </div>
         <div className="kit-row">

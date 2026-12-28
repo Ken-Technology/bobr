@@ -20,6 +20,9 @@ div.tb > .tb-p > :is(.btn,.input,.numf),div.tb > .tb-p > .combo > .combo-box,div
 .tb-r{display:flex;align-items:center;gap:2px;margin-left:auto;flex:none}
 /* the group menu stands first in the end box, a button's gap before the two icon buttons */
 .tb-r > .tb-p > *{margin-right:6px}
+/* in a card the row starts where the card's cells and its list's footer start, 16px in: the 20px is a list's at
+   the page's edge */
+.card .tb{padding-left:16px}
 .peek-layout[data-peek] .peek-list .tb{padding-right:10px}
 /* beside an open peek: the marked parts go, wherever the mark is (the peek's layout, or the screen around it),
    and never inside a panel (the peek's own, a sheet, a drawer, a peek that floats), where a range chip, a view

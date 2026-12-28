@@ -120,6 +120,9 @@ function Charts() {
         <ChartCard title="Cost" subtitle="By operation, last 7 days" total={money(1444.1)} totalHref="#/kit/cards" onExpand={() => setSaid('Expanded Cost')}>
           <Plot label="Cost by operation" />
         </ChartCard>
+        <ChartCard title="Spend against the limit" subtitle="Alerts at 50%, 80% and 100% of the limit, and blocks calls from tenant-a at the limit" total={money(96.4)}>
+          <div style={{ height: 40 }} />
+        </ChartCard>
         <ChartCard title="Cost, with an action" subtitle="A link expands this one" total={money(1444.1)} expandHref="#/kit/cards"
           actions={<Button size="xs" variant="ghost" onClick={() => setSaid('Removed Cost')}>Remove</Button>}>
           <Plot label="Cost by operation, with an action" />

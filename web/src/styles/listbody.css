@@ -15,6 +15,8 @@
    list that ends at the footer has one line there, and a shorter one keeps the line under its last row. It wraps:
    what does not fit beside the count goes under it, so a narrow footer never squeezes its words into a column. */
 .lbody-foot{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:48px;margin-top:auto;padding:10px 16px 10px 20px;box-shadow:0 -1px 0 var(--line);background:var(--surface);font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+/* in a card the footer starts where the card's cells and its toolbar start, 16px in */
+.card .lbody-foot{padding-left:16px}
 .lbody-foot > .btn{flex:none;margin-left:auto}
 /* the count is one line: in a narrow footer the reason beside it wraps, never "30" over "loaded" */
 .lbody-foot > [role="status"]{flex:none;white-space:nowrap}
@@ -22,10 +24,12 @@
    room the count and the button leave and wraps inside itself; with under 180px left it takes the next line. */
 .lbody-more{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
 /* The count and those words read as one line, "5 alerts · 1 firing, 1 muted", joined by a middle dot and not by
-   the footer's gap. The dot is the count's, so it stays on the count's line when the words go under it; it sits
-   6px from either side (its right margin takes back half of the gap) and is drawn only when words follow. It is
-   for the eye: the empty alternative text keeps it from a screen reader, and no text of the page holds it. */
-.lbody-foot > [role="status"]:has(+ .lbody-more)::after{content:"\b7";content:"\b7" / "";margin:0 -6px 0 6px;color:var(--faint)}
+   the footer's gap. The dot is the count's, so it stays on the count's line when the words go under it, and is
+   drawn only when words follow. It stands between two spaces of the footer's own text (written as \20, since a space after \b7 would only end that escape; kept: pre), and its right
+   margin takes back the footer's gap: so it is spaced as a dot the page wrote inside those words is ("8 rows ·
+   5 operations · In the last 7 days"), where 6px a side stood wider than the next dot. It is for the eye: the
+   empty alternative text keeps it from a screen reader, and no text of the page holds it. */
+.lbody-foot > [role="status"]:has(+ .lbody-more)::after{content:"\20\b7\20";content:"\20\b7\20" / "";margin-right:-12px;white-space:pre;color:var(--faint)}
 /* a later page that failed: the reason beside the count, in the text's color, then Try again */
 .lbody-bad{flex:1 1 180px;min-width:0;overflow-wrap:anywhere;color:var(--text-2)}
 /* a list that did not load: the icon's square is red, as the failing mark is everywhere */

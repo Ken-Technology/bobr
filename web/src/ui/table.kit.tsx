@@ -15,6 +15,7 @@ import { Button, Icon, IconButton, Segmented } from './kit';
 import { ListBody } from './ListBody';
 import { Meter } from './Meter';
 import { StatusIcon } from './StatusIcon';
+import { Toolbar } from './Toolbar';
 
 interface Run { id: string; name: string; state: 'ok' | 'fail' | 'warn'; model: string; ms: number; tokens: number; usd: number; steps: number; at: string }
 
@@ -639,6 +640,14 @@ export const kit: { title: string; render(): ReactNode }[] = [
             <ListBody label="Traces" count={4} footer="1 failed, 1 recovered">
               <DataTable rows={RUNS} columns={BRIEF} rowKey={id} label="Traces" />
             </ListBody>
+          </It>
+          <It note="in a card: the toolbar, the cells and the footer start at one x, 16px in; the dot after the count is spaced as the dots in the footer's own words">
+            <div className="card">
+              <Toolbar label="Traces in a card"><Segmented label="Show" value="all" options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Failed' }]} onChange={() => undefined} /></Toolbar>
+              <ListBody label="Traces in a card" count={4} footer="2 agents · In the last 7 days">
+                <DataTable rows={RUNS} columns={BRIEF} rowKey={id} label="Traces in a card" />
+              </ListBody>
+            </div>
           </It>
           <It note="a later page failed: the rows stay, the footer says why and offers Try again">
             <ListBody label="Traces" count={30} error="The server answered 503." onRetry={() => undefined}>
