@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { MEASURES, type QueryResult } from '../analytics/analytics';
-import { planFor, type Request } from './plan';
+import { answer } from '../analytics/fixtures';
+import { planFor, type Request, shapeOf, windowOf } from './plan';
 import { cardOf, type ChartDef, EVERY, everyKey, keyed, PRESET_NAMES, presetNamed, PRESETS } from './presets';
 
 describe('the preset dashboards', () => {
@@ -21,7 +22,7 @@ describe('the preset dashboards', () => {
     expect(PRESETS.every((d) => d.preset)).toBe(true);
   });
 
-  it('hold six charts each, titled and keyed: lines, but for Cost and tokens, which mixes the kinds', () => {
+  it('hold six charts each, titled and keyed: charts over time, but for the bar list of Cost and tokens', () => {
     const titles = (name: string) => presetNamed(name)!.charts.map((c) => c.title);
     expect(titles('overview')).toEqual(['Calls', 'Cost', 'Error rate', 'Latency p95', 'Fallback rate', 'Tokens']);
     expect(titles('cost-and-tokens')).toEqual(['Cost', 'Cost by model', 'Tokens', 'Cost per call', 'Reasoning tokens', 'Wasted cost']);
@@ -32,7 +33,7 @@ describe('the preset dashboards', () => {
     expect(titles('agents')).toEqual(['Cost', 'Calls', 'Error rate', 'Call latency p95', 'Output tokens', 'Cost per call']);
     for (const d of PRESETS) {
       expect(d.charts).toHaveLength(6);
-      expect(d.charts.every((c) => c.span === 1 && (c.type === 'line' || d.name === 'cost-and-tokens'))).toBe(true);
+      expect(d.charts.every((c) => c.span === 1 && (c.type === 'line' || c.key === 'cost_by_model'))).toBe(true);
       const keys = d.charts.map((c) => c.key);
       expect(new Set(keys).size, `${d.name} has two charts of one key`).toBe(keys.length);
     }
@@ -65,8 +66,43 @@ describe('the preset dashboards', () => {
       ['reasoning_tokens', 'line', true, false, null, ['reasoning_tokens']],
       ['wasted_cost_usd', 'line', false, true, null, ['wasted_cost_usd']],
     ]);
-    // No other preset asks for bars: a chart is stacked only where its keys are the parts of a sum.
-    expect(PRESETS.filter((d) => d.charts.some((c) => c.stacked)).map((d) => d.name)).toEqual(['cost-and-tokens']);
+  });
+
+  it('stack a chart only where its keys are the parts of a sum: a measure that adds up', () => {
+    const stacked = PRESETS.flatMap((d) => d.charts.filter((c) => c.stacked).map((c) => `${d.name} ${c.key}`));
+    expect(stacked).toEqual([
+      'cost-and-tokens cost_usd', 'cost-and-tokens reasoning_tokens',
+      // One operation wastes nearly all of it, and one caches nearly all there is to cache.
+      'errors wasted_cost_usd',
+      'cache cache_savings_usd', 'cache cache_write_premium_usd', 'cache cache_read_tokens', 'cache cache_write_tokens',
+    ]);
+    for (const d of PRESETS) for (const c of d.charts.filter((x) => x.stacked)) {
+      expect(c.type, `${d.name} ${c.key}`).toBe('line');
+      expect(c.query.measures!.map((m) => MEASURES.find((x) => x.name === m)!.additive), `${d.name} ${c.key}`).toEqual([true]);
+    }
+  });
+
+  it('draw no chart whose lines all but one lie on zero in the demo', () => {
+    // A line lies on zero when its highest point is under a sixteenth of the plot's: within some 9px of the zero
+    // line in a card. A chart with one line off zero and the others on it is a chart of one key: bars, a list or
+    // one line say that better.
+    const NOW = new Date('2026-11-24T10:20:00Z');
+    const flat: string[] = [];
+    for (const d of PRESETS) {
+      const scope = { ...windowOf({ range: '7d' }, NOW), by: d.by ?? null };
+      const p = planFor(d, scope);
+      const sent = everyKey(p.requests);
+      for (const c of d.charts) {
+        const res = answer(sent.find((r) => r.id === p.of[c.key])!.spec, NOW.getTime()).body as QueryResult;
+        const shape = shapeOf(c, scope, cardOf(c, res).data, p.buckets);
+        // Bars stack their keys, and the lines of several measures are the chart's own parts.
+        if (c.type !== 'line' || c.stacked || shape.by === undefined) continue;
+        const tops = shape.lines.map((l) => Math.max(0, ...l.points.map((v) => v ?? 0)));
+        const off = tops.filter((t) => t >= Math.max(...tops) / 16).length;
+        if (shape.lines.length > 1 && off <= 1) flat.push(`${d.name} ${c.key}`);
+      }
+    }
+    expect(flat).toEqual([]);
   });
 
   it('open Overview for no name, and nothing for a name that is no preset', () => {
