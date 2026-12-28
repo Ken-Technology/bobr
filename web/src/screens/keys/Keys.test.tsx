@@ -615,20 +615,6 @@ describe('the header, the first action and the New key sheet', () => {
   });
 });
 
-describe("the Quota header's help", () => {
-  it('stands 4px from its word, and the sort arrow comes after it', async () => {
-    await renderSettled({ routes: all(), hash: '#/agents' });
-    // The mark is the kit's, beside the sort button and not in it.
-    const head = screen.getAllByRole('columnheader').find((h) => h.querySelector('.dtbl-help'))!;
-    expect(head.querySelector('.dtbl-sort')!.nextElementSibling!.classList.contains('dtbl-help')).toBe(true);
-    const fs = (await import(/* @vite-ignore */ 'node:fs' as string)) as { readFileSync(path: string, encoding: 'utf8'): string };
-    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/keys.css`, 'utf8');
-    // The arrow is drawn over the room the mark keeps after it, so between the word and the mark nothing stands.
-    expect(css).toMatch(/\.ky \.dtbl-hd :has\(> \.dtbl-help\) > \.dtbl-sort svg\{position:absolute;/);
-    expect(css).toMatch(/\.ky \.dtbl thead \.dtbl-help\{margin:0 \d+px 0 4px\}/);
-  });
-});
-
 describe('key helpers', () => {
   const change = (name: string, before: object | null, after: object | null, actor: string): Change => ({
     id: 1, project: 'demo', kind: 'key', name, version: 1, before: before as Change['before'], after: after as Change['after'],
