@@ -297,10 +297,15 @@ const ARRIVES_ON = 3;
 const asked = new Map<string, number>();
 const ARRIVED: CallRow[] = [];
 const CALLER_TERM = /(?:^|\s)caller:([a-z0-9][a-z0-9._-]*)(?=\s|$)/;
+// A status term of q, as a card writes the attempts that failed: "-status:ok".
+const STATUS_TERM = /(?:^|\s)-?status:/;
 
 function firstCallOf(q: URLSearchParams): void {
-  // A read that asks for a status is not the quickstart's: an agent's card reads its caller's newest failed call.
-  const caller = q.get('limit') === '1' && !q.get('status') ? CALLER_TERM.exec(q.get('q') ?? '')?.[1] : undefined;
+  // A read that asks for a status is not the quickstart's: an agent's card reads its caller's newest failed call,
+  // the kit's by the status parameter (ui/EntityLink.tsx) and the Agents list's by a term of q, "-status:ok"
+  // (agents/columns.tsx, LastFailure). The term is told apart whatever number of rows its card asks for.
+  const text = q.get('q') ?? '';
+  const caller = q.get('limit') === '1' && !q.get('status') && !STATUS_TERM.test(text) ? CALLER_TERM.exec(text)?.[1] : undefined;
   if (!caller || hasCalls(caller)) return;
   const reads = (asked.get(caller) ?? 0) + 1;
   asked.set(caller, reads);

@@ -84,7 +84,9 @@ describe('the demo is one project on every page', () => {
       const range = { since: week, until: new Date(Math.floor(now.getTime() / DAY) * DAY + DAY).toISOString() };
       const rows = await listed({ q: callerTerm(name), ...range });
       expect(callsOf(rows), name).toBe(calls);
-      expect(costOf(rows), name).toBeCloseTo(valueOf(tiles, tiles.totals.values, 'cost_usd'), 6);
+      // The query writes dollars to the millionth, so its total is within half of one of the rows' own sum, and
+      // on some days exactly half: five places hold on every day, where six fail on the half.
+      expect(costOf(rows), name).toBeCloseTo(valueOf(tiles, tiles.totals.values, 'cost_usd'), 5);
       // Errors by vendor, and the failed attempts its total opens.
       const errors = await query(errorsSpec(name, week));
       const failed = await listed({ q: `${callerTerm(name)} -status:ok`, ...range });
