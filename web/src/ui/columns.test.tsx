@@ -10,7 +10,7 @@ import { type Column, DataTable } from './DataTable';
 
 interface Row { name: string }
 
-// The wider type is what task 02 adds to Column; the hook reads it before and after that lands.
+// The wider type is a Column with the fields the hook reads, each optional.
 type Col = Column<Row> & { label?: string; hideable?: boolean; icon?: boolean };
 
 const cell = () => null;

@@ -242,7 +242,7 @@ describe('agents, API keys and people', () => {
       .toBe('#/calls?q=caller%3Aana%40example.com&since=2026-12-01&until=2027-01-01');
   });
 
-  it("says in a name's card what its row does not: its state, its quota's amounts under the bar and its last failure with its time", async () => {
+  it("says in a name's card what its row does not: its state, its quota's amounts under the bar and its last failed attempt with its time", async () => {
     const failed: FixtureRoute = {
       method: 'GET', path: '/admin/v1/calls',
       reply: (req) => ({ body: { next_cursor: '', calls: req.query.get('q') === 'caller:support-bot -status:ok'
@@ -254,10 +254,13 @@ describe('agents, API keys and people', () => {
     fireEvent.mouseEnter(within(row('support-bot')).getByRole('link', { name: 'support-bot' }));
     const card = await screen.findByRole('dialog', { name: 'support-bot' });
     const rows = () => Object.fromEntries([...card.querySelectorAll('.hc-row')].map((r) => [r.children[0].textContent, r.children[1].textContent]));
-    await waitFor(() => expect(rows()['Last failure']).toBe(`${errorWords('rate_limited')} on fake-a, 3\u00a0h\u00a0ago`));
-    // The time keeps to one line: a card as narrow as this one would break it between the number and "ago".
-    expect(card.querySelector('time')!.className).toBe('ky-ct');
-    expect(await cssOf('keys.css')).toContain('.ky-ct{white-space:nowrap}');
+    // It is the kit's line, as the kit's own agent card has it: worded as an attempt, since the call list holds a
+    // row an attempt, with the vendor it failed on, and the link opens the attempt's call.
+    await waitFor(() => expect(rows()['Last failed attempt']).toBe(`${errorWords('rate_limited')} on fake-a 3\u00a0h\u00a0ago`));
+    expect(within(card).getByRole('link', { name: `${errorWords('rate_limited')} on fake-a` }).getAttribute('href')).toBe('#/calls/c1');
+    // The time keeps to one line, in a part of its own: a card as narrow as this one would break it between the
+    // number and "ago".
+    expect(card.querySelector('time')!.closest('.hc-pair > span')).toBeTruthy();
     // The quota is the bar the row has, over the amounts the row's percent stands for, and what it does at its limit.
     expect(within(card).getByRole('meter', { name: 'support-bot quota used' }).className).toBe('mtr sm qt-bar');
     expect(rows()['Monthly quota']).toMatch(/^\$[\d,.]+ of \$3,000\.00$/);
@@ -266,14 +269,14 @@ describe('agents, API keys and people', () => {
     expect(card.querySelector('.hc-l')!.textContent).toBe(within(row('support-bot')).getByRole('img').getAttribute('aria-label'));
     // What the row's own cells say is not said again: no chip of calls, spend or errors, no client and no role.
     expect(card.querySelector('.hc-chips')).toBeNull();
-    expect(Object.keys(rows())).toEqual(['Monthly quota', 'At the limit', 'Last failure']);
+    expect(Object.keys(rows())).toEqual(['Monthly quota', 'At the limit', 'Last failed attempt']);
     expect(calls.filter((c) => c.path === '/admin/v1/calls').map((c) => [c.query.get('q'), c.query.get('limit')])).toEqual([['caller:support-bot -status:ok', '5']]);
     cleanup();
     // A key with no quota and no failed attempt says both.
     await renderSettled({ routes: [failed, ...routes()], hash: '#/agents' });
     fireEvent.mouseEnter(within(row('ci-deploy')).getByRole('link', { name: 'ci-deploy' }));
     const other = await screen.findByRole('dialog', { name: 'ci-deploy' });
-    await waitFor(() => expect(other.textContent).toContain('Last failureNone kept'));
+    await waitFor(() => expect(other.textContent).toContain('Last failed attemptNone in 7 days'));
     expect(other.textContent).toContain('QuotaNone: it may spend without a limit of its own');
     expect(other.querySelector('[role="meter"]')).toBeNull();
   });

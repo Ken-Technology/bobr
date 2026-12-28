@@ -301,9 +301,9 @@ const CALLER_TERM = /(?:^|\s)caller:([a-z0-9][a-z0-9._-]*)(?=\s|$)/;
 const STATUS_TERM = /(?:^|\s)-?status:/;
 
 function firstCallOf(q: URLSearchParams): void {
-  // A read that asks for a status is not the quickstart's: an agent's card reads its caller's newest failed call,
-  // the kit's by the status parameter (ui/EntityLink.tsx) and the Agents list's by a term of q, "-status:ok"
-  // (agents/columns.tsx, LastFailure). The term is told apart whatever number of rows its card asks for.
+  // A read that asks for a status is not the quickstart's: an agent's card, the kit's and the Agents list's,
+  // reads its caller's newest failed attempts by a term of q, "-status:ok" (ui/EntityLink.tsx, LastFailure).
+  // The term is told apart whatever number of rows the card asks for, and so is the status parameter.
   const text = q.get('q') ?? '';
   const caller = q.get('limit') === '1' && !q.get('status') && !STATUS_TERM.test(text) ? CALLER_TERM.exec(text)?.[1] : undefined;
   if (!caller || hasCalls(caller)) return;
