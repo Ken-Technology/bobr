@@ -8,7 +8,7 @@
 // its runs and its judges, each a link with the kit's word for how far it is trusted (the first, then "+N"). The
 // operation and the dataset are their tags, the shape each has wherever it is named. The row's
 // two actions, Start a run (StartRun.tsx) and Edit (SuiteEditor.tsx), are in its More menu. On a phone a row is
-// two lines: the mark, the name and the menu, then the operation and the last result.
+// the mark, the name and the menu, then the operation and the last result, each after its label.
 // A suite has no page: its name opens the runs list filtered to it, and the row itself opens nothing.
 // The filter is in the address (operation, dataset and the text), through useListTools.
 import { type ReactElement, useEffect, useMemo, useState } from 'react';
@@ -35,12 +35,13 @@ import { type ListField, useListTools } from '../../ui/listTools';
 import { type MoreItem, MoreMenu } from '../../ui/MoreMenu';
 import { SearchField } from '../../ui/SearchField';
 import { statusOf } from '../../ui/status';
-import { StatusIcon, StatusMark } from '../../ui/StatusIcon';
+import { StatusIcon } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import {
   type CalibrationAnswer,
   codeChecksWords,
+  fmtBetween,
   fmtInterval,
   fmtScore,
   headline,
@@ -53,6 +54,7 @@ import {
   trendText,
 } from './evals';
 import type { RunListItem } from './runs';
+import { ResultWord } from './ResultWord';
 import { ResultMark } from './RunResult';
 import { runHref } from './RunState';
 import { StartRun } from './StartRun';
@@ -160,18 +162,18 @@ function useCalibrations(judges: string[]): Record<string, JudgeRead> {
   return reads;
 }
 
-// JudgeChip is one judge in a suite's row: the kit's status mark for how far it is trusted, its name as the
-// kit's link to its page, and the kit's word for that state ("Trusted", "Not trusted yet", "Not calibrated") in
-// plain text, as the Judges tab says it. The mark alone holds the state's color, so there is no chip around the
-// three. The reason the calibration gave is the title, and the judge's own page says it whole. A calibration that
-// could not be read leaves the name alone.
+// JudgeChip is one judge in a suite's row: the judge as its tag, the shape a judge has in every list's cell (the
+// kind's icon and the name, the whole tag the link to its page), then the kit's word for how far it is trusted
+// ("Trusted", "Not trusted yet", "Not calibrated") in plain text in the secondary tone, as the Judges tab says
+// it. No mark: the row's one mark is the suite's last result, so the row says one state in color. The reason the
+// calibration gave is the word's title, and the judge's own page says it whole. A calibration that could not be
+// read leaves the tag alone.
 function JudgeChip({ name, read }: { name: string; read?: JudgeRead }) {
   const { data } = read ?? {};
   return (
-    <span className="su-jc" title={data?.reason}>
-      {data && <StatusMark value={data.status} size={14} aria-hidden="true" />}
-      <EntityLink kind="judge" name={name} className="su-jn" />
-      {data && <span className="su-jw">{statusOf(data.status).word}</span>}
+    <span className="su-jc">
+      <EntityLink kind="judge" name={name} variant="tag" className="sm su-jn" />
+      {data && <span className="su-jw" title={data.reason}>{statusOf(data.status).word}</span>}
     </span>
   );
 }
@@ -187,20 +189,25 @@ function Judges({ names, reads }: { names: string[]; reads: Record<string, Judge
   );
 }
 
-// LastResult is a done run's result on one line, a link to the run: the verdict's word as the kit says it
-// (Passed, Failed, Undecided), the score the verdict read and its interval, and "code checks" when that score is
-// the code checks' alone. The verdict's sentence, which names the candidate, is the link's title and the run
-// page's lead. A run an older server lists has no verdict: then the headline candidate's score and interval.
+// LastResult is a done run's result on one line, a link to the run: the result as the runs list says it
+// (ResultWord: Passed or Failed, Undecided in the secondary tone), then the score the verdict read, its range in
+// words ("between 0.847 and 0.995", the bracket form a report prints on hover), and "code checks" when that score
+// is the code checks' alone. The verdict's sentence, which names the candidate, is the link's title and the run
+// page's lead. A run an older server lists has no verdict: then the headline candidate's score and range.
 function LastResult({ run }: { run: RunListItem }) {
   const v = run.verdict;
   const c = headline(run);
-  const between = v ? fmtInterval(v.low, v.high) : fmtInterval(c?.low, c?.high);
+  const [low, high] = v ? [v.low, v.high] : [c?.low, c?.high];
+  const rest = (
+    <>
+      <b>{fmtScore(v ? v.score : c?.score)}</b>
+      <span className="su-ri" title={fmtInterval(low, high)}>{fmtBetween(low, high)}</span>
+      {v?.measure === 'code_score' && <span className="su-rm">code checks</span>}
+    </>
+  );
   return (
     <a className="su-res" href={runHref(run.id)} title={v?.sentence ?? `Run ${run.id}`}>
-      {v && <span className="su-rw">{statusOf(v.result).word}</span>}
-      <b>{fmtScore(v ? v.score : c?.score)}</b>
-      <span className="muted su-ri">{between}</span>
-      {v?.measure === 'code_score' && <span className="muted su-rm">code checks</span>}
+      {v ? <ResultWord word={statusOf(v.result).word} quiet={v.result === 'undecided'}>{rest}</ResultWord> : <span className="resw"><span className="resw-d">{rest}</span></span>}
     </a>
   );
 }
@@ -298,8 +305,8 @@ export function SuitesPage(): ReactElement {
       cell: (o) => <SuiteStatus suite={o.name} /> },
     { key: 'suite', header: 'Suite', sort: byName, hideable: false,
       cell: (o) => <EntityLink kind="suite" name={o.name} className="su-link" title={o.name} /> },
-    // A tag and a result in words say what they are: no label before them on a phone.
-    { key: 'operation', header: 'Operation', phone: 'line', phoneLabel: false,
+    // A phone card is the name and its menu, then the labelled values: the operation and the last result.
+    { key: 'operation', header: 'Operation', phone: 'line', phoneLabel: true, phoneInline: true,
       cell: (o) => {
         const op = specOf(o).operation;
         return op ? <EntityLink kind="operation" name={op} variant="tag" className="sm" /> : null;
@@ -310,7 +317,7 @@ export function SuitesPage(): ReactElement {
         return d ? <EntityLink kind="dataset" name={d} variant="tag" className="sm" /> : null;
       } },
     { key: 'checks', header: 'Checks', phone: 'hide', cell: (o) => <span className="su-nw" title={checksWords(specOf(o))}>{checksShort(specOf(o))}</span> },
-    { key: 'last', header: 'Last result', phone: 'line', phoneLabel: false, cell: (o) => <SuiteLast suite={o.name} /> },
+    { key: 'last', header: 'Last result', phone: 'line', phoneLabel: true, phoneInline: true, cell: (o) => <SuiteLast suite={o.name} /> },
     { key: 'trend', header: 'Trend', phone: 'hide', cell: (o) => <SuiteTrend suite={o.name} /> },
     { key: 'judges', header: 'Judges', phone: 'hide', cell: (o) => {
         const names = judgesOf(specOf(o));
@@ -327,19 +334,19 @@ export function SuitesPage(): ReactElement {
   // (sheet.css), so it takes none of the empty state's centered, muted text.
   const empty: ListEmpty = changer
     ? {
-      icon: 'eval', title: 'No suites yet',
+      icon: 'suite', title: 'No suites yet',
       body: 'A suite says what good means for an operation: the cases it runs and the checks each answer must pass.',
       action: <NewSuiteButton onSaved={suites.reload} />,
       link: HOW,
     }
     : {
-      icon: 'eval', title: 'No suites yet',
+      icon: 'suite', title: 'No suites yet',
       body: 'A person with the change role adds the first suite: the cases an operation runs and the checks each answer must pass.',
       action: <Button href={DOCS} newTab icon="ext">Read about suites</Button>,
     };
   return (
     <div className="ev-page">
-      <SectionHeader tab="suites" counts={{ suites: all?.length }} actions={none ? undefined : <NewSuiteButton onSaved={suites.reload} />} />
+      <SectionHeader tab="suites" counts={{ suites: all?.length }} actions={none ? undefined : <NewSuiteButton header onSaved={suites.reload} />} />
       {!none && (
         <Toolbar label="Suites" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           <SearchField {...tools.search} placeholder="Search suites" help />

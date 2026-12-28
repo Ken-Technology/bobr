@@ -3,14 +3,17 @@
 
 // The experiment list, built as every list of the app is: the section header, one toolbar (the search, the filters,
 // the columns and the row height), then the table in the box it scrolls in. Every experiment of the project is a
-// row, newest started first and drafts last, with its state as the status mark, its current phase and the summary
-// of its newest stored report: the split check, the primary metric's change and the verdict, a column each. A cell
-// holds one line per fact, two at most, so the rows share a height. The eight columns need more room than a 1280px
-// window has: under 1340px the table gives up columns in steps instead of scrolling sideways in its box (STEPS).
-// The list asks once, for every experiment, and
-// filters in the browser (useListTools): the state and the operation sit in the address under their keys, the plain
-// words of the search under q. New experiment, for the change role, opens the experiment form (ExperimentForm.tsx)
-// over the list, on the operation the address names; a created draft opens its page.
+// row, newest started first and drafts last, with its current phase and the summary of its newest stored report:
+// the split check, the primary metric's change and the verdict, a column each. The row's first mark carries the
+// worst thing the row says, once: a broken guardrail or a split that went wrong is the red cross there, and else
+// the mark is the experiment's own state. The split check and the verdict are then plain words (ResultWord, the
+// part the runs and the suites lists draw their results with): no second mark, so a row never opens green and ends
+// red. A cell holds one line per fact, two at most, so the rows share a height. The eight columns need more room
+// than a 1280px window has: under 1340px the table gives up columns in steps instead of scrolling sideways in its
+// box (STEPS). The list asks once, for every experiment, and filters in the browser (useListTools): the state and
+// the operation sit in the address under their keys, the plain words of the search under q. New experiment, for the
+// change role, opens the experiment form (ExperimentForm.tsx) over the list, on the operation the address names; a
+// created draft opens its page.
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { components } from '../../api/schema';
 import { delta } from '../../lib/format';
@@ -32,6 +35,7 @@ import { SearchField } from '../../ui/SearchField';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
+import { ResultWord } from '../evals/ResultWord';
 import { ExperimentForm } from './ExperimentForm';
 import { sig4Change } from './units';
 import './list.css';
@@ -43,7 +47,7 @@ const PATH = '/admin/v1/experiments';
 const STATES: S['ExperimentState'][] = ['draft', 'running', 'stopped', 'concluded'];
 const DAY = 86400e3;
 
-// What the split check and a verdict mean, on their marks' tooltips. Their words and tones are not here, nor the
+// What the split check and a verdict mean, on their words' tooltips. Their words and tones are not here, nor the
 // experiment's state: ui/status.ts reads them, the split check as a split's and an arm's verdict as a comparison's.
 const SPLIT_TITLE: Record<string, string> = {
   ok: 'Units per arm match the weights',
@@ -81,14 +85,16 @@ function daysRunning(e: Summary, now: number): string {
   return days === 1 ? '1 day' : `${days} days`;
 }
 
-// change is a comparison as the report gives it: the relative change and interval, else the
-// absolute ones, else the change with no interval.
-function change(c: Comparison): { value: string; interval: string } {
+// change is a comparison as the report gives it: the relative change and interval, else the absolute ones, else
+// the change with no interval. The interval is its two ends in words, "−8.1% to +2.7%", as the experiment's page
+// says it; raw is the bracket form a report prints, for the tooltip.
+function change(c: Comparison): { value: string; interval: string; raw?: string } {
+  const between = (low: string, high: string) => ({ interval: `${low} to ${high}`, raw: `[${low}, ${high}]` });
   if (c.relative !== undefined && c.relative_low !== undefined && c.relative_high !== undefined) {
-    return { value: delta(c.relative), interval: `[${delta(c.relative_low)}, ${delta(c.relative_high)}]` };
+    return { value: delta(c.relative), ...between(delta(c.relative_low), delta(c.relative_high)) };
   }
   if (c.change !== undefined && c.low !== undefined && c.high !== undefined) {
-    return { value: sig4Change(c.change), interval: `[${sig4Change(c.low)}, ${sig4Change(c.high)}]` };
+    return { value: sig4Change(c.change), ...between(sig4Change(c.low), sig4Change(c.high)) };
   }
   const value = c.relative !== undefined ? delta(c.relative) : c.change !== undefined ? sig4Change(c.change) : '';
   return { value, interval: 'no interval' };
@@ -114,12 +120,12 @@ function Primary({ e }: { e: Summary }) {
       {!reported(e) && <span className="muted">No report yet</span>}
       {reported(e) && comparisons.length === 0 && <span className="muted">No comparison yet</span>}
       {reported(e) && comparisons.map((c) => {
-        const { value, interval } = change(c);
+        const { value, interval, raw } = change(c);
         return (
           <span key={c.variant} className="exl-line">
             {comparisons.length > 1 && <span className="exl-arm">{c.variant}</span>}
             <span className="exl-chg">{value}</span>
-            <span className="exl-ci">{interval}</span>
+            <span className="exl-ci" title={raw && `Interval ${raw}`}>{interval}</span>
           </span>
         );
       })}
@@ -127,26 +133,61 @@ function Primary({ e }: { e: Summary }) {
   );
 }
 
-// Verdict is what the report concludes: a mark and its word per treatment arm, on the line of the arm's change, or
-// the one verdict that overrules them. A folded table has no Split column: there (split) a split that is not as
-// planned is said on the line after, and one as planned takes no line.
+// splitOff says the split check found the split wrong, which no result survives: red, where "too few units yet"
+// is only early.
+const splitOff = (e: Summary): boolean => !!e.split && statusOf(e.split, { of: 'split' }).tone === 'fail';
+
+// Split is the split check in plain words, with what it means on hover. A split that is as planned, or too young
+// to check, stands back in the secondary tone; one that is off is in the text's own, and the row's mark is red.
+function Split({ e }: { e: Summary }) {
+  if (!e.split) return null;
+  return <ResultWord word={statusOf(e.split, { of: 'split' }).word} quiet={!splitOff(e)} title={lookup(SPLIT_TITLE, e.split)} />;
+}
+
+// Verdict is what the report concludes: the word per treatment arm, on the line of the arm's change, or the one
+// verdict that overrules them. Plain words: the row's first mark holds the color. A folded table has no Split
+// column: there (split) a split that is not as planned is said on the line after, and one as planned takes no line.
 function Verdict({ e, split }: { e: Summary; split?: boolean }) {
   const over = overruled(e);
   const comparisons = e.primary?.comparisons ?? [];
   const many = !over && comparisons.length > 1;
-  const off = split && e.split && e.split !== 'ok' ? <StatusMark value={e.split} of="split" word title={SPLIT_TITLE[e.split]} /> : null;
-  if (over && !off) return <StatusMark value={over} word title={VERDICT_TITLE[over]} />;
+  const off = split && e.split && e.split !== 'ok' ? <Split e={e} /> : null;
+  const overWord = over && <ResultWord word={statusOf(over).word} title={lookup(VERDICT_TITLE, over)} />;
+  if (over && !off) return overWord;
   return (
     <span className={many ? 'exl-res many' : 'exl-res'}>
-      {over ? <StatusMark value={over} word title={VERDICT_TITLE[over]} /> : comparisons.map((c) => (
+      {over ? overWord : comparisons.map((c) => (
         <span key={c.variant} className="exl-line">
           {many && <span className="exl-arm">{c.variant}</span>}
-          <StatusMark value={c.verdict} of="comparison" word />
+          <ResultWord word={statusOf(c.verdict, { of: 'comparison' }).word} quiet={c.verdict === 'undecided'} />
         </span>
       ))}
       {off}
     </span>
   );
+}
+
+// worst is what a row's first mark says: the worst of the row. What overrules the report leads (a guardrail an
+// arm broke, a split check that failed), then a split that is off, and else the experiment's own state. own says
+// the mark is the state's: when it is not, the row says the state in words after the name (stateWord).
+function worst(e: Summary): { value: string; of?: 'split'; own: boolean } {
+  const over = overruled(e);
+  if (over) return { value: over, own: false };
+  if (splitOff(e)) return { value: e.split!, of: 'split', own: false };
+  return { value: stateOf(e), own: true };
+}
+
+// Lead is the row's first mark, named by what it says: "Guardrail broken", or the state's word.
+function Lead({ e }: { e: Summary }) {
+  const w = worst(e);
+  return <StatusMark value={w.value} of={w.of} />;
+}
+
+// stateWord is the experiment's state in plain words after its name, where the row's mark says something worse
+// than the state: "Concluded" beside the red cross of a broken guardrail. A row whose mark is the state's own
+// says it there, and draws nothing here.
+function stateWord(e: Summary) {
+  return worst(e).own ? null : <span className="exl-state">{statusOf(stateOf(e)).word}</span>;
 }
 
 // reported says whether an experiment has a report to show: a draft, and a phase too young, have none.
@@ -160,20 +201,21 @@ const STATE_FIELD: ListField<Summary> = {
 // What the plain words of the search look in: an experiment's name and its operation.
 const searched = (e: Summary) => [e.name, e.spec.operation];
 
-// The list's columns. The state is the status mark first in the row, its word the mark's name. An empty cell
-// answers nothing and the table draws its dash. Each column says where its cell goes in a phone's two lines.
+// The list's columns. The first mark is the worst the row says (Lead), named by its word. An empty cell
+// answers nothing and the table draws its dash. Each column says where its cell goes in a phone's card:
+// the short values ride in the lines under the name, and the metric and the result have a line each after them.
 const COLUMNS: Column<Summary>[] = [
   {
     key: 'state', header: <span className="sr">State</span>, label: 'State', icon: true, hideable: false,
-    cell: (e) => <StatusMark value={stateOf(e)} />,
+    cell: (e) => <Lead e={e} />,
   },
-  { key: 'name', header: 'Experiment', cell: (e) => e.name },
+  { key: 'name', header: 'Experiment', cell: (e) => e.name, after: stateWord },
   {
-    key: 'operation', header: 'Operation', phone: 'line', phoneLabel: false,
+    key: 'operation', header: 'Operation', phone: 'line', phoneLabel: true, phoneInline: true,
     cell: (e) => <EntityLink kind="operation" name={e.spec.operation} variant="tag" />,
   },
   {
-    key: 'phase', header: 'Phase', phone: 'line', phoneLabel: false, nowrap: true,
+    key: 'phase', header: 'Phase', phone: 'line', phoneLabel: true, phoneInline: true, nowrap: true,
     cell: (e) => (e.phase ? (
       <span className="exl-phase">
         <span>{`Phase ${e.phase.number}`}</span>
@@ -185,23 +227,23 @@ const COLUMNS: Column<Summary>[] = [
   },
   { key: 'days', header: 'Running', phone: 'end', align: 'right', nowrap: true, cell: (e) => daysRunning(e, Date.now()) },
   {
-    key: 'split', header: 'Split', phone: 'line', phoneLabel: false, nowrap: true,
-    cell: (e) => (e.split ? <StatusMark value={e.split} of="split" word title={SPLIT_TITLE[e.split]} /> : null),
+    key: 'split', header: 'Split', phone: 'line', phoneLabel: true, phoneInline: true, nowrap: true,
+    cell: (e) => (e.split ? <Split e={e} /> : null),
   },
   {
-    key: 'metric', header: 'Primary metric', phone: 'line', phoneLabel: false, nowrap: true,
+    key: 'metric', header: 'Primary metric', phone: 'line', phoneLabel: true, nowrap: true,
     cell: (e) => <Primary e={e} />,
   },
   {
-    key: 'result', header: 'Result', phone: 'line', phoneLabel: false, nowrap: true,
+    key: 'result', header: 'Result', phone: 'line', phoneLabel: true, nowrap: true,
     cell: (e) => (overruled(e) || e.primary?.comparisons?.length ? <Verdict e={e} /> : null),
   },
 ];
 
-// WORD is the state in words: a phone row's second line starts with it, since a phone has no tooltip to read the
+// WORD is the state in words: a phone card's values start with it, since a phone has no tooltip to read the
 // status mark with. It is no column of the wide table and not in the columns menu.
 const WORD: Column<Summary> = {
-  key: 'word', header: 'State in words', phone: 'line', phoneLabel: false, hideable: false,
+  key: 'word', header: 'State', phone: 'line', phoneLabel: true, phoneInline: true, hideable: false,
   cell: (e) => <span className="exl-word">{statusOf(stateOf(e)).word}</span>,
 };
 
@@ -222,7 +264,7 @@ const RESULT: Column<Summary> = {
 const NO_SPLIT: Column<Summary>[] = COLUMNS.filter((c) => c.key !== 'split').map((c) => (c.key === 'result' ? RESULT : c));
 const FOLDED: Column<Summary>[] = [
   by('state'),
-  { ...by('name'), after: (e) => <EntityLink kind="operation" name={e.spec.operation} variant="tag" /> },
+  { ...by('name'), after: (e) => <>{stateWord(e)}<EntityLink kind="operation" name={e.spec.operation} variant="tag" /></> },
   {
     ...by('phase'),
     cell: (e) => (e.phase ? (
@@ -267,8 +309,8 @@ export function List({ query }: { query: URLSearchParams }) {
   const cols = useColumns('experiments', TABLES[step]);
   const shown = useMemo(() => {
     if (!phone) return cols.columns;
-    const at = cols.columns.findIndex((c) => c.key === 'name') + 1;
-    return [...cols.columns.slice(0, at), WORD, ...cols.columns.slice(at)];
+    // The card says the state in words on its own line, so the name has none after it.
+    return cols.columns.flatMap((c) => (c.key === 'name' ? [{ ...c, after: undefined }, WORD] : [c]));
   }, [phone, cols.columns]);
   const [density, setDensity] = useDensity('experiments');
   // Creating an experiment takes the change role, as the server asks for the write.
@@ -291,7 +333,7 @@ export function List({ query }: { query: URLSearchParams }) {
       <ListBody label="Experiments" density={density} loading={!list.data && !list.error} error={list.error} onRetry={list.reload} {...tools.body}
         filtered={tools.body.filtered && !none}
         empty={{
-          icon: 'flask', title: 'No experiments yet',
+          icon: 'experiment', title: 'No experiments yet',
           body: `An experiment compares the variants of one operation on live calls.${creator ? '' : ' A person with the change role creates one here.'}`,
           action: creator ? <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>New experiment</Button> : undefined,
         }}>

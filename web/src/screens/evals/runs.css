@@ -8,5 +8,3 @@
 .ev-page .rl-why.whole{max-width:100%;overflow:visible;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
 /* a run's start: the list's times are muted, as the Traces list's are */
 .ev-page .rl-at{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
-/* a phone row's second line: the status in words, then the result */
-.ev-page .rl-how{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}

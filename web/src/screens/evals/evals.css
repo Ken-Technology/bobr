@@ -54,6 +54,12 @@
 .ev-page .ev-out + .ev-out{margin-top:14px}
 .ev-page .ev-rep{font-size:12px;margin-bottom:4px}
 .ev-page .ev-of{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin:8px 0 6px;font-size:12.5px;color:var(--muted)}
+/* a phone's line under the title: when the run started */
+.ev-page .ev-when{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+/* Who scored an answer: the words, then the judge's tag on their line. What the answer cost and how long it took
+   are measure chips, side by side. */
+.ev-page .ev-by{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 6px}
+.ev-page .ev-ms{display:inline-flex;align-items:center;gap:6px}
 .ev-page .ev-sc{padding:8px 0;border-top:1px solid var(--line)}
 .ev-page .ev-sch{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px}
 .ev-page .ev-sch b{font-weight:500}

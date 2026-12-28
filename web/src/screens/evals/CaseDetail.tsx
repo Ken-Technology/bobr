@@ -12,14 +12,16 @@
 // A message of the case and each answer is the kit's message card (ui/MessageCard.tsx), as a step's input and
 // output are on the trace page; a state is the kit's status mark with the kit's word (ui/status.ts). Case text,
 // answers and reasons are only ever React text, never markup; a 403 on a held-out case shows only that it is
-// held out.
+// held out. What an answer cost and how long it took are the kit's measure chips, and a judge, where a line
+// names one, is the kit's tag for a judge: the shape it has in a list's cell, a link to its page.
 import { type ReactElement, useEffect, useRef } from 'react';
 import { ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
-import { duration, money, NONE } from '../../lib/format';
+import { NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
-import { Chip } from '../../ui/Chip';
+import { Chip, CostChip, DurationChip } from '../../ui/Chip';
+import { EntityLink } from '../../ui/EntityLink';
 import { Button, EmptyState, ErrorState } from '../../ui/kit';
 import { MessageCard } from '../../ui/MessageCard';
 import { StatusMark } from '../../ui/StatusIcon';
@@ -27,7 +29,7 @@ import { statusOf } from '../../ui/status';
 import { Transcript } from '../../ui/Transcript';
 import { ValueRows } from '../../ui/ValueRows';
 import {
-  type CaseAnswer, type CaseExplain, candidatesOf, decidedText, type EvalResult, type EvalRunDetail, fmtScore, type GateDecision, recorded,
+  type CaseAnswer, type CaseExplain, candidatesOf, decidedBy, type EvalResult, type EvalRunDetail, fmtScore, type GateDecision, recorded,
   type RunCasePage, type Score,
 } from './evals';
 import { headlineVerdict } from './verdicts';
@@ -162,7 +164,9 @@ function Why({ scores }: { scores: Score[] }) {
         {why.map((s) => (
           <li key={s.id || `${s.name} ${s.criterion ?? ''}`}>
             <div className="ev-judge muted">
-              <span>{`${s.judge ?? s.name}${s.judge_version ? ` v${s.judge_version}` : ''}`}</span>
+              {s.judge
+                ? <EntityLink kind="judge" name={s.judge} variant="tag" className="sm" version={s.judge_version || undefined} />
+                : <span>{`${s.name}${s.judge_version ? ` v${s.judge_version}` : ''}`}</span>}
               {s.criterion && s.criterion !== s.name && s.criterion !== s.judge && <span>{s.criterion}</span>}
               {s.choice && <span>{s.choice}</span>}
               {s.judge_model_version ? <span>{`model v${s.judge_model_version}`}</span> : null}
@@ -172,6 +176,19 @@ function Why({ scores }: { scores: Score[] }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+// DecidedBy is who settled an answer's score: "scored by" and the judge as its tag, or "decided by" and the
+// check's name, then what the gate says of the judge when it leaves it out.
+function DecidedBy({ run, name, gate }: { run: EvalRunDetail; name: string; gate?: GateDecision }) {
+  const d = decidedBy(run, name, gate);
+  return (
+    <span className="ev-by">
+      {d.verb}{' '}
+      {d.judge ? <EntityLink kind="judge" name={d.judge} variant="tag" className="sm">{d.name}</EntityLink> : d.name}
+      {d.note && ` (${d.note})`}
+    </span>
   );
 }
 
@@ -197,9 +214,13 @@ function Output({ r, run, gate, itemPass, pairwise, measure, own }: {
         {own && r.status !== 'error' && <span>{`score ${mine === null ? NONE : fmtScore(mine)}`}</span>}
         {r.state === 'grader_error' ? <StatusMark value="grader_error" word size={14} /> : r.state && r.state !== 'scored' && <span>{statusOf(r.state).word}</span>}
         {aside && <span>{`Score with the ${scores.filter((s) => s.source === 'judge').length > 1 ? 'judges' : 'judge'} ${fmtScore(r.score)}, not counted`}</span>}
-        {r.decided_by && <span>{decidedText(run, r.decided_by, gate)}</span>}
-        {recorded(r.cost_usd, imported) && <span>{money(r.cost_usd)}</span>}
-        {recorded(r.latency_ms, imported) && <span>{duration(r.latency_ms)}</span>}
+        {r.decided_by && <DecidedBy run={run} name={r.decided_by} gate={gate} />}
+        {(recorded(r.cost_usd, imported) || recorded(r.latency_ms, imported)) && (
+          <span className="ev-ms">
+            {recorded(r.cost_usd, imported) && <CostChip usd={r.cost_usd} size="sm" />}
+            {recorded(r.latency_ms, imported) && <DurationChip ms={r.latency_ms} size="sm" />}
+          </span>
+        )}
       </div>
       {scores.length > 0 && (
         <ul className="cs-checks" aria-label="Checks">

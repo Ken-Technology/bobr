@@ -46,14 +46,27 @@ const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).j
 const lostLock = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 409);
 const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
 
-// JudgeNeeds names each judge of the queue's rubric that still needs held-out labels, with the count its page shows.
-// The judge is the kit's entity link, as a judge is drawn everywhere: a name in the text face that opens its page.
+// JudgeNeeds names each judge of the queue's rubric that still needs held-out labels, with the count its page shows, as
+// a sentence on the queue's own page. The judge is the kit's tag of a judge, as it is drawn everywhere, and opens its
+// page.
 function JudgeNeeds({ queue }: { queue: Queue }) {
   if (queue.judges.length === 0) return null;
   return (
     <span className="lb-needs muted">
       {queue.judges.map((j, i) => (
-        <span key={j.judge}>{i > 0 && ' '}Judge <EntityLink kind="judge" name={j.judge} /> {judgeNeeds(j)}.</span>
+        <span key={j.judge}>{i > 0 && ' '}Judge <EntityLink kind="judge" name={j.judge} variant="tag" className="sm" /> {judgeNeeds(j)}.</span>
+      ))}
+    </span>
+  );
+}
+
+// QueueJudges is the same in the list's Judge column, where the header says what the names are: each judge's tag, then
+// what it needs.
+function QueueJudges({ judges }: { judges: Queue['judges'] }) {
+  return (
+    <span className="lb-judges muted">
+      {judges.map((j) => (
+        <span key={j.judge} className="lb-judge"><EntityLink kind="judge" name={j.judge} variant="tag" />{' '}<span>{judgeNeeds(j)}</span></span>
       ))}
     </span>
   );
@@ -99,9 +112,10 @@ const QUEUE_COLUMNS: Column<Queue>[] = [
   { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
     cell: (q) => <StatusMark value={q.pending > 0 ? 'open' : 'done'} /> },
   { key: 'rubric', header: 'Rubric', hideable: false, cell: (q) => q.rubric },
-  { key: 'done', header: 'Labelled', align: 'right', phone: 'line', phoneLabel: true, nowrap: true, cell: (q) => `${num(q.done)} of ${num(q.done + q.pending)}` },
-  { key: 'pending', header: 'To label', align: 'right', phone: 'line', phoneLabel: true, cell: (q) => num(q.pending) },
-  { key: 'judges', header: 'Judges that need labels', phone: 'line', phoneLabel: false, cell: (q) => (q.judges.length ? <JudgeNeeds queue={q} /> : null) },
+  { key: 'done', header: 'Labelled', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, nowrap: true, cell: (q) => `${num(q.done)} of ${num(q.done + q.pending)}` },
+  { key: 'pending', header: 'To label', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, cell: (q) => num(q.pending) },
+  // The judges of the rubric that still need labels, each its tag; a queue whose judges all have enough shows the dash.
+  { key: 'judges', header: 'Judge', phone: 'line', phoneLabel: true, phoneInline: true, cell: (q) => (q.judges.length ? <QueueJudges judges={q.judges} /> : null) },
   { key: 'actions', header: <span className="sr">Actions</span>, label: 'Actions', align: 'right', phone: 'end', phoneLabel: false, hideable: false,
     cell: (q) => (q.pending > 0 ? <Button size="sm" href={href('labels', q.rubric)} aria-label={`Label ${q.rubric}`}>Label</Button> : null) },
 ];

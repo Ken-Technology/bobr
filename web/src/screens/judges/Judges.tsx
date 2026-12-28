@@ -45,7 +45,7 @@ import { JudgeRecentVerdicts } from './JudgeVerdicts';
 import { JudgeWhatCard } from './JudgeWhat';
 import {
   type Bar, barOf, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, type DriftPoint, driftPoints,
-  fewestLabels, fmtKappa, heldOutWords, type JudgeObject, type JudgeOverview, type JudgeSpec, kappaWords, labelsLine, type RubricObject,
+  fewestLabels, fmtKappa, heldOutWords, type JudgeObject, type JudgeOverview, type JudgeSpec, kappaShort, kappaWords, labelsLine, type RubricObject,
   type RubricSpec, versionStatuses, type VersionStatus, weakestCriterion,
 } from './judges';
 
@@ -115,20 +115,25 @@ function answerOf(j: JudgeObject, index: number, details?: Details): Calibration
   return details ? details.cals.get(j.name) ?? null : undefined;
 }
 
-// distance is the Against the bar cell: the fewest held-out labels and the weakest agreement against the rubric's
-// bar. With no calibration it is nothing, and the table draws its dash.
+// distance is the Against the bar cell, on one line: the fewest held-out labels, then the lowest likely agreement of
+// the weakest criterion, which is the number the bar checks, against the rubric's bar. The agreement itself is on
+// hover and on the judge's page. With no calibration it is nothing, and the table draws its dash.
 function distance(a: CalibrationAnswer | null | undefined, rubric?: RubricSpec | null): ReactNode {
   if (!a?.calibration) return undefined;
   const bar = barOf(rubric);
   const fewest = fewestLabels(a.calibration);
   const weakest = weakestCriterion(a.calibration);
+  const need = a.min_kappa ?? bar.min_kappa;
   return (
     <span className="jg-dist">
       {fewest !== null && <span>{heldOutWords(fewest, a.min_labels ?? bar.min_labels)}</span>}
-      {weakest && <span className="muted">{kappaWords(weakest.kappa, weakest.kappa_lower, a.min_kappa ?? bar.min_kappa)}</span>}
+      {weakest && <span className="muted" title={kappaWords(weakest.kappa, weakest.kappa_lower, need)}>{kappaShort(weakest.kappa_lower, need)}</span>}
     </span>
   );
 }
+
+// KIND_WORDS are a judge's kinds as a person reads them, in sentence case, as every list writes a kind.
+const KIND_WORDS: Record<string, string> = { classify: 'Classify', pairwise: 'Pairwise' };
 
 // judgeColumns are the list's columns: the status mark first, then the name. order is each judge's place in the
 // list, which decides whether its calibration was read.
@@ -162,22 +167,22 @@ function judgeColumns(order: Map<string, number>, details?: Details): Column<Jud
         );
       },
     },
-    { key: 'kind', header: 'Kind', phone: 'hide', cell: (j) => <span className="muted">{j.spec.kind}</span> },
+    { key: 'kind', header: 'Kind', phone: 'hide', cell: (j) => <span className="muted">{lookup(KIND_WORDS, j.spec.kind) ?? j.spec.kind}</span> },
     // A judge that names no model, panel or runner has nothing here: null, so the table draws its dash.
     // The column holds what the judge runs on (a model, a panel's models or a runner), as its page's "Runs on" says.
-    { key: 'runs', header: 'Runs on', phone: 'line', phoneLabel: false, cell: (j) => (j.spec.runner || j.spec.model || j.spec.panel?.length ? <span className="jg-runs"><Runs spec={j.spec} /></span> : null) },
+    { key: 'runs', header: 'Runs on', phone: 'line', phoneLabel: true, cell: (j) => (j.spec.runner || j.spec.model || j.spec.panel?.length ? <span className="jg-runs"><Runs spec={j.spec} /></span> : null) },
     // The kit's tag, as every reference to another object is drawn: a link to the rubric's page. A rubric is often
     // named as its judge; the tag's icon and its column say which of the two a name is.
     { key: 'rubric', header: 'Rubric', phone: 'hide', cell: (j) => <EntityLink kind="label" name={j.spec.rubric} variant="tag" /> },
-    { key: 'dist', header: 'Against the bar', phone: 'line', phoneLabel: false, cell: (j) => distance(read(j), details?.rubrics.get(j.spec.rubric)) },
+    { key: 'dist', header: 'Against the bar', phone: 'line', phoneLabel: true, cell: (j) => distance(read(j), details?.rubrics.get(j.spec.rubric)) },
   ];
 }
 
-// wordColumn is the status in words, with the server's reason: a phone row's second line starts with it, since a
-// phone has no tooltip to read the status mark with. It is no column of the wide table and not in the columns menu.
+// wordColumn is the status in words, with the server's reason: a phone card's values start with it, since a phone has
+// no tooltip to read the status mark with. It is no column of the wide table and not in the columns menu.
 function wordColumn(order: Map<string, number>, details?: Details): Column<JudgeObject> {
   return {
-    key: 'word', header: 'Status in words', phone: 'line', phoneLabel: false, hideable: false,
+    key: 'word', header: 'Status', phone: 'line', phoneLabel: true, hideable: false,
     cell: (j) => {
       const a = answerOf(j, order.get(j.name) ?? MAX_READS, details);
       if (a === undefined) return null;
@@ -187,7 +192,6 @@ function wordColumn(order: Map<string, number>, details?: Details): Column<Judge
   };
 }
 
-const KINDS = ['classify', 'pairwise'];
 const STATUSES = ['uncalibrated', 'advisory', 'gate'];
 // A status in the filter reads as it does beside its mark: "Not trusted yet" for advisory.
 const STATUS_WORDS = Object.fromEntries(STATUSES.map((s) => [s, statusOf(s).word]));
@@ -208,7 +212,7 @@ export function JudgeList() {
   // a judge with none has no value, so a status filter never keeps it.
   const fields = useMemo<ListField<JudgeObject>[]>(() => [
     { key: 'status', label: 'Status', values: STATUSES, words: STATUS_WORDS, first: 'advisory', get: (j) => details?.cals.get(j.name)?.status },
-    { key: 'kind', label: 'Kind', values: KINDS, get: (j) => j.spec.kind },
+    { key: 'kind', label: 'Kind', values: Object.keys(KIND_WORDS), words: KIND_WORDS, get: (j) => j.spec.kind },
     { key: 'rubric', label: 'Rubric', values: rubrics, get: (j) => j.spec.rubric },
   ], [details, rubrics]);
   const tools = useListTools({ path: 'judges', rows: judges, fields, text: judgeText, noun: ['judge', 'judges'] });
@@ -404,7 +408,7 @@ const NOT_COMPUTED = { tone: 'none', text: 'not computed' } as const;
 const CHECK_COLUMNS: Column<BiasCheck>[] = [
   { key: 'check', header: 'Check', cut: false, cell: (k) => k.label },
   { key: 'hint', header: 'What it measures', phone: 'line', phoneLabel: false, cell: (k) => <span className="muted jg-hint">{k.hint}</span> },
-  { key: 'value', header: 'Value', align: 'right', mono: true, phone: 'line', phoneLabel: true, cell: (k) => k.value },
+  { key: 'value', header: 'Value', align: 'right', phone: 'line', phoneLabel: true, cell: (k) => k.value },
   { key: 'status', header: 'Result', phone: 'end', cell: (k) => k.status && <StatusMark tone={k.status.tone} word={k.status.text} /> },
 ];
 

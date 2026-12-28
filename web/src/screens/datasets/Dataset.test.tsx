@@ -362,7 +362,7 @@ describe('dataset page', () => {
     const rubric = await screen.findByText('Rubric', { selector: 'dt' });
     expect(rubric.nextElementSibling?.textContent).toBe('helpful');
     expect(within(rubric.nextElementSibling as HTMLElement).getByRole('link').getAttribute('href')).toBe('#/labels/helpful');
-    expect(within(document.querySelector('.hdr') as HTMLElement).getByText('labels')).toBeTruthy();
+    expect(within(document.querySelector('.hdr') as HTMLElement).getByText('Labels')).toBeTruthy();
     expect(screen.getByText('34 cases, 15 dev, 19 held out')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add from a file' })).toBeNull();
   });
@@ -391,7 +391,7 @@ describe('dataset page', () => {
     expect(within(nav).getByRole('link', { name: 'Datasets' }).getAttribute('href')).toBe('#/datasets');
     expect(nav.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('support-gold');
     // The kind is plain text in the secondary tone: the header's outlined chip is for an id or a version.
-    expect(within(document.querySelector('.hdr') as HTMLElement).getByText('cases').className).toBe('muted');
+    expect(within(document.querySelector('.hdr') as HTMLElement).getByText('Cases').className).toBe('muted');
     expect(screen.queryByRole('button', { name: /^Copy the id/ })).toBeNull();
     const operation = screen.getByText('Operation', { selector: 'dt' }).nextElementSibling as HTMLElement;
     expect(within(operation).getByRole('link').getAttribute('href')).toBe('#/operations/support.reply');

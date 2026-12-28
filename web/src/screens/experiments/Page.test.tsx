@@ -122,7 +122,20 @@ describe('experiment page', () => {
     expect(phase3.getAttribute('aria-pressed')).toBe('true');
     await waitFor(() => expect(reports(calls).length).toBe(1));
     expect(reports(calls)[0].query.has('phase')).toBe(false);
-    expect(await screen.findByText(/^Phase 3, /)).toBeTruthy();
+    // Which phase the page reads is a fact of the header: the switch, then its dates and when it was computed.
+    const phase = document.querySelector('.hdr-facts .exp-phase') as HTMLElement;
+    expect(phase.contains(phase3)).toBe(true);
+    await waitFor(() => expect(phase.querySelector('.exp-ran')!.textContent).toMatch(/^\w+ \d+ to \w+ \d+, computed /));
+  });
+
+  it('names the one phase of an experiment as a fact, with no switch of one', async () => {
+    open('#/experiments/reply-thinking');
+    await waitFor(() => expect(factsOf().at(-1)).toMatch(/^Phase 1, \w+ \d+ to nowComputed /));
+    expect(document.querySelector('.hdr-facts .exp-phase > .chip')!.textContent).toMatch(/^Phase 1, \w+ \d+ to now$/);
+    expect(screen.queryByRole('group', { name: 'Phase' })).toBeNull();
+    // Nothing floats between the cards.
+    await screen.findByRole('heading', { name: 'Split check' });
+    expect([...document.querySelectorAll('.exp-page .content > *')].every((e) => e.classList.contains('card'))).toBe(true);
   });
 
   it('reads the phase in the address and the one picked', async () => {
@@ -149,7 +162,7 @@ describe('experiment page', () => {
     open('#/experiments/draft-concise?phase=3', [older]);
     const b = await banner(/^Guardrail broken:/);
     // In the metric's unit, as the metrics table writes error_rate's change: +25.0%, not +0.25.
-    expect(b.textContent).toBe('Guardrail broken: error_rate on concise, change +25.0% [+13.0%, +37.0%], limit +2.0%.');
+    expect(b.textContent).toBe('Guardrail broken: error_rate on concise, change +25.0%, between +13.0% and +37.0%, limit +2.0%.');
     expect(screen.queryByText(/^Untrustworthy:/)).toBeNull();
   });
 
@@ -269,7 +282,7 @@ describe('experiment page', () => {
     const row = within(await card('Guardrails')).getByText('cost_per_call').closest('tr') as HTMLElement;
     expect(within(row).getByText('+$0.00050')).toBeTruthy();
     expect(within(row).getByText('\u2212$0.00382')).toBeTruthy();
-    expect(within(row).getByText('[\u2212$0.00399, \u2212$0.00365]')).toBeTruthy();
+    expect(within(row).getByText('\u2212$0.00399 to \u2212$0.00365')).toBeTruthy();
   });
 
   it('marks advisory and descriptive rows', async () => {
@@ -353,7 +366,7 @@ describe('experiment page', () => {
     expect(within(row).getByText('concise')).toBeTruthy();
     expect(within(row).getByText('+2.0%')).toBeTruthy();
     expect(within(row).getByText('+25.0%')).toBeTruthy();
-    expect(within(row).getByText('[+13.0%, +37.0%]')).toBeTruthy();
+    expect(within(row).getByText('+13.0% to +37.0%')).toBeTruthy();
     // The same change as the metrics table's.
     expect(within(await metricRow('error_rate')).getByText('+25.0%')).toBeTruthy();
     // Whether it holds is a status mark with its word, as every status of the app is.
@@ -366,7 +379,7 @@ describe('experiment page', () => {
     const row = within(guards).getByText('error_rate').closest('tr') as HTMLElement;
     expect(within(row).getByText('+25.0%')).toBeTruthy();
     expect(within(row).getByText('+4.0%')).toBeTruthy();
-    expect(within(row).getByText('[\u221230.0%, +38.0%]')).toBeTruthy();
+    expect(within(row).getByText('\u221230.0% to +38.0%')).toBeTruthy();
     expect(within(row).getByText('Holding').closest('.si-w')!.getAttribute('data-tone')).toBe('ok');
   });
 
@@ -383,11 +396,11 @@ describe('experiment page', () => {
     const abs = within(guards).getByText('latency_ms').closest('tr') as HTMLElement;
     expect(within(abs).getByText('+250 ms')).toBeTruthy();
     expect(within(abs).getByText('+1.2 s')).toBeTruthy();
-    expect(within(abs).getByText('[+1.2 s, +1.3 s]')).toBeTruthy();
+    expect(within(abs).getByText('+1.2 s to +1.3 s')).toBeTruthy();
     const rel = within(guards).getByText('error_rate').closest('tr') as HTMLElement;
     expect(within(rel).getByText('+25.0%')).toBeTruthy();
     expect(within(rel).getByText('+1234.5%')).toBeTruthy();
-    expect(within(rel).getByText('[+1110.0%, +1360.0%]')).toBeTruthy();
+    expect(within(rel).getByText('+1110.0% to +1360.0%')).toBeTruthy();
   });
 
   it('shows no zero-width interval on a guardrail', async () => {
@@ -399,7 +412,7 @@ describe('experiment page', () => {
     const row = within(guards).getByText('error_rate').closest('tr') as HTMLElement;
     expect(within(row).getByText('0.0%')).toBeTruthy();
     expect(within(row).getByText('no interval')).toBeTruthy();
-    expect(within(row).queryByText('[0.0%, 0.0%]')).toBeNull();
+    expect(within(row).queryByText('0.0% to 0.0%')).toBeNull();
   });
 
   it('shows the newest replay', async () => {
@@ -414,7 +427,7 @@ describe('experiment page', () => {
     expect(markOf(within(replay).getByText('Done'))).toBe('ok');
     const diff = within(replay).getByText('\u22121.0').closest('tr') as HTMLElement;
     expect(within(diff).getByText('concise')).toBeTruthy();
-    expect(within(diff).getByText('[\u22121.4, \u22120.60]')).toBeTruthy();
+    expect(within(diff).getByText('\u22121.4 to \u22120.60')).toBeTruthy();
     expect(markOf(within(replay).getByText('Got worse'))).toBe('fail');
     expect(within(replay).getByText('helpful: concise \u22121.0 [\u22121.4, \u22120.6] below default')).toBeTruthy();
     expect(within(replay).getByText("concise's settings changed since this phase; the replay ran its current settings.")).toBeTruthy();
@@ -572,7 +585,7 @@ describe('experiment page', () => {
       ...r, no_control: true, verdict: { status: 'no_control', decided: false }, result: undefined,
     }));
     open('#/experiments/reply-thinking', [waiting]);
-    expect((await screen.findByText(/^Phase \d+, /)).textContent).toMatch(/ No result yet: the control has had no units\.$/);
+    expect(await screen.findByText('No result yet: the control has had no units.')).toBeTruthy();
     expect(screen.queryByText(/Verdict: no_control/)).toBeNull();
     expect(screen.queryByText(/^No control:/)).toBeNull();
   });

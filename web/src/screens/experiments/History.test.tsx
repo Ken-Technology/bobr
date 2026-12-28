@@ -283,7 +283,7 @@ describe('experiment history', () => {
     expect(rows[0][0]).toMatch(/^[A-Z][a-z]{2} \d{1,2} \d{2}:\d{2}$/);
     expect(rows[7][0]).toBe(hourText('2026-11-13T16:00:00Z'));
     expect(rows[7][2]).toBe('\u2212$0.00385');
-    expect(rows[7][3]).toBe('[\u2212$0.00390, \u2212$0.00380]');
+    expect(rows[7][3]).toBe('\u2212$0.00390 to \u2212$0.00380');
   });
 
   it('writes every number of the table with the same decimals', async () => {
@@ -291,8 +291,8 @@ describe('experiment history', () => {
     await within(root).findByRole('table');
     // The largest, 0.0049, has three significant digits at five decimals, so every number has five.
     expect(tableRows(root).map((r) => r.slice(2))).toEqual([
-      ['\u2212$0.00210', '[\u2212$0.00490, +$0.00070]'],
-      ['\u2212$0.00240', '[\u2212$0.00380, \u2212$0.00100]'],
+      ['\u2212$0.00210', '\u2212$0.00490 to +$0.00070'],
+      ['\u2212$0.00240', '\u2212$0.00380 to \u2212$0.00100'],
     ]);
   });
 
@@ -311,7 +311,7 @@ describe('experiment history', () => {
     for (const t of y.filter((v) => v !== '0')) expect(t).toMatch(/^[+\u2212]\$0\.\d{5}$/);
     // One hour of one day: the axis names the hour alone.
     expect([...chart.querySelectorAll('text.ch-x')].map((t) => t.textContent)).toEqual([timeOfDay(PHASES[1].start).slice(0, 5)]);
-    expect(tableRows(root)[0].slice(2)).toEqual(['\u2212$0.00341', '[\u2212$0.00505, \u2212$0.00176]']);
+    expect(tableRows(root)[0].slice(2)).toEqual(['\u2212$0.00341', '\u2212$0.00505 to \u2212$0.00176']);
   });
 
   it('formats a duration metric by its name', async () => {
@@ -321,7 +321,7 @@ describe('experiment history', () => {
     await within(root).findByRole('table');
     const rows = tableRows(root);
     expect(rows).toHaveLength(10);
-    expect(rows[9].slice(1)).toEqual(['low-thinking', '\u2212150 ms', '[\u2212300 ms, +10 ms]']);
+    expect(rows[9].slice(1)).toEqual(['low-thinking', '\u2212150 ms', '\u2212300 ms to +10 ms']);
   });
 
   it('writes a value that rounds to zero with no sign', async () => {
@@ -333,7 +333,7 @@ describe('experiment history', () => {
     const detail = { ...DETAIL, spec: { ...SPEC, primary: { metric: 'latency_ms' } } } satisfies S['ExperimentDetail'];
     const { root } = await shown('#/experiments/draft-concise/history?phase=2', detail, history);
     await within(root).findByRole('table');
-    expect(tableRows(root)[0].slice(2)).toEqual(['\u2212150 ms', '[\u2212300 ms, 0 ms]']);
+    expect(tableRows(root)[0].slice(2)).toEqual(['\u2212150 ms', '\u2212300 ms to 0 ms']);
   });
 
   it('says when a phase has no comparison against the control', async () => {
@@ -353,7 +353,7 @@ describe('experiment history', () => {
     const rows = tableRows(root);
     expect(rows).toHaveLength(6);
     expect(rows[0][3]).toBe('no interval');
-    expect(rows[1][3]).toBe('[\u2212$0.00600, \u2212$0.00160]');
+    expect(rows[1][3]).toBe('\u2212$0.00600 to \u2212$0.00160');
     // The change runs through all six hours; the interval's ends run over the five after the first.
     expect(runsOf(lineOf(chart, 'concise'))).toEqual({ runs: 1, points: 6 });
     expect(runsOf(lineOf(chart, 'concise low'))).toEqual({ runs: 1, points: 5 });

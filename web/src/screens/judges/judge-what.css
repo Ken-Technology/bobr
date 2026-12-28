@@ -19,6 +19,6 @@
 
 @media (max-width:767px){
   .jg .jw-body{grid-template-columns:minmax(0,1fr)}
-  .jg .jw-body > *{padding:14px}
+  .jg .jw-body > *{padding:14px 16px}
   .jg .jw-body > * + *{border-left:0;border-top:1px solid var(--line)}
 }

@@ -1,12 +1,14 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// A run's address and its status, which the runs list and a run's page both show.
-import { count } from '../../lib/format';
+// A run's address, its status and what it cost, which the runs list and a run's page both show.
+import { count, money } from '../../lib/format';
 import { href } from '../../shell/route';
+import { Chip, CostChip } from '../../ui/Chip';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import type { EvalRun } from './evals';
+import { spendStopped } from './runs';
 import './runs.css';
 
 // runHref is a run's page; with caseId, its case panel open.
@@ -38,6 +40,14 @@ export function RunWhy({ run, whole }: { run: Pick<EvalRun, 'status' | 'stop_rea
   const word = statusOf(run.status).word;
   const said = run.stop_reason ? `${word}: ${run.stop_reason}` : word;
   return <span className={whole ? 'rl-why whole' : 'rl-why'} title={whole ? undefined : said}>{said}</span>;
+}
+
+// RunCost is what a run cost as the kit's measure chip. It is neutral, and takes a tone only when the run's own state
+// is about its spend: a run that failed on its spend cap is red, one that stopped or waits on it amber. size sm is
+// the chip of a line of facts.
+export function RunCost({ run, usd = run.spent_usd, size }: { run: Pick<EvalRun, 'status' | 'stop_reason' | 'spent_usd'>; usd?: number; size?: 'md' | 'sm' }) {
+  if (!spendStopped(run)) return <CostChip usd={usd} size={size} />;
+  return <Chip tone={run.status === 'failed' ? 'fail' : 'warn'} size={size} title="The run stopped on its spend cap">{money(usd)}</Chip>;
 }
 
 export const GATE_TONE = { pass: 'ok', regression: 'fail', undecided: 'warn' } as const;
