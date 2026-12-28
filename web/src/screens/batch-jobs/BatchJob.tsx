@@ -18,7 +18,7 @@ import { StatTile } from '../../ui/StatTile';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { CallerLink } from '../calls/CallerLink';
-import { etaOf, eventWords, type Explain, type Job, type JobEvent, kindWords, lanesOf, shortId, timelineOf, when } from './batch';
+import { deadline, etaOf, eventWords, type Explain, type Job, type JobEvent, kindWords, lanesOf, shortId, timelineOf } from './batch';
 import { DoneBar, Lanes, savingText } from './BatchJobs';
 import { Timeline, TimelineLarge } from './Timeline';
 
@@ -164,12 +164,10 @@ export function BatchJob({ id }: { id: string }) {
         <div className="bj-info">
           <EntityLink kind="operation" name={j.operation} variant="tag" />
           {lanesOf(j).length > 0 && <span>Lanes <Lanes job={j} /></span>}
-          {j.deadline_at && <span>Deadline {when(j.deadline_at, now)} UTC</span>}
+          {j.deadline_at && <span>Deadline {deadline(j.deadline_at)} UTC</span>}
           {eta && <span>Done in {eta}</span>}
           {j.cancel_reason && <span>Canceled: {j.cancel_reason}</span>}
           {j.created_by && <span>By <CallerLink name={j.created_by} /></span>}
-          {/* The link names its range, All time: the call list's own is the last 24 hours, where an older job has no call. */}
-          <a className="link" href={filterHref('calls', { job_id: id, range: 'all' })}>Calls of this job</a>
         </div>
         <MoneyLine job={j} />
         <Counts job={j} />
@@ -187,7 +185,14 @@ export function BatchJob({ id }: { id: string }) {
         idChip={gone ? undefined : id}
         status={j && <StatusMark value={j.state} word />}
         crumbs={[{ label: 'Batch', href: href('batch') }]}
-        actions={<Button size="sm" onClick={reload}>Refresh</Button>}
+        // The job's calls are a link a person sees as one: an outline button of the header, beside Refresh. It
+        // names its range, All time: the call list's own is the last 24 hours, where an older job has no call.
+        actions={(
+          <>
+            {!gone && <Button size="sm" icon="calls" href={filterHref('calls', { job_id: id, range: 'all' })}>Calls of this job</Button>}
+            <Button size="sm" onClick={reload}>Refresh</Button>
+          </>
+        )}
       />
       <div className="scroll">{body}</div>
     </div>
