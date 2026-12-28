@@ -514,6 +514,22 @@ describe("an agent's page", () => {
     }
   });
 
+  it('draws the running day of Spend by day apart: a dashed step into it, named "Today so far"', async () => {
+    // Half an hour into a UTC day, today's spend is a sliver of a day's: drawn as a whole day it reads as a drop.
+    vi.setSystemTime(new Date('2026-11-28T00:30:00Z'));
+    await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
+    const days = screen.getByRole('region', { name: 'Spend by day' });
+    // This week's line is solid up to yesterday and dashed from there, as on Spend and the dashboards.
+    expect(days.querySelector('path[data-open="week"]')?.classList.contains('ch-open')).toBe(true);
+    const legend = [...days.querySelectorAll('.ch-legend li')].map((k) => k.textContent);
+    expect(legend).toEqual(['This week', 'Week before', 'Today so far']);
+    // The days keep their labels: the week still ends on today and starts six days before.
+    expect(within(days).getAllByText('Nov 28').length).toBeGreaterThan(0);
+    expect(within(days).getAllByText('Nov 22').length).toBeGreaterThan(0);
+    // The hidden table says it too.
+    expect(within(days).getByRole('rowheader', { name: 'Nov 28, so far' })).toBeTruthy();
+  });
+
   it('lists the recent traces of its calls, newest first, status first', async () => {
     const { calls } = await renderSettled({ routes: [...traced(['a', 'a', 'b']), ...all()], hash: '#/agents/support-bot' });
     // Every chart has a hidden table of its own: the queries are scoped to this one.

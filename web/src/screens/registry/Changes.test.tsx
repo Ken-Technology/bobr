@@ -38,6 +38,20 @@ describe("an object's History card", () => {
     expect(within(created).getByRole('link', { name: 'catalog' }).getAttribute('href')).toBe('#/upstream');
   });
 
+  it("sets a group's name and the name a rename left behind in the text face: the group is its link, the former name is none", async () => {
+    const renamed: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [
+      change(3, 3, { group: 'search' }, { group: 'search' }, { renamed_from: 'agents.draft' }),
+      change(2, 2, { group: 'agents' }, { group: 'search' }, {}),
+    ], next_cursor: '' } }) };
+    await renderSettled({ routes: [renamed, ...demo], hash: '#/operations/agents.plan/changes' });
+    const what = (text: string) => screen.findByText((_, el) => el?.className === 'what' && el.textContent === text);
+    const moved = await what('Changed the group to search (was agents).');
+    expect(within(moved).getAllByRole('link').map((a) => a.textContent)).toEqual(['search', 'agents']);
+    const was = await what('Renamed from agents.draft.');
+    expect([...was.querySelectorAll('.nm')].map((n) => n.textContent)).toEqual(['agents.draft']);
+    expect(was.querySelector('.mono, a')).toBeNull();
+  });
+
   it('reverts from an outline button, closes the form on Escape and says the revert in a toast', async () => {
     const user = userEvent.setup();
     await renderSettled({ routes: demo, hash: '#/operations/support.reply/changes' });

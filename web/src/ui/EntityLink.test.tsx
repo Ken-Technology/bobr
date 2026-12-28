@@ -1001,11 +1001,18 @@ describe('EntityLink: the cards of an agent, a trace, a budget, a user and a ses
     await waitFor(() => expect(within(card).getByRole('link', { name: 'Rate limit' })).toBeTruthy());
     // One read of the calls, once the changes said the names: never one by the new name alone first.
     expect(calls.filter((c) => c.path === '/admin/v1/calls').map((c) => c.query.get('q'))).toEqual(['caller:support-bot,helper-old -status:ok']);
+    // The way on to its calls names them too: the list it opens holds the attempt the row above it shows.
+    const since = new Date(Math.floor(NOW / 3_600_000) * 3_600_000 - 86_400_000).toISOString();
+    const its = (card: HTMLElement) => within(card).getByRole('link', { name: 'Calls, last 24 hours' }).getAttribute('href');
+    expect(its(card)).toBe(`#/calls?${new URLSearchParams({ q: 'caller:support-bot,helper-old', since }).toString()}`);
+    // One read of the key's changes serves the row and the link.
+    expect(calls.filter((c) => c.path === '/admin/v1/changes')).toHaveLength(1);
     cleanup();
     cards({ changes: 'forbidden', failed: [FAILED] });
     render(<EntityLink kind="agent" name="support-bot" />);
     const plain = await open('support-bot', 'Agent support-bot');
     await waitFor(() => expect(within(plain).getByRole('link', { name: 'Rate limit' })).toBeTruthy());
+    expect(its(plain)).toBe(`#/calls?${new URLSearchParams({ q: 'caller:support-bot', since }).toString()}`);
   });
 
   it("draws a trace's card from the trace list asked for that trace: its name, how it ended, its time, cost and steps", async () => {

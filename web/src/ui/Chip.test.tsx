@@ -161,6 +161,15 @@ describe('the measure chips', () => {
     expect([...document.querySelectorAll('.chip')].map((c) => c.className)).toEqual(['chip nums', 'chip nums', 'chip nums', 'chip']);
   });
 
+  it("takes a tooltip for a cost: the whole amount of one the column's decimals cut", () => {
+    const { container } = render(<><CostChip usd={0.000059} digits={4} title="$0.000059" /><CostChip usd={0.01} digits={4} /></>);
+    const [cut, whole] = [...container.querySelectorAll('.chip')];
+    expect(cut.getAttribute('title')).toBe('$0.000059');
+    // The chip itself has it: nothing wraps the chip, so it stands in a row of chips as any other.
+    expect(cut.parentElement).toBe(container);
+    expect(whole.hasAttribute('title')).toBe(false);
+  });
+
   it('never writes a column\'s cost with more than four decimals: an amount under $0.0001 reads as under it, whole in the tooltip', () => {
     // One embedding call of $0.000051 in a column: four decimals down it, not six with zeros after every amount.
     const usd = [0.0114, 0.6804, 0.000051, 0];

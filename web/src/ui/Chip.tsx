@@ -62,11 +62,12 @@ export function TokensChip({ n, size, dir }: { n: number; size?: Size; dir?: 'in
 // least those decimals say reads as under it, "<$0.0001", and the chip's tooltip holds the amount as money
 // writes it, "$0.000051"; a zero is "$0.0000". Without digits the amount is written as money writes one. In a
 // column the chip stands at the right, as a number does: the column says align right. A chip of a column has
-// digits of one width (chip.css's nums), so the decimal points of the column are under one another.
-export function CostChip({ usd, fail, warn, size, digits }: { usd: number; fail?: boolean; warn?: boolean; size?: Size; digits?: number }) {
+// digits of one width (chip.css's nums), so the decimal points of the column are under one another. title is a
+// tooltip its caller gives in place of that one: the whole amount of one the column's decimals cut.
+export function CostChip({ usd, fail, warn, size, digits, title }: { usd: number; fail?: boolean; warn?: boolean; size?: Size; digits?: number; title?: string }) {
   const under = digits !== undefined && underDecimals(usd, digits);
   return (
-    <Chip icon="coin" size={size} tone={fail ? 'fail' : warn ? 'warn' : 'neutral'} className={digits === undefined ? undefined : 'nums'} title={under ? money(usd) : undefined}>
+    <Chip icon="coin" size={size} tone={fail ? 'fail' : warn ? 'warn' : 'neutral'} className={digits === undefined ? undefined : 'nums'} title={title ?? (under ? money(usd) : undefined)}>
       {money(usd, digits)}
     </Chip>
   );

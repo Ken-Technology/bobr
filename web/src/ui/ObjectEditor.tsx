@@ -119,8 +119,8 @@ const revertHelp = (kind: string, name: string) =>
   `A revert undoes an object's newest change from the change history. After a delete, bobr revert ${kind} ${name} on the CLI brings it back.`;
 
 // A review is the dry run's answer for one draft: key says which draft and name, so an edit makes it stale.
-// names are the vendors and models the save names: the lines mix them with ids, values and fields, and only a name
-// is in the text face.
+// names are the objects of the project the save names, of every kind (namesIn, told the editor's kind): the lines
+// mix them with ids, values and fields, and only a name is in the text face.
 interface Review<S> { key: string; draft: S; lines: string[]; names: ReadonlyMap<string, EntityKind>; notice?: ReactNode; warnings: ApiCheck[] }
 interface Note { tone: 'err' | 'muted'; text: string; checks?: ApiCheck[]; more?: string[] }
 // shown: the part draws the line under itself (a key-value row), so the field is not marked with it again.
@@ -617,7 +617,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
       const after = res.change ? res.change.after : res.object.spec;
       const words = attempt(() => p.describe?.(stored, at.draft), undefined);
       const lines = words?.length ? words : attempt(() => asReview(describeChange(kind, stored ?? null, after)), [] as string[]);
-      setReview({ key: at.key, draft: at.draft, lines, names: attempt(() => namesIn(stored ?? null, after), new Map<string, EntityKind>()), notice: attempt(() => p.notice?.(stored, at.draft, version), undefined), warnings: res.warnings ?? [] });
+      setReview({ key: at.key, draft: at.draft, lines, names: attempt(() => namesIn(stored ?? null, after, kind), new Map<string, EntityKind>()), notice: attempt(() => p.notice?.(stored, at.draft, version), undefined), warnings: res.warnings ?? [] });
       setStep('review');
     } catch (err) {
       failed(err);

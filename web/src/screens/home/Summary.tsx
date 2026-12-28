@@ -17,7 +17,6 @@ import { HoverCard, type HoverCardRow } from '../../ui/HoverCard';
 import { Button, Card, EmptyState, ErrorState, Icon, type IconName } from '../../ui/kit';
 import { Meter } from '../../ui/Meter';
 import { StatusMark } from '../../ui/StatusIcon';
-import { callsHref as agentCalls } from '../agents/agent';
 import { clientIcon, clientLabel } from '../agents/clients';
 import { type QueryResult, useQuery } from '../analytics/analytics';
 import { blocks, type BudgetList, type BudgetStatus, dayIn, fillTone, shownState, STATE_SENTENCE, STATE_WORDS, ticks, usedText } from '../budgets/budgets';
@@ -49,7 +48,7 @@ export function useSummaryReads(admin: boolean, now: Date): {
 const status = <span className="sr">Status</span>;
 
 // pill is why a row is not green, after its name. It keeps its words, and so does the name: in a row too narrow for
-// both the pill is the one left out (home.css), and the row's mark and the name's card still say why.
+// both the pill is the one left out (home.css), and the row's mark still says why.
 const pill = (why: Why | undefined, title?: string): ReactNode => why && <Chip size="sm" tone={why.tone} className="hm-why" title={title}>{why.text}</Chip>;
 
 // failed is a trace's pill as the trace list draws it: the failed step, or the first one and how many more.
@@ -59,22 +58,15 @@ function failed(steps: string[]): ReactNode {
   return pill({ text, tone: 'fail' }, `Failed ${steps.length === 1 ? 'step' : 'steps'}: ${steps.join(', ')}`);
 }
 
-const callsWord = (n: number) => `${count(n)} ${n === 1 ? 'call' : 'calls'}`;
-
 // A name is the kit's linked name (EntityLink): the link to the record's page, with a card on hover and on keyboard
-// focus. An operation's and a model's card are the kit's own; an agent's, a trace's and a budget's are drawn here
-// from what the row already holds, so a card asks the server nothing. The table draws the pill after the name.
+// focus. An operation's, a model's and an agent's card are the kit's own: an agent's is the one every list that
+// names an agent opens (ui/EntityLink.tsx's AgentCard), which reads what it shows when it opens. A trace's and a
+// budget's are drawn here from what the row already holds, so those cards ask the server nothing. The table draws
+// the pill after the name.
 // A list of agents heads its name column "Agent", here as on the Agents list; "Caller" is a column of a list of calls.
-const agents = (now: Date): Column<AgentRow>[] => [
+const AGENTS: Column<AgentRow>[] = [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (a) => <StatusMark value={a.status} label={a.label} /> },
-  { key: 'name', header: 'Agent', after: (a) => pill(a.why),
-    cell: (a) => (
-      <EntityLink kind="agent" name={a.name} card={(
-        <HoverCard title={a.name} icon="bot" note={a.label} rows={a.client ? [['Client', clientLabel(a.client)]] : []}
-          chips={<><Chip size="sm">{callsWord(a.calls)} this week</Chip><Chip size="sm">{money(a.cost)} this week</Chip></>}
-          links={[{ label: 'Open agent', href: entityHref('agent', a.name) }, { label: 'Open its calls', href: agentCalls(a.name, [], now, { week: true }) }]} />
-      )} />
-    ) },
+  { key: 'name', header: 'Agent', after: (a) => pill(a.why), cell: (a) => <EntityLink kind="agent" name={a.name} /> },
   // The client as the Agents list draws it: its icon and its words (agents/clients), never the slug a key holds.
   { key: 'client', header: 'Client', phone: 'hide',
     cell: (a) => a.client && <span className="hm-client"><Icon name={clientIcon(a.client)} size={14} />{clientLabel(a.client)}</span> },
@@ -255,7 +247,7 @@ export function Summary({ admin, now, keys, budgets, callers, operations, traces
         <Block id="hm-agents" icon="bot" title="Agents" sub="by spend this week" all={{ href: href('agents') }}>
           {part([keys, callers], rows.length,
             { icon: 'bot', title: 'No agents yet', text: 'An agent is a key a coding tool or a script calls with.', action: 'Connect an agent', to: CONNECT },
-            <DataTable brief label="Agents by spend this week" rows={rows.slice(0, ROWS)} columns={agents(now)} rowKey={(a) => a.name}
+            <DataTable brief label="Agents by spend this week" rows={rows.slice(0, ROWS)} columns={AGENTS} rowKey={(a) => a.name}
               onRowClick={(a) => navigate(agentHref(a))} briefFooter={all(rows.length, ['agent', 'agents'], href('agents'))} />)}
         </Block>
       )}

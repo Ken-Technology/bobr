@@ -79,8 +79,10 @@ describe('a column of costs', () => {
   it('keeps the whole amount in the chip\'s tooltip when the digits cut it', () => {
     const cut = render(<CallCost usd={0.000059} status="ok" digits={4} />).container.querySelector('.chip')!;
     expect(cut.textContent).toBe('<$0.0001');
-    // The kit's cost chip takes no tooltip of its own: the cell's wrapper holds it.
-    expect(cut.closest('[title]')!.getAttribute('title')).toBe('$0.000059');
+    // The kit's cost chip holds it: no wrapper stands between the chip and its cell.
+    expect(cut.getAttribute('title')).toBe('$0.000059');
+    expect(cut.parentElement!.tagName).toBe('DIV');
+    expect(cut.parentElement!.querySelector('span:not(.chip)')).toBeNull();
     const whole = render(<CallCost usd={0.01} status="ok" digits={4} />).container.querySelector('.chip')!;
     expect(whole.textContent).toBe('$0.0100');
     expect(whole.closest('[title]')).toBeNull();

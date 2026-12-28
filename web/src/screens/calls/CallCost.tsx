@@ -40,12 +40,12 @@ export function costFact(usd: number, digits?: number): string {
 }
 
 // CostCell is one cost of a column: the kit's cost chip with the column's decimals. Where they cut the amount
-// (a call that is no row of the list the decimals were counted over), the whole amount is in its tooltip.
-// className goes to that tooltip's wrapper, for a caller that still passes one.
+// (a call that is no row of the list the decimals were counted over), the whole amount is the chip's tooltip.
+// className is for a caller that still passes one: it gets a wrapper of that class around the chip.
 export function CostCell({ usd, digits, size, className }: { usd: number; digits?: number; size?: 'md' | 'sm'; className?: string }): ReactElement {
-  const chip = <CostChip usd={usd} size={size} digits={digits} />;
   const cut = digits !== undefined && decimalsOf(usd) > digits;
-  return cut || className ? <span className={className} title={cut ? money(usd) : undefined}>{chip}</span> : chip;
+  const chip = <CostChip usd={usd} size={size} digits={digits} title={cut ? money(usd) : undefined} />;
+  return className ? <span className={className}>{chip}</span> : chip;
 }
 
 // CallCost is one call's cost as a chip: the amount, or the dash. digits is the column's (costDigits), where the

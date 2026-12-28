@@ -16,7 +16,6 @@ import { type ReactElement, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { Change, ChangeList, ChangeSet } from '../../api/types';
 import { type BulkResult, howMany, NO_UNDO_KINDS, setUndoable } from '../../lib/changeSets';
-import { namesIn } from '../../lib/describeChange';
 import { count, utcTime } from '../../lib/format';
 import { editRole } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
@@ -36,6 +35,7 @@ import { SearchField, SEARCH_FORMS } from '../../ui/SearchField';
 import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import { UndoSetDialog } from '../../ui/UndoSet';
+import { entryNames } from '../registry/Changes';
 import { dayOf } from '../traces/list';
 import { ActionMark, By, ChangePeek, kindWords, linesOf, MissingPeek, ObjectName, SetPeek } from './ChangePeek';
 import { RevertChangeDialog } from './RevertChange';
@@ -168,13 +168,13 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
     { key: 'state', header: <span className="sr">Action</span>, label: 'Action', icon: true, keep: true, hideable: false,
       cell: (e) => <ActionMark c={e.c} set={e.set} /> },
     // What changed: a set's title, or a change's first sentence on one line, its tooltip holding all of it. The
-    // sentence draws the vendors and models it names in the text face and links none: the row itself is the link. Any
-    // other part in backticks (an id, a value, a field) is in the code font. Beside an open change the
+    // sentence draws the objects it names in the text face, of every kind (entryNames), and links none: the row itself
+    // is the link. Any other part in backticks (an id, a value, a field) is in the code font. Beside an open change the
     // object's and the maker's columns are gone, so the table's second line (twoLine, under) names both.
     { key: 'change', header: 'Change', keep: true, hideable: false, maxWidth: 'none',
       cell: (e) => {
         const first = e.set ? e.set.title : linesOf(e.c)[0];
-        return <span className="hs-line" title={plain(first)}>{e.set ? first : <ChangeLine text={first} names={namesIn(e.c.before, e.c.after)} links={false} />}</span>;
+        return <span className="hs-line" title={plain(first)}>{e.set ? first : <ChangeLine text={first} names={entryNames(e.c)} links={false} />}</span>;
       },
       under: (e) => `${e.set ? howMany(e.set.size, 'change') : `${kindWords(e.c.kind)} ${e.c.name}`} · ${who(e).actor}`,
       after: (e) => {

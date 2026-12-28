@@ -389,6 +389,23 @@ describe('ReviewList', () => {
   });
 });
 
+describe('ReviewList: a name of any kind', () => {
+  it("sets a group's name in the text face, and a key's own name: the kind of the changed object says whose name its spec holds", () => {
+    const result: BulkResult = { changes: [
+      change('support.reply', { group: 'support' }, { group: 'search' }),
+      // A key's spec holds the key's own name: only the kind says that name is one.
+      change('support-bot', { name: 'helper-old', role: 'change' }, { name: 'support-bot', role: 'change' }, { kind: 'key' } as Partial<Change>),
+    ] };
+    const { container } = render(<ReviewList result={result} />);
+    const items = within(screen.getByRole('list', { name: 'What changes' })).getAllByRole('listitem').filter((li) => li.parentElement!.className === 'bulk-items');
+    const lines = items.map((it) => it.querySelector('.bulk-lines')!);
+    expect(lines.map((l) => l.textContent)).toEqual(['Changes the group to search (was support).', 'Changes the name to support-bot (was helper-old).']);
+    expect([...lines[0].querySelectorAll('.nm')].map((e) => e.textContent)).toEqual(['search', 'support']);
+    expect([...lines[1].querySelectorAll('.nm')].map((e) => e.textContent)).toEqual(['support-bot', 'helper-old']);
+    expect(container.querySelector('.mono, a')).toBeNull();
+  });
+});
+
 describe('reviewItems', () => {
   it('says what the write will do, and of a set the history shows what it did', () => {
     const set = { changes: [change('support.reply', { group: 'support' }, { group: 'sales' })] };

@@ -17,6 +17,7 @@ import { renamedBack, renameLine, renames } from '../../lib/renames';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { ChangeLine } from '../../ui/ChangeLine';
+import { ENTITY_KINDS, type EntityKind } from '../../ui/EntityLink';
 import { Button, Card, CardHeader, ErrorState, Field, Icon, Mark, Pill } from '../../ui/kit';
 import { useBehalf } from '../../ui/ObjectEditor';
 import { RouteLanes } from '../../ui/RouteView';
@@ -63,11 +64,11 @@ function refusal(e: unknown): string {
 // The server writes c's before, so every change after c is undone with it: later says how many there are.
 // A rename made alone is reverted by renaming the object back, with its spec from before.
 function RevertPreview({ c, now, later }: { c: Change; now: unknown; later: number }) {
-  // The rename's line holds two names and nothing else. The rest mix the vendors and models the revert names with
-  // ids and values: only those names are in the text face.
+  // The rename's line holds two names and nothing else. The rest mix the objects the revert names with ids and
+  // values: only those names are in the text face.
   const back = renames(c) ? [`Renames ${c.kind} ${code(c.name)} back to ${code(c.renamed_from ?? '')}.`] : [];
   const lines = [...back, ...asReview(describeChange(c.kind, now, c.before))];
-  const names = namesIn(now, c.before);
+  const names = namesIn(now, c.before, c.kind);
   return (
     <>
       {later > 0 && (
@@ -160,6 +161,19 @@ export function entryWords(c: Change): string[] {
   return renamed ? [renamed, ...lines] : lines;
 }
 
+// entryNames are the names entryWords' sentences hold, each with its kind: the objects of the project the change's
+// specs name (namesIn, told the change's kind, so the object's own name in its spec, a key's, is one), and the name
+// a rename left behind, which is a name of the object's kind. ChangeLine sets these in the text face and every
+// other part in backticks in the code font. formerName says which of them is the name left behind: no record has
+// it now, so a line that links its names draws that one as the name alone.
+export function entryNames(c: Change): Map<string, EntityKind> {
+  const names = namesIn(c.before, c.after, c.kind);
+  const own = ENTITY_KINDS.find((k) => k === c.kind);
+  if (own && c.renamed_from && renames(c) && !names.has(c.renamed_from)) names.set(c.renamed_from, own);
+  return names;
+}
+export const formerName = (c: Change, name: string): boolean => renames(c) && name === c.renamed_from;
+
 // FOLD is the length from which an entry shows only its first sentence, with a toggle for the rest.
 const FOLD = 4;
 
@@ -188,14 +202,14 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
   const created = c.before === null || c.before === undefined;
   const moved = routeMoved(c);
   const after = c.after as ModelSpec | null;
-  const names = namesIn(c.before, c.after);
+  const names = entryNames(c);
   const revertable = !created && !(renames(c) && c.change_set);
   const undoAll = set && setUndoable(set) ? set : undefined;
   return (
     <div className="chg">
       <Avatar c={c} />
       <div>
-        {(folds && !all ? said.slice(0, 1) : said).map((l, i) => <div key={i} className="what"><ChangeLine text={l} names={names} breaks /></div>)}
+        {(folds && !all ? said.slice(0, 1) : said).map((l, i) => <div key={i} className="what"><ChangeLine text={l} names={names} links={(n) => !formerName(c, n)} breaks /></div>)}
         {folds && (
           <button type="button" className="rg-fold" aria-expanded={all} onClick={() => setAll(!all)}>
             {all ? 'Show fewer' : `and ${count(said.length - 1)} more changes`}

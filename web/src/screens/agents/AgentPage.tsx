@@ -123,7 +123,11 @@ function Charts({ name, former, since, now }: { name: string; former: string[]; 
       <ChartCard title="Spend by day" subtitle="Last 7 days against the 7 before" total={daily.data ? money(week) : undefined} totalHref={calledHref}
         expandHref={chartHref(name, former, now, 'spend')}
         loading={daily.loading && !daily.data} error={daily.error} onRetry={daily.reload} empty={week + sum(d.before) === 0 && 'No spend in the last 14 days'}>
-        <LineChart label="Spend by day" format={money} axis={(v) => axisText(v, 'usd')} buckets={d.buckets} tick={dayLabel} height={140} legend
+        {/* The last day is today, which still runs: the chart gets each day as the time it began and the time the
+            page read at, so it draws the step into today dashed and names it "Today so far", as Spend and the
+            dashboards do. A plain date tells it no day. */}
+        <LineChart label="Spend by day" format={money} axis={(v) => axisText(v, 'usd')} buckets={d.buckets.map((day) => `${day}T00:00:00Z`)}
+          tick={(b) => dayLabel(b.slice(0, 10))} now={now} height={140} legend
           series={[{ key: 'week', label: 'This week', points: d.week, fill: true }, { key: 'before', label: 'Week before', points: d.before, tone: 'compare' }]} />
       </ChartCard>
       <ChartCard title="Calls by operation" subtitle="Last 7 days" total={ops.data ? count(calls.total) : undefined} totalHref={calledHref}
