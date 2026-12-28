@@ -25,6 +25,9 @@ function signed(n: number, body: string): string {
   return (n < 0 ? '-' : '') + body;
 }
 
+// least is the smallest amount that many decimals write: 0.0001 for four.
+const least = (decimals: number): number => Number(`1e-${decimals}`);
+
 // money is an amount in dollars: a dollar sign, thousands separators and two decimals, "$18,426.40", "$0.50",
 // "$8,000.00". An amount under a cent has two significant digits, so a small cost never reads as $0.00: "$0.0042",
 // "$0.000022", "$0.000010"; 0 is "$0.00". The bound holds for the value as two significant digits round it, so
@@ -33,8 +36,9 @@ function signed(n: number, body: string): string {
 // decimals is for an amount in a column of amounts, which share one precision (costDecimals says which): the
 // amount has exactly that many decimals, "$0.0300" over "$0.0042", and a zero has them too, "$0.0000". An amount
 // under the least those decimals say, and not zero, reads as under it: "<$0.0001" in a column of four decimals,
-// "<$0.01" in one of two. So a cost never reads as zero and never gets decimals the column has not; what shows
-// it (the kit's CostChip) keeps the amount, as money alone writes it, in a tooltip.
+// "<$0.01" in one of two, and "-<$0.0001" for a refund that small. So a cost never reads as zero and never gets
+// decimals the column has not; what shows it (the kit's CostChip) keeps the amount, as money alone writes it, in
+// a tooltip.
 export function money(usd: number, decimals?: number): string {
   const a = Math.abs(usd);
   if (decimals !== undefined) {
@@ -45,9 +49,6 @@ export function money(usd: number, decimals?: number): string {
   const small = a > 0 && Number(usdSmall.format(a).replace(/,/g, '')) < 0.01;
   return signed(usd, '$' + (small ? usdSmall : usd2).format(a));
 }
-
-// least is the smallest amount that many decimals write: 0.0001 for four.
-const least = (decimals: number): number => Number(`1e-${decimals}`);
 
 // underDecimals says whether money writes an amount with those decimals as under their least ("<$0.0001"): the
 // amount is not zero and is smaller than it. What shows such an amount says the whole of it elsewhere.
