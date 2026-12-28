@@ -52,6 +52,8 @@ describe('a run: ticked cases', () => {
     expect(acts.map((b) => b.textContent)).toEqual(['Cancel', 'Queue for labels']);
     expect(acts.map((b) => b.classList.contains('pri'))).toEqual([false, true]);
     expect(panel.classList.contains('sht')).toBe(true);
+    // Where people label them is said by the tab's own name.
+    expect(panel.querySelector('.rcb-lede')!.textContent).toContain('for people to label on the Label queues tab.');
     const rubric = await within(panel).findByLabelText<HTMLSelectElement>('Rubric');
     expect([...rubric.options].map((o) => o.value).filter(Boolean)).toEqual(['helpful']);
     await user.click(within(panel).getByRole('button', { name: 'Queue for labels' }));

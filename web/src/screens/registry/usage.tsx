@@ -1,9 +1,10 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// useUsage is the calls and spend of the last 7 days by operation, model or vendor, from the spend report, for
-// the registry's lists and pages. It asks the same request the entity previews ask (the same since), so a page
-// with both sends it once.
+// useUsage is the calls and spend of the last 7 days by operation, model or vendor, from the spend report. It asks
+// the same request the entity previews ask (the same since), so a page with both sends it once. The registry's own
+// pages say the last 24 hours instead, as its lists do (opsUse.ts: useOpsUse, useDayUse); this is kept for what
+// reads a week, whole UTC days as the spend report sums them.
 import type { SpendReport } from '../../api/types';
 import { useSharedGet } from '../../lib/objects';
 

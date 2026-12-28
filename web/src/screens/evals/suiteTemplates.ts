@@ -20,7 +20,7 @@ export interface SuiteTemplate {
 export const SUITE_TEMPLATES: SuiteTemplate[] = [
   {
     key: 'exact', title: 'Exact answers', hint: 'Each answer must equal the expected one, for labels and short facts.',
-    icon: 'check-circle', name: 'classify-exact',
+    icon: 'suite', name: 'classify-exact',
     initial: { scorers: [{ name: 'equals', type: 'exact', required: true }], item_pass: 1 },
   },
   {

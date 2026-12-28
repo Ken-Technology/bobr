@@ -11,7 +11,7 @@ import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { StatusIcon, StatusMark } from '../../ui/StatusIcon';
 import { KeyValues } from '../../ui/ValueRows';
@@ -103,7 +103,10 @@ function MoveEntry({ m, current, notices }: { m: Move; current: boolean; notices
         <div className="fm-move-h">
           {/* The two models, each the kit's link to its page; a model the project no longer has still opens its address. */}
           <span className="fm-move-t">
-            <EntityLink kind="model" name={m.from_model} /> → <EntityLink kind="model" name={m.to_model} />
+            <EntityLink kind="model" name={m.from_model} />
+            {/* The kit's arrow, said "to": no arrow is a character of the text. */}
+            <span className="fm-to" role="img" aria-label="to"><Icon name="arrow" size={12} /></span>
+            <EntityLink kind="model" name={m.to_model} />
           </span>
           <a className="ent mono" href={catalogHref(m.to_catalog)}>{m.to_catalog}</a>
           {current && <Chip size="sm">Current</Chip>}

@@ -209,6 +209,12 @@ describe('registry stylesheets', () => {
     expect(css).toContain('@media (min-width:768px) and (max-width:1151px){\n  .rg .vb-list .vb-why{display:none}\n}');
   });
 
+  it("centres the empty state inside a card's table, as the kit's empty state is elsewhere", async () => {
+    // The kit pads a card's first cell 16px on the left, and that rule outranks its own for the empty row: a vendor
+    // no model routes to said so 8px right of its card's middle.
+    expect(await sheet('registry.css')).toContain('.rg .card .dtbl .dtbl-empty > td:has(> .empty){padding:0}');
+  });
+
   it('draws an unmet privacy check as an amber box', async () => {
     expect(await sheet('registry.css')).toContain(
       '.rg .rg-unmet{display:flex;gap:10px;align-items:flex-start;margin:6px 0 2px;padding:10px 12px;border-radius:8px;background:var(--amber-bg);font-size:13px;font-weight:400;color:var(--text)}');

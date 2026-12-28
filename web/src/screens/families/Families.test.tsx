@@ -56,8 +56,10 @@ const toastOf = (text: string) => waitFor(() => {
   return found as HTMLElement;
 });
 const gets = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
-// moveTitles is each move's title as it reads, "large-1 → swift-4": two linked models around an arrow.
-const moveTitles = (el: ParentNode = document) => [...el.querySelectorAll('.fm-move-t')].map((t) => t.textContent);
+// moveTitles is each move's title as a screen reader says it, "large-1 to swift-4": two linked models around the
+// kit's arrow icon, which is named "to".
+const moveTitles = (el: ParentNode = document) => [...el.querySelectorAll('.fm-move-t')].map((t) =>
+  [...t.children].map((c) => (c.getAttribute('role') === 'img' ? c.getAttribute('aria-label') : c.textContent)).join(' '));
 const messages = (el: ParentNode) => [...el.querySelectorAll('pre.fm-msg')].map((p) => p.textContent);
 // events is what each message is, as its line above the text names it.
 const events = (el: ParentNode) => [...el.querySelectorAll('.fm-m .fm-meta > :first-child')].map((e) => e.textContent);
@@ -518,7 +520,11 @@ describe('families', () => {
     const [three, two] = [...document.querySelectorAll<HTMLElement>('.fm-move')];
     expect(document.querySelectorAll('.fm-move')).toHaveLength(2);
     // The arrow is the arrow, not a hyphen and an angle bracket.
-    expect(moveTitles(three)).toEqual(['swift-2 → large-1']);
+    expect(moveTitles(three)).toEqual(['swift-2 to large-1']);
+    // The arrow between the two models is the kit's icon, not a character of the text.
+    const title = three.querySelector('.fm-move-t') as HTMLElement;
+    expect(title.textContent).toBe('swift-2large-1');
+    expect(title.querySelector('.fm-to > svg.i.s12')).toBeTruthy();
     expect(document.body.textContent).not.toContain('->' + ' large-1');
     expect(within(three).getByRole('link', { name: 'acme/swift-3' }).getAttribute('href')).toBe('#/catalog/acme/swift-3');
     expect(within(three).getByText('Moved by a person')).toBeTruthy();
@@ -598,13 +604,13 @@ describe('families', () => {
     expect(real()[0].headers['X-Bobr-Reason']).toBe('swift-3 answers refunds worse');
     // The panel reads the moves once before it reverts, and the page reads them again after.
     await waitFor(() => expect(gets(calls, '/admin/v1/families/swift/moves')).toBe(moves + 2));
-    // Nothing is left to revert: the menu's row is off and says why.
-    await waitFor(async () => {
-      const [row] = await more(user);
-      await user.keyboard('{Escape}');
-      expect(row.getAttribute('aria-disabled')).toBe('true');
-      expect(row.textContent).toContain('The family has no move to revert.');
-    });
+    // Nothing is left to revert once the page has drawn the moves it read again: its last move is marked taken back.
+    // The menu reads the same moves, so it is opened once, after that. Opening and closing it in a retry until its row
+    // was off had to finish a whole round within the wait's one second, which a busy machine does not give it.
+    await waitFor(() => expect(within(document.querySelector('.fm-move') as HTMLElement).getByRole('img', { name: 'Reverted' })).toBeTruthy());
+    const [row] = await more(user);
+    expect(row.getAttribute('aria-disabled')).toBe('true');
+    expect(row.textContent).toContain('The family has no move to revert.');
   });
 
   it('lists what a revert leaves asking for a thinking level when the panel opens', async () => {
@@ -1041,7 +1047,9 @@ describe('families', () => {
     expect(await screen.findByText('Moved by a person')).toBeTruthy();
     const title = document.querySelector('.fm-move .fm-move-t') as HTMLElement;
     const models = within(title).getAllByRole('link');
-    expect(title.textContent).toBe(`${models[0].textContent} → ${models[1].textContent}`);
+    // Between them the kit's arrow icon, said "to": the title's text is the two names alone.
+    expect(moveTitles()[0]).toBe(`${models[0].textContent} to ${models[1].textContent}`);
+    expect(title.textContent).toBe(`${models[0].textContent}${models[1].textContent}`);
     expect(models.map((a) => [a.className, a.getAttribute('href')])).toEqual(
       models.map((a) => ['ent', `#/models/${a.textContent}`]));
   });
@@ -1100,7 +1108,7 @@ describe('families', () => {
     expect(await within(panel).findByText('This family moved since you opened this. Close this and open Revert again to see its last move.')).toBeTruthy();
     // Only the dry run the panel sent when it opened.
     expect(writes.map((w) => w.query.get('dry_run'))).toEqual(['true']);
-    await waitFor(() => expect(moveTitles()).toContain('large-1 → swift-4'));
+    await waitFor(() => expect(moveTitles()).toContain('large-1 to swift-4'));
   });
 
   it('reverts nothing when the family moves between the panel reading it and the revert', async () => {

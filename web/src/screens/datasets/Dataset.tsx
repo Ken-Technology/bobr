@@ -71,6 +71,11 @@ function oneLine(text: string): string {
   return flat.length > 120 ? `${flat.slice(0, 120).join('')}...` : flat.join('');
 }
 
+// ask is a case's input in its row: one line on a wide screen and two on a phone, where one line told too little to
+// tell two cases apart (datasets.css cuts it); all of it is in its tooltip, as the table gives a text it cuts.
+// An input with no text is nothing, so the table draws its dash.
+const ask = (text: string) => (text ? <span className="ds-ask" title={text}>{text}</span> : '');
+
 // lastAsk is the text of the input's last user message.
 function lastAsk(input: Case['input']): string {
   const m = [...(input?.messages ?? [])].reverse().find((x) => x.role === 'user');
@@ -225,7 +230,7 @@ function Cases({ d, holdout, reloads, onAdd }: { d: DatasetInfo; holdout: boolea
       // A side is a kind of case: plain text in the secondary tone.
       cell: (c) => <span className="muted">{c.split === 'holdout' ? 'held out' : 'dev'}</span>,
     },
-    { key: 'input', header: 'Input', maxWidth: '300px', phone: 'line', phoneLabel: true, cell: (c) => oneLine(lastAsk(c.input)) },
+    { key: 'input', header: 'Input', maxWidth: '300px', phone: 'line', phoneLabel: true, cell: (c) => ask(oneLine(lastAsk(c.input))) },
     { key: 'expected', header: 'Expected', maxWidth: '220px', phone: 'line', phoneLabel: true, cell: (c) => expectedText(c.expected) },
     { key: 'output', header: 'Output', phone: 'hide', phoneLabel: true, cell: (c) => (c.recorded != null ? 'recorded' : '') },
     {

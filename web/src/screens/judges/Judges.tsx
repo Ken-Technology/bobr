@@ -456,7 +456,7 @@ function People({ c }: { c: Calibration }) {
         ) : (
           <>
             <p className="jg-p">
-              Krippendorff's alpha <b className="mono">{fmtKappa(alpha)}</b> on <b>{`${count(items)} ${items === 1 ? 'item' : 'items'}`}</b> two people labelled.
+              Krippendorff's alpha <b className="jg-num">{fmtKappa(alpha)}</b> on <b>{`${count(items)} ${items === 1 ? 'item' : 'items'}`}</b> two people labelled.
             </p>
             <p className="jg-p muted">The ceiling a judge cannot be expected to beat.</p>
           </>
@@ -532,7 +532,7 @@ function NotCalibrated({ overview, onChanged, slot }: { overview: JudgeOverview;
       ) : (
         <EmptyState icon="scale" title="Not calibrated yet"
           action={mayCalibrate && calibratable(overview) ? <span ref={slot} /> : <Button href={href('labels', what.rubric)}>Label answers</Button>}>
-          Label outputs in <a className="link" href={href('labels', what.rubric)}>Labels</a>, then{' '}
+          Label outputs in <a className="link" href={href('labels', what.rubric)}>Label queues</a>, then{' '}
           {mayCalibrate ? (
             'calibrate it against them.'
           ) : (

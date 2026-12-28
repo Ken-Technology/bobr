@@ -101,11 +101,15 @@ function server(places: Place[], o: {
   return { sent, last: () => sent[sent.length - 1], route };
 }
 
-// SPEND is the last 7 days by operation, which useUsage reads.
+// SPEND is the calls of the last 24 hours by operation, the numbers of the Operations list (opsUse.ts): calls, the
+// share that failed, the p95 and the cost.
 const SPEND: FixtureRoute = {
-  method: 'GET',
-  path: '/admin/v1/spend',
-  reply: () => ({ body: { rows: [{ key: 'support.reply', calls: 1204, cost_usd: 3.1 }, { key: 'agents.plan', calls: 310, cost_usd: 0.9 }], total: { calls: 1514, cost_usd: 4 } } }),
+  method: 'POST',
+  path: '/admin/v1/query',
+  reply: () => ({ body: {
+    columns: [], filters: [], source: 'rollup', approximate: false,
+    rows: [{ keys: ['support.reply'], values: [1204, 0, 900, 3.1] }, { keys: ['agents.plan'], values: [310, 0, 900, 0.9] }], totals: { keys: [], values: [1514, 0, 900, 4] },
+  } }),
 };
 
 async function open(hash: string, places: Place[], o: Parameters<typeof server>[1] = {}, first: FixtureRoute[] = []) {
@@ -638,14 +642,30 @@ describe('Replace page: the header, the empty states and the toast', () => {
     expect(within(empty).getByRole('link', { name: 'Open Models' }).getAttribute('href')).toBe('#/models');
   });
 
+  it("names a family in the text face, as every name is: the code font is for an id", async () => {
+    await open('#/replace?from=large-1&to=small-2', [REPLY, at('family/swift#/current_model', { role: 'family_current', field: 'current model' })]);
+    await screen.findByRole('button', { name: 'Apply 2 changes' });
+    expect(bands()).toEqual(['Operations1', 'Families1']);
+    const name = box(table('Families'), 'swift').closest('tr')!.querySelector('th') as HTMLElement;
+    expect(name.textContent).toBe('swift');
+    expect(name.querySelector('.mono')).toBeNull();
+  });
+
   it('says where each cell of a place goes in a phone row: every cell on the second line, three of them with their labels', async () => {
     await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN]);
     await screen.findByRole('button', { name: 'Apply 2 changes' });
     const row = box(table('Operations'), 'support.reply').closest('tr') as HTMLElement;
     const cells = [...row.querySelectorAll('td:not(.dtbl-ck)')];
     expect(cells.map((c) => [c.querySelector('.dtbl-lbl')?.textContent, c.classList.contains('dtbl-named')])).toEqual([
-      ['Where', true], ['Now → after', false], ['Thinking', true], ['Calls, 7 days', true],
+      ['Where', true], ['Nowafter', false], ['Thinking', true], ['Calls, 24 hours', true],
     ]);
+    // The arrows of the column and of its cells are the kit's icon, said "then": no arrow is a character of the text.
+    const head = within(table('Operations')).getAllByRole('columnheader').find((h) => h.textContent === 'Nowafter') as HTMLElement;
+    expect(head.querySelector('[role="img"][aria-label="then"] > svg.i.s12')).toBeTruthy();
+    const change = row.querySelector('.rp-na') as HTMLElement;
+    expect([change.querySelector('.was')!.textContent, change.querySelector('.now')!.textContent]).toEqual(['large-1', 'small-2']);
+    expect(change.querySelector('.now > [role="img"][aria-label="then"] > svg.i.s12')).toBeTruthy();
+    expect(table('Operations').textContent).not.toContain('→');
     expect(row.querySelector('.hide-phone, .dtbl-aside')).toBeNull();
   });
 
