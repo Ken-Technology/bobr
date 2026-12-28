@@ -164,6 +164,12 @@ describe('the kit page\'s table group', () => {
     expect([...grouped.container.querySelectorAll('.dtbl-band-in')].map((b) => b.textContent)).toEqual(['large-12 operations', 'small-11 operation']);
     expect(screen.getByRole('button', { name: 'Actions for large-1' })).toBeTruthy();
     cleanup();
+    draw('BulkBar with a delete: last, past a divider, and drawn as the actions beside it');
+    const plain = screen.getByRole('group', { name: 'Selected budgets' });
+    expect([...plain.querySelectorAll('button')].slice(0, -1).map((b) => [b.textContent, b.className])).toEqual([
+      ['Change limit', 'btn out sm'], ['Turn off', 'btn out sm'], ['Delete', 'btn out sm'],
+    ]);
+    cleanup();
     const docked = draw('BulkBar docked at the foot of its list');
     const bar = screen.getByRole('group', { name: 'Selected traces' });
     expect(bar.className).toBe('bulk-bar foot');

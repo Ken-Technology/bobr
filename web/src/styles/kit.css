@@ -171,11 +171,12 @@ a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{text-decoration:underlin
 .tab{display:inline-flex;align-items:center;padding:2px 0 0;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:transparent;color:var(--muted);font-size:13.5px;font-weight:500;white-space:nowrap}
 .tab:hover{color:var(--text)}
 .tab.on{color:var(--violet);border-bottom-color:var(--violet)}
-/* A row that scrolls sideways (Tabs, Segmented: ui/sideScroll.ts sets data-more) fades out over 32px at an edge with
-   more of it past it: the outer 8px are clear, the 24px inside them fade. */
-[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent calc(100% - 8px))}
-[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent calc(100% - 8px))}
-[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent 8px,#000 32px,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to right,transparent 8px,#000 32px,#000 calc(100% - 32px),transparent calc(100% - 8px))}
+/* A row that scrolls sideways (Tabs, ButtonTabs, Segmented: ui/sideScroll.ts sets data-more) fades out at an edge with
+   more of it past it, over what shows of the tab cut there (--fade-start, --fade-end: 32px at least, 64px at most), so
+   the last tab in view fades whole and never reads as a word cut short. The outer 8px are clear. */
+[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - var(--fade-end,32px)),transparent calc(100% - 8px));mask-image:linear-gradient(to right,#000 calc(100% - var(--fade-end,32px)),transparent calc(100% - 8px))}
+[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-start,32px)),transparent calc(100% - 8px));mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-start,32px)),transparent calc(100% - 8px))}
+[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent 8px,#000 var(--fade-start,32px),#000 calc(100% - var(--fade-end,32px)),transparent calc(100% - 8px));mask-image:linear-gradient(to right,transparent 8px,#000 var(--fade-start,32px),#000 calc(100% - var(--fade-end,32px)),transparent calc(100% - 8px))}
 /* a field's ring, at rest, with the focus and with a problem, is drawn in one place: styles/form.css */
 .input{height:32px;width:100%;border:0;border-radius:8px;padding:0 10px;font-size:13px;background:var(--surface);outline:none}
 textarea.input{height:auto;padding:8px 10px;line-height:1.5}
@@ -230,11 +231,12 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
      nothing. They are 16px apart here, which keeps a section's five tabs in 390px. The element name outweighs
      shell/sections.css's rule for a section's tabs, whichever sheet loads last. */
   header.hdr .hdr-bar > .tabs{flex-basis:calc(100% + 24px);max-width:none;margin:0 -8px -9px -16px;padding:0 16px;gap:16px}
-  /* and a cut edge fades over 32px to nothing at the header's edge, with no clear band after it: 32px is the
-     room useSideScroll keeps between the tab that is on and an edge, so the fade never covers that tab */
-  header.hdr .hdr-bar > .tabs[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}
-  header.hdr .hdr-bar > .tabs[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent)}
-  header.hdr .hdr-bar > .tabs[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
+  /* and a cut edge fades to nothing at the header's edge, with no clear band after it: 32px at least, the room
+     useSideScroll keeps between the tab that is on and an edge, so the fade never covers that tab. It is down to a
+     third half way, so the last letters in view are all but gone and the word does not read as cut */
+  header.hdr .hdr-bar > .tabs[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - var(--fade-end,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-end,32px)/2),transparent);mask-image:linear-gradient(to right,#000 calc(100% - var(--fade-end,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-end,32px)/2),transparent)}
+  header.hdr .hdr-bar > .tabs[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-start,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-start,32px)/2),transparent);mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-start,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-start,32px)/2),transparent)}
+  header.hdr .hdr-bar > .tabs[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent,rgba(0,0,0,.35) calc(var(--fade-start,32px)/2),#000 var(--fade-start,32px),#000 calc(100% - var(--fade-end,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-end,32px)/2),transparent);mask-image:linear-gradient(to right,transparent,rgba(0,0,0,.35) calc(var(--fade-start,32px)/2),#000 var(--fade-start,32px),#000 calc(100% - var(--fade-end,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-end,32px)/2),transparent)}
   .hdr .acts{margin-left:auto;flex:0 1 auto;min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
   /* The title gives way before the actions leave its line. When the bar decides what fits on a line the title
      counts as its own width, or as half the bar when it is longer: its width is guessed from the length of its
@@ -337,20 +339,26 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
 /* a switch of choices in a field keeps its own width: a column stretches its children, and a Segmented of two
    choices would be drawn as wide as the inputs under it */
 .field > .seg{align-self:flex-start;max-width:100%}
+.field-row > .field-c > .seg{align-self:flex-start;max-width:100%}
 .field-hint{font-size:12.5px;color:var(--muted)}
 .field-err{font-size:12.5px;color:var(--red)}
 /* a label's line when something stands beside the label (a help mark, a count): the label, then that */
 .field-l{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0}
 .field-l :is(label,.field-n){font-size:13px;font-weight:500;color:var(--text-2)}
 /* a field as a row of a settings page (Field, layout left): the label and its line of help at the left, the control
-   at the right, 480px wide at most, so every control of a page starts at one line. Narrower, the two stack. */
+   at the right, 480px wide at most, so every control of a page starts at one line. Narrower, the two stack. Side by
+   side the label is on the control's first line, by their baselines: a control of any height, or one of several
+   lines (a list of rows, a select with a note under it), has it beside its first. */
 .field-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px 24px;align-items:start}
 .field-row > .field-t{min-width:0}
 .field-row > .field-t > .field-hint{margin-top:2px;line-height:1.45;font-variant-numeric:normal;font-feature-settings:"cv11" 1}
 .field-row > .field-c{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:560px}
 @media (min-width:1024px){
-  .field-row{grid-template-columns:minmax(0,1fr) minmax(0,min(480px,60%))}
+  .field-row{grid-template-columns:minmax(0,1fr) minmax(0,min(480px,60%));align-items:baseline}
   .field-row > .field-c{max-width:none}
+  /* a button that starts with its icon has the icon's foot for a baseline, 2px off its words: an empty character
+     before the icon gives it the words' own */
+  .field-row > .field-c .btn:has(> svg:first-child)::before{content:"\200b";width:0;margin-right:-6px}
 }
 .check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-2);cursor:pointer;user-select:none}
 .check input{width:15px;height:15px;margin:0;accent-color:var(--fill);cursor:pointer}

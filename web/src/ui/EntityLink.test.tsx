@@ -387,8 +387,26 @@ describe("EntityLink's last 7 days", () => {
     // Its vendor is in the card's sentence, with its price.
     expect([...card.querySelectorAll('.hc-row')].map((r) => r.firstElementChild!.textContent)).toEqual(['Type']);
     expect(within(card).queryByText('No calls')).toBeNull();
-    expect(within(card).getByRole('link', { name: 'Calls, last 7 days' })).toBeTruthy();
+    expect(within(card).getByRole('link', { name: 'Calls, last 24 hours' })).toBeTruthy();
     expect(spendOf(calls)).toHaveLength(1);
+  });
+
+  it("counts a model's last 24 hours, the range the lists and pages of models count, and every other kind's 7 days", async () => {
+    vi.setSystemTime(new Date('2026-12-20T09:41:00Z'));
+    const calls = serve(() => ({ rows: [{ key: 'large-1', calls: 48, cost_usd: 1.5, ...SUMS }], total: { calls: 48, cost_usd: 1.5, ...SUMS } }));
+    const card = await open(<EntityLink kind="model" name="large-1" />, 'Model large-1');
+    await waitFor(() => expect(within(card).getByText('48 calls · $1.50')).toBeTruthy());
+    expect([...card.querySelectorAll('.hc-row')].at(-1)!.textContent).toBe('Last 24 hours48 calls · $1.50');
+    expect(card.textContent).not.toContain('7 days');
+    // From the top of the hour a day before, as the registry's lists ask: the row, and the link to the calls behind it.
+    const asked = spendOf(calls);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ by: 'model', since: '2026-12-19T09:00:00.000Z' });
+    expect(within(card).getByRole('link', { name: 'Calls, last 24 hours' }).getAttribute('href')).toBe(callsHref({ model: 'large-1', since: '2026-12-19T09:00:00.000Z' }));
+    cleanup();
+    const group = await open(<EntityLink kind="group" name="support" />, 'Group support');
+    await waitFor(() => expect(within(group).getByText('Last 7 days')).toBeTruthy());
+    expect(spendOf(calls).at(-1)).toMatchObject({ by: 'group', since: '2026-12-14T00:00:00Z' });
   });
 });
 
@@ -416,7 +434,7 @@ describe("a model's card", () => {
       .toEqual([['fake-a', '#/vendors/fake-a'], ['fake-b', '#/vendors/fake-b'], ['fake-c', '#/vendors/fake-c']]);
     // The vendors are said once: the sentence took the row's place. How many tiers stand behind the first stays a row.
     await waitFor(() => expect(within(card).queryByText('Loading')).toBeNull());
-    expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['TypeChat', 'Fallback tiers1', 'Last 7 daysNo calls']);
+    expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['TypeChat', 'Fallback tiers1', 'Last 24 hoursNo calls']);
     // No request was added for the price: the registry's lists and the spend report, as before.
     expect([...new Set(calls.map((c) => c.path))].sort()).toEqual(['/admin/v1/objects/group', '/admin/v1/objects/model', '/admin/v1/objects/operation', '/admin/v1/spend']);
   });

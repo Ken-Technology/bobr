@@ -24,6 +24,7 @@ import { count, decimal } from '../lib/format';
 import { Chip } from './Chip';
 import { Button, Icon, IconButton } from './kit';
 import { NoteField } from './NoteField';
+import { useSideScroll } from './sideScroll';
 import '../styles/form.css';
 
 function cx(...names: (string | false | null | undefined)[]): string {
@@ -356,8 +357,9 @@ export function Section({ title, hint, aside, fold, defaultOpen = true, open, on
 
 // ButtonTabs are underline tabs that switch a view in place (kit's Tabs are links that change the
 // address). The arrow keys, Home and End move between them. Tabs wider than their row scroll sideways
-// inside it, never the page, and the picked one is kept in view. controls names the panels: tab v is
-// `${controls}-${v}-tab` and controls the element `${controls}-${v}`, which the caller draws as
+// inside it, never the page: the picked one is kept in view, and an edge with more past it fades.
+// controls names the panels: tab v is `${controls}-${v}-tab` and controls the element `${controls}-${v}`,
+// which the caller draws as
 // <div role="tabpanel" id={`${controls}-${v}`} aria-labelledby={`${controls}-${v}-tab`}>.
 // A tab's count (how many things its view holds) is drawn after its label as a page tab's is: faint, in the
 // tab's color on the picked tab, and no number for a zero or for a tab that gives none.
@@ -371,18 +373,9 @@ export function ButtonTabs<T extends string>({ value, tabs, onChange, label, con
   // With a value no tab has, the first tab is the one Tab reaches.
   const on = tabs.some((t) => t.value === value) ? value : tabs[0]?.value;
   const strip = useRef<HTMLDivElement>(null);
-  // Tabs wider than their row scroll sideways inside it (form.css): the picked one is brought into view
-  // there, with room for a bit of the next, and the page itself never moves.
-  useLayoutEffect(() => {
-    const row = strip.current;
-    const tab = row?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!row || !tab || row.scrollWidth <= row.clientWidth) return;
-    const r = row.getBoundingClientRect();
-    const t = tab.getBoundingClientRect();
-    if (t.right > r.right) row.scrollLeft += t.right - r.right + 24;
-    else if (t.left < r.left) row.scrollLeft -= r.left - t.left + 24;
-    if (row.scrollLeft < 0) row.scrollLeft = 0;
-  }, [value]);
+  // Tabs wider than their row scroll sideways inside it (form.css) as a page's do: the picked one is brought into
+  // view there, and an edge with more past it fades.
+  const more = useSideScroll(strip, '.tab.on', value);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const at = tabs.findIndex((t) => t.value === on);
     const moves: Partial<Record<string, number>> = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 };
@@ -394,7 +387,7 @@ export function ButtonTabs<T extends string>({ value, tabs, onChange, label, con
     e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[i]?.focus();
   };
   return (
-    <div {...rest} ref={strip} role="tablist" aria-label={label} className={cx('tabs', 'btabs', className)} onKeyDown={onKeyDown}>
+    <div {...rest} ref={strip} role="tablist" aria-label={label} className={cx('tabs', 'btabs', className)} data-more={more} onKeyDown={onKeyDown}>
       {tabs.map((t) => (
         <button key={t.value} type="button" role="tab" aria-selected={t.value === value} tabIndex={t.value === on ? 0 : -1}
           id={controls && `${controls}-${t.value}-tab`} aria-controls={controls && `${controls}-${t.value}`}

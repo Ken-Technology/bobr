@@ -40,9 +40,8 @@
 .rg .rg-gn{margin-left:auto;padding-left:16px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 /* A model's tag in the operations list: one line, so a row is one line high. */
 .rg .rg-model{display:inline-flex;align-items:center;white-space:nowrap}
-/* The arrow before a route's next tier (RouteChips): the kit's icon, on the tags' middle line. In a table on a
-   wide screen a route is one line, so every row is one line high; a phone row wraps it. */
-.rg .rg-then{display:inline-flex;align-items:center}
+/* In a table on a wide screen a route (the kit's RouteTags) is one line, so every row is one line high; a phone row
+   wraps it. */
 @media (min-width:768px){
   .rg .dtbl td :is(.rv-tags,.rv-tier){flex-wrap:nowrap}
 }

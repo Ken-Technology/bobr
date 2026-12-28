@@ -5,9 +5,9 @@
 // a budget, a tenant, a run and the rest. The name links to that page, in the color of the text around
 // it, or, as a tag beside a row or a step, as one outlined chip with the kind's icon. For the kinds people
 // often need a fact or two about (an operation's group and model, a tenant's spend), a hover or a keyboard
-// focus opens a small card with those facts, the last 7 days of calls and spend, and a link to those
-// calls; a screen that knows more passes its own card. The card is HoverCard's (ui/HoverCard.tsx): the down
-// arrow moves focus into it, and Escape or tabbing out of it brings focus back to the name. callsHref is
+// focus opens a small card with those facts, the last 7 days of calls and spend (a model's, the last 24 hours), and
+// a link to those calls; a screen that knows more passes its own card. The card is HoverCard's (ui/HoverCard.tsx):
+// the down arrow moves focus into it, and Escape or tabbing out of it brings focus back to the name. callsHref is
 // the call list for a set of filters, the link a number takes to the calls behind it.
 //
 // The kinds, and what name is for each:
@@ -27,6 +27,7 @@ import { ago, count, money, utcStamp } from '../lib/format';
 import { useObjects, useSharedGet } from '../lib/objects';
 import { errorWords } from '../screens/calls/calls';
 import { included, listPrices, priceText, span, unitRates } from '../screens/registry/price';
+import { dayStart, RANGE } from '../screens/registry/opsUse';
 import { effectiveRoute } from '../screens/registry/registry';
 import { href } from '../shell/route';
 import { Chip, CostChip, DurationChip } from './Chip';
@@ -133,6 +134,18 @@ function sinceDays(n: number): { iso: string; day: string } {
   return { iso: iso.replace(/\.\d+Z$/, 'Z'), day: iso.slice(0, 10) };
 }
 
+// windowOf is the range a kind's card counts, in words, with its start for the spend report and for the call list's
+// link. A model's is the last 24 hours, the range the lists and pages of models count, from the same hour
+// (screens/registry/opsUse.ts); every other kind's is the last 7 days, by whole days.
+function windowOf(kind: EntityKind): { words: string; since: string; from: string } {
+  if (kind === 'model') {
+    const since = dayStart(Date.now());
+    return { words: `last ${RANGE}`, since, from: since };
+  }
+  const { iso, day } = sinceDays(PREVIEW_DAYS);
+  return { words: `last ${PREVIEW_DAYS} days`, since: iso, from: day };
+}
+
 type Fact = [label: string, value: ReactNode];
 const specOf = <T,>(o: ApiObject | undefined) => (o?.spec ?? {}) as unknown as T;
 const byName = (list: ApiObject[] | undefined, name: string) => list?.find((o) => o.name === name);
@@ -220,12 +233,12 @@ const SPEND_FILTER: Partial<Record<EntityKind, 'operation' | 'group' | 'tenant'>
 // The most names the spend report keeps a row each for; the rest it sums into its others row.
 const SPEND_ROWS = 1000;
 
-// used writes calls and their cost as the value of the card's "Last 7 days" row.
+// used writes calls and their cost as the value of the card's usage row ("Last 7 days").
 function used(calls: number, cost: number): ReactNode {
   return calls ? `${count(calls)} ${calls === 1 ? 'call' : 'calls'} · ${money(cost)}` : <span className="faint">No calls</span>;
 }
 
-// OneUsage is the 7-day calls and spend of one name, asked for by that name: the report's total is that
+// OneUsage is the calls and spend of one name since a time, asked for by that name: the report's total is that
 // name's alone.
 function OneUsage({ kind, filter, name, since }: { kind: EntityKind; filter: 'operation' | 'group' | 'tenant'; name: string; since: string }) {
   const spend = useSharedGet<SpendReport>('/admin/v1/spend', { by: kind, [filter]: name, since });
@@ -234,21 +247,21 @@ function OneUsage({ kind, filter, name, since }: { kind: EntityKind; filter: 'op
   return used(spend.data.total.calls, spend.data.total.cost_usd);
 }
 
-// useUsage is the value of the card's "Last 7 days" row: the 7-day calls and spend of a kind the spend
+// useUsage is the value of the card's usage row: the calls and spend, over the kind's window, of a kind the spend
 // report sums by. Every card of a kind shares one report, which holds a row for each of the 1000 names
 // that cost the most and one others row for the rest. So a name with no row of its own has no calls only
 // when there is no others row. Under an others row it may have calls: it is asked for by name where the
 // report filters by its kind, and where it does not (a model, a vendor) the answer is null and the card
 // leaves the row out, rather than say "No calls" of a name that has some.
 function useUsage(kind: EntityKind | 'caller', name: string): ReactNode | null {
-  const since = sinceDays(PREVIEW_DAYS);
-  const spend = useSharedGet<SpendReport>('/admin/v1/spend', { by: kind, since: since.iso, limit: SPEND_ROWS });
+  const { since } = windowOf(kind);
+  const spend = useSharedGet<SpendReport>('/admin/v1/spend', { by: kind, since, limit: SPEND_ROWS });
   if (spend.error !== undefined) return <span className="faint">Could not be read</span>;
   if (spend.data === undefined) return <span className="faint">Loading</span>;
   const row = spend.data.rows.filter((r) => r.key === name && !r.others);
   if (row.length === 0 && spend.data.rows.some((r) => r.others)) {
     const filter = kind === 'caller' ? undefined : SPEND_FILTER[kind];
-    return filter && kind !== 'caller' ? <OneUsage kind={kind} filter={filter} name={name} since={since.iso} /> : null;
+    return filter && kind !== 'caller' ? <OneUsage kind={kind} filter={filter} name={name} since={since} /> : null;
   }
   return used(row.reduce((n, r) => n + r.calls, 0), row.reduce((n, r) => n + r.cost_usd, 0));
 }
@@ -257,25 +270,26 @@ function useUsage(kind: EntityKind | 'caller', name: string): ReactNode | null {
 // name is a name, in the text face as an operation's and a vendor's are.
 const MONO: EntityKind[] = ['run', 'trace', 'batch', 'catalog'];
 
-// Preview draws the card of a kind that has one: its facts from the registry, then usage, the value of
-// its "Last 7 days" row, when there is one.
+// Preview draws the card of a kind that has one: its facts from the registry, then usage, the value of its usage
+// row ("Last 7 days", a model's "Last 24 hours"), when there is one.
 function Preview({ kind, name, usage }: { kind: EntityKind; name: string; usage?: ReactNode }) {
   const { facts, note, missing } = useFacts(kind, name);
   const by = CALLS_BY[kind];
-  const rows: HoverCardRow[] = usage !== undefined && usage !== null ? [...facts, ['Last 7 days', usage]] : facts;
+  const { words, from } = windowOf(kind);
+  const rows: HoverCardRow[] = usage !== undefined && usage !== null ? [...facts, [word(words), usage]] : facts;
   return (
     <HoverCard
       title={name} mono={MONO.includes(kind)} icon={KIND_ICON[kind]} rows={rows}
       note={missing ? 'Not in the registry. Calls can still name it.' : note}
       links={[
         { label: kind === 'group' ? 'Its operations' : `Open ${NOUN[kind].toLowerCase()}`, href: entityHref(kind, name) },
-        ...(by ? [{ label: 'Calls, last 7 days', href: callsHref({ [by]: name, since: sinceDays(PREVIEW_DAYS).day }) }] : []),
+        ...(by ? [{ label: `Calls, ${words}`, href: callsHref({ [by]: name, since: from }) }] : []),
       ]}
     />
   );
 }
 
-// PreviewWithUsage is the card of a kind the spend report sums by: its facts and its last 7 days.
+// PreviewWithUsage is the card of a kind the spend report sums by: its facts and its usage.
 function PreviewWithUsage({ kind, name }: { kind: EntityKind; name: string }) {
   const usage = useUsage(kind, name);
   return <Preview kind={kind} name={name} usage={usage} />;

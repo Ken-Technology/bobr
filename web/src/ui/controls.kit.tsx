@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The kit page's group "controls": the button in its variants, a button that is a link, the pill's tones, a note
-// line, the switch in its two sizes, tabs that switch in place with their counts, the progress bar, a More menu
+// line, the switch in its two sizes, tabs that switch in place with their counts and tabs cut on a phone, the progress bar, a More menu
 // with a row that is off and the meter. Each entry shows every state once.
 import { type ReactNode, useState } from 'react';
 import { count } from '../lib/format';
 import { ButtonTabs } from './form';
-import { Button, Icon, Pill, Segmented } from './kit';
+import { Button, Icon, Pill, Segmented, Tabs } from './kit';
 import { Meter } from './Meter';
 import { MoreMenu } from './MoreMenu';
 import { Progress } from './Progress';
@@ -178,6 +178,12 @@ export const kit: { title: string; render(): ReactNode }[] = [
       <div className="kit-row">
         <It note="tabs that switch a view in place take a count per tab, drawn as a page tab's is: faint after the label, in the tab's color on the picked tab, and no number for a zero (Feedback) or for a tab that gives none (Attributes)">
           <Parts />
+        </It>
+        <It note="a row narrower than its tabs, as on a phone, scrolls sideways: the tab cut at an edge fades from its own start, and the tab that is on is brought into view">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: 250, maxWidth: '100%' }}>
+            <Parts />
+            <Tabs value="families" style={{ height: 36, margin: 0, overflowX: 'auto', scrollbarWidth: 'none' }} tabs={['Models', 'Vendors', 'Catalog', 'Families', 'Review'].map((l) => ({ value: l.toLowerCase(), label: l, href: '#/kit/controls' }))} />
+          </div>
         </It>
       </div>
     ),

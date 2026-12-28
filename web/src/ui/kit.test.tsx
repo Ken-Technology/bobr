@@ -527,7 +527,11 @@ describe('kit', () => {
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/kit.css`, 'utf8');
     expect(css).toContain('.field-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px 24px;align-items:start}');
-    expect(css).toMatch(/@media \(min-width:1024px\)\{[^@]*\.field-row\{grid-template-columns:minmax\(0,1fr\) minmax\(0,min\(480px,60%\)\)\}/);
+    // Side by side, the label's line is the control's first line: they share a baseline, whatever the control's height.
+    expect(css).toMatch(/@media \(min-width:1024px\)\{[^@]*\.field-row\{grid-template-columns:minmax\(0,1fr\) minmax\(0,min\(480px,60%\)\);align-items:baseline\}/);
+    // An add button's baseline is its words', not its icon's foot, and a Segmented keeps its own width here too.
+    expect(css).toContain('.field-row > .field-c .btn:has(> svg:first-child)::before{content:"\\200b";width:0;margin-right:-6px}');
+    expect(css).toContain('.field-row > .field-c > .seg{align-self:flex-start;max-width:100%}');
   });
 
   it('names a group of controls by a field\'s label, and takes the id a page gives its control', () => {
@@ -784,6 +788,44 @@ describe('kit', () => {
       rerender(<Tabs value="notifications" tabs={TABS} />);
       // Notifications spans 0 to 80 there, under the left fade: the row scrolls back 32px.
       expect(row.scrollLeft).toBe(168);
+    });
+
+    it('brings the tab that is on back into view when a count that loads widens the tabs before it', () => {
+      place();
+      const width = (px: () => number) => function (this: Element) { return this.classList.contains('tabs') ? px() : 0; };
+      let all = 480;
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(width(() => 390));
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(width(() => all));
+      const { container, rerender } = render(<Tabs value="export" tabs={TABS} />);
+      const row = container.querySelector('.tabs') as HTMLElement;
+      // Export spans 400 to 480: the row scrolls so it ends 32px inside.
+      expect(row.scrollLeft).toBe(122);
+      step = 114; // the counts are in: Export spans 456 to 550
+      all = 550;
+      rerender(<Tabs value="export" tabs={TABS.map((t) => ({ ...t, label: `${t.label} 12` }))} />);
+      expect(row.scrollLeft).toBe(192);
+      // A redraw that widens nothing leaves the row where a person scrolled it.
+      row.scrollLeft = 0;
+      rerender(<Tabs value="export" tabs={TABS.map((t) => ({ ...t, label: `${t.label} 14` }))} />);
+      expect(row.scrollLeft).toBe(0);
+    });
+
+    it('fades a cut tab from its own start, so the last one that shows never reads as a word cut short', () => {
+      place();
+      const width = (px: number) => function (this: Element) { return this.classList.contains('tabs') ? px : 0; };
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(width(350));
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(width(480));
+      step = 90; // each tab 70px wide: Export spans 360 to 430
+      const { container } = render(<Tabs value="project" tabs={TABS} />);
+      const row = container.querySelector('.tabs') as HTMLElement;
+      const fade = (end: string) => row.style.getPropertyValue(`--fade-${end}`);
+      // The row is 390px wide here, so Export shows 30px: the fade is the 32px it is at least.
+      expect(row.getAttribute('data-more')).toBe('end');
+      expect([fade('start'), fade('end')]).toEqual(['32px', '32px']);
+      row.scrollLeft = 24;
+      fireEvent.scroll(row);
+      // Export shows 54px, and Project, cut at the other end, 46px: each fades over what it shows.
+      expect([fade('start'), fade('end')]).toEqual(['46px', '54px']);
     });
 
     it('leaves a row that fits alone, its tab near an end too, as such a row never fades', () => {

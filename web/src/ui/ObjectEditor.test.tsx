@@ -2274,18 +2274,26 @@ describe('the editor\'s bar and its filled button', () => {
     expect(barButtons()).toEqual(['Back', 'Create budget']);
   });
 
-  it('puts Name in the label-left grid, as the first section', async () => {
-    await setup({ props: { object: undefined } });
-    const field = screen.getByLabelText('Name').closest('.oe-name')!;
-    const row = field.closest('.fsec')!;
-    expect(row.querySelector(':scope > .fsec-h > h3')!.textContent).toBe('Name');
-    expect(field.parentElement!.className).toBe('fsec-body');
-    // Its help sits under the field.
-    expect(field.lastElementChild!.className).toBe('field-hint');
-    // One thing on the page is labelled Name: the field.
+  // The editor's sheet as the browser reads it, without its comments.
+  const editorCss = async () => (await import('node:fs' as string) as { readFileSync(p: string, e: 'utf8'): string })
+    .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/object-editor.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+
+  it('lays Name out as a settings field is: the label and one line of help at the left, the field at the right', async () => {
+    await setup({ props: { object: undefined, nameHint: 'Like support-cap.' } });
+    const input = screen.getByLabelText('Name');
+    const field = input.closest('.oe-name')!;
+    expect(field.parentElement!.className).toBe('fsec oe-name-sec');
+    // Left: the label, then the help. Right: the field alone.
+    expect([...field.children].map((c) => [c.className, c.textContent])).toEqual([['field-t', 'NameLike support-cap.'], ['field-c', '']]);
+    expect(field.querySelector('.field-t label')!.textContent).toBe('Name');
+    expect(document.getElementById(input.getAttribute('aria-describedby')!)!.textContent).toBe('Like support-cap.');
+    // The row says Name once, in a label that names the field: no title beside it, and none hidden.
+    expect(sheet().querySelectorAll('.oe-name-sec :is(h3, label)')).toHaveLength(1);
     expect(screen.getAllByLabelText('Name')).toHaveLength(1);
-    const css = (await import('node:fs' as string) as { readFileSync(p: string, e: 'utf8'): string })
-      .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/object-editor.css`, 'utf8');
+    const css = await editorCss();
+    // Its columns are the sheet's, as every section's are, and the label is on the field's line.
+    expect(css).toContain('.oe-sheet .oe-name-sec > .oe-name{grid-template-columns:200px minmax(0,1fr);gap:0 32px;align-items:baseline}');
+    expect(css).toContain('.oe-sheet.split .oe-name-sec > .oe-name{grid-template-columns:176px minmax(0,1fr);column-gap:24px}');
     // The dividing line under the Name row is the row's own: the form's first section draws none above it.
     expect(css).toContain('.oe-sheet .oe-name-sec{border-bottom:1px solid var(--line)}');
     // One line between Name and the form's first section, not two: the kit keeps the line of a section that is
@@ -2293,30 +2301,27 @@ describe('the editor\'s bar and its filled button', () => {
     expect(css).toContain('.oe-sheet .oe-name-sec ~ .oe-fields > .fsec:first-child{border-top:0}');
   });
 
-  it('says Name once in a new object\'s form: the row\'s title, with the field\'s label for a screen reader only', async () => {
-    await setup({ props: { object: undefined } });
-    const row = screen.getByLabelText('Name').closest('.fsec')!;
-    // Two things in the row say "Name": the title a person reads, and the label that names the field.
-    expect([...row.querySelectorAll('h3, label')].map((el) => el.textContent)).toEqual(['Name', 'Name']);
-    expect(row.querySelector('h3')!.getAttribute('aria-hidden')).toBe('true');
-    const css = (await import('node:fs' as string) as { readFileSync(p: string, e: 'utf8'): string })
-      .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/object-editor.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    // The label is drawn for no eye, on a wide screen and on a phone, where the row keeps its title as every section does.
-    expect(css).toContain('.oe-name-sec .oe-name > label{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}');
-    expect(css.slice(0, css.indexOf('@media'))).toContain('.oe-name-sec .oe-name > label{');
-    expect(css).not.toContain('.oe-name-sec > .fsec-h{display:none}');
+  it("says a wrong name under the field, with the help still beside it", async () => {
+    const { user } = await setup({ props: { object: undefined, nameHint: 'Like support-cap.' } });
+    await user.type(screen.getByLabelText('Name'), 'Not A Name');
+    await setLimit(user, '5');
+    await user.click(go());
+    await waitFor(() => expect(sheet().querySelector('.oe-name .field-err')).toBeTruthy());
+    const input = screen.getByLabelText('Name');
+    expect(sheet().querySelector('.oe-name .field-err')!.parentElement!.className).toBe('field-c');
+    expect(input.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.className)).toEqual(['field-hint', 'field-err']);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
   });
 
-  it('takes a line for the Name row\'s left column, under its title, as a section\'s hint; without one the column holds the title alone', async () => {
-    const plain = await setup({ props: { object: undefined } });
-    expect(sheet().querySelector('.oe-name-sec > .fsec-d')).toBeNull();
-    plain.unmount();
+  it("takes a line for the Name row's left column, what the name is used for: the field's own help then goes under the field", async () => {
     await setup({ props: { object: undefined, nameRowHint: 'What the CLI, the API and alerts call it.', nameHint: 'Like support-cap.' } });
-    const row = screen.getByLabelText('Name').closest('.fsec')!;
-    expect([...row.children].map((c) => c.className)).toEqual(['fsec-h', 'fsec-d', 'fsec-body']);
-    expect(row.querySelector(':scope > .fsec-d')!.textContent).toBe('What the CLI, the API and alerts call it.');
-    // The field's own help stays under the field.
-    expect(row.querySelector('.fsec-body .field-hint')!.textContent).toBe('Like support-cap.');
+    const input = screen.getByLabelText('Name');
+    const field = input.closest('.oe-name')!;
+    expect(field.querySelector('.field-t .field-hint')!.textContent).toBe('What the CLI, the API and alerts call it.');
+    expect(field.querySelector('.field-c')!.textContent).toBe('Like support-cap.');
+    // The field is described by both.
+    expect(input.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent))
+      .toEqual(['What the CLI, the API and alerts call it.', 'Like support-cap.']);
   });
 
   it('draws its caller\'s line beside a new object\'s title: where a template came from', async () => {

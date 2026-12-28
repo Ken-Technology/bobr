@@ -638,8 +638,11 @@ describe('ButtonTabs', () => {
     // Notify people ends at 400: the strip scrolls so it ends inside it, with room after it.
     expect(strip.scrollLeft).toBeGreaterThanOrEqual(100);
     expect(strip.scrollLeft).toBeLessThanOrEqual(220);
+    // It is cut at the start only, and says so for the fade, as a page's tabs do.
+    expect(strip.getAttribute('data-more')).toBe('both');
     rerender(<ButtonTabs label="Settings" value="overview" onChange={() => undefined} tabs={tabs} />);
     expect(strip.scrollLeft).toBe(0);
+    expect(strip.getAttribute('data-more')).toBe('end');
   });
 
   it('names the panel each tab controls when given controls', async () => {
@@ -1134,6 +1137,19 @@ describe('form.css', () => {
     // No field box of this sheet is left on the hairline, which is for cards and dividers (styles/kit.test.ts
     // measures the strong line against the surfaces).
     expect(css).not.toMatch(/(\.input|\.combo-box|\.combo-multi|\.numf(::after)?)\{[^}]*box-shadow:inset 0 0 0 1px var\(--line\)/);
+  });
+
+  it("ends a dialog's footer where its body's fields end", async () => {
+    const css = await formCss();
+    expect(css).toContain('.dlg-b{display:flex;flex:1;flex-direction:column;gap:16px;min-height:0;padding:16px 20px 20px;overflow:auto}');
+    expect(css).toContain('.dlg-f{display:flex;flex:none;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--line)}');
+  });
+
+  it("starts a row list's add button at the fields' left edge: the ghost button's own padding hangs outside", async () => {
+    const css = await formCss();
+    // A ghost button is 10px of padding before its icon, and 12px on a phone (kit.css).
+    expect(css).toContain('.kvr-add,.rowlist-add{align-self:flex-start;margin-left:-10px}');
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.kvr-add,.rowlist-add{margin-left:-12px}');
   });
 
   it('rings the field that has the focus in violet, never in near-black', async () => {

@@ -70,9 +70,17 @@
 /* The form's first section right after the Name row: the kit keeps the line of a first section whose wrapper follows
    a section (form.css), and here the Name row has drawn that line under itself. */
 .oe-sheet .oe-name-sec ~ .oe-fields > .fsec:first-child{border-top:0}
-/* The Name row says "Name" once: its title, at the left or over the field on a phone. The field's own label names
-   it for a screen reader and is drawn for no eye. */
-.oe-name-sec .oe-name > label{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* The Name row is one field with its label at the left (Field, layout left), in the sheet's own two columns: its label
+   and its help stand where a section's title and hint do and look as they do, and the label is on the field's line.
+   On a phone the three stack: label, help, field. The section itself is no grid of its own. */
+.panel.oe-sheet .fsec.oe-name-sec{display:block}
+.oe-sheet .oe-name-sec .oe-name label{font-size:14px;font-weight:600;color:var(--text)}
+.oe-sheet .oe-name-sec .oe-name .field-hint{font-size:13px}
+@media (min-width:768px){
+  .oe-sheet .oe-name-sec > .oe-name{grid-template-columns:200px minmax(0,1fr);gap:0 32px;align-items:baseline}
+  .oe-sheet.split .oe-name-sec > .oe-name{grid-template-columns:176px minmax(0,1fr);column-gap:24px}
+  .oe-sheet .oe-name-sec > .oe-name > .field-c{max-width:none}
+}
 /* The review is two rows of the same grid: what the save does, with the dry run's line under its title, then the
    note. */
 .oe-sheet .oe-which{margin:22px 0 14px}
@@ -98,7 +106,7 @@
   /* A box of its own does not take the line the sheet draws under a title that has the focus: it draws the same. */
   .oe-sheet .ph-t:focus-visible .oe-title > .oe-name{text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}
   .oe-sheet .ph-t .oe-kind{display:inline-block;font-size:inherit;font-weight:inherit}
-  /* Stacked, the summary has the one column; Name's row keeps its title over the field, as every section does. */
+  /* Stacked, the summary has the one column. */
   .oe-sum,.oe-sheet.split .oe-sum{grid-template-columns:minmax(0,1fr);padding-bottom:18px}
   .oe-sum > *{grid-column:1}
 }
