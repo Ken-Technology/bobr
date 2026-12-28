@@ -429,7 +429,7 @@ function ScopeRows({ field, label, optional, add, firstAdd, empty, many, scope, 
           <IconButton icon="trash" label="Remove this condition" className="bud-cond-rm" onClick={() => removeLine(i)} />
         </div>
       ))}
-      <Button size="sm" variant="ghost" icon="plus" className="bud-add" disabled={!free.length} onClick={addLine}>
+      <Button size="sm" variant="ghost" icon="plus" className="rowlist-add bud-add" disabled={!free.length} onClick={addLine}>
         {fields.length === 0 && firstAdd ? firstAdd : add}
       </Button>
       {fields.length >= 2 && many && <div className="field-hint">{many}</div>}
@@ -778,7 +778,7 @@ function Alerts({ draft, set, stored }: { draft: BudgetSpec; set(next: BudgetSpe
           {adding.error && <div className="field-err" id={`${id}-e`}>{adding.error}</div>}
         </div>
       ) : (
-        <Button size="sm" variant="ghost" icon="plus" className="bud-add bud-addalert-go" disabled={full} onClick={() => setAdding({ n: null })}>
+        <Button size="sm" variant="ghost" icon="plus" className="rowlist-add bud-add bud-addalert-go" disabled={full} onClick={() => setAdding({ n: null })}>
           Add an alert
         </Button>
       )}

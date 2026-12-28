@@ -64,8 +64,8 @@ export function RouteNames({ route }: { route: Tier[] | undefined }) {
   );
 }
 
-// RouteTags is a route on a list, as tags: each vendor the kit's tag, which opens its page, tier by tier, with an
-// arrow before each tier after the first. The Models list's Route column and the Operations list's Vendors column
+// RouteTags is a route on a list, as tags: each vendor the kit's tag, which opens its page, tier by tier, with the
+// kit's arrow, on the tags' middle line, before each tier after the first. The Models list's Route column and the Operations list's Vendors column
 // are this one drawing. The arrow belongs to the tier after it, so a long route breaks before an arrow and never
 // after one. tiers is a route's tiers, or any list of them: a vendor named twice in a tier is drawn once, a tier
 // with no vendor is left out, and a route with none says "No route".
@@ -76,7 +76,7 @@ export function RouteTags({ tiers }: { tiers: { vendors?: { vendor: string }[] }
     <span className="rv-tags">
       {names.map((t, i) => (
         <span key={i} className="rv-tier">
-          {i > 0 && <span className="rv-then" aria-label="then">→</span>}
+          {i > 0 && <span className="rv-then" role="img" aria-label="then"><Icon name="arrow" size={12} /></span>}
           {t.map((v) => <EntityLink key={v} kind="vendor" name={v} variant="tag" />)}
         </span>
       ))}
@@ -154,11 +154,24 @@ function hopWords(tiers: Tier[], i: number): string {
 
 // limitsWords is "32 at once, 1,200 a minute, 90,000 tokens a minute", or "No limits".
 export function limitsWords(l: Limits | undefined): string {
+  return limitParts(l).join(', ') || 'No limits';
+}
+
+// limitParts are an entry's limits, each with its unit: "32 at once", "1,200 a minute".
+function limitParts(l: Limits | undefined): string[] {
   const parts: string[] = [];
   if (l?.concurrency) parts.push(`${count(l.concurrency)} at once`);
   if (l?.rpm) parts.push(`${count(l.rpm)} a minute`);
   if (l?.tpm) parts.push(`${count(l.tpm)} tokens a minute`);
-  return parts.length ? parts.join(', ') : 'No limits';
+  return parts;
+}
+
+// LimitsLine is limitsWords on a line that may be too narrow for it: it breaks between two limits, never between a
+// number and its unit.
+function LimitsLine({ of: l }: { of: Limits | undefined }) {
+  const parts = limitParts(l);
+  if (!parts.length) return <>No limits</>;
+  return <>{parts.map((p, i) => <Fragment key={p}>{i > 0 && ' '}<span className="rv-keep">{p}{i < parts.length - 1 && ','}</span></Fragment>)}</>;
 }
 
 // limitsText is limitsWords under the name the live-load table and the vendor page import.
@@ -300,7 +313,7 @@ function Entry({ v, tier, lane, share, p, names }: { v: RouteVendor; tier: numbe
           ? <Status tone={tryTone(tries)}>{tryWords(tries)}</Status>
           : <span className="rv-untried">Not tried</span>)}
       </span>
-      <span className="lim">{limitsWords(v.limits)}</span>
+      <span className="lim"><LimitsLine of={v.limits} /></span>
       <span className="w">{percent(share)}</span>
       <span className={priced(price) ? 'pr' : 'pr faint'} title={!own && priced(price) ? "The model's price" : undefined}>{ratesText(price)}</span>
       {p.load && <span className="ld">{p.load(v, { tier, lane })}</span>}

@@ -6,7 +6,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { setTransport } from '../api/client';
 import type { RouteVendor, Tier } from '../api/types';
 import { fixtureTransport } from '../fixtures/transport';
-import { RouteLanes, RouteNames, RouteView, routeSentence, takenOrder } from './RouteView';
+import { RouteLanes, RouteNames, RouteTags, RouteView, routeSentence, takenOrder } from './RouteView';
 
 const A: RouteVendor = { vendor: 'fake-a', vendor_model: 'a-large' };
 const B: RouteVendor = { vendor: 'fake-b', vendor_model: 'b-large' };
@@ -103,6 +103,8 @@ describe('RouteView', () => {
     render(<RouteView route={route} model="large-1" />);
     const [a, b] = [...document.querySelectorAll('.vrow')];
     expect(a.querySelector('.lim')?.textContent).toBe('32 at once, 1,200 a minute');
+    // Each limit is one piece with its unit: a narrow row breaks between two of them, never inside one.
+    expect(texts(a, '.lim > .rv-keep')).toEqual(['32 at once,', '1,200 a minute']);
     expect(texts(a, '.rv-notes p')).toEqual([
       'Each try may take up to 30 s (a stream, up to its first chunk), then counts as failed.',
       'On a timeout, bobr retries it for up to 30 s, then tries another vendor.',
@@ -221,6 +223,24 @@ describe('RouteView', () => {
   it('draws what load gives in each row', () => {
     render(<RouteView route={LARGE} load={(v, at) => `${v.vendor} at tier ${at.tier}, ${at.lane}`} />);
     expect(texts(document, '.vrow .ld')).toEqual(['fake-a at tier 0, sync', 'fake-b at tier 0, sync', 'fake-c at tier 1, sync']);
+  });
+});
+
+describe('RouteTags', () => {
+  it("draws the kit's arrow before each tier after the first, named for a screen reader, and no text arrow", () => {
+    const { container } = render(<RouteTags tiers={[{ vendors: [A, B, A] }, { vendors: [] }, { vendors: [C] }]} />);
+    // A vendor named twice in a tier is drawn once, and a tier with no vendor is left out.
+    expect([...container.querySelectorAll('.rv-tier')].map((t) => t.textContent)).toEqual(['fake-afake-b', 'fake-c']);
+    const then = screen.getAllByRole('img', { name: 'then' });
+    expect(then).toHaveLength(1);
+    expect(then[0].querySelector('svg')).toBeTruthy();
+    expect(then[0].parentElement!.textContent).toBe('fake-c');
+    expect(container.textContent).not.toContain('→');
+  });
+
+  it('says "No route" for a route with no vendor', () => {
+    const { container } = render(<RouteTags tiers={[{ vendors: [] }]} />);
+    expect(container.textContent).toBe('No route');
   });
 });
 

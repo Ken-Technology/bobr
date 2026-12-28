@@ -37,7 +37,8 @@ function whysOf(actions: BulkAction[]): { reason: string; text: string }[] {
   return [...by].map(([reason, labels]) => ({ reason, text: by.size === 1 ? reason : `${labels.join(', ')}: ${reason}` }));
 }
 
-// BulkBar draws nothing with no row ticked. A danger action (Delete) comes after the others, with a red label.
+// BulkBar draws nothing with no row ticked. A danger action (Delete) comes after the others, past a divider, and is
+// drawn as they are: red says something failed, and the confirm it opens is what carries its weight (BulkDrawer).
 export function BulkBar({ count: n, noun, actions, onClear, dock }: { count: number; noun: string; actions: BulkAction[]; onClear(): void; dock?: 'foot' }): ReactElement | null {
   const id = useId();
   const bar = useRef<HTMLDivElement>(null);
@@ -63,7 +64,7 @@ export function BulkBar({ count: n, noun, actions, onClear, dock }: { count: num
   const whys = whysOf([...plain, ...danger]);
   const whyId = (reason: string) => `${id}-why-${whys.findIndex((w) => w.reason === reason)}`;
   const button = (a: BulkAction) => (
-    <Button key={a.key} size="sm" variant="outline" icon={a.icon} className={a.danger ? 'bulk-danger' : undefined}
+    <Button key={a.key} size="sm" variant="outline" icon={a.icon}
       disabled={Boolean(a.disabled)} title={a.disabled || undefined} aria-describedby={a.disabled ? whyId(a.disabled) : undefined}
       onClick={a.run}>{a.label}</Button>
   );

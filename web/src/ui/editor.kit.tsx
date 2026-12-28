@@ -94,8 +94,8 @@ function EditorDemo({ state }: { state: State }) {
       {open && (
         <ObjectEditor<Spec> kind="budget" noun="budget" object={stored ? STORED : undefined} initial={{ limit: state === 'preview' ? 100 : null }}
           suggestedName={state === 'preview' ? 'support-cap' : undefined} nameHint="Lowercase letters, digits and dashes. It shows in every list."
-          // The Name row's left column takes a line under its title, as a section does.
-          nameRowHint="What the CLI, the API and alerts call the budget."
+          // The Name row's left column takes a line of its own in place of the help, which then goes under the field.
+          nameRowHint={state === 'preview' ? 'What the CLI, the API and alerts call the budget.' : undefined}
           // A new record that came from a template says so beside its title.
           sub={state === 'preview' ? 'From the template Support cap' : undefined}
           // Nothing to preview until there is a limit: the sheet stays whole, and splits when one is typed.
