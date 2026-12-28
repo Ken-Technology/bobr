@@ -420,7 +420,8 @@ describe('ViewPicker', () => {
     // One press asks. The question has its own two buttons: Replace is not the button that was pressed, the last
     // one, where Save was, is Cancel, and the focus is on it.
     if (!within(panel).queryByText('Replace My costs?')) await user.click(within(panel).getByRole('button', { name: 'Save' }));
-    const question = within(panel).getByText('Replace My costs?').parentElement!;
+    const question = within(panel).getByRole('group', { name: 'Replace My costs?' });
+    expect(question.textContent).toBe('Replace My costs?ReplaceCancel');
     expect(within(question).getAllByRole('button').map((b) => b.textContent)).toEqual(['Replace', 'Cancel']);
     expect(within(panel).queryByRole('button', { name: 'Save' })).toBeNull();
     expect(save.isConnected).toBe(false);

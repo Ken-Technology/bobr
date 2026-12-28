@@ -154,14 +154,19 @@ function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 
   };
   // A question that closes takes its buttons, and the focus one of them had, with it: the focus goes back to Save,
   // which asked. It stays where a person put it since, in the name they are typing.
+  const asked = useRef(false);
   useEffect(() => {
-    if (replace || (document.activeElement && document.activeElement !== document.body)) return;
-    form.current?.querySelector<HTMLElement>('[type="submit"]')?.focus();
+    if (replace) asked.current = true;
+    else if (asked.current) {
+      asked.current = false;
+      if (!document.activeElement || document.activeElement === document.body) form.current?.querySelector<HTMLElement>('[type="submit"]')?.focus();
+    }
   }, [replace]);
 
   // The question takes the place of Cancel and Save, as the one before a delete takes its row's: its Replace is
   // no button of the form, and Cancel, the last one, stands where Save was and has the focus. So neither the
-  // second press of a double-click nor a second Enter is a yes.
+  // second press of a double-click nor a second Enter is a yes. The group is named by the question, which a
+  // screen reader says with the button the focus lands on.
   return (
     <form ref={form} className="views-save" aria-label="Save view" onSubmit={(e: FormEvent) => { e.preventDefault(); void save(false); }} noValidate>
       <div className="pop-lbl">Save current as a view</div>
@@ -178,7 +183,7 @@ function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 
       {(since ?? message) && <p className="views-err" role="alert">{since ?? message}</p>}
       {/* Two keys: React would else keep Save's own button and make it Replace, under a press on its way. */}
       {replace ? (
-        <div key="ask" className="views-foot">
+        <div key="ask" className="views-foot" role="group" aria-label={`Replace ${words}?`}>
           <span title={words}>Replace {words}?</span>
           <Button size="sm" variant="primary" disabled={busy} onClick={() => void save(true)}>Replace</Button>
           <Button size="sm" variant="ghost" autoFocus onClick={() => setReplace(false)}>Cancel</Button>

@@ -190,8 +190,9 @@ export type Deleted = components['schemas']['ViewDeleted'];
 // the person asked for. The message says so, and that the project's dashboard of the name stays when it has one.
 export class Gone extends Error {}
 
-// goneWords is that message: the dashboard s is in views, the list as it is read now, no more. The person's own
-// that is gone while the project has one of its name is said as that: the project's dashboard is another one.
+// goneWords is that message, for the dashboard s that views, the list as it is read now, holds no more. It is also
+// what a page says when a sheet open over s has to close. The person's own that is gone while the project has one
+// of its name is said as that: the project's dashboard is another one.
 export function goneWords(s: Pick<Stored, 'name' | 'shared'>, views: SavedView[]): string {
   const label = viewWords(s.name);
   if (s.shared) return `The dashboard ${label} was already deleted.`;
