@@ -163,7 +163,7 @@ describe('Meter', () => {
     const own = container.querySelector('.mtr-key')!;
     expect(own.className).toBe('mtr-key mine');
     expect([...own.children].map((c) => c.getAttribute('data-word'))).toEqual(['alert at 80%']);
-    // A table writes a column's header before a phone card's value too: the key is the head's alone.
-    expect(css).toContain('.dtbl-lbl .mtr-key{display:none}');
+    // A table writes a column's header in each cell too, as the cell's label: the key is the head's alone.
+    expect(css).toContain('td .mtr-key{display:none}');
   });
 });
