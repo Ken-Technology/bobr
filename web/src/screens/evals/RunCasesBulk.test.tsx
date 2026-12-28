@@ -1,10 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { setTransport } from '../../api/client';
 import type { Role4Key } from '../../api/types';
-import type { FixtureRoute } from '../../fixtures/transport';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { calibrationRoute, fixtures, runs } from './fixtures';
 import { addedText, queuedText, runCaseActions } from './RunCasesBulk';
@@ -63,6 +66,51 @@ describe('a run: ticked cases', () => {
     expect(await screen.findByText(/Queued 3 answers for/)).toBeTruthy();
     expect(document.body.textContent).toContain('Queued 3 answers for helpful; 1 already queued.');
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select c01' }).checked).toBe(false);
+  });
+
+  it('lands the focus as the sheet leaves, in an effect and on no timer: a turned-off button that opened it takes none, so the first row does', async () => {
+    // A page that keeps the button that opened the sheet, turned off once the cases are queued: it takes no focus
+    // back, and the focus would fall to the body.
+    const Ask = runCaseActions(runs['run-q2']).find((a) => a.key === 'labels')!.Drawer;
+    function Page() {
+      const [picked, setPicked] = useState(true);
+      const [open, setOpen] = useState(false);
+      return (
+        <main>
+          <h1>run-q2</h1>
+          <table><tbody><tr tabIndex={0}><td>c01</td></tr><tr tabIndex={0}><td>c02</td></tr></tbody></table>
+          <button type="button" disabled={!picked} onClick={() => setOpen(true)}>Ask people to label</button>
+          {open && (
+            <Ask picked={['c01', 'c02']} onClose={() => setOpen(false)}
+              onApplied={() => {
+                setOpen(false);
+                setPicked(false);
+              }} />
+          )}
+        </main>
+      );
+    }
+    setTransport(fixtureTransport([RUBRICS, ENQUEUE]));
+    const user = userEvent.setup();
+    render(<Page />);
+    await user.click(screen.getByRole('button', { name: 'Ask people to label' }));
+    const panel = await screen.findByRole('dialog', { name: 'Ask people to label · 2 cases' });
+    await waitFor(() => expect(within(panel).getByLabelText<HTMLSelectElement>('Rubric').value).toBe('helpful'));
+    const queue = within(panel).getByRole('button', { name: 'Queue for labels' });
+    // No timer runs from here: a landing that waited on one could run after React drew something else, or never.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await act(async () => {
+        fireEvent.click(queue);
+      });
+      // The server's answer is a few promises away, and no timer: nothing here waits on the clock.
+      for (let i = 0; i < 20 && screen.queryByRole('dialog'); i++) await act(async () => {});
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect((screen.getByRole('button', { name: 'Ask people to label' }) as HTMLButtonElement).disabled).toBe(true);
+      expect(document.activeElement).toBe(screen.getAllByRole('row')[0]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('says so when no rubric scores calls, and keeps Queue for labels off', async () => {
