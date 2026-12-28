@@ -419,8 +419,12 @@ function OperationSettings({ effective, group }: { effective: Partial<Record<Set
 // runOf is what the operation's model setting runs: a family name runs the family's current model.
 const runOf = (r: Registry, v: OpView) => served(r, v.settings.model?.value as string | undefined);
 
-// UseTiles is the operation's last 24 hours, the numbers of its row in the list, each a link to the calls it counts:
-// all of them, the slowest first, the ones that failed, the dearest first. With no call there is nothing to open.
+// UseTiles is the operation's last 24 hours, the numbers of its row in the list, each a link to the calls behind it:
+// all of them, the ones at or above the p95, the ones with an attempt that failed, the ones that cost anything. Each
+// list is a filter the server applies to the whole 24 hours. An order would be the Calls page's own, of the calls it
+// has loaded, and the slowest or the dearest call may be on a later page, so no tile orders its list. The p95 is cut
+// to whole milliseconds, so the slowest call is never left out; its filter reads an attempt's time, so each call
+// listed took the p95 or longer. With no call there is nothing to open.
 // The error rate counts the calls that ended failed or refused, and its list holds every call with an attempt that
 // failed (failedOf): the line under the rate says how many the list holds, so the two numbers are not read as one.
 function UseTiles({ name, use, unread }: { name: string; use: OpUse; unread: boolean }) {
@@ -433,10 +437,10 @@ function UseTiles({ name, use, unread }: { name: string; use: OpUse; unread: boo
   return (
     <div className="tiles op-tiles">
       <StatTile label="Calls" value={said(use.calls, count)} hint={hint} href={link()} loading={loading} />
-      <StatTile label="p95" value={said(use.p95, duration)} hint={hint} href={link({ sort: 'duration' })} loading={loading} />
+      <StatTile label="p95" value={said(use.p95, duration)} hint={hint} href={link(use.p95 !== undefined && use.p95 >= 1 ? { slow: Math.floor(use.p95) } : {})} loading={loading} />
       <StatTile label="Error rate" value={said(use.errorRate, percent)} hint={listed.words ?? hint} href={failed ? link({ failed: true }) : undefined}
         loading={loading || listed.loading} />
-      <StatTile label="Cost" value={said(use.cost, money)} hint={hint} href={link({ sort: 'cost' })} loading={loading} />
+      <StatTile label="Cost" value={said(use.cost, money)} hint={hint} href={link(use.cost ? { paid: true } : {})} loading={loading} />
     </div>
   );
 }

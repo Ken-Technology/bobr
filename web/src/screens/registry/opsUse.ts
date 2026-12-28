@@ -215,12 +215,18 @@ export function failedOf(name: string, now: number = Date.now()): { q: string; s
   return { q: `${operationIs(name)} -status:ok`, since: dayStart(now) };
 }
 
-// callsOf is the call list behind an operation's numbers: its calls of the same 24 hours, or the highest of a column
-// first (sort, as the call list writes it). failed is the list failedOf names.
-export function callsOf(name: string, o: { failed?: boolean; sort?: 'duration' | 'cost' } = {}, now: number = Date.now()): string {
-  return filterHref('calls', {
-    q: o.failed ? failedOf(name, now).q : operationIs(name), since: dayStart(now), sort: o.sort ? `-${o.sort}` : '',
-  });
+// callsOf is the call list behind an operation's numbers: its calls of the same 24 hours. failed is the list
+// failedOf names. slow narrows it to the attempts that took that many milliseconds or more ("latency:>=4100") and
+// paid to the ones that cost anything ("cost:>0"): terms the server applies, so the list holds every such call of
+// the 24 hours. sort orders the list as the call list writes a sort (the highest of a column first), which the
+// Calls page applies to the calls it has loaded alone: no number opens it.
+export function callsOf(name: string, o: { failed?: boolean; sort?: 'duration' | 'cost'; slow?: number; paid?: boolean } = {}, now: number = Date.now()): string {
+  const terms = [
+    o.failed ? failedOf(name, now).q : operationIs(name),
+    ...(o.slow ? [termOf({ key: 'latency', op: 'gte', values: [String(o.slow)] })] : []),
+    ...(o.paid ? [termOf({ key: 'cost', op: 'gt', values: ['0'] })] : []),
+  ];
+  return filterHref('calls', { q: terms.join(' '), since: dayStart(now), sort: o.sort ? `-${o.sort}` : '' });
 }
 
 // slow says the p95 is the operation's problem: its chip is amber then, and so is the mark of an operation that is

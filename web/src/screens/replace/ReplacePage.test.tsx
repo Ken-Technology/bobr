@@ -711,6 +711,8 @@ describe('Replace page: the header, the empty states and the toast', () => {
     const change = row.querySelector('.rp-na') as HTMLElement;
     expect([change.querySelector('.was')!.textContent, change.querySelector('.now')!.textContent]).toEqual(['large-1', 'small-2']);
     expect(change.querySelector('.now > [role="img"][aria-label="then"] > svg.i.s12')).toBeTruthy();
+    // Both are model names: nothing in the cell is set in the code font (its sheet's rule: registry/styles.test.ts).
+    expect(change.querySelector('.mono, code')).toBeNull();
     expect(table('Operations').textContent).not.toContain('→');
     expect(row.querySelector('.hide-phone, .dtbl-aside')).toBeNull();
   });

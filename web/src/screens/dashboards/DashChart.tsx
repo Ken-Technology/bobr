@@ -92,7 +92,9 @@ export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, 
     const series = shape.lines.map((l): LineSeries => ({
       ...l,
       ...(compared ? { label: words?.[0] ?? 'This window', fill: true } : {}),
-      ...(parts ? { value: format(l.points.reduce<number>((s, v) => s + (v ?? 0), 0)) } : {}),
+      // A part says its measure's total over the range, the answer's own where the shape has it: the buckets of a count
+      // of distinct calls do not add up to it.
+      ...(parts ? { value: format(l.total !== undefined ? l.total : l.points.reduce<number>((s, v) => s + (v ?? 0), 0)) } : {}),
       // The name in the legend leads to the series' calls over the range, its row in the tooltip to its calls in that bucket.
       link: drillFor(c, shape, scope, { key: l.key }),
       linkTitle: opensFailed(c, measures.length > 1 ? l.key : undefined),

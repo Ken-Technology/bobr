@@ -200,6 +200,17 @@ describe('callsOf', () => {
     expect(read(callsOf('support.reply', { failed: true }, at))).toEqual({ q: 'operation:support.reply -status:ok', since });
     expect(read(callsOf('support.reply', { sort: 'duration' }, at))).toEqual({ q: 'operation:support.reply', since, sort: '-duration' });
   });
+
+  it('narrows the list by a filter the server applies: the calls that took a time or longer, the ones that cost anything', () => {
+    const at = Date.parse('2026-12-27T10:40:12Z');
+    const read = (href: string) => Object.fromEntries(new URLSearchParams(href.split('?')[1]));
+    const since = daySpec(at).since;
+    expect(read(callsOf('support.reply', { slow: 4100 }, at))).toEqual({ q: 'operation:support.reply latency:>=4100', since });
+    expect(read(callsOf('support.reply', { paid: true }, at))).toEqual({ q: 'operation:support.reply cost:>0', since });
+    expect(read(callsOf('support.reply', { failed: true, slow: 250 }, at))).toEqual({ q: 'operation:support.reply -status:ok latency:>=250', since });
+    // No time to filter by is no filter.
+    expect(read(callsOf('support.reply', { slow: 0 }, at))).toEqual({ q: 'operation:support.reply', since });
+  });
 });
 
 describe('health', () => {

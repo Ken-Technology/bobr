@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
-import type { QueryResult, QuerySpec } from '../analytics/analytics';
-import { analyticsFixtures, answer } from '../analytics/fixtures';
+import type { QueryResult, QuerySpec, SavedView } from '../analytics/analytics';
+import { analyticsFixtures, answer, viewFixtures } from '../analytics/fixtures';
 import { keyFixtures } from '../keys/fixtures';
 
 // ledger answers the call list with one call: the project has sent some. The emptied demo answers none.
@@ -105,6 +105,59 @@ describe('dashboards', () => {
     expect(card('Cost').getByRole('table', { name: 'Cost' })).toBeTruthy();
     // No link to the calls carries a filter that is empty.
     expect([...document.querySelectorAll('a[href^="#/calls"]')].map((a) => a.getAttribute('href')).filter((h) => /[?&]q=(&|$)/.test(h!))).toEqual([]);
+  });
+
+  it('counts a call that was sent twice once on a card: in the rest of a chart split by vendor, and in the legend of a chart of two measures', async () => {
+    // The ledger of this test, on the first two days of the range: 11 calls answered at once by four vendors, a call
+    // that failed at fake-e and was answered by fake-f the same day, and one that failed at fake-a and was sent again
+    // the next day. 13 calls, 15 attempts.
+    type Attempt = { call: string; day: number; vendor: string };
+    const once = (vendor: string, n: number): Attempt[] => Array.from({ length: n }, (_, i) => ({ call: `${vendor}-${i}`, day: 0, vendor }));
+    const attempts: Attempt[] = [
+      ...once('fake-a', 4), ...once('fake-b', 3), ...once('fake-c', 2), ...once('fake-d', 2),
+      { call: 'x', day: 0, vendor: 'fake-e' }, { call: 'x', day: 0, vendor: 'fake-f' },
+      { call: 'y', day: 0, vendor: 'fake-a' }, { call: 'y', day: 1, vendor: 'fake-a' },
+    ];
+    // The server's own count (internal/analytics/measures.go): attempts are rows, and calls at the attempts grain the
+    // distinct calls of each key and bucket.
+    const served: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query',
+      reply: (req) => {
+        const spec = JSON.parse(req.body ?? '{}') as QuerySpec;
+        const value = (rows: Attempt[], m: string) => (m === 'calls' ? new Set(rows.map((a) => a.call)).size : rows.length);
+        const groups = new Map<string, Attempt[]>();
+        for (const a of attempts) {
+          const keys = JSON.stringify([...(spec.by?.length ? [a.vendor] : []), ...(spec.interval ? [new Date(Date.parse(spec.since!) + a.day * 86_400_000).toISOString()] : [])]);
+          groups.set(keys, [...(groups.get(keys) ?? []), a]);
+        }
+        return { body: {
+          columns: [...(spec.by?.length ? [{ name: 'vendor', kind: 'key' }] : []), ...(spec.interval ? [{ name: 'day', kind: 'time' }] : []),
+            ...spec.measures!.map((name) => ({ name, kind: 'measure', unit: 'count', additive: true }))],
+          rows: [...groups].map(([keys, rows]) => ({ keys: JSON.parse(keys) as string[], values: spec.measures!.map((m) => value(rows, m)) })),
+          totals: { keys: [], values: spec.measures!.map((m) => value(attempts, m)) }, filters: [], source: 'raw', approximate: false,
+        } };
+      },
+    };
+    const team: SavedView = {
+      project: 'demo', name: 'team', owner: '', page: 'dashboard', query: {}, updated_at: '2026-11-20T09:00:00Z', updated_by: 'ana@example.com',
+      charts: [
+        { title: 'Calls by vendor', type: 'line', span: 1, query: { measures: ['calls'], by: ['vendor'] } },
+        { title: 'Calls and attempts', type: 'line', span: 1, query: { measures: ['calls', 'attempts'] } },
+      ],
+    };
+    await renderSettled({ routes: [served, ...viewFixtures([team]), ...routes()], hash: '#/dashboards/team' });
+    // The hidden table of a chart is what its plot draws: a column a series, a row a bucket.
+    const drawn = (title: string) => {
+      const [head, first] = within(card(title).getByRole('table', { name: title })).getAllByRole('row');
+      return [within(head).getAllByRole('columnheader').slice(1).map((h) => h.textContent), within(first).getAllByRole('cell').map((c) => c.textContent)];
+    };
+    // The card names four vendors and counts two others. Those two keep a line each, of the one call each had: added
+    // up they would be 2 calls where the day had 1.
+    expect(names('Calls by vendor').slice(0, 5)).toEqual(['fake-a', 'fake-b', 'fake-c', 'fake-d', '2 others']);
+    expect(drawn('Calls by vendor')).toEqual([['fake-a', 'fake-b', 'fake-c', 'fake-d', 'fake-e', 'fake-f'], ['5', '3', '2', '2', '1', '1']]);
+    expect(total('Calls by vendor').textContent).toBe('13');
+    // Each part of the other chart says the answer's own total: 13 calls, not the 14 its two days add up to.
+    expect(legend('Calls and attempts').map((li) => li.textContent)).toEqual(['Calls, 13', 'Attempts, 15']);
   });
 
   it('writes a card\'s total short from a million up, the whole number in its title', async () => {
