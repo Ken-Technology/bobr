@@ -304,13 +304,23 @@ describe('override form: the operation page', () => {
     const store = { ...objects(), override: [] };
     const { user } = renderWithApp({ routes: serve(store), hash: '#/operations/support.classify' });
     const overrides = await card('Overrides');
-    expect(within(overrides).getByText('No overrides.')).toBeTruthy();
+    // The empty card says what an override is, and its one New override stands under that sentence.
+    const empty = within(overrides).getByText('No overrides').closest('.empty')!;
+    expect(empty.querySelector('.empty-b')!.textContent).toBe("An override changes this operation's settings for one tenant or entity.");
     const buttons = within(overrides).getAllByRole('button', { name: 'New override' });
     expect(buttons).toHaveLength(1);
-    expect(buttons[0].closest('.card-h')).toBeTruthy();
+    expect(buttons[0].closest('.empty-a')).toBeTruthy();
     await user.click(buttons[0]);
     const drawer = await screen.findByRole('dialog', { name: 'New override' });
     expect((within(drawer).getByRole('combobox', { name: 'Operation' }) as HTMLInputElement).value).toBe('support.classify');
+  });
+
+  it('tells a reader what an override is on a card with none, with no New override', async () => {
+    renderWithApp({ routes: [signedInAs('read'), ...serve({ ...objects(), override: [] })], hash: '#/operations/support.classify' });
+    const empty = within(await card('Overrides')).getByText('No overrides').closest('.empty')!;
+    expect(empty.querySelector('.empty-b')!.textContent).toBe("An override changes this operation's settings for one tenant or entity.");
+    expect(empty.querySelector('.empty-a')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New override' })).toBeNull();
   });
 
   it('shows a reader the overrides in words, with no New override and no Edit', async () => {

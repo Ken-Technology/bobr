@@ -498,6 +498,16 @@ describe('cache: responses', () => {
     expect(within(panel).getByRole('region', { name: 'Bypass reasons' }).querySelector('dl')).toBeNull();
   });
 
+  it('says an operation with no call in the range has none, what would show, and where the operation is', async () => {
+    renderWithApp({ routes: [stats([REPLY]), resolve('tenant')], hash: '#/cache/support.quiet?window=7d' });
+    const panel = await peekOf('support.quiet');
+    const empty = (await within(panel).findByText('No calls in this range')).closest('.empty')!;
+    expect(empty.querySelector('.empty-b')!.textContent).toBe("This operation's calls, hit rate and savings show here once it is called in this range.");
+    expect([...empty.querySelectorAll('.empty-a a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Open the operation', '#/operations/support.quiet']]);
+    // The chart and the range it is drawn for stay under it.
+    await within(panel).findByRole('table', { name: 'Daily status mix' });
+  });
+
   it("counts an operation's calls in its drawer when every one was off", async () => {
     renderWithApp({ routes: [stats([REPLY, op('support.off', { calls: 10, statuses: { off: 10 } })]), resolve('tenant')], hash: '#/cache/support.off?window=7d' });
     const panel = await peekOf('support.off');

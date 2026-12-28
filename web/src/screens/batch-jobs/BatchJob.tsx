@@ -127,7 +127,9 @@ function Explained({ job, explain, now }: { job: Job; explain: { data?: Explain;
     <>
       <ChartCard className="bj-card" title="Timeline" subtitle="Each chunk from submit to end, in UTC"
         onExpand={chunks.length > 0 ? () => setLarge(true) : undefined}
-        empty={chunks.length === 0 && 'No chunks yet: the job has not sent any rows.'}>
+        empty={chunks.length === 0 && (
+          <EmptyState className="sm" icon="chart" title="No chunks yet">Each chunk shows here from submit to end once the job has sent its first rows.</EmptyState>
+        )}>
         <Timeline t={t} chunks={chunks} />
       </ChartCard>
       {large && <TimelineLarge t={t} chunks={chunks} onClose={() => setLarge(false)} />}

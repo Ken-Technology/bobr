@@ -214,6 +214,18 @@ describe('a run: what was tested', () => {
     expect(within(c).queryByText('differs')).toBeNull();
   });
 
+  it('says a run with no candidate has nothing to show for a side, and offers no step', () => {
+    render(<TestedCard tested={{ ...runTested['run-q3'], sides: [] }} />);
+    const empty = screen.getByRole('region', { name: 'What was tested' }).querySelector('.empty')!;
+    expect([...empty.children].map((el) => [el.className, el.textContent])).toEqual([
+      ['empty-i', ''],
+      ['empty-t', 'No candidates'],
+      ['empty-b', 'This run names no candidate, so there is no model or setting to show here.'],
+    ]);
+    // The checks of the run are still listed beside it.
+    expect(screen.getByRole('list', { name: 'Checks on every case' })).toBeTruthy();
+  });
+
   it('still says whether a judge counts on the card alone, as the start preview draws it', () => {
     render(<TestedCard tested={runTested['run-q3']} />);
     const list = screen.getByRole('list', { name: 'Checks on every case' });

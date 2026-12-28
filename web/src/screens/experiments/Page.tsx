@@ -191,7 +191,7 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
               ) : report.error ? (
                 <ErrorState error={report.error} onRetry={report.reload} />
               ) : (
-                r && <Results r={r} onReplay={changer ? () => {
+                r && <Results r={r} onEdit={changer && EDITABLE.has(state) ? () => setEditing(true) : undefined} onReplay={changer ? () => {
                   setAction(null);
                   setReplaying(r.phase);
                 } : undefined} />
@@ -322,14 +322,16 @@ function StateLines({ r }: { r: Report }) {
   );
 }
 
-function Results({ r, onReplay }: { r: Report; onReplay?: () => void }) {
+// onEdit opens the experiment's editor, for who may edit it while its state allows: the next step of a card that
+// is empty because the experiment names nothing for it.
+function Results({ r, onEdit, onReplay }: { r: Report; onEdit?: () => void; onReplay?: () => void }) {
   // The arms in the report's order, control first when the report lists it so.
   const arms = r.arms.length ? r.arms.map((a) => a.variant) : Object.keys(r.split_check.units);
   return (
     <>
       <SplitCard r={r} arms={arms} />
       <MetricsCard r={r} arms={arms} />
-      <GuardrailsCard r={r} />
+      <GuardrailsCard r={r} onEdit={onEdit} />
       <ReplayCard r={r} onReplay={onReplay} />
     </>
   );
@@ -467,7 +469,9 @@ function MetricsCard({ r, arms }: { r: Report; arms: string[] }) {
       {r.metrics.length ? (
         <DataTable label="Metrics" rows={r.metrics} columns={columns} rowKey={(m) => m.metric} rowClass={quiet} />
       ) : (
-        <p className="exp-note">No metrics in this report.</p>
+        <EmptyState className="sm" icon="chart" title="No metrics in this report">
+          Each metric shows here with every arm's value and its change against the control, once the report has calls of this phase to read.
+        </EmptyState>
       )}
     </Card>
   );
@@ -498,7 +502,7 @@ const GUARD_COLUMNS: Column<Guard>[] = [
 
 // GuardrailsCard is each guardrail of the report: its limit, the change with its interval, and whether it holds,
 // as a status mark with its word.
-function GuardrailsCard({ r }: { r: Report }) {
+function GuardrailsCard({ r, onEdit }: { r: Report; onEdit?: () => void }) {
   const rows: Guard[] = r.guardrails ?? [];
   return (
     <Card className="exp-card">
@@ -506,7 +510,10 @@ function GuardrailsCard({ r }: { r: Report }) {
       {rows.length ? (
         <DataTable label="Guardrails" rows={rows} columns={GUARD_COLUMNS} rowKey={(g) => `${g.metric}/${g.variant}`} />
       ) : (
-        <p className="exp-note">No guardrails.</p>
+        <EmptyState className="sm" icon="shield" title="No guardrails"
+          action={onEdit && <Button size="sm" onClick={onEdit}>Edit the experiment</Button>}>
+          A guardrail is a limit a variant must not break, such as a higher error rate.
+        </EmptyState>
       )}
     </Card>
   );

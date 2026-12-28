@@ -13,7 +13,7 @@ import { ChartCard } from '../../ui/ChartCard';
 import { BarChart } from '../../ui/charts/BarChart';
 import { entityHref } from '../../ui/EntityLink';
 import { Section } from '../../ui/form';
-import { Button, Icon } from '../../ui/kit';
+import { Button, EmptyState, Icon } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { Peek } from '../../ui/Peek';
 import { toast } from '../../ui/Toast';
@@ -48,11 +48,15 @@ export function OperationPeek({ operation, range, row, loaded, position, onPrev,
     <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} link
       expandHref={entityHref('operation', operation)}>
       {shared && <p className="note warn cr-shared"><Icon name="warn" size={14} /><span>{SHARED}</span></p>}
-      <p className="cr-sum">
-        {row
-          ? `${count(row.calls)} calls · ${row.hitRate === null ? NONE : percent(row.hitRate)} hit rate · ${money(row.savedUSD)} saved`
-          : loaded && 'No call of this operation in this range.'}
-      </p>
+      {row || !loaded ? (
+        <p className="cr-sum">
+          {row && `${count(row.calls)} calls · ${row.hitRate === null ? NONE : percent(row.hitRate)} hit rate · ${money(row.savedUSD)} saved`}
+        </p>
+      ) : (
+        <EmptyState className="sm" icon="calls" title="No calls in this range" link={{ label: 'Open the operation', href: entityHref('operation', operation) }}>
+          This operation's calls, hit rate and savings show here once it is called in this range.
+        </EmptyState>
+      )}
       <Days operation={operation} days={days} cut={crCut(range.since, days)} actions={actions} />
       <Section className="cr-after" title="Bypass reasons">
         {/* Nothing is counted until the range's stats answer, and nothing when they fail: say nothing then. */}

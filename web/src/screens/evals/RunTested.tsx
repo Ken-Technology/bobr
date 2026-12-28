@@ -8,7 +8,7 @@
 import { Fragment, type ReactElement, type ReactNode } from 'react';
 import { ago, money, NONE } from '../../lib/format';
 import { EntityLink } from '../../ui/EntityLink';
-import { CardHeader, Pill } from '../../ui/kit';
+import { CardHeader, EmptyState, Pill } from '../../ui/kit';
 import { barOf } from '../judges/judges';
 import { type EvalRunDetail, importOf, recorded, type RunCheck, type RunSide, type RunTested as Tested } from './evals';
 import { RunCost } from './RunState';
@@ -67,7 +67,9 @@ function Breakable({ name }: { name: string }) {
 // table becomes blocks, draws on the cell's left. With no row of facts there is no column of row labels either:
 // the sides start at the card's left edge, under the heading.
 function Sides({ sides }: { sides: RunSide[] }) {
-  if (!sides.length) return <p className="rt-none">No candidates.</p>;
+  if (!sides.length) {
+    return <EmptyState className="sm" icon="flask" title="No candidates">This run names no candidate, so there is no model or setting to show here.</EmptyState>;
+  }
   const rows = sideRows(sides);
   const notes = sides.map(sideNote);
   const unrecorded = (j: number) => notes[j]?.kind === 'not_recorded';

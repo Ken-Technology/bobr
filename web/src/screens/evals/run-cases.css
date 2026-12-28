@@ -35,7 +35,6 @@
 .ev-page .cs-fl{overflow-wrap:anywhere}
 /* the open case, in the row under its row */
 .ev-page .cs-open{padding:16px 16px 18px 20px;background:var(--well)}
-.ev-page .cs-none{margin:0;padding:28px 16px;text-align:center;font-size:13px}
 .ev-page .cs-foot{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
 .ev-page .cs-foot > .btn{flex:none;margin-left:auto}
 .ev-page .cs-pin{padding:14px 16px 16px;border-bottom:1px solid var(--line);background:var(--well);scroll-margin-top:12px}

@@ -940,7 +940,7 @@ describe('registry: screens', () => {
     expect(screen.getByRole('button', { name: 'New override' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Edit override tenant-7.support.reply' })).toBeTruthy();
     expect(screen.queryByText('tenant-9')).toBeNull();
-    expect(screen.queryByText('No overrides.')).toBeNull();
+    expect(screen.queryByText('No overrides')).toBeNull();
   });
 
   it('shows the line of a group that has no group object, and a way to clear a filter that matches nothing', async () => {
