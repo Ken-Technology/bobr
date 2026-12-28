@@ -228,6 +228,10 @@ type ViewPage = Exclude<SavedView['page'], 'dashboard'>;
 const listed = (views: SavedView[], v: { name: string; shared: boolean }): SavedView | undefined =>
   views.find((x) => x.name === v.name && (x.owner === '') === v.shared);
 
+// ViewGone is the refusal of Save changes over a view that was deleted since the page read it. The picker says
+// its sentence as any other ViewRefused; a page that names the view in its address lets go of the name.
+export class ViewGone extends ViewRefused {}
+
 // saveView stores a page's view the way ViewPicker says the person asked, and answers it as stored. read is the
 // page's own views as it last read them.
 //   new      no view of the name was in the list: it is stored only when none is stored still (expected_absent).
@@ -260,7 +264,7 @@ export async function saveView(
     }
     throw refusal;
   }
-  if (now?.page !== v.page) throw new ViewRefused(`The view ${label} was deleted since this page read it. Save this page as a new view to keep it.`);
+  if (now?.page !== v.page) throw new ViewGone(`The view ${label} was deleted since this page read it. Save this page as a new view to keep it.`);
   throw new ViewRefused(`Someone changed the view ${label} since this page read it. Save changes again to replace what it holds now, or save this page as a new view.`);
 }
 
