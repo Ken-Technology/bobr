@@ -116,15 +116,18 @@ describe('dashboards', () => {
     expect(card('Cost').getByText('By operation, per day')).toBeTruthy();
     // Every card names the top 4 and counts the rest, whatever its measure: the legends are equally long, and a key
     // that is zero over the whole range is in the count.
-    expect(names('Cost')).toEqual([...names('Input tokens').slice(0, 4), expect.stringMatching(/^\d+ others$/)]);
-    expect(names('Cost per call')).toEqual(names('Cost'));
-    expect(names('Cost')).toHaveLength(5);
-    const wasted = names('Wasted cost');
+    // A legend of lines ends with the key of its dashed step, the day that still runs; a legend of bars has none.
+    const keyed = (title: string) => names(title).filter((n) => n !== 'Today so far');
+    expect(names('Cost').at(-1)).toBe('Today so far');
+    expect(keyed('Cost')).toEqual([...keyed('Input tokens').slice(0, 4), expect.stringMatching(/^\d+ others$/)]);
+    expect(keyed('Cost per call')).toEqual(keyed('Cost'));
+    expect(keyed('Cost')).toHaveLength(5);
+    const wasted = keyed('Wasted cost');
     expect(wasted.length).toBeLessThanOrEqual(5);
-    expect(wasted.length - 1 + parseInt(wasted.at(-1)!, 10)).toBe(4 + parseInt(names('Cost').at(-1)!, 10));
+    expect(wasted.length - 1 + parseInt(wasted.at(-1)!, 10)).toBe(4 + parseInt(keyed('Cost').at(-1)!, 10));
     // The others of a cost are one line, their sum; those of a cost per call are a line each.
     expect(box('Cost').querySelectorAll('path.ch-other[data-series]')).toHaveLength(1);
-    expect(box('Cost per call').querySelectorAll('path.ch-other[data-series]')).toHaveLength(parseInt(names('Cost').at(-1)!, 10));
+    expect(box('Cost per call').querySelectorAll('path.ch-other[data-series]')).toHaveLength(parseInt(keyed('Cost').at(-1)!, 10));
     // A split chart has no comparison line, and its legend names carry no value.
     expect(box('Cost').querySelector('path[data-series="_before"]')).toBeNull();
     // The total is the card's header value, a link to the calls behind the chart.
@@ -136,7 +139,9 @@ describe('dashboards', () => {
     expect(total('Wasted cost').querySelector('.dash-opens')!.getAttribute('title')).toBe('Opens the calls with a failed attempt');
     expect(total('Cost').querySelector('.dash-opens')).toBeNull();
     // A legend name leads to that key's calls over the range; Others to the calls of the keys the chart does not name.
-    const links = legend('Cost').map((li) => within(li).getByRole('link'));
+    // The key of the dashed step names no series and leads nowhere.
+    const links = legend('Cost').slice(0, 5).map((li) => within(li).getByRole('link'));
+    expect(within(legend('Cost')[5]).queryByRole('link')).toBeNull();
     expect(links[0].getAttribute('href')).toContain(encodeURIComponent(`operation:${links[0].textContent}`));
     expect(links[0].getAttribute('href')).toContain(`until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
     expect(links[4].textContent).toMatch(/^\d+ others$/);
@@ -327,7 +332,7 @@ describe('dashboards', () => {
     expect(screen.getByRole('button', { name: 'Group by: Agent' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Group by: Caller' })).toBeNull();
     expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent))
-      .toEqual(['pr-reviewer', 'ide-assist', 'support-bot', 'shop-search', '2 others']);
+      .toEqual(['pr-reviewer', 'ide-assist', 'support-bot', 'shop-search', '2 others', 'Today so far']);
     // The page's own filter comes after the agents' names.
     expect(total('Cost').getAttribute('href')).toContain(encodeURIComponent('caller:admin,pr-reviewer'));
   });
@@ -340,7 +345,7 @@ describe('dashboards', () => {
     expect(screen.getByRole('button', { name: 'Group by: Caller' })).toBeTruthy();
     expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent))
       // Every caller, an agent or not: the card names the four that spent most and counts the rest.
-      .toEqual(['pr-reviewer', 'ide-assist', 'dee@example.com', 'checkout-web', '6 others']);
+      .toEqual(['pr-reviewer', 'ide-assist', 'dee@example.com', 'checkout-web', '6 others', 'Today so far']);
   });
 
   it('calls a caller an agent only where the callers are the agents: the menu\'s row, and a card split by caller', async () => {

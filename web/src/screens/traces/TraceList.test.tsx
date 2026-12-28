@@ -598,17 +598,19 @@ describe('trace list', () => {
     await waitFor(() => expect(location.hash).toBe('#/traces'));
   });
 
-  it('beside an open trace the toolbar folds to the search and one line that closes the trace', async () => {
+  it('beside an open trace the toolbar folds to the search, Filters and one line that closes the trace', async () => {
     const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: `#/traces?range=7d&peek=${T1.trace_id}` });
     await screen.findByText('invoke_agent support-bot');
     // The layout marks itself, and the toolbar is inside it: the styles hide every part marked pk-hide.
     expect(bar().closest('.peek-layout')!.hasAttribute('data-peek')).toBe(true);
     const line = within(bar()).getByRole('button', { name: 'All traces · Last 7 days' });
     expect(line.classList.contains('tb-sum')).toBe(true);
-    for (const hidden of [within(bar()).getByRole('group', { name: 'Scope' }), within(bar()).getByRole('button', { name: 'Columns, 3 hidden' }).closest('.tb-r')!]) {
-      expect(hidden.classList.contains('pk-hide')).toBe(true);
-    }
+    expect(within(bar()).getByRole('group', { name: 'Scope' }).classList.contains('pk-hide')).toBe(true);
+    // The columns and the row height are the full list's: the folded row does not draw them.
+    expect(within(bar()).queryByRole('button', { name: 'Columns, 3 hidden' })).toBeNull();
     expect(search().closest('.pk-hide')).toBeNull(); // the search stays
+    // And Filters, so a filter can be added with the trace still open.
+    expect(within(bar()).getByRole('button', { name: /^Filters/ })).toBeTruthy();
     await user.click(line);
     await waitFor(() => expect(location.hash).toBe('#/traces?range=7d'));
   });

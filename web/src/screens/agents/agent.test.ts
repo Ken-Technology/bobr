@@ -6,10 +6,12 @@ import type { SpendRow } from '../../api/types';
 import type { QueryResult } from '../analytics/analytics';
 import type { Change } from '../../api/types';
 import { parseHash } from '../../shell/route';
+import { placeFromUrl } from '../calls/calls';
 import { addressOf } from '../dashboards/address';
 import { namedOf } from '../dashboards/adhoc';
 import {
-  callerTerm, callsByOperation, callsHref, chartHref, dailySpend, dayLabel, errorsSpec, formerNames, recentTraceIds, renamedTo, tileSpec, tilesOf, twoWeeksStart,
+  AGENT_TABS, agentHref, attemptsSpec, callerTerm, callsByOperation, callsHref, chartHref, dailySpend, dayLabel, errorsSpec, FAILING_SHARE, failingVendors, formerNames,
+  recentTraceIds, renamedTo, tabOf, tileSpec, tilesOf, twoWeeksStart,
 } from './agent';
 
 // The tests run on Node, which reads TZ again when it is set.
@@ -130,6 +132,41 @@ describe('callsHref', () => {
   it('opens the failed attempts alone for a count of them, as the errors query filters', () => {
     expect(callsHref('support-bot', [], NOW, { week: true, failed: true })).toBe('#/calls?q=caller%3Asupport-bot+-status%3Aok&since=2026-12-21&until=2026-12-28');
     expect(callsHref('support-bot', [], NOW, { failed: true })).toBe('#/calls?q=caller%3Asupport-bot+-status%3Aok&since=2026-12-01&until=2027-01-01');
+  });
+});
+
+describe('a tile and the calls behind it', () => {
+  it('opens the calls that ended failed for a rate of them, and the slowest first for a time', () => {
+    expect(callsHref('support-bot', [], NOW, { week: true, ended: 'failed' })).toBe('#/calls?q=caller%3Asupport-bot&outcome=failed&since=2026-12-21&until=2026-12-28');
+    expect(callsHref('support-bot', [], NOW, { week: true, sort: '-duration' })).toBe('#/calls?q=caller%3Asupport-bot&sort=-duration&since=2026-12-21&until=2026-12-28');
+    // The Calls page reads both back from that address.
+    const read = (to: string) => placeFromUrl(parseHash(to).query);
+    expect(read(callsHref('support-bot', [], NOW, { week: true, ended: 'failed' })).outcome).toBe('failed');
+    expect(read(callsHref('support-bot', [], NOW, { week: true, sort: '-duration' })).sort).toBe('-duration');
+  });
+
+  it('gives every tile the calls it opens, whatever its value', () => {
+    const lists = [{}, {}, { ended: 'failed' }, { sort: '-duration' }];
+    expect(tilesOf(undefined).map((t) => t.list)).toEqual(lists);
+    const r = { columns: ['cost_usd', 'calls', 'error_rate', 'call_latency_p95_ms'].map((name) => ({ name, kind: 'measure' })), rows: [], totals: { values: [10, 5, 0.2, 900], previous: [5, 5, 0.1, 800] } };
+    expect(tilesOf(r as never).map((t) => t.list)).toEqual(lists);
+  });
+});
+
+describe('the vendors that are failing for a caller', () => {
+  it('are those with more than 5% of their attempts failed, and none whose attempts are not known', () => {
+    const failed = [{ key: 'fake-a', value: 53 }, { key: 'fake-b', value: 5 }, { key: 'fake-c', value: 16 }];
+    const attempts = [{ key: 'fake-a', value: 700 }, { key: 'fake-b', value: 100 }];
+    expect([...failingVendors(failed, attempts)]).toEqual(['fake-a']);
+    expect(FAILING_SHARE).toBe(0.05);
+    expect(attemptsSpec('helper-bot', SINCE, ['support-bot'])).toEqual({ measures: ['attempts'], by: ['vendor'], where: 'caller:helper-bot,support-bot', since: SINCE });
+  });
+});
+
+describe('the tabs of the page', () => {
+  it('are in its address after the name, the overview as the page itself', () => {
+    expect(AGENT_TABS.map((t) => agentHref('support-bot', t))).toEqual(['#/agents/support-bot', '#/agents/support-bot/traces', '#/agents/support-bot/access']);
+    expect([tabOf(undefined), tabOf('access'), tabOf('nope')]).toEqual(['overview', 'access', 'overview']);
   });
 });
 
