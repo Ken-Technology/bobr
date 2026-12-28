@@ -39,7 +39,7 @@ import { SearchField } from '../../ui/SearchField';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import {
-  amount, type Badge, badge, barScale, blockedCallers, blocks, type BudgetLevel, type BudgetList, type BudgetScope, type BudgetSpec, type BudgetStatus, fillTone, scopeParts,
+  amount, type Badge, badge, blockedCallers, blocks, type BudgetLevel, type BudgetList, type BudgetScope, type BudgetSpec, type BudgetStatus, fillTone, scopeParts,
   scopeWords, SHOWN, type ShownState, shownState, shownTone, sortBudgets, STATE_LABEL, STATE_SENTENCE, STATE_WORDS, stateFilter, ticks, unit, usedText, windowLines,
 } from './budgets';
 import { useMedia } from '../registry/useMedia';
@@ -275,26 +275,21 @@ function Used({ b }: { b: BudgetStatus }) {
 // BudgetBar is a used share as the kit's Meter, with a tick at each alert mark. The row's mark says the state, so
 // the bar says it only where it happens: past the first alert mark, amber, and red once a budget that blocks is
 // spent (tone, from fillTone). The kit's meter tints only the part past the mark (markTone).
-// A bar past its limit shows it. The bar then stands for all that was used (barScale), so it is still full, and
-// the limit is a mark of its own as far in from the end as the budget is over: at 103% just short of the end, at
-// 130% a quarter in. The alert marks move in with it. limit is the limit in words ("$5.00"), for that mark's
-// tooltip. With pct the percent is written beside the bar, so 103% and 130% never read alike. With titled each tick
-// says what it marks, on the tick and on a wider target over it that a pointer can rest on.
+// A bar past its limit shows it, which is the kit's too (Meter's limit): the bar then stands for all that was
+// used, the limit is a mark of its own as far in from the end as the budget is over, and the alert marks move in
+// with it. limit is the limit in words ("$5.00"), for that mark's tooltip. With pct the percent is written beside
+// the bar, so 103% and 130% never read alike. With titled each tick says what it marks.
 export function BudgetBar({ used, at, label, tone, titled, pct, limit }: {
   used: number; at: number[]; label: string; tone: '' | 'warn' | 'fail'; titled?: boolean; pct?: boolean; limit?: string;
 }) {
-  const scale = barScale(used);
-  const marks = at.map((f) => ({ at: f / scale, title: titled ? `Alerts at ${percent(f)} of the limit` : undefined }));
+  const marks = at.map((f) => ({ at: f, title: titled ? `Alerts at ${percent(f)} of the limit` : undefined }));
   const words = `${percent(used)} used`;
   // A row the server calls alert a hair under its mark (2.4 of 3 in floating point) still shows a tinted end.
-  const plain = Math.min(Math.min(...at), 0.96 * Math.min(1, used)) / scale;
-  const left = (f: number) => `${Number((f * 100).toFixed(2))}%`;
+  const plain = Math.min(Math.min(...at), 0.96 * Math.min(1, used));
   return (
     <span className="bud-meter">
       <span className="bud-bar">
-        <KitMeter value={used} label={label} text={words} ticks={marks} mark={tone ? plain : undefined} markTone={tone || undefined} />
-        {titled && marks.filter((m) => m.at <= 1).map((m) => <i key={m.at} className="bud-at" aria-hidden="true" title={m.title} style={{ left: left(m.at) }} />)}
-        {used > 1 && <i className="bud-cap" aria-hidden="true" title={limit ? `The limit, ${limit}` : 'The limit'} style={{ left: left(1 / scale) }} />}
+        <KitMeter value={used} label={label} text={words} ticks={marks} mark={tone ? plain : undefined} markTone={tone || undefined} limit={limit ?? true} />
       </span>
       {pct && <span className="bud-pct">{percent(used)}</span>}
     </span>

@@ -318,7 +318,7 @@ describe('spend', () => {
     expect(rows[2].querySelector('.bud-when')!.textContent).toBe('Resets Nov 30'); // watch counts by the week
     // The percent is written beside the bar, and a bar past its limit marks where the limit was passed.
     expect(rows.map((r) => r.querySelector('.bud-pct')!.textContent)).toEqual(['129%', '100%', '100%']);
-    expect(rows.map((r) => r.querySelector('.bud-cap') !== null)).toEqual([true, false, false]);
+    expect(rows.map((r) => r.querySelector('.mtr-cap') !== null)).toEqual([true, false, false]);
     expect(within(rows[0]).getByRole('meter', { name: 'metered-op used' }).getAttribute('aria-valuenow')).toBe('129');
     expect(rows[0].querySelector('.bud-amt')!.textContent).toMatch(/ of 7/);
     const all = within(card).getByRole('link', { name: 'See all 6 budgets' });

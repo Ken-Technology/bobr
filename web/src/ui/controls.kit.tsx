@@ -244,6 +244,14 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <Meter value={1.2} label="tenant-b cap used" text="120% used" mark={0.8} markTone="fail" ticks={[{ at: 0.8, title: 'Alerts at 80% of the limit' }]} />
           <small>markTone fail: full, and red from the mark on</small>
         </div>
+        <div className="kit-it" style={{ width: 200 }}>
+          <Meter value={1.3} label="metered-op used" text="130% used" limit="7 calls" mark={0.8} markTone="fail" ticks={[{ at: 0.5, title: 'Alerts at 50% of the limit' }, { at: 0.8, title: 'Alerts at 80% of the limit' }]} />
+          <small>limit, at 130%: the bar is all that was used, the limit a mark in it, and each tick is reached from 12px around it</small>
+        </div>
+        <div className="kit-it" style={{ width: 200 }}>
+          <Meter value={1.03} label="fake-a monthly used" text="103% used" limit="$5.00" ticks={[{ at: 0.8, title: 'Alerts at 80% of the limit' }]} />
+          <small>limit, at 103%: the mark sits just short of the end</small>
+        </div>
       </div>
     ),
   },

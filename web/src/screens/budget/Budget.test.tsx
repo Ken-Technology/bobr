@@ -437,9 +437,9 @@ describe('budget detail screen', () => {
     expect(css).toMatch(/\.bdt \.bdt-facts\{[^}]*flex-direction:column[^}]*\}/);
     expect(css).not.toMatch(/\.bdt \.bdt-facts\{[^}]*flex-wrap/);
     const bar = screen.getByRole('meter', { name: 'metered-op used' }).closest('.bud-bar') as HTMLElement;
-    expect([...bar.querySelectorAll('.bud-at')].map((t) => t.getAttribute('title'))).toEqual(['Alerts at 50% of the limit', 'Alerts at 80% of the limit']);
+    expect([...bar.querySelectorAll('.mtr-tick')].map((t) => t.getAttribute('title'))).toEqual(['Alerts at 50% of the limit', 'Alerts at 80% of the limit']);
     // 9 of 7 calls: the bar stands for all nine, and the limit is marked where it was passed.
-    expect([Math.round(parseFloat(bar.querySelector<HTMLElement>('.bud-cap')!.style.left)), bar.querySelector('.bud-cap')!.getAttribute('title')]).toEqual([78, 'The limit, 7 calls']);
+    expect([Math.round(parseFloat(bar.querySelector<HTMLElement>('.mtr-cap')!.style.left)), bar.querySelector('.mtr-cap')!.getAttribute('title')]).toEqual([78, 'The limit, 7 calls']);
     // The line under the bar writes the percent, so the bar has none beside it.
     expect(document.querySelector('.bdt-sum-used .bud-pct')).toBeNull();
     expect(document.querySelector('.bdt-sum-used .dl')!.textContent).toBe('129% of 7 calls used');
