@@ -763,6 +763,28 @@ describe('kit', () => {
       expect(row.scrollLeft).toBe(100);
     });
 
+    it('shows the tab again once counts that loaded late have widened the tabs', () => {
+      // The row is drawn before its counts are in: the last tab ends at the row's edge. The counts widen every
+      // tab, the value is the same, and the tab that is on would be cut at the edge with nothing to say so.
+      place();
+      let wide = 480;
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('tabs') ? 390 : 0; });
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('tabs') ? wide : 0; });
+      const { container, rerender } = render(<Tabs value="export" tabs={TABS} />);
+      const row = container.querySelector('.tabs') as HTMLElement;
+      // Export spans 400 to 480 and stops 32px short of the row's right end, clear of the fade.
+      expect(row.scrollLeft).toBe(122);
+      step = 110; // with its count each tab is 10px wider: Export now spans 440 to 530
+      wide = 530;
+      const counted = TABS.map((t, i) => ({ ...t, label: <>{t.label} <span>{10 + i}</span></> }));
+      rerender(<Tabs value="export" tabs={counted} />);
+      expect(row.scrollLeft).toBe(172);
+      // A draw that widens nothing leaves the row where a person scrolled it.
+      row.scrollLeft = 0;
+      rerender(<Tabs value="export" tabs={counted} />);
+      expect(row.scrollLeft).toBe(0);
+    });
+
     it('leaves a row alone when the tab that is on already shows', () => {
       place();
       const { container } = render(<Tabs value="access" tabs={TABS} />);
