@@ -302,8 +302,11 @@ function Summary({ name, st, asked, explain }: { name: string; st: BudgetStatus;
         {/* Dollars are spent; calls and tokens are used. */}
         <div className="lb">{usedWord(m)}</div>
         <div className="big">{amountOf(m, st.spent)}</div>
-        <Meter used={st.used} at={ticks(st.spec)} label={`${name} used`} blocking={blocks(st.spec)} state={st.state} limit={amountOf(m, st.limit)} />
-        <div className="dl">{many ? `${usedText(st)}; the most used at ${percent(st.used)}` : `${percent(st.used)} of ${amountOf(m, st.limit)} used`}</div>
+        {/* The bar and its line are the side's foot: beside the last fact when the facts make the left side the taller. */}
+        <div className="bdt-sum-foot">
+          <Meter used={st.used} at={ticks(st.spec)} label={`${name} used`} blocking={blocks(st.spec)} state={st.state} limit={amountOf(m, st.limit)} />
+          <div className="dl">{many ? `${usedText(st)}; the most used at ${percent(st.used)}` : `${percent(st.used)} of ${amountOf(m, st.limit)} used`}</div>
+        </div>
       </div>
     </Card>
   );

@@ -449,6 +449,25 @@ describe('budget detail screen', () => {
     expect(document.querySelector('.bdt-sum-used .dl')!.textContent).toBe('129% of 7 calls used');
   });
 
+  it('a summary with four facts has no side taller than the other: the bar and its line stand at the foot of the card, beside the last fact', async () => {
+    // tenant-cap switches model when spent, so it has a fourth fact and its left side is the taller one.
+    renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt() });
+    await waitFor(() => expect(document.querySelectorAll('.bdt-facts li')).toHaveLength(4));
+    expect(document.querySelector('.bdt-facts li:last-child')!.textContent).toBe('When spent, calls run on small-1');
+    // The figure stays at the top, beside the sentence; the bar and the line under it are one block, the side's last.
+    const used = document.querySelector<HTMLElement>('.bdt-sum-used')!;
+    expect([...used.children].map((c) => c.className)).toEqual(['lb', 'big', 'bdt-sum-foot']);
+    const foot = used.querySelector<HTMLElement>('.bdt-sum-foot')!;
+    expect(within(foot).getByRole('meter', { name: 'tenant-cap used' })).toBeTruthy();
+    expect(foot.lastElementChild!.className).toBe('dl');
+    // jsdom lays nothing out, so the sheet says the rest: the side is a column as tall as the card's row, and the
+    // block takes the room that is left above it. A side that is the taller one is as it was.
+    const css = await cssOf('budget.css');
+    expect(css).toMatch(/\.bdt \.bdt-sum-used\{display:flex;flex-direction:column\}/);
+    expect(css).toMatch(/\.bdt \.bdt-sum-foot\{margin-top:auto\}/);
+    expect(/\.bdt \.bdt-sum\{([^}]*)\}/.exec(css)![1]).not.toMatch(/align-items/);
+  });
+
   it('shows the alert timeline with delivery state', async () => {
     const now = new Date();
     renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt(now) });

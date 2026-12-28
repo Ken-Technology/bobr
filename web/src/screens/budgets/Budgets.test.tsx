@@ -243,6 +243,14 @@ describe('budgets screen', () => {
     expect(css.split('@media')[0]).not.toMatch(/\.bud \.bud-win\{[^}]*max-width/);
     // No rule is left for the sentence the row does not draw.
     expect(css).not.toMatch(/bud-out|bud-blocks/);
+    // A name too long for its column is not cut while the row has room: it goes on to a second line, as a long
+    // scope does, and only what two lines cannot hold ends in an ellipsis. A 37-character quota name is whole at 1280px.
+    const wide = css.slice(css.indexOf('@media (min-width:768px){'));
+    expect(wide).toMatch(/\.bud \.dtbl \.dtbl-row > \.dtbl-title\{[^}]*white-space:normal[^}]*\}/);
+    expect(wide).toMatch(/\.bud \.dtbl \.dtbl-row > \.dtbl-title > \.dtbl-link\{[^}]*-webkit-line-clamp:2;[^}]*overflow-wrap:anywhere[^}]*\}/);
+    // The link is the name's own text, with all of it in the cell's tooltip.
+    const long = rowOf('fc').querySelector<HTMLElement>('.dtbl-title')!;
+    expect([long.getAttribute('title'), long.querySelector(':scope > a.dtbl-link')!.textContent]).toEqual(['fc', 'fc']);
   });
 
   it('says whose calls a spent hard budget on callers blocks', async () => {
@@ -796,9 +804,9 @@ describe('budgets list: the columns a window has room for', () => {
     const css = await cssOf('budgets.css');
     const step = (query: string) => css.split(`@media ${query}{`)[1].split('@media')[0];
     // The table reads a cell with max-width 0 as needing no room, so the name column is the one that shrinks, down
-    // to the 220px the cell keeps.
+    // to the 220px the cell keeps. What it holds may take a second line there (the row's height has room for it).
     const wide = step('(min-width:768px)');
-    expect(wide).toContain('.bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0}');
+    expect(wide).toContain('.bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0;white-space:normal}');
     expect(wide).toContain('.bud .dtbl .dtbl-name{max-width:100%}');
     // Under 1280px the used cell gives way with the window, and takes the room of each column that goes; it never
     // gets under what the amounts need.
