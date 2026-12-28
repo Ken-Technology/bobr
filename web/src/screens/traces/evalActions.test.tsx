@@ -207,6 +207,43 @@ describe('eval actions', () => {
     for (const name of ['Add session to dataset', 'Send to labels']) expect(screen.queryByRole('button', { name })).toBeNull();
   });
 
+  // Both routes need the change role (POST from-traces and POST labels/enqueue), so the buttons show from it,
+  // as the other eval buttons do: a button the server would refuse is not drawn.
+  const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
+    method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+  });
+  // A session none of whose traces is sensitive: the demo's sess-42 holds the zero-retention agent run.
+  const openSession: FixtureRoute = {
+    method: 'GET', path: '/admin/v1/sessions/sess-42',
+    reply: () => {
+      const t = summary(1, { started_at: '2026-11-24T08:00:00Z' });
+      return { body: { session: { session_id: 'sess-42', first_at: t.started_at, last_at: t.started_at, traces: 1, calls: 0, cost_usd: 0, errors: 0 },
+        traces: [{ ...t, input: null, output: null }], calls: [] } };
+    },
+  };
+  const PAGES = [
+    { page: 'trace', hash: HASH, add: 'Add trace to dataset', drawn: 'Steps' },
+    { page: 'session', hash: '#/traces/sessions/sess-42', add: 'Add session to dataset', drawn: 'Traces of this session' },
+  ];
+  for (const { page, hash, add, drawn } of PAGES) {
+    it(`the read role sees neither button on a ${page}'s page: the server would refuse both`, async () => {
+      const { calls } = renderWithApp({ routes: [signedInAs('read'), openSession, ...routes(), ...fixtures], hash });
+      // The page has read its trace or session, so its header's actions are drawn.
+      await screen.findByRole('list', { name: drawn });
+      for (const name of [add, 'Send to labels']) expect(screen.queryByRole('button', { name })).toBeNull();
+      // Nothing is sensitive here, so no chip gives a reason that is not the real one.
+      expect(screen.queryByText('Sensitive', { selector: '.chip' })).toBeNull();
+      expect(calls.some((c) => c.path === '/admin/v1/eval/datasets' || c.path === '/admin/v1/objects/rubric')).toBe(false);
+    });
+    for (const role of ['change', 'admin'] as const) {
+      it(`the ${role} role sees both buttons on a ${page}'s page`, async () => {
+        renderWithApp({ routes: [signedInAs(role), openSession, ...routes(), ...fixtures], hash });
+        expect(await action(add)).toBeTruthy();
+        expect(await action('Send to labels')).toBeTruthy();
+      });
+    }
+  }
+
   it('the session view sends at most 100 traces', async () => {
     // 120 traces, the API answering them newest first: the first 100 by start are sent.
     const traces = Array.from({ length: 120 }, (_, i) => summary(i + 1, { started_at: new Date(Date.UTC(2026, 10, 24, 8) + i * 60_000).toISOString() }));

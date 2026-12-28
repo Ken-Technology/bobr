@@ -9,6 +9,7 @@ import { dateShort } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { type BudgetStatus, dateTime, dayIn, ticks } from '../budgets/budgets';
 import { budgetFixtures, channelSettings } from '../budgets/fixtures';
+import { quotaFixtures } from '../keys/quotaFixtures';
 import { amountOf } from './budget';
 import { budgetAlerts, budgetDetailFixtures, budgetDetails } from './fixtures';
 import * as detail from './index';
@@ -156,6 +157,21 @@ describe('budget detail screen', () => {
     await waitFor(() => expect(document.querySelector('.bdt-sentence')?.textContent).toBe(words));
     const links = [...document.querySelectorAll('.bdt-sentence a')].map((l) => [l.textContent, l.getAttribute('href')!.split('&')[0]]);
     expect(links).toEqual([['calls', '#/operations?group=calls'], ['calls', '#/operations/calls'], ['month', '#/operations/month'], ['ci-bot', '#/calls?q=caller%3Aci-bot']]);
+    // The caller is the kit's caller link, as wherever a caller with calls of its own is named: its calls over all
+    // time (range=all), not a link built here with a range of its own.
+    const caller = [...document.querySelectorAll<HTMLAnchorElement>('.bdt-sentence a')].at(-1)!;
+    expect([caller.getAttribute('href'), caller.classList.contains('ent')]).toEqual(['#/calls?q=caller%3Aci-bot&range=all', true]);
+  });
+
+  it("the demo's quota of a caller says whose calls it counts, as the server's sentence does, and the name opens that caller's calls", async () => {
+    // The quota routes hold the demo's quotas; the budgets' routes list each as the budget it is.
+    const quotas = quotaFixtures();
+    renderWithApp({ hash: '#/budget/quota.caller.checkout-web', routes: [...quotas, ...routesAt()] });
+    await waitFor(() => expect(document.querySelector('.bdt-sentence')?.textContent).toMatch(/^Dollars of calls through bobr made by checkout-web, month of \w+ \d{4}, UTC$/));
+    const caller = within(document.querySelector<HTMLElement>('.bdt-sentence')!).getByRole('link', { name: 'checkout-web' });
+    expect(caller.getAttribute('href')).toBe('#/calls?q=caller%3Acheckout-web&range=all');
+    // The query behind the sum filters on the caller too.
+    expect(document.querySelector('pre.bdt-sql')?.textContent).toContain("caller IN ('checkout-web')");
   });
 
   it('says the state the list says: a spent budget that switches to a cheaper model is over, not blocking', async () => {
@@ -443,6 +459,25 @@ describe('budget detail screen', () => {
     // The line under the bar writes the percent, so the bar has none beside it.
     expect(document.querySelector('.bdt-sum-used .bud-pct')).toBeNull();
     expect(document.querySelector('.bdt-sum-used .dl')!.textContent).toBe('129% of 7 calls used');
+  });
+
+  it('a summary with four facts has no side taller than the other: the bar and its line stand at the foot of the card, beside the last fact', async () => {
+    // tenant-cap switches model when spent, so it has a fourth fact and its left side is the taller one.
+    renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt() });
+    await waitFor(() => expect(document.querySelectorAll('.bdt-facts li')).toHaveLength(4));
+    expect(document.querySelector('.bdt-facts li:last-child')!.textContent).toBe('When spent, calls run on small-1');
+    // The figure stays at the top, beside the sentence; the bar and the line under it are one block, the side's last.
+    const used = document.querySelector<HTMLElement>('.bdt-sum-used')!;
+    expect([...used.children].map((c) => c.className)).toEqual(['lb', 'big', 'bdt-sum-foot']);
+    const foot = used.querySelector<HTMLElement>('.bdt-sum-foot')!;
+    expect(within(foot).getByRole('meter', { name: 'tenant-cap used' })).toBeTruthy();
+    expect(foot.lastElementChild!.className).toBe('dl');
+    // jsdom lays nothing out, so the sheet says the rest: the side is a column as tall as the card's row, and the
+    // block takes the room that is left above it. A side that is the taller one is as it was.
+    const css = await cssOf('budget.css');
+    expect(css).toMatch(/\.bdt \.bdt-sum-used\{display:flex;flex-direction:column\}/);
+    expect(css).toMatch(/\.bdt \.bdt-sum-foot\{margin-top:auto\}/);
+    expect(/\.bdt \.bdt-sum\{([^}]*)\}/.exec(css)![1]).not.toMatch(/align-items/);
   });
 
   it('shows the alert timeline with delivery state', async () => {

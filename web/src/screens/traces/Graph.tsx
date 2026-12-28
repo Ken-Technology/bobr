@@ -21,6 +21,9 @@
 // and a step's cost holds the steps under it, in both views. A click, or Enter or Space on a focused node, opens
 // the node's numbers and runs, and a run opens the Tree at that step. The graph holds no text, so nothing here
 // draws any.
+// A legend at the end of the bar, the graph's top right corner, says what the lines mean: a sample of each kind
+// the graph draws (solid, dashed, red), drawn by the edges' own rules, and its word. It is in the bar and not on
+// the drawing, so it lies on no node at any zoom.
 import { type KeyboardEvent, type PointerEvent, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { components } from '../../api/schema';
 import { count, duration, money, NONE, tokens } from '../../lib/format';
@@ -47,6 +50,31 @@ const FIT_MIN = 0.05; // the smallest Fit draws a graph: a twentieth of its own 
 const OPEN_MIN = 0.5; // the smallest a graph opens: half its own size, where a node's name is still read
 const MARK_X = 10, KIND_X = 32; // where a node's status mark and its kind's icon start
 const NAME_X = 52, CHAR = 7.2; // where a node's name starts, and the width of a character at its size
+
+// LINES are the kinds of line a graph draws, in the legend's order: the word, the sentence its entry says on hover,
+// the classes its edges are drawn with, and which edges are of the kind.
+type GraphEdge = components['schemas']['GraphEdge'];
+const LINES: { word: string; says: string; cls: string; has(e: GraphEdge): boolean }[] = [
+  { word: 'Calls', says: 'Solid: a step started this step', cls: 'graph-edge', has: (e) => e.kind === 'calls' },
+  { word: 'Next', says: 'Dashed: the step that started next', cls: 'graph-edge graph-edge-next', has: (e) => e.kind === 'next' },
+  { word: 'Failed', says: 'Red: the branch to a step that failed', cls: 'graph-edge graph-fail', has: (e) => e.failing },
+];
+
+// Legend names the lines of a graph; nothing for a graph with no line.
+function Legend({ edges }: { edges: GraphEdge[] }) {
+  const lines = LINES.filter((l) => edges.some(l.has));
+  if (!lines.length) return null;
+  return (
+    <ul className="graph-legend" aria-label="Lines">
+      {lines.map((l) => (
+        <li key={l.word} title={l.says}>
+          <svg width={24} height={8} viewBox="0 0 24 8" aria-hidden="true"><path className={l.cls} d="M0 4H24" strokeWidth={1.5} /></svg>
+          {l.word}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 const fitOf = (l: Layout): Box => ({ x: -PAD, y: -PAD, w: l.width + 2 * PAD, h: l.height + 2 * PAD });
 const runs = (n: number) => countText(n, n, 'runs');
@@ -374,6 +402,7 @@ export function Graph({ traceId, onOpenStep, detail }: { traceId: string; onOpen
         <Segmented label="Graph mode" value={mode} options={MODES} onChange={pick} />
         <Button size="sm" onClick={fit}>Fit</Button>
         <Button size="sm" onClick={() => layout && setZoomed({ layout, k: 1, min: openedAt.current })}>Reset zoom</Button>
+        {data && !error && <Legend edges={data.edges} />}
       </div>
       {notes && notes.length > 0 && <div className="graph-notes"><p className="note"><Icon name="info" size={14} /><span className="tv-notes-t">{notes}</span></p></div>}
       {body}

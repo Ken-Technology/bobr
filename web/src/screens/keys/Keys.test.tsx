@@ -73,7 +73,7 @@ describe('keys', () => {
   for (const role of ['read', 'change']) {
     it(`shows a ${role} role the callers without reading keys, says only an admin sees kinds, and still offers Connect an agent`, async () => {
       const { calls } = renderWithApp({ routes: [me(role), ...keyFixtures()], hash: '#/agents' });
-      expect(await screen.findByText('Only an admin sees which callers are keys.')).toBeTruthy();
+      expect(await screen.findByText('Only an admin sees which of them are keys.')).toBeTruthy();
       expect(screen.getByRole('table', { name: 'Agents' })).toBeTruthy();
       const header = document.querySelector('header.hdr') as HTMLElement;
       expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeTruthy();
@@ -304,7 +304,7 @@ describe('the three tabs', () => {
     expect(within(row('support-bot')).getByText('+2')).toBeTruthy();
     expect(row('support-bot').querySelectorAll('.pill')).toHaveLength(0);
     const headers = within(table()).getAllByRole('columnheader').map(headText);
-    expect(headers).toEqual(['Select', 'Status', 'Name', 'Last used', 'Client', 'Role', 'Spend this month', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
+    expect(headers).toEqual(['Select', 'Status', 'Agent', 'Last used', 'Client', 'Role', 'Spend this month', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
     // A caller the week's query names has its rate; one with no calls has the dash.
     expect(row('support-bot').querySelector('.ky-err')!.getAttribute('title')).toMatch(/^[\d,]+ of [\d,]+ calls failed$/);
     expect(value('ci-deploy', 'Error rate, 7 days')).toBe('–');
@@ -444,7 +444,7 @@ describe('the three tabs', () => {
     expect(localStorage.getItem('bobr-cols:agents')).toContain('client');
     // The status and the name cannot be hidden.
     expect((screen.getByRole('checkbox', { name: 'Status' }) as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByRole('checkbox', { name: 'Name' }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('checkbox', { name: 'Agent' }) as HTMLInputElement).disabled).toBe(true);
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Row height: Comfortable' }));
     await user.click(screen.getByRole('menuitemradio', { name: 'Compact' }));
@@ -457,9 +457,11 @@ describe('the three tabs', () => {
     expect(screen.queryByRole('navigation', { name: 'Agents' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Show' })).toBeNull();
     expect(names()).toEqual(expect.arrayContaining(['checkout-web', 'support-bot', 'ana@example.com']));
-    expect(within(table()).getAllByRole('columnheader').map(headText)).toEqual(['Name', 'Spend this month', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
-    expect(screen.getByText('Only an admin sees which callers are keys.')).toBeTruthy();
-    expect(counted()).toMatch(/^\d+ callers$/);
+    expect(within(table()).getAllByRole('columnheader').map(headText)).toEqual(['Agent', 'Spend this month', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
+    expect(screen.getByText('Only an admin sees which of them are keys.')).toBeTruthy();
+    // The count is in the list's own noun: no footer of Agents says "callers".
+    expect(counted()).toMatch(/^\d+ agents$/);
+    expect(document.querySelector('.lbody-foot')!.textContent).not.toMatch(/caller/);
     for (const tab of ['keys', 'people']) {
       cleanup();
       const { calls } = await renderSettled({ routes: [me('read'), ...all()], hash: `#/${tab}` });

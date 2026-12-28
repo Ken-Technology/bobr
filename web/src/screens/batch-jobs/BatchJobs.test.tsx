@@ -10,7 +10,7 @@ import { PHONE } from '../../lib/usePhone';
 import { recent } from '../../shell/recent';
 import { statusOf } from '../../ui/status';
 import { shortId } from './batch';
-import { batchData, batchRoutes, T0 } from './fixtures';
+import { batchData, batchRoutes, fixtures, T0 } from './fixtures';
 
 const NOW = new Date(T0 + 30 * 60_000);
 const data = () => batchData(NOW);
@@ -245,6 +245,24 @@ describe('batch jobs', () => {
     expect(listCalls(calls).at(-1)!.query.get('cursor')).toBe('2');
     expect(screen.getByText('catalog.tag')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
+  it("the demo serves its three jobs on one page, with no next cursor: nothing more exists, so no Load more stands under them", async () => {
+    const { calls } = renderWithApp({ routes: fixtures, hash: '#/batch' });
+    expect(await screen.findByText('docs.summarize')).toBeTruthy();
+    expect(screen.getByText('catalog.tag')).toBeTruthy();
+    // The footer counts them as the whole list, not as the part loaded so far.
+    expect(document.querySelector('.lbody-foot')!.textContent).toBe('3 batch jobs');
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    expect(listCalls(calls)).toHaveLength(1);
+    cleanup();
+    // A page size of its own still pages, for a test of Load more: one job, then the next from the cursor.
+    const paged = renderWithApp({ routes: batchRoutes(data(), 1), hash: '#/batch' });
+    await screen.findByText('38 of 100');
+    expect(screen.getByText('1 loaded')).toBeTruthy();
+    await paged.user.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('2 loaded');
+    expect(listCalls(paged.calls).at(-1)!.query.get('cursor')).toBe('1');
   });
 
   it('the job page shows the money line and the escalation', async () => {

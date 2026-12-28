@@ -213,6 +213,44 @@ describe('trace peek', () => {
     expect(within((await peek()).querySelector<HTMLElement>('.ph')!).queryByRole('button', { name: 'More' })).toBeNull();
   });
 
+  it("More does not list a record whose link the bar shows: only the ones the bar dropped, and no menu when it dropped none", async () => {
+    // jsdom lays nothing out. The bar's line of facts is 28px tall and cuts off what wraps under it: a fact the
+    // bar shows is on that line, one it dropped is on the line below.
+    const place = (dropped: string[]) => vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const below = this.classList.contains('trp-fact') && dropped.some((word) => this.textContent!.startsWith(word));
+      const top = below ? 28 : 0;
+      return { x: 0, y: top, top, bottom: top + 28, left: 0, right: 120, width: 120, height: 28, toJSON: () => ({}) } as DOMRect;
+    });
+    const t = AGENT_DETAIL.trace;
+    const bar = async () => (await peek()).querySelector<HTMLElement>('.ph')!;
+    // The bar dropped the session and kept the user: More holds the session alone.
+    let placed = place(['Session']);
+    const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
+    await steps();
+    await user.click(within(await bar()).getByRole('button', { name: 'More' }));
+    expect(within(within(await bar()).getByRole('menu', { name: 'More' })).getAllByRole('menuitem').map((r) => r.textContent)).toEqual([`Open session${t.session_id}`]);
+    // The user's link is still in the bar.
+    expect(within(await bar()).getByRole('link', { name: t.user_id! })).toBeTruthy();
+    placed.mockRestore();
+    cleanup();
+    // The bar shows both: nothing is left for More to hold, so there is no menu.
+    placed = place([]);
+    renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
+    await steps();
+    expect(within(await bar()).getByRole('link', { name: t.session_id! })).toBeTruthy();
+    expect(within(await bar()).queryByRole('button', { name: 'More' })).toBeNull();
+    placed.mockRestore();
+    cleanup();
+    // The bar dropped both: More holds both, the user first.
+    placed = place(['User', 'Session']);
+    const again = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
+    await steps();
+    await again.user.click(within(await bar()).getByRole('button', { name: 'More' }));
+    expect(within(within(await bar()).getByRole('menu', { name: 'More' })).getAllByRole('menuitem').map((r) => r.textContent))
+      .toEqual([`Open user${t.user_id}`, `Open session${t.session_id}`]);
+    placed.mockRestore();
+  });
+
   it('a press anywhere on the row opens it too', async () => {
     const { user } = renderWithApp({ routes, hash: '#/traces' });
     const t = await table();
