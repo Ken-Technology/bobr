@@ -47,6 +47,8 @@ describe('new operation: start from a template', () => {
     const { grid } = await openGrid();
     expect(grid.querySelector('fieldset.oe-fields')).toBeNull();
     expect(within(grid).getByRole('heading', { level: 3, name: 'What should it do?' })).toBeTruthy();
+    // The question stands beside the icon of an operation, in the square a card's icon has.
+    expect(grid.querySelector('.stf-intro > .tcard-kind svg')).toBeTruthy();
     expect(within(grid).getByText(/^A template fills the form: the type, the thinking level, the token limit and the cache\./)).toBeTruthy();
     // The demo has a model of type evaluation, so Judge is offered too.
     expect(titles(grid)).toEqual(OPERATION_TEMPLATES.map((t) => t.title));

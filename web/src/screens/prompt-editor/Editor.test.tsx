@@ -686,6 +686,16 @@ describe('prompt editor', () => {
     expect(document.activeElement).toBe(button('Add message'));
   });
 
+  it("draws the header row of the Variables and Examples tables on the ground every table's header has", async () => {
+    const css = await cssOf('prompt-editor.css');
+    const kit = await cssOf('../../styles/datatable.css');
+    // The kit's header: the tinted surface, and in the dark theme a mix that reads as tinted there.
+    expect(kit).toContain('background:var(--well);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}');
+    expect(kit).toContain('.dark .dtbl thead th,.dark .dtbl thead td{background:color-mix(in srgb,var(--text) 4%,var(--surface))}');
+    // The editor's own tables of fields take the same two, on a wide screen: a phone draws no row of headers.
+    expect(css.replace(/\s+/g, ' ')).toContain('@media (min-width:768px){ .pe .pe-table th{background:var(--well)} .dark .pe .pe-table th{background:color-mix(in srgb,var(--text) 4%,var(--surface))} }');
+  });
+
   it('shows a person below change the draft read only', async () => {
     const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'lee@example.com', kind: 'user', role: 'read' } }) };
     renderWithApp({ routes: [reader, ...editorFixtures()], hash: REPLY });

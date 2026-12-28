@@ -6,27 +6,29 @@
 .exl{display:flex;flex:1;min-height:0;flex-direction:column}
 .exl .exl-sub{font-size:12.5px;color:var(--muted)}
 
-/* Two lines to a cell, one per fact, and neither breaks: the phase over its arms and weights, the primary metric's
-   name over its change. A row with one treatment arm is as tall as its neighbours; each more arm adds a line. */
-.exl .exl-phase,.exl .exl-metric,.exl .exl-res{display:flex;flex-direction:column;gap:3px;min-width:0}
-.exl .exl-phase .exl-sub{max-width:220px;overflow:hidden;text-overflow:ellipsis}
+/* One line to a cell, so every row is the table's 44px: the phase and after it its arms and weights, the primary
+   metric's name and after it its change and interval, the verdict and after it a split that is not as planned. */
+.exl .exl-phase,.exl .exl-metric,.exl .exl-res{display:flex;align-items:baseline;gap:8px;min-width:0}
 .exl .exl-metric-name{color:var(--text-2)}
-.exl .exl-line{display:flex;align-items:center;gap:8px;min-height:20px}
+.exl .exl-line{display:flex;align-items:baseline;gap:8px}
 .exl .exl-arm{color:var(--muted)}
 .exl .exl-chg{font-weight:500;font-variant-numeric:tabular-nums}
 .exl .exl-ci{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+/* The interval is on its change's tooltip, and read by a screen reader still, where the line has no room for it:
+   beside several arms, and in a folded row (List.tsx, FOLDED). A phone row wraps and has no tooltip: it draws it. */
+@media (min-width:768px){
+  .exl :is(.exl-metric.many,.exl-fold) .exl-ci{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
+/* a split that is not as planned, after the verdict: a second statement, so it stands off further than a word does */
+.exl .exl-res{gap:12px}
 /* the state in words after the name, where the row's mark says something worse: plain, in the secondary tone */
 .exl .exl-state{font-size:13px;font-weight:400;color:var(--muted);white-space:nowrap}
-/* the verdicts of several arms stand on the lines of their changes, under the line of the metric's name */
-.exl .exl-res.many{padding-top:23px}
-
-/* A folded row (List.tsx, FOLDED), from 768px to 1279px: the operation's tag is under the name, in the name's cell,
-   each on its own line as the other cells have theirs. Under 1024px a change and its interval, or an arm and its
-   verdict, go to a second line where the cell is too narrow for both. */
-.exl .exl-fold .dtbl-name{flex-direction:column;align-items:flex-start;gap:4px;padding:8px 0}
-.exl .exl-fold .dtbl-name > .dtbl-n{max-width:100%}
+/* A folded row (List.tsx, FOLDED), from 768px to 1279px: the operation's tag is after the name, in the name's cell,
+   on the name's line. Under 1024px no cell holds its line by force: the tag after the name, a metric's change after
+   its name, or the split after a verdict, go to a second line where the cell is too narrow for both. */
 @media (max-width:1023px){
-  .exl .exl-fold .exl-line{flex-wrap:wrap;gap:0 8px}
+  .exl .exl-fold :is(.exl-metric,.exl-res){flex-wrap:wrap;gap:0 8px}
+  .exl .exl-fold .dtbl-name{flex-wrap:wrap;gap:4px 6px}
 }
 
 /* the state in words, on a phone row's second line */
@@ -35,9 +37,7 @@
 /* A phone row: the name and how long it runs, then the state, the operation, the phase and the split, then the
    primary metric on a line of its own and the verdict on the next. */
 @media (max-width:767px){
-  .exl .exl-phase{flex-direction:row}
   .exl .dtbl-row > td:has(> .dtbl-v > .exl-metric){flex-basis:100%}
-  .exl .exl-metric{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
-  .exl .exl-res{flex-direction:row;flex-wrap:wrap;gap:2px 16px}
-  .exl .exl-res.many{padding-top:0}
+  .exl .exl-metric{flex-wrap:wrap;gap:2px 8px}
+  .exl .exl-res{flex-wrap:wrap;gap:2px 16px}
 }

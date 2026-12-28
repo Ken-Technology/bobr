@@ -48,11 +48,14 @@ export function detailHref(name: string, query: Record<string, string | number |
   return href('prompts', name) + (s ? `?${s}` : '');
 }
 
+// labelNames are a prompt's labels in the order they are drawn in: production first, then by name.
+export const labelNames = (labels: Record<string, number>): string[] =>
+  Object.keys(labels).sort((a, b) => (a === 'production' ? -1 : b === 'production' ? 1 : a.localeCompare(b)));
+
 // LabelPills are a prompt's labels as chips, production first: "production v1". A label is a name, not a state:
 // production is the filled grey chip and the others are outlined, and none is green, which says running or passing.
 export function LabelPills({ labels }: { labels: Record<string, number> }) {
-  const names = Object.keys(labels).sort((a, b) => (a === 'production' ? -1 : b === 'production' ? 1 : a.localeCompare(b)));
-  return names.map((l) => <Pill key={l} tone={l === 'production' ? 'neutral' : 'outline'} className="mono">{`${l} v${labels[l]}`}</Pill>);
+  return labelNames(labels).map((l) => <Pill key={l} tone={l === 'production' ? 'neutral' : 'outline'} className="mono">{`${l} v${labels[l]}`}</Pill>);
 }
 
 export { bindingText } from './Bound';
@@ -241,7 +244,8 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
   );
   const tabs = <Tabs value={tab} tabs={TABS.map((t) => ({ ...t, href: detailHref(name, { tab: t.value === 'versions' ? undefined : t.value, version: asked }) }))} />;
   // The title is the name alone, with the version shown as a chip after it. The line of facts under it is what the
-  // prompt is: its type, its labels, and what uses it, each a link to its page; the Used by tab has the whole list.
+  // prompt is: its type (the tinted chip of a fact, what it is in grey before its value, as on an operation's page),
+  // its labels, and what uses it, each a link to its page; the Used by tab has the whole list.
   const header = (
     <PageHeader
       icon="prompt"
@@ -253,7 +257,7 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
       actions={actions}
       facts={summary && (
         <>
-          <Chip outline>{summary.type === 'chat' ? 'Chat' : 'Text'}</Chip>
+          <Chip><span className="faint">Type</span>{summary.type === 'chat' ? ' Chat' : ' Text'}</Chip>
           <LabelPills labels={labels} />
           <span className="pr-hused">
             {summary.bindings.length ? <>Used by <Bound name={name} bindings={summary.bindings} shown={4} /></> : 'Not used yet'}
