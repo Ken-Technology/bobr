@@ -53,7 +53,7 @@ describe('FirstCall', () => {
     const tags = (['support.reply', 'large-1', 'fake-a'] as const).map((name) => within(card).getByRole('link', { name }));
     expect(tags.map((t) => t.getAttribute('href'))).toEqual(['#/operations/support.reply', '#/models/large-1', '#/vendors/fake-a']);
     expect(tags.map((t) => t.classList.contains('chip') && t.classList.contains('ol') && t.querySelector('svg') !== null)).toEqual([true, true, true]);
-    expect([...card.querySelector('.qs-call-m')!.children].map((c) => c.textContent)).toEqual(['support.reply', 'large-1', 'fake-a', '812 ms', '$0.0042', '', 'Open the call']);
+    expect([...card.querySelector('.qs-call-m')!.children].map((c) => c.textContent)).toEqual(['support.reply', 'large-1', 'fake-a', '812\u00a0ms', '$0.0042', '', 'Open the call']);
     const open = within(card).getByRole('link', { name: 'Open the call' });
     expect(open.getAttribute('href')).toBe('#/calls/c-1');
     // A quiet link, never the violet one.

@@ -321,7 +321,7 @@ describe('experiment history', () => {
     await within(root).findByRole('table');
     const rows = tableRows(root);
     expect(rows).toHaveLength(10);
-    expect(rows[9].slice(1)).toEqual(['low-thinking', '\u2212150 ms', '\u2212300 ms to +10 ms']);
+    expect(rows[9].slice(1)).toEqual(['low-thinking', '\u2212150\u00a0ms', '\u2212300\u00a0ms to +10\u00a0ms']);
   });
 
   it('writes a value that rounds to zero with no sign', async () => {
@@ -333,7 +333,7 @@ describe('experiment history', () => {
     const detail = { ...DETAIL, spec: { ...SPEC, primary: { metric: 'latency_ms' } } } satisfies S['ExperimentDetail'];
     const { root } = await shown('#/experiments/draft-concise/history?phase=2', detail, history);
     await within(root).findByRole('table');
-    expect(tableRows(root)[0].slice(2)).toEqual(['\u2212150 ms', '\u2212300 ms to 0 ms']);
+    expect(tableRows(root)[0].slice(2)).toEqual(['\u2212150\u00a0ms', '\u2212300\u00a0ms to 0\u00a0ms']);
   });
 
   it('says when a phase has no comparison against the control', async () => {

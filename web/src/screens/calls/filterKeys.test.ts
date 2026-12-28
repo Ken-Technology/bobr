@@ -25,7 +25,7 @@ describe('the call filter keys', () => {
 
   it('writes a number as its column does, and leaves text that is no number as typed', () => {
     const by = (key: string) => CALL_FIELDS.find((f) => f.key === key)!.format!;
-    expect(by('latency')('3000')).toBe('3.0 s');
+    expect(by('latency')('3000')).toBe('3.0\u00a0s');
     expect(by('cost')('0.01')).toMatch(/0\.01$/);
     expect(by('tokens')('1200')).toBe('1,200');
     expect(by('latency')('soon')).toBe('soon');

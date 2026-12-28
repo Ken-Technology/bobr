@@ -7,10 +7,10 @@ import { breakerWords, circuitOf, circuitWords, type OpenCircuit } from './break
 describe('breakerWords', () => {
   it("says the server's numbers", () => {
     expect(breakerWords({ failures: 5, cool_down_ms: 30_000, vendor_cool_down_ms: 300_000, max_open_ms: 3_600_000, slow_timeout_ms: 5_000 })).toBe(
-      "After 5 failures in a row, bobr stops sending this model's calls to that vendor for 30 s, then lets one call through to try it again. " +
+      "After 5 failures in a row, bobr stops sending this model's calls to that vendor for 30\u00a0s, then lets one call through to try it again. " +
         'A rate limit with a wait stops it for that wait, never longer than 1 hour. ' +
         'A billing or key failure stops every model of that vendor for 5 minutes. ' +
-        "A timeout counts as a failure only once the try has run 5.0 s, or the vendor's own timeout when that is shorter.",
+        "A timeout counts as a failure only once the try has run 5.0\u00a0s, or the vendor's own timeout when that is shorter.",
     );
   });
 
@@ -19,17 +19,17 @@ describe('breakerWords', () => {
     expect(s).toContain('After 1 failure in a row');
     expect(s).toContain('for 1 minute, then');
     expect(s).toContain('never longer than 2 hours');
-    expect(s).toContain('for 1 min 30 s.');
-    expect(s).toContain('has run 500 ms');
+    expect(s).toContain('for 1\u00a0min 30\u00a0s.');
+    expect(s).toContain('has run 500\u00a0ms');
   });
 
   it('says a wait in hours or minutes only when it is whole, and counts through count', () => {
     const s = breakerWords({ failures: 1200, cool_down_ms: 45_000, vendor_cool_down_ms: 5_400_000, max_open_ms: 1_500, slow_timeout_ms: 12_000 });
     expect(s).toContain('After 1,200 failures in a row');
-    expect(s).toContain('for 45 s, then');
-    expect(s).toContain('never longer than 1.5 s.');
+    expect(s).toContain('for 45\u00a0s, then');
+    expect(s).toContain('never longer than 1.5\u00a0s.');
     expect(s).toContain('every model of that vendor for 90 minutes.');
-    expect(s).toContain('has run 12 s,');
+    expect(s).toContain('has run 12\u00a0s,');
   });
 });
 

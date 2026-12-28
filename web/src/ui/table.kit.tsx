@@ -7,7 +7,7 @@
 // beside the name (the model) is an outlined tag that is its link. On a phone a second-line value comes after its
 // column's name ("Steps 6"); a chip, a status mark and a tag say what they are, so their columns set phoneLabel false.
 import { type ReactNode, useState } from 'react';
-import { count, dateShort, duration, money, percent, utcTime } from '../lib/format';
+import { costDecimals, count, dateShort, duration, money, percent, utcTime } from '../lib/format';
 import { BulkBar } from './BulkBar';
 import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
 import { type Column, DataTable, type RowGroup, type Sort } from './DataTable';
@@ -44,7 +44,9 @@ const NAME: Column<Run> = { key: 'name', header: 'Name', cell: (r) => r.name, so
 const STARTED: Column<Run> = { key: 'at', header: 'Started (UTC)', cell: (r) => <span className="muted">{utcTime(r.at, false)}</span>, sort: (a, b) => a.at.localeCompare(b.at), keep: true, phone: 'end' };
 const TOOK: Column<Run> = { key: 'ms', header: 'Duration', cell: (r) => <DurationChip ms={r.ms} slowMs={5000} />, sort: (a, b) => a.ms - b.ms, phoneLabel: false };
 const TOKENS: Column<Run> = { key: 'tokens', header: 'Tokens', cell: (r) => <TokensChip n={r.tokens} />, phoneLabel: false };
-const COST: Column<Run> = { key: 'usd', header: 'Cost', cell: (r) => <CostChip usd={r.usd} />, sort: (a, b) => a.usd - b.usd, phoneLabel: false };
+// A column of costs is at the right, as a number is, and its amounts share one precision (costDecimals).
+const RUN_DIGITS = costDecimals(RUNS.map((r) => r.usd));
+const COST: Column<Run> = { key: 'usd', header: 'Cost', align: 'right', cell: (r) => <CostChip usd={r.usd} digits={RUN_DIGITS} />, sort: (a, b) => a.usd - b.usd, phoneLabel: false };
 const STEPS: Column<Run> = { key: 'steps', header: 'Steps', cell: (r) => count(r.steps), align: 'right' };
 const MODEL: Column<Run> = { key: 'model', header: 'Model', cell: (r) => <ModelTag model={r.model} />, phone: 'hide', phoneLabel: false };
 const ALL = [STATE, NAME, STARTED, TOOK, TOKENS, COST, STEPS, MODEL];
@@ -88,7 +90,7 @@ const CALL_COLUMNS: Column<Call>[] = [
   { key: 'op', header: 'Operation', cell: (c) => c.op, sort: (a, b) => a.op.localeCompare(b.op) },
   { key: 'at', header: 'Started (UTC)', cell: (c) => <span className="muted">{utcTime(c.at)}</span>, sort: (a, b) => a.at.localeCompare(b.at), phone: 'end' },
   { key: 'ms', header: 'Duration', cell: (c) => <DurationChip ms={c.ms} />, phoneLabel: false },
-  { key: 'usd', header: 'Cost', cell: (c) => <CostChip usd={c.usd} />, phoneLabel: false },
+  { key: 'usd', header: 'Cost', align: 'right', cell: (c) => <CostChip usd={c.usd} digits={costDecimals(CALLS.map((x) => x.usd))} />, phoneLabel: false },
   { key: 'vendor', header: 'Vendor', cell: (c) => c.vendor, phoneInline: true },
   { key: 'caller', header: 'Caller', cell: (c) => c.caller, phoneInline: true },
 ];
@@ -421,9 +423,9 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <div className="kit-it grow">
             <div className="card">
               <DataTable brief rows={AGENTS.slice(0, 4)} columns={AGENT_COLUMNS} rowKey={(a) => a.name} label="Agents by spend" sort={{ key: 'usd', dir: 'desc' }}
-                rowHref={(a) => `#/kit/table?agent=${a.name}`} />
+                rowHref={(a) => `#/kit/table?agent=${a.name}`} briefFooter={<a className="link" href="#/kit/table">All {AGENTS.length} agents</a>} />
             </div>
-            <small>brief: Home&apos;s summary tables. 44px rows with tighter gutters; never a sticky header or a footer. On a phone it has no header line and each row is one line: the status, the name, the cells of the second line without their labels, and the end cell (Spend) in the text&apos;s color. A row with a pill after its name drops the middle cells, so the name keeps its room.</small>
+            <small>brief: Home&apos;s summary tables. 44px rows with tighter gutters; never a sticky header or a list&apos;s footer. Its own last line (briefFooter) says how many the whole list holds, as a link to it. On a phone it has no header line and each row is one line: the status, the name, the cells of the second line without their labels, and the end cell (Spend) in the text&apos;s color. A row with a pill after its name drops the middle cells, so the name keeps its room.</small>
           </div>
         </div>
         <div className="kit-row">
@@ -582,6 +584,21 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <div className="kit-row">
           <It note="loading: skeleton rows shaped like the table's rows, under a band where its header will be (rows: 8 unless said, 4 here)">
             <ListBody label="Traces" loading rows={4} />
+          </It>
+        </div>
+        <div className="kit-row">
+          <It note="loading a list with a status and no checkbox: the mark is at the list's edge and the name 46px in, where the rows will be (read from the list's own table)">
+            <ListBody label="Runs" loading rows={3}>
+              <DataTable rows={RUNS.slice(0, 3)} columns={LEAD} rowKey={id} label="Runs" />
+            </ListBody>
+          </It>
+          <It note="loading a list with a checkbox and no status: no mark, the name 46px in">
+            <ListBody label="Suites" loading rows={3}>
+              <DataTable rows={RUNS.slice(0, 3)} columns={LEAD.slice(1)} rowKey={id} label="Suites" selected={new Set<string>()} onSelect={() => undefined} />
+            </ListBody>
+          </It>
+          <It note="loading a list with neither: the name starts at the list's edge (lead says it for a list whose table a part of the page draws)">
+            <ListBody label="Variables" loading rows={3} lead={{}} />
           </It>
         </div>
         <div className="kit-row">

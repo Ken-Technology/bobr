@@ -50,7 +50,7 @@ describe('the total in a card\'s header', () => {
 
   it('writes a ratio and a time as every list does, whatever their size', () => {
     expect(drawn(0.25, 'ratio').textContent).toBe('25%');
-    expect(drawn(2_000_000, 'ms').textContent).toBe('33 min');
+    expect(drawn(2_000_000, 'ms').textContent).toBe('33\u00a0min');
     expect(drawn(2_000_000, 'ms').querySelector('[title]')).toBeNull();
   });
 });

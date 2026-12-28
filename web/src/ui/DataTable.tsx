@@ -307,7 +307,9 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // that order puts it, without a chevron; a list with groups and no rows draws them and no empty line. rowClass adds a
 // class to a row: dtbl-dim is the kit's, for a row that is off (a paused alert, a revoked key). brief is a short
 // table in a card (Home's summaries): on a phone it has no header and each row is one line (the icon, the name,
-// the other cells without their labels, the end cell), and it never has a sticky header or a footer. twoLine is
+// the other cells without their labels, the end cell), and it never has a sticky header or a footer. briefFooter is
+// a brief table's own last line, under its rows and across the table: where the whole list is ("All 8 agents", a
+// link to it). A table with no rows draws none, and a table that is not brief has footer for that. twoLine is
 // for a brief table whose rows have no page of their own (a tenant's keys): its phone row keeps the second line
 // every other table's has, each cell with its label, so nothing a row says is lost on a phone. In any table twoLine
 // also draws the title column's under as the row's second line beside an open peek on a wide screen, where the
@@ -347,7 +349,7 @@ export function DataTable<R>(p: {
   rowTitle?(row: R): string | undefined;
   density?: 'comfortable' | 'compact'; groupBy?(row: R): string | RowGroup;
   groupFold?: string; groups?: RowGroup[];
-  rowClass?(row: R): string | undefined; brief?: boolean; twoLine?: boolean; phoneOneLine?: boolean;
+  rowClass?(row: R): string | undefined; brief?: boolean; twoLine?: boolean; phoneOneLine?: boolean; briefFooter?: ReactNode;
 }): ReactElement {
   const { rows, columns, rowKey, onSelect, onRowClick, activeKey, rowHref } = p;
   const selected = p.selected && onSelect ? p.selected : undefined;
@@ -831,6 +833,13 @@ export function DataTable<R>(p: {
           <tfoot>
             <tr>
               <td colSpan={span} data-keep={whole}>{p.footer}</td>
+            </tr>
+          </tfoot>
+        )}
+        {p.brief && sorted.length > 0 && !nothing(p.briefFooter) && (
+          <tfoot className="dtbl-bfoot">
+            <tr>
+              <td colSpan={span} data-keep={whole}>{p.briefFooter}</td>
             </tr>
           </tfoot>
         )}

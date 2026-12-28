@@ -42,8 +42,8 @@ describe('batch targets', () => {
     const a = await row('fake-a@batch');
     expect(cell(a, 'Source')).toBe('Measured');
     expect(cell(a, 'Samples')).toBe('12');
-    expect(cell(a, 'p95')).toBe('48 s');
-    expect(cell(a, 'p50')).toBe('31 s');
+    expect(cell(a, 'p95')).toBe('48\u00a0s');
+    expect(cell(a, 'p50')).toBe('31\u00a0s');
     expect(cell(a, 'Row failures')).toBe('3.0%');
     expect(cell(a, 'Cancel')).toBe('1.5 min');
     expect(cell(a, 'In flight')).toBe('2 of 10');
@@ -257,8 +257,8 @@ describe('batch targets', () => {
     const s = await row('fake-a@sync');
     expect(cell(s, 'Cancel')).toBe(NONE);
     expect(cell(s, 'In flight')).toBe(NONE);
-    expect(cell(s, 'p50')).toBe('1.1 s');
-    expect(cell(s, 'p95')).toBe('4.2 s');
+    expect(cell(s, 'p50')).toBe('1.1\u00a0s');
+    expect(cell(s, 'p95')).toBe('4.2\u00a0s');
     const f = await row('fake-a@flex');
     // How often the vendor was busy follows the rate on its line: a row is one line.
     expect(cell(f, 'Row failures')).toBe('1.0% · busy 6.0%');
@@ -339,7 +339,7 @@ describe('a batch target beside the list', () => {
     const peek = await screen.findByRole('complementary', { name: 'fake-a@batch' });
     expect(facts(peek)).toEqual({
       Model: 'small-1', Vendor: 'fake-a', 'Vendor model': 'a-small-1', Lane: 'batch', Tier: '1', Source: 'Measured', Samples: '12',
-      'Turnaround p50': '31 s', 'Turnaround p95': '48 s', Cancel: '1.5 min', 'Row failures': '3.0%', 'In flight': '2 of 10',
+      'Turnaround p50': '31\u00a0s', 'Turnaround p95': '48\u00a0s', Cancel: '1.5 min', 'Row failures': '3.0%', 'In flight': '2 of 10',
     });
     // The model and the vendor open their pages; the row of the open target is the marked one.
     expect(within(peek).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe(entityHref('model', 'small-1'));
@@ -354,7 +354,7 @@ describe('a batch target beside the list', () => {
     const peek = await screen.findByRole('complementary', { name: 'fake-a@flex' });
     expect(facts(peek)).toEqual({
       Model: 'small-1', Vendor: 'fake-a', 'Vendor model': 'a-small-1', Lane: 'flex', Tier: '0', Source: 'Measured', Samples: '340',
-      'Latency p50': '2.4 s', 'Latency p95': '9.8 s', 'Row failures': '1.0%', 'Vendor busy': '6.0%',
+      'Latency p50': '2.4\u00a0s', 'Latency p95': '9.8\u00a0s', 'Row failures': '1.0%', 'Vendor busy': '6.0%',
     });
     expect(peek.textContent).not.toMatch(/NaN|undefined|null/);
   });

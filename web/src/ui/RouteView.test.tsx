@@ -106,8 +106,8 @@ describe('RouteView', () => {
     // Each limit is one piece with its unit: a narrow row breaks between two of them, never inside one.
     expect(texts(a, '.lim > .rv-keep')).toEqual(['32 at once,', '1,200 a minute']);
     expect(texts(a, '.rv-notes p')).toEqual([
-      'Each try may take up to 30 s (a stream, up to its first chunk), then counts as failed.',
-      'On a timeout, bobr retries it for up to 30 s, then tries another vendor.',
+      'Each try may take up to 30\u00a0s (a stream, up to its first chunk), then counts as failed.',
+      'On a timeout, bobr retries it for up to 30\u00a0s, then tries another vendor.',
       "On the vendor's rate limit, the call goes straight to the next tier.",
     ]);
     expect(b.querySelector('.lim')?.textContent).toBe('No limits');
@@ -138,8 +138,8 @@ describe('RouteView', () => {
     render(<RouteView route={LARGE} />);
     const a = document.querySelector('.vrow') as HTMLElement;
     expect(texts(a, '.rv-notes p')).toEqual([
-      'Each try may take up to 30 s (a stream, up to its first chunk), then counts as failed.',
-      'A stream counts as failed when its first output takes over 3.0 s, its first answer text takes over 6.0 s or a gap between chunks passes 10 s.',
+      'Each try may take up to 30\u00a0s (a stream, up to its first chunk), then counts as failed.',
+      'A stream counts as failed when its first output takes over 3.0\u00a0s, its first answer text takes over 6.0\u00a0s or a gap between chunks passes 10\u00a0s.',
     ]);
     expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails']);
   });
@@ -153,10 +153,10 @@ describe('RouteView', () => {
   it("draws a pool tier's sharing, and its wait as the first tier's", () => {
     render(<RouteView route={[{ vendors: [A, B], pool: { initial: 8, min: 2, queue_ms: 2000 } }, { vendors: [C] }]} />);
     expect(texts(document, '.rv-pool')).toEqual([
-      'Its vendors share the load by the limits bobr learns. A new vendor starts at 8 at once, never below 2 at once. When every vendor is full, a call waits up to 2.0 s for a free slot.',
+      'Its vendors share the load by the limits bobr learns. A new vendor starts at 8 at once, never below 2 at once. When every vendor is full, a call waits up to 2.0\u00a0s for a free slot.',
     ]);
     expect(texts(document, '.rv-rules dd')[1]).toBe(
-      'When every vendor of the first tier is full, a call waits up to 2.0 s for a free slot. A vendor at its limit is skipped at once: the call goes to the next vendor, as after a failure.',
+      'When every vendor of the first tier is full, a call waits up to 2.0\u00a0s for a free slot. A vendor at its limit is skipped at once: the call goes to the next vendor, as after a failure.',
     );
   });
 
@@ -305,7 +305,7 @@ describe('RouteView says when bobr stops sending to a vendor', () => {
     setTransport(status({ breaker: { failures: 5, cool_down_ms: 30_000, vendor_cool_down_ms: 300_000, max_open_ms: 3_600_000, slow_timeout_ms: 5_000 } }));
     render(<RouteView route={LARGE} />);
     await waitFor(() => expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails', 'When a vendor keeps failing']));
-    expect(texts(document, '.rv-rules dd')[1]).toMatch(/^After 5 failures in a row, bobr stops sending this model's calls to that vendor for 30 s/);
+    expect(texts(document, '.rv-rules dd')[1]).toMatch(/^After 5 failures in a row, bobr stops sending this model's calls to that vendor for 30\u00a0s/);
   });
 
   it('puts it between a failed try and a vendor at its limit', async () => {

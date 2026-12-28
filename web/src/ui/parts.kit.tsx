@@ -60,6 +60,12 @@ function Headers() {
           <PageHeader icon="key" title="Keys" actions={<Button icon="plus">New key</Button>} />
         </div>
       </It>
+      <It grow note="outline buttons beside a menu of the page's own: on a phone, when they would take a line of their own, the page's menu lists them before its own rows, and the bar draws one More, never two">
+        <div className="kit-frame">
+          <PageHeader icon="bot" title="support-bot"
+            actions={<><Button href="#/kit/parts">See its calls</Button><Button>Rename</Button><MoreMenu label="More for agent support-bot" items={MORE.slice(2)} /><Button variant="primary">Set quota</Button></>} />
+        </div>
+      </It>
     </div>
   );
 }

@@ -45,21 +45,21 @@ describe('the tiles', () => {
     expect(t.map((x) => [x.label, x.value, x.delta?.text, x.delta?.tone, x.hint])).toEqual([
       ['Spend', '$512.40', '\u22124.0%', 'neutral', 'vs $533.75'],
       ['Calls', '3,902', '+6.1%', 'neutral', 'vs 3,678'],
-      ['Error rate', '1.8%', '+0.6 pts', 'fail', 'vs 1.2%'],
-      ['p95 latency', '4.2 s', '\u22120.3 s', 'ok', 'vs 4.5 s'],
+      ['Error rate', '1.8%', '+0.6\u00a0pts', 'fail', 'vs 1.2%'],
+      ['p95 latency', '4.2\u00a0s', '\u22120.3\u00a0s', 'ok', 'vs 4.5\u00a0s'],
     ]);
     expect(t.map((x) => x.href)).toEqual(MEASURES.map((m) => DASHBOARDS[m]));
   });
 
   it('color a rate or a time only when what is written moved', () => {
     const t = tilesOf(answer([10, 100, 0.0121, 4520], [10, 100, 0.012, 4500]));
-    expect(t.map((x) => [x.delta?.text, x.delta?.tone])).toEqual([['0.0%', 'neutral'], ['0.0%', 'neutral'], ['0.0 pts', 'neutral'], ['0.0 s', 'neutral']]);
+    expect(t.map((x) => [x.delta?.text, x.delta?.tone])).toEqual([['0.0%', 'neutral'], ['0.0%', 'neutral'], ['0.0\u00a0pts', 'neutral'], ['0.0\u00a0s', 'neutral']]);
   });
 
   it('compare a rate with a window that had calls and none failed, and spend with nothing when nothing was spent', () => {
     const t = tilesOf(answer([1, 10, 0.1, 800], [0, 20, 0, 900]));
     expect(t.map((x) => [x.delta?.text, x.delta?.tone, x.hint])).toEqual([
-      [undefined, undefined, undefined], ['\u221250.0%', 'neutral', 'vs 20'], ['+10.0 pts', 'fail', 'vs 0%'], ['\u22120.1 s', 'ok', 'vs 900 ms'],
+      [undefined, undefined, undefined], ['\u221250.0%', 'neutral', 'vs 20'], ['+10.0\u00a0pts', 'fail', 'vs 0%'], ['\u22120.1\u00a0s', 'ok', 'vs 900\u00a0ms'],
     ]);
   });
 
@@ -67,7 +67,7 @@ describe('the tiles', () => {
     const t = tilesOf(answer([1, 10, 0, 800], [0, 0, null, null]));
     expect(t.map((x) => [x.delta, x.hint])).toEqual([[undefined, undefined], [undefined, undefined], [undefined, undefined], [undefined, undefined]]);
     expect(tilesOf(answer([1, 10, 0, 800], [0, 0, 0, 0])).map((x) => x.delta)).toEqual([undefined, undefined, undefined, undefined]);
-    expect(tilesOf(answer([1, 10, 0, 800])).map((x) => [x.value, x.delta])).toEqual([['$1.00', undefined], ['10', undefined], ['0%', undefined], ['800 ms', undefined]]);
+    expect(tilesOf(answer([1, 10, 0, 800])).map((x) => [x.value, x.delta])).toEqual([['$1.00', undefined], ['10', undefined], ['0%', undefined], ['800\u00a0ms', undefined]]);
   });
 
   it('are blank, with no link, when the window has no call or the answer is not here yet', () => {
@@ -102,8 +102,8 @@ describe('the agents table', () => {
   it('lists live agents by their week, highest spend first, each with its status and why it is not green', () => {
     // The mark's tone is the kit's for that status word.
     expect(agentRows(keys, week, budgets, NOW).map((a) => [a.name, a.client, a.calls, a.cost, a.status, statusOf(a.status).tone, a.label, a.why])).toEqual([
-      ['dashboard-reader', undefined, 4, 7, 'idle', 'none', 'Idle: last used 3 h ago', undefined],
-      ['support-bot', 'claude-code', 40, 2.5, 'active', 'ok', 'Active: used 10 min ago', undefined],
+      ['dashboard-reader', undefined, 4, 7, 'idle', 'none', 'Idle: last used 3\u00a0h\u00a0ago', undefined],
+      ['support-bot', 'claude-code', 40, 2.5, 'active', 'ok', 'Active: used 10\u00a0min\u00a0ago', undefined],
       ['billing-bot', 'codex', 12, 1, 'blocked', 'fail', 'Blocked: its quota is used up', { text: 'quota blocked', tone: 'fail' }],
       ['ci-deploy', 'codex', 0, 0, 'unused', 'none', 'Not used yet', undefined],
       ['night-batch', 'cursor', 0, 0, 'stale', 'warn', 'Stale: last used Feb 20', { text: 'stale', tone: 'warn' }],

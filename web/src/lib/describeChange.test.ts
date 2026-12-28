@@ -124,7 +124,7 @@ describe('describeChange', () => {
       'Raised the concurrency limit of `fake-b` to 32 at once (was 16 at once).',
       'Set the request limit of `fake-b` to 1,200 a minute.',
       'Added `fake-c` to the second tier, as `c-large`.',
-      'Set the timeout of `fake-c` to 30 s.',
+      'Set the timeout of `fake-c` to 30\u00a0s.',
     ]);
   });
 
@@ -145,7 +145,7 @@ describe('describeChange', () => {
     expect(describeChange('model', {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x'}]}]}, {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x'}], pool: {initial: 8, queue_ms: 2000}}]})).toEqual([
       'Made the first tier a pool: its vendors share the load by the limits bobr learns.',
       'Set the limit a new vendor starts at in the first tier to 8 at once.',
-      'Set the longest wait for a free vendor in the first tier to 2.0 s.',
+      'Set the longest wait for a free vendor in the first tier to 2.0\u00a0s.',
     ]);
   });
 
@@ -163,7 +163,7 @@ describe('describeChange', () => {
       'Set the cache read price to $0.30.',
       'Set the thinking levels to low and high.',
       'Now declares tool calls.',
-      'Set the time kept for the last tier to 5.0 s.',
+      'Set the time kept for the last tier to 5.0\u00a0s.',
     ]);
   });
 
@@ -333,7 +333,7 @@ describe('the words describeChange shares', () => {
 
   it('says a time in its largest whole unit', () => {
     expect([500, 1500, 30000, 90000, 120000, 3600000, 86400000, 172800000].map(timeSpan)).toEqual(
-      ['500 ms', '1.5 s', '30 s', '1 min 30 s', '2 min', '1 h', '1 day', '2 days'],
+      ['500\u00a0ms', '1.5\u00a0s', '30\u00a0s', '1\u00a0min 30\u00a0s', '2 min', '1 h', '1 day', '2 days'],
     );
   });
 });
@@ -351,7 +351,7 @@ describe('describeChange on a route', () => {
 
   it('says a reorder next to the other lines of the change', () => {
     expect(describeChange('model', two({ timeout_ms: 1000 }), swapped({ timeout_ms: 2000 }))).toEqual([
-      'Raised the timeout of `fake-a` to 2.0 s (was 1.0 s).',
+      'Raised the timeout of `fake-a` to 2.0\u00a0s (was 1.0\u00a0s).',
       'Reordered the vendors inside a tier.',
     ]);
   });

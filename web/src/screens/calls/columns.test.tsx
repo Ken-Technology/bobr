@@ -37,7 +37,7 @@ describe('the call columns, for any page that lists calls', () => {
     expect(callTokens(row({ usage: undefined }))).toBe(0);
     expect([tierOf(row({ tier: 2 })), tierOf(row({ tier: undefined }))]).toEqual([2, 0]);
     expect([cacheOf(row({ cache_status: 'hit' })), cacheOf(row({ cache_status: 'off' })), cacheOf(row({}))]).toEqual(['hit', '-', '-']);
-    expect([ttftOf(row({ ttft_ms: 420 })), ttftOf(row({ ttft_ms: 0 })), ttftOf(row({}))]).toEqual(['420 ms', '-', '-']);
+    expect([ttftOf(row({ ttft_ms: 420 })), ttftOf(row({ ttft_ms: 0 })), ttftOf(row({}))]).toEqual(['420\u00a0ms', '-', '-']);
     expect(callDay(g, NOW)).toBe('Nov 20');
     expect(callDay(groupCalls([row({ started_at: '2026-11-23T08:00:00Z' })])[0], NOW)).toBe('Today, Nov 23');
     expect(callDay(groupCalls([row({ started_at: undefined })])[0], NOW)).toBe('');
@@ -119,7 +119,7 @@ describe("one call's measures, in a column", () => {
     expect(columns.filter((c) => c.align === 'right').map((c) => c.key)).toEqual(['duration', 'tokens', 'cost', 'tier', 'attempt', 'ttft']);
     render(<DataTable label="Calls" rows={groupCalls([row({})])} columns={columns} rowKey={callId} />);
     const cells = [...screen.getByRole('table', { name: 'Calls' }).querySelectorAll('tbody td.r')];
-    expect(cells.slice(0, 3).map((td) => td.querySelector('.chip')?.textContent)).toEqual(['1.5 s', '2.5k tokens', '$0.01']);
+    expect(cells.slice(0, 3).map((td) => td.querySelector('.chip')?.textContent)).toEqual(['1.5\u00a0s', '2.5k tokens', '$0.01']);
   });
 
   it('writes every cost of the column with the digits the list hands it, and the whole amount in the tooltip', () => {

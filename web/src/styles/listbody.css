@@ -73,12 +73,25 @@
   .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief,.can-sel):not(:has(> colgroup > .dtbl-iccol)){--row-name:20px}
   .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ck{width:36px;min-width:36px;padding-left:20px !important;padding-right:0 !important}
   .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ck + .dtbl-ic{width:30px;min-width:30px;padding-left:8px !important;padding-right:6px !important}
+  /* A status that stands first keeps the list's edge and nothing after its icon, as the box and the status after a
+     box keep theirs: 20px, the icon's 16px, then the name's 10px, 46px in. Without this a screen's gutter added
+     its own padding after the icon (the name was 52px in on one list), and a screen's own width for the column
+     kept the room of a box that is not there (66px on another, the name 76px in). The column's width is said
+     twice: on the cell, and on the col for a table laid out by its columns' widths. */
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic:first-child{width:36px;min-width:36px;padding-left:20px !important;padding-right:0 !important}
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief,.can-sel) > colgroup > .dtbl-iccol{width:36px !important}
   .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic + *{padding-left:10px !important}
   .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ck + :not(.dtbl-ic){padding-left:10px !important}
   /* a loading list on the page has the mark where a row's status icon is and the name where a row's name is in a
-     list with a checkbox and a status (above: 44px and 76px in), which most lists have */
+     list with a checkbox and a status (above: 44px and 76px in), which most lists have. ListBody marks the
+     skeleton of a list that leads its rows another way (data-lead, read from the list's table): with a status
+     and no checkbox the mark is at the edge and the name 46px in, with a checkbox alone there is no mark and
+     the name is 46px in, with neither the name is at the edge. So the rows do not shift when they load. */
   .lbody:not(.panel *,.card *) > .lbody-sk > .lbody-skr{padding-left:44px}
   .lbody:not(.panel *,.card *) > .lbody-sk .lbody-b.dot{margin-right:6px}
+  .lbody:not(.panel *,.card *) > .lbody-sk[data-lead="icon"] > .lbody-skr,.lbody:not(.panel *,.card *) > .lbody-sk[data-lead="none"] > .lbody-skr{padding-left:20px}
+  .lbody:not(.panel *,.card *) > .lbody-sk[data-lead="icon"] .lbody-b.dot{margin-right:0}
+  .lbody:not(.panel *,.card *) > .lbody-sk[data-lead="box"] > .lbody-skr{padding-left:46px}
 }
 
 /* a phone: the footer ends the list, and a skeleton row is a table row's two lines, as tall as a row with chips
@@ -96,4 +109,6 @@
   .lbody-sk.compact .lbody-skr{height:auto;padding-top:8px;padding-bottom:8px}
   .lbody-sk.compact .lbody-b.dot{top:10px}
   .lbody-sk.compact .lbody-sk2{margin-top:8px}
+  /* a list with neither a checkbox nor a status starts its card at the edge, and so does its skeleton */
+  .lbody-sk[data-lead="none"] > .lbody-skr{padding-left:16px}
 }

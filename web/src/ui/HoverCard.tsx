@@ -213,7 +213,8 @@ export type HoverCardRow = [label: string, value: ReactNode];
 export interface HoverCardLink { label: string; href: string }
 
 export interface HoverCardProps {
-  // The record's name. mono sets it in the code font, as an id is.
+  // The record's name. mono sets it in the code font, as an id is. A long one wraps to a second line and is cut
+  // after that; a title that is text is whole in its tooltip.
   title: ReactNode;
   mono?: boolean;
   // The icon of the record's kind, in a neutral tile before the name.
@@ -239,7 +240,7 @@ function Inside({ title, mono, icon, aside, chips, note, rows, links }: HoverCar
     <>
       <div className="hc-h">
         {icon && <span className="hc-kind"><Icon name={icon} size={14} /></span>}
-        <b className={mono ? 'mono' : undefined}>{title}</b>
+        <b className={mono ? 'mono' : undefined} title={typeof title === 'string' ? title : undefined}>{title}</b>
         {aside ? <span className="hc-as">{aside}</span> : null}
       </div>
       {chips ? <div className="hc-chips">{chips}</div> : null}

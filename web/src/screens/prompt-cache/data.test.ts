@@ -210,9 +210,9 @@ describe('pcRangeOf', () => {
 
 describe('pcPts', () => {
   it('writes a share difference in points', () => {
-    expect(pcPts(0.031)).toBe('± 3.1 pts');
-    expect(pcPts(0)).toBe('± 0.0 pts');
-    expect(pcPts(-0.031)).toBe('± 3.1 pts');   // either way
+    expect(pcPts(0.031)).toBe('± 3.1\u00a0pts');
+    expect(pcPts(0)).toBe('± 0.0\u00a0pts');
+    expect(pcPts(-0.031)).toBe('± 3.1\u00a0pts');   // either way
     expect(pcPts(null)).toBe(NONE);            // the dash every empty cell shows
   });
 });

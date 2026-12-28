@@ -4,10 +4,10 @@
 // ListBody is the body of every list, styled by styles/listbody.css: the list itself (a DataTable, usually), or
 // what stands in its place while it loads, when it failed, or when it holds nothing, and a footer that counts the
 // rows and loads more. It is the box its list scrolls in.
-import { type ReactElement, type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
+import { Children, Fragment, isValidElement, type ReactElement, type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { count as n } from '../lib/format';
-import { lowerLabel, PagedRows } from './DataTable';
+import { DataTable, lowerLabel, PagedRows } from './DataTable';
 import { Button, EmptyState, type IconName } from './kit';
 import '../styles/listbody.css';
 
@@ -103,6 +103,29 @@ export function oneOf(many: string): string {
   return head.slice(0, at) + oneWord(head.slice(at)) + many.slice(head.length);
 }
 
+// Lead is what leads a list's rows: a checkbox (box), a status icon (icon), both or neither.
+export interface Lead { box?: boolean; icon?: boolean }
+
+// leadOf reads what leads the rows from the list's own table, as the page handed it over: the first DataTable
+// among the children (inside a fragment too), by its columns and whether it selects. A table some part of the
+// page draws is not seen: undefined, and the page may say it (ListBody lead).
+function leadOf(children: ReactNode): Lead | undefined {
+  for (const child of Children.toArray(children)) {
+    if (!isValidElement(child)) continue;
+    const props = child.props as { children?: ReactNode; columns?: { icon?: boolean }[]; selected?: unknown; onSelect?: unknown };
+    if (child.type === Fragment) {
+      const inside = leadOf(props.children);
+      if (inside) return inside;
+    } else if (child.type === DataTable && Array.isArray(props.columns)) {
+      return { box: !!(props.selected && props.onSelect), icon: props.columns.some((c) => c.icon) };
+    }
+  }
+  return undefined;
+}
+
+// leadMark is a lead as the skeleton's data-lead, for styles/listbody.css.
+const leadMark = (l: Lead): 'both' | 'box' | 'icon' | 'none' => (l.box && l.icon ? 'both' : l.box ? 'box' : l.icon ? 'icon' : 'none');
+
 // focusable is what in a row takes the focus when the row itself does not: its link, as a rule.
 const FOCUSABLE = 'a[href],button:not(:disabled),input:not(:disabled)';
 
@@ -133,7 +156,10 @@ const drawn = (v: ReactNode): boolean => !(v === undefined || v === null || type
 // time: its DataTable draws every row it is given, not its own 200 at a time, also after the last page came and
 // the button left.
 //
-// density matches the skeleton to a compact table. The list scrolls inside ListBody: on a wide screen the footer
+// density matches the skeleton to a compact table. The skeleton starts its rows where the list's rows will start:
+// it reads what leads them (a checkbox, a status icon) from the DataTable among its children, so the rows do not
+// shift when they load. lead says it for a list whose table a part of the page draws; a list that says nothing
+// and holds no table keeps the shape of a list with both. The list scrolls inside ListBody: on a wide screen the footer
 // stays at its foot, and a sticky table header at its top; on a phone the footer ends the list. scrollRef is a ref
 // to that box, in every state it draws: for a page that scrolls the list itself or watches it scroll.
 export function ListBody(p: {
@@ -143,7 +169,7 @@ export function ListBody(p: {
   count?: number; total?: number; noun?: string | [one: string, many: string];
   empty?: ListEmpty; filtered?: boolean; onClear?(): void; filteredTitle?: string; filteredHint?: ReactNode;
   onMore?(): void; moreLabel?: string; busy?: boolean;
-  footer?: ReactNode;
+  footer?: ReactNode; lead?: Lead;
   className?: string; scrollRef?: Ref<HTMLDivElement>;
 }): ReactElement {
   const things = p.label ? lowerLabel(p.label) : '';
@@ -183,13 +209,14 @@ export function ListBody(p: {
   }, [rowsNow, busy, failed]);
 
   if (p.loading) {
+    const lead = p.lead ?? leadOf(p.children);
     return (
       <div ref={root} className={cx('lbody', p.className)} aria-busy="true">
-        <div className={cx('lbody-sk', p.density === 'compact' && 'compact')} role="status" aria-label={things ? `Loading ${things}` : 'Loading'}>
+        <div className={cx('lbody-sk', p.density === 'compact' && 'compact')} data-lead={lead && leadMark(lead)} role="status" aria-label={things ? `Loading ${things}` : 'Loading'}>
           <div className="lbody-skh" />
           {Array.from({ length: p.rows ?? 8 }, (_, i) => (
             <div key={i} className="lbody-skr">
-              <i className="lbody-b dot" />
+              {(!lead || lead.icon) && <i className="lbody-b dot" />}
               <span className="lbody-sk1">
                 <i className="lbody-b" style={{ width: TITLES[i % TITLES.length] }} />
                 <i className="lbody-b end" />

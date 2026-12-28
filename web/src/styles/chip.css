@@ -52,6 +52,8 @@
 .chip.ol{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
 .chip.sm{height:20px;padding:0 6px;border-radius:5px;font-size:12px}
 .chip.mono{font-family:var(--mono);font-size:11.5px;letter-spacing:-.01em}
+/* a measure in a column of them (a cost at the column's precision): digits of one width, so the column lines up */
+.chip.nums{font-variant-numeric:tabular-nums}
 .chip .mono{white-space:nowrap}
 .chip-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .chips{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}

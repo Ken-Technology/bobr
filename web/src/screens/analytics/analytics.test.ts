@@ -459,7 +459,7 @@ describe('the table of task 20', () => {
       { key: 'b', label: 'b', value: 0.4, previous: 0, delta: 0.4, share: null },
     ]);
     expect(formatValue(0.075, 'ratio')).toBe('7.5%');
-    expect(formatValue(1420, 'ms')).toBe('1.4 s');
+    expect(formatValue(1420, 'ms')).toBe('1.4\u00a0s');
   });
 });
 
@@ -1097,7 +1097,7 @@ describe('the readers by column', () => {
     expect(tableFrom(calls).map((x) => [x.key, x.value, x.share])).toEqual([['b', 3, 0.75], ['c', 1, 0.25], ['a', null, null]]);
     expect(changeText(tableFrom(r, false, 'ttft_p95_ms')[2])).toBe('');
     // A value there is none of is written as the dash every empty cell shows.
-    expect([formatValue(null, 'ms'), formatValue(null, 'ratio'), formatValue(0, 'ms')]).toEqual(['–', '–', '0 ms']);
+    expect([formatValue(null, 'ms'), formatValue(null, 'ratio'), formatValue(0, 'ms')]).toEqual(['–', '–', '0\u00a0ms']);
   });
 
   it('reads the table of the asked measure', () => {

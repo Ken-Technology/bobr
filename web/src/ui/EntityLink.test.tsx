@@ -9,6 +9,7 @@ import type { ApiObject, ObjectKind } from '../api/types';
 import { fixtureTransport } from '../fixtures/transport';
 import { callsHref, ENTITY_KINDS, EntityLink, entityHref } from './EntityLink';
 import { HoverCard } from './HoverCard';
+import { Icon } from './Icon';
 import { ICONS } from './icons';
 
 const obj = (kind: ObjectKind, name: string, spec: unknown): ApiObject => ({
@@ -539,6 +540,32 @@ describe('EntityLink as a tag', () => {
     expect(screen.getByRole('link', { name: '4bf92f35' }).querySelector('span.mono')!.textContent).toBe('4bf92f35');
   });
 
+  it('takes an icon in place of its kind\'s: a channel\'s tag shows its type, a Slack channel\'s hash or a webhook\'s globe', () => {
+    // paths is an icon as the page draws it, to tell one icon from another.
+    const paths = (name: keyof typeof ICONS) => {
+      const { container, unmount } = render(<Icon name={name} size={12} />);
+      const html = container.querySelector('svg')!.innerHTML;
+      unmount();
+      return html;
+    };
+    const [hash, globe, send] = [paths('hash'), paths('globe'), paths('send')];
+    expect(new Set([hash, globe, send]).size).toBe(3);
+    render(<><EntityLink kind="channel" name="ops-slack" variant="tag" icon="hash" /><EntityLink kind="channel" name="ops-hook" variant="tag" icon="globe" /><EntityLink kind="channel" name="ops-mail" variant="tag" /></>);
+    const drawn = (name: string) => {
+      const tag = screen.getByRole('link', { name });
+      return [tag.className, tag.getAttribute('href'), tag.querySelectorAll('svg').length, tag.querySelector('svg.i.s12')!.innerHTML];
+    };
+    // The tag is the one every linked record has, the whole of it the link: only the icon is the caller's.
+    expect(drawn('ops-slack')).toEqual(['chip ol', '#/channels?edit=ops-slack', 1, hash]);
+    expect(drawn('ops-hook')).toEqual(['chip ol', '#/channels?edit=ops-hook', 1, globe]);
+    // With none it is the kind's own.
+    expect(drawn('ops-mail')).toEqual(['chip ol', '#/channels?edit=ops-mail', 1, send]);
+    cleanup();
+    // A name in a line of text has no icon, whatever is passed.
+    render(<EntityLink kind="channel" name="ops-slack" icon="hash" />);
+    expect(screen.getByRole('link', { name: 'ops-slack' }).querySelector('svg')).toBeNull();
+  });
+
   it('draws each kind its own icon', () => {
     const icon = (kind: 'operation' | 'model' | 'vendor' | 'trace' | 'alert') => {
       const { container, unmount } = render(<EntityLink kind={kind} name="x1" variant="tag" preview={false} />);
@@ -840,7 +867,7 @@ describe('EntityLink: the cards of an agent, a trace, a budget, a user and a ses
     expect(card.querySelector('.hc-h b')!.textContent).toBe('support-bot');
     // The agent's own quota: what it spent of its limit, and the kit's bar under the words, amber past the alert.
     // The label says the quota's window, so the amounts stay on one line.
-    expect(rowsOf(card)).toEqual(['Monthly quota: $2,580.00 of $3,000.00', 'Last failure: Rate limit 3 h ago']);
+    expect(rowsOf(card)).toEqual(['Monthly quota: $2,580.00 of $3,000.00', 'Last failure: Rate limit 3\u00a0h\u00a0ago']);
     // What failed and when are two parts: the time goes to the next line whole when both do not fit one.
     expect(within(card).getByText('3 h ago').parentElement!.className).toBe('hc-pair');
     const bar = within(card).getByRole('meter', { name: 'support-bot quota used' });
@@ -923,7 +950,7 @@ describe('EntityLink: the cards of an agent, a trace, a budget, a user and a ses
     await waitFor(() => expect(card.querySelector('.hc-h b')!.textContent).toBe('support.answer'));
     // The trace went on after its failed step: amber "Recovered", as its row in the trace list says.
     expect([card.querySelector('.hc-as')!.textContent, card.querySelector('.hc-as [data-tone]')!.getAttribute('data-tone')]).toEqual(['Recovered', 'warn']);
-    expect([...card.querySelectorAll('.hc-chips .chip')].map((c) => c.textContent)).toEqual(['3.2 s', '$0.04', '7 steps']);
+    expect([...card.querySelectorAll('.hc-chips .chip')].map((c) => c.textContent)).toEqual(['3.2\u00a0s', '$0.04', '7 steps']);
     expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual([`Trace id${TRACE.trace_id}`, 'Failed steprefund_order', 'StartedDec 20, 10:00 UTC']);
     expect(within(card).getByRole('link', { name: 'Open trace' }).getAttribute('href')).toBe(`#/traces/t/${TRACE.trace_id}`);
     expect(calls.map((c) => [c.path, c.query.get('limit')])).toEqual([['/admin/v1/traces', '1']]);

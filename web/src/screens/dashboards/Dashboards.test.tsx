@@ -69,7 +69,7 @@ describe('dashboards', () => {
     expect(tiles[0].getAttribute('aria-label')).toMatch(/^Calls, [\d,]+, [+−]?\d+\.\d%, vs the 7 days before, [\d,]+ before$/);
     expect(tiles[1].getAttribute('aria-label')).toMatch(/, vs the 7 days before, \$[\d,]+\.\d\d before$/);
     expect(tiles[2].getAttribute('aria-label')).toMatch(/, vs the 7 days before, [\d,]+ calls with a failed attempt$/);
-    expect(tiles[3].getAttribute('aria-label')).toMatch(/, vs the 7 days before, \d+\.\d s before$/);
+    expect(tiles[3].getAttribute('aria-label')).toMatch(/, vs the 7 days before, \d+\.\d\u00a0s before$/);
     expect(tiles.map((t) => t.querySelectorAll('.tile-d').length)).toEqual([2, 2, 2, 2]);
     expect(tiles[1].getAttribute('href')).toBe(`#/calls?since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
     // The error rate counts the calls that ended failed or refused. Its link lists every call with an attempt that

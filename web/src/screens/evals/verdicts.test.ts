@@ -81,7 +81,7 @@ describe('reasonWords', () => {
     expect(reasonWords(full('cost_over', { effect: 'fails', value: 0.0123, limit: 0.01 })))
       .toBe('`model:small-2` costs $0.0123 per answer, above the $0.01 limit.');
     expect(reasonWords(full('latency_over', { effect: 'fails', value: 2400, limit: 2000 })))
-      .toBe('`model:small-2` takes 2.4 s at p95, above the 2.0 s limit.');
+      .toBe('`model:small-2` takes 2.4\u00a0s at p95, above the 2.0\u00a0s limit.');
     expect(reasonWords(full('run_paused_daily_cap'))).toBe('The run is paused by the daily test cap until Nov 27, 00:00 UTC.');
     expect(reasonWords(full('run_stopped', { why: 'stopped by ana@example.com.' })))
       .toBe('The run was stopped before it finished: stopped by ana@example.com.');

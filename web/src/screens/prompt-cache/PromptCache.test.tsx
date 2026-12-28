@@ -187,7 +187,7 @@ describe('prompt cache', () => {
 
     // support.reply's variant a is hot and its variant b warm: each is a row under its own tier, and names
     // the variant, since the operation runs two.
-    expect(cells(rowIn('support.reply', 'Hot')).slice(0, 5)).toEqual(['afake-a', '900', '82%', '79%', '± 3.1 pts']);
+    expect(cells(rowIn('support.reply', 'Hot')).slice(0, 5)).toEqual(['afake-a', '900', '82%', '79%', '± 3.1\u00a0pts']);
     expect(cells(rowIn('support.reply', 'Warm')).slice(0, 5)).toEqual(['bfake-a', '300', '60%', '58%', NONE]);
     expect(cells(rowIn('support.classify', 'Cold'))[0]).toBe('fake-b');                    // one variant: not named
     expect(cells(rowIn('support.draft', 'Unknown')).slice(2, 4)).toEqual([NONE, NONE]);
@@ -381,7 +381,7 @@ describe('prompt cache', () => {
     const fits = await within(within(drawer).getByRole('region', { name: 'Vendor fit' })).findByRole('table', { name: 'Vendor fit' });
     expect(within(fits).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Vendor', 'Replicas', 'Stickiness', 'Error', 'Calls', 'Computed']);
     const fitRows = dataRows(fits);
-    expect(fitRows.map(values)).toEqual([['fake-aa-large', '4', '90%', '± 2.0 pts', '5,000', '3 h ago']]);   // fake-c serves no row
+    expect(fitRows.map(values)).toEqual([['fake-aa-large', '4', '90%', '± 2.0\u00a0pts', '5,000', '3\u00a0h\u00a0ago']]);   // fake-c serves no row
     expect(within(fitRows[0]).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
     expect(fitRows[0].querySelector('.pc-replicas')!.textContent).toBe('4');
     expect(fits.querySelector('.dtbl-sub')).toBeNull();                  // every row has its fit

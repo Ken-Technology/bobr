@@ -5,6 +5,7 @@
 // word, the chips, linked names and tags, the hover card and the icons the refreshed kit added. Each
 // entry shows every state once. It also holds a link in a sentence and the tabs of a section with their counts.
 import type { ReactNode } from 'react';
+import { costDecimals } from '../lib/format';
 import { SubTabs } from '../shell/SectionHeader';
 import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
 import { ChangeLine } from './ChangeLine';
@@ -100,6 +101,9 @@ const TAG_NAME: Partial<Record<EntityKind, string>> = {
   suite: 'support-quality', family: 'large', catalog: 'fake/large-1', key: 'support-bot', caller: 'ana@example.com', channel: 'ops-hook',
   dashboard: 'cost-by-operation',
 };
+
+// COSTS are the costs of one column: one of them is under a cent, so all four have its four decimals.
+const COSTS = [0.03, 0.0042, 0.012, 1.2];
 
 export const kit: { title: string; render(): ReactNode }[] = [
   {
@@ -378,6 +382,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <It note="in a line of text a status mark with its word, a chip and a chip with an icon sit on the text's baseline">
             <p className="kit-line" style={{ margin: 0, fontSize: 13 }}>The run is <StatusMark value="ok" word /> and took <DurationChip ms={820} /> for <Chip>3 steps</Chip>, the last <StatusMark value="error" word /> after <Chip size="sm" icon="clock">210 ms</Chip>.</p>
           </It>
+          <It note="a column of costs: the cost icon as a duration has its clock, one precision down the column (digits, from costDecimals over its amounts), each chip at the column's right edge">
+            <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+              {COSTS.map((usd) => <CostChip key={usd} usd={usd} digits={costDecimals(COSTS)} />)}
+            </span>
+          </It>
         </div>
         <div className="kit-row">
           <It grow note="a step's row: the status mark first on every step, small chips on one line, a failed step's time and reason in red">
@@ -443,6 +452,13 @@ export const kit: { title: string; render(): ReactNode }[] = [
               <EntityLink kind="operation" name="support.reply" variant="tag" preview={false} />
               <EntityLink kind="model" name="large-1" variant="tag" preview={false} />
               <EntityLink kind="vendor" name="fake-a" variant="tag" preview={false} />
+            </span>
+          </It>
+          <It note="a tag with an icon of the caller's (icon): a channel shows its type, a Slack channel's hash or a webhook's globe; with none it is the kind's">
+            <span className="chips" style={{ gap: 6 }}>
+              <EntityLink kind="channel" name="ops-slack" variant="tag" icon="hash" title="Slack channel. Open the channel" />
+              <EntityLink kind="channel" name="ops-hook" variant="tag" icon="globe" title="Webhook. Open the channel" />
+              <EntityLink kind="channel" name="ops-mail" variant="tag" />
             </span>
           </It>
           <It note="the kinds the rebuilt pages name: an agent by its key id, a user, a session, a suite, a family, a catalog model, a budget, a dataset, an experiment">
@@ -524,6 +540,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <HoverCard title="quota.caller.support-bot" icon="budget"
             rows={[['Spent', '81% of $5,000.00'], ['Resets', 'Jan 1'], ['At 100%', 'Blocks']]}
             note="Caps what the agent support-bot may spend in a month."
+            links={[{ label: 'Open budget', href: '#/kit/rows' }]} />
+        </It>
+        <It note="a long name wraps to a second line before it is cut, beside what stands at its right; its tooltip holds all of it">
+          <HoverCard title="quota.caller.claude-code-ana-example-com-workstation-monthly-with-a-long-name" icon="budget" aside={<StatusMark value="warning" of="budget" word />}
+            rows={[['Spent', '81% of $5,000.00'], ['Resets', 'Jan 1']]}
             links={[{ label: 'Open budget', href: '#/kit/rows' }]} />
         </It>
         </div>
