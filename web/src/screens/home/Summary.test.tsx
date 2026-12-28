@@ -39,9 +39,11 @@ const valueOf = (r: HTMLElement, column: number) => (r.children[column].querySel
 
 // The stylesheet as written, without its comments: vitest hands a test no CSS, so it is read from the disk.
 let css = '';
+let nodeFs: unknown;
 beforeAll(async () => {
   const fsName: string = 'node:fs';
   const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  nodeFs = fs;
   const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
   css = fs.readFileSync(`${dir}/home.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 });
@@ -310,11 +312,17 @@ describe("Home's summary on the demo", () => {
     expect(phone).toContain('.hm-grid .dtbl.brief .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil):not(.hide-phone){display:inline-flex}');
   });
 
-  it('keeps a number at the right clear of the words before it, and shows a tile\'s chevron on every screen', () => {
-    // A brief table leaves 12px between two cells: "Claude Code" then ran into the calls beside it.
-    expect(rule('.hm-grid .dtbl :is(th,td):not(.r) + :is(th,td).r')).toBe('{padding-left:14px}');
-    // The kit shows a tile's chevron on a phone and, on a wide screen, under the pointer only: Home shows it on both.
-    expect(rule('.hm-blk a .go')).toBe('{opacity:1}');
+  it('leaves the number\'s gutter and a tile\'s chevron to the kit, which now carries both, with no rule of its own', () => {
+    const fs = nodeFs as { readFileSync(path: string, encoding: 'utf8'): string };
+    const kit = (name: string) => fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // A brief table keeps a number at the right 14px clear of the words before it: "Claude Code" once ran into the
+    // calls beside it. The rule is the kit's, for every brief table.
+    expect(kit('datatable.css')).toContain('.dtbl.brief > * > tr > :is(th,td):not(.r) + :is(th,td).r{padding-left:14px}');
+    expect(css).not.toContain(':is(th,td):not(.r) + :is(th,td).r');
+    // A tile that is a link shows its chevron at rest at every width: the kit's rule too.
+    expect(kit('cards.css')).toContain('.tile-l .go{margin-left:auto;color:var(--faint);transition:color 150ms var(--ease)}');
+    expect(kit('cards.css')).not.toMatch(/\.tile[^{]*\.go\{[^}]*opacity/);
+    expect(css).not.toContain('.go');
   });
 
   it('opens a row from anywhere in it, and by Enter', async () => {
