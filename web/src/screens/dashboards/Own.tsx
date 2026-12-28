@@ -17,8 +17,8 @@ import { type DashAddress, dashHref } from './address';
 import { type AdHoc, Board } from './Board';
 import { type ChartDef, type DashboardChart, keyed } from './presets';
 import {
-  added, type Change, changeDashboard, createDashboard, dashboardOf, deleteDashboard, MAX_CHARTS, nameProblem, Outdated, placeOf, putBack, removed, replaced,
-  shifted, type Stored, Taken,
+  added, type Change, changeDashboard, createDashboard, dashboardOf, deleteDashboard, Gone, MAX_CHARTS, nameProblem, Outdated, placeOf, putBack, removed,
+  replaced, shifted, type Stored, Taken,
 } from './store';
 
 const said = (e: unknown, fallback: string): string => (e instanceof Error ? e.message : fallback);
@@ -219,14 +219,17 @@ export function OwnBoard({ stored: read, address, tabs, views, canEdit, onChange
   );
   // remove deletes the dashboard as the page last stored or read it: the delete names that updated_at, so when a
   // colleague stored it again since, nothing is deleted, the dialog says so and the list is read again, and the
-  // person decides on what the dashboard holds now.
+  // person decides on what the dashboard holds now. A dashboard that was deleted already (a colleague, another tab)
+  // is done as a delete here is, without an Undo: nothing was deleted here to put back.
   const remove = () => {
     setBusy(true);
     setError('');
     const was = held.current;
+    // Overview keeps the range and the filter.
+    const overview = dashHref({ ...address, name: 'overview', group: undefined, chart: undefined, add: undefined, edit: undefined });
     deleteDashboard(was).then((gone) => {
-      // The address first, then the word: the toast is read on the page it leads to. Overview keeps the range and the filter.
-      navigate(dashHref({ ...address, name: 'overview', group: undefined, chart: undefined, add: undefined, edit: undefined }));
+      // The address first, then the word: the toast is read on the page it leads to.
+      navigate(overview);
       onChanged();
       // What the server deleted, as it was stored: Undo puts back that, not the list this page held.
       const charts = gone.view ? gone.view.charts ?? [] : was.charts;
@@ -246,6 +249,14 @@ export function OwnBoard({ stored: read, address, tabs, views, canEdit, onChange
       });
     }, (e: unknown) => {
       setBusy(false);
+      if (e instanceof Gone) {
+        // The question is closed before the list is read again: it never stays open over another dashboard.
+        setDeleting(false);
+        navigate(overview);
+        onChanged();
+        toast(e.message);
+        return;
+      }
       setError(said(e, 'The dashboard was not deleted.'));
       if (e instanceof Outdated) onChanged();
     });

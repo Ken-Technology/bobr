@@ -9,6 +9,8 @@ import { type ApiRequest, setTransport } from '../../api/client';
 import { baseFixtures } from '../../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { SessionProvider } from '../../session/session';
+import type { SavedView } from '../analytics/analytics';
+import { viewFixtures } from '../analytics/fixtures';
 import { CallPanel, CallStep } from './CallPanel';
 import { StepHolder } from './CallParts';
 import { parseRequest, parseResponse } from './capture';
@@ -68,6 +70,15 @@ const routes: FixtureRoute[] = [
 // A saved view as the API answers it.
 const sv = (name: string, owner: string, page: string, query: Record<string, unknown>) => ({ project: 'demo', name, owner, page, query, updated_by: 'ana@example.com' });
 const viewsRoute = (views: unknown[] = []): FixtureRoute => ({ method: 'GET', path: '/admin/v1/views', reply: () => ({ body: { views } }) });
+// kept is a view of this page in a list the demo's view routes keep (viewFixtures): what a test changes in that
+// list is what someone else stored since the page read it. viewWrites are the PUT and DELETE of a view as sent:
+// method, path, query and body.
+const kept = (name: string, owner: string, where: string, at = '2026-11-20T09:00:00Z'): SavedView =>
+  ({ project: 'demo', name, owner, page: 'calls', query: { measures: ['calls'], where }, updated_at: at, updated_by: owner || 'bo@example.com' });
+// viewReads is how often the list of views was read.
+const viewReads = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/views').length;
+const viewWrites = (calls: ApiRequest[]) => calls.filter((c) => c.method !== 'GET' && c.path.startsWith('/admin/v1/views/'))
+  .map((c) => [c.method, c.path, c.query.toString(), c.body ? (JSON.parse(c.body) as unknown) : undefined]);
 const table = () => screen.getByRole('table', { name: 'Calls' });
 const bar = () => screen.getByRole('toolbar', { name: 'Calls' });
 // search is the toolbar's search field; what is typed in it applies 300 ms after the last keystroke, in place of
@@ -1276,7 +1287,8 @@ describe('calls: the toolbar', () => {
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0].path).toBe('/admin/v1/views/errors');
-    expect(JSON.parse(sent()[0].body!)).toEqual({ page: 'calls', query: { measures: ['calls'], where: 'status:error', window: '24h' } });
+    // A new view is stored only if no view has the name: the write says so.
+    expect(JSON.parse(sent()[0].body!)).toEqual({ page: 'calls', query: { measures: ['calls'], where: 'status:error', window: '24h' }, expected_absent: true });
     // A toast is a sentence, verb first, with a period.
     expect(await screen.findByText('Saved the view errors.')).toBeTruthy();
     await waitFor(() => expect(hashQuery().get('view')).toBe('errors'));
@@ -1324,6 +1336,107 @@ describe('calls: the toolbar', () => {
     await waitFor(() => expect(hashQuery().get('view')).toBeNull());
     expect(hashQuery().get('q')).toBe('status:error');   // the list stays as it was
     expect(hashQuery().get('range')).toBe('all');
+  });
+
+  it('saves a new view only where none is stored: one a colleague saved under the name since stays, until the person asks to replace it', async () => {
+    const views: SavedView[] = [];
+    const { user, calls } = renderWithApp({ routes: [...routes, ...viewFixtures(views)], hash: '#/calls?q=status%3Aerror' });
+    await rowOf(/support\.reply/);
+    // A colleague saves the shared view Errors after this page read the list.
+    views.push(kept('errors', '', 'vendor:fake-a', '2026-11-23T11:00:00Z'));
+    await user.click(within(await openViews(user, 'View: All calls, changed')).getByRole('button', { name: 'Save current as a view' }));
+    const form = await screen.findByRole('form', { name: 'Save view' });
+    await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'Errors');
+    await user.click(within(form).getByRole('checkbox', { name: 'Shared' }));
+    // The page's list has no Errors, so the form asks nothing.
+    const read = viewReads(calls);
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect((await within(form).findByRole('alert')).textContent).toBe('A view named Errors was saved since this page read the list: pick another name or replace it.');
+    // The write was one that only creates, and theirs is as they saved it.
+    const mine = { page: 'calls', query: { measures: ['calls'], where: 'status:error', window: '24h' } };
+    expect(viewWrites(calls)).toEqual([['PUT', '/admin/v1/views/errors?shared=true', '', { ...mine, expected_absent: true }]]);
+    expect(views[0].query.where).toBe('vendor:fake-a');
+    expect(screen.queryByText(/^Saved the view/)).toBeNull();
+    expect(hashQuery().has('view')).toBe(false);
+    // The list is read again, to word the refusal and for the page, and holds their view. The button is still Save:
+    // the form asks only when it is pressed, and only an agreed Replace writes over their view.
+    await waitFor(() => expect(viewReads(calls)).toBeGreaterThanOrEqual(read + 2));
+    await act(async () => undefined);
+    expect(within(form).queryByText('Replace Errors?')).toBeNull();
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await within(form).findByText('Replace Errors?')).toBeTruthy();
+    expect(viewWrites(calls)).toHaveLength(1);
+    await user.click(within(form).getByRole('button', { name: 'Replace' }));
+    expect(await screen.findByText('Saved the view errors.')).toBeTruthy();
+    expect(viewWrites(calls).at(-1)).toEqual(['PUT', '/admin/v1/views/errors?shared=true', '', mine]);
+    expect(views[0].query.where).toBe('status:error');
+  });
+
+  it('saves changes only over the view this page read: one stored again since stays, until the person saves again', async () => {
+    const views = [kept('errors', 'ana@example.com', 'status:error')];
+    const { user, calls } = renderWithApp({ routes: [...routes, ...viewFixtures(views)], hash: '#/calls?q=status%3Aerror%20tier%3A1&range=all&view=errors' });
+    await rowOf(/support\.reply/);
+    // The view is stored again in another tab after this page read it.
+    views[0] = { ...views[0], query: { measures: ['calls'], where: 'vendor:fake-a' }, updated_at: '2026-11-23T11:00:00Z' };
+    const menu = await openViews(user, 'View: Errors, changed');
+    await user.click(within(menu).getByRole('button', { name: 'Save changes' }));
+    expect((await within(menu).findByRole('alert')).textContent)
+      .toBe('Someone changed the view Errors since this page read it. Save changes again to replace what it holds now, or save this page as a new view.');
+    // The write named the updated_at this page read, and what is stored is as the other tab left it.
+    const mine = { page: 'calls', query: { measures: ['calls'], where: 'status:error tier:1' } };
+    expect(viewWrites(calls)).toEqual([['PUT', '/admin/v1/views/errors', '', { ...mine, expected_updated_at: '2026-11-20T09:00:00Z' }]]);
+    expect(views[0].query.where).toBe('vendor:fake-a');
+    expect(screen.queryByText(/^Saved the view/)).toBeNull();
+    // The list was read again, so a second Save changes names what the view holds now, and goes through.
+    await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/views').length).toBeGreaterThanOrEqual(3));
+    await act(async () => undefined);
+    await user.click(within(menu).getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Saved the view errors.')).toBeTruthy();
+    expect(viewWrites(calls).at(-1)).toEqual(['PUT', '/admin/v1/views/errors', '', { ...mine, expected_updated_at: '2026-11-23T11:00:00Z' }]);
+    expect(views[0].query.where).toBe('status:error tier:1');
+  });
+
+  it('does not make a view again that was deleted since this page read it: Save changes says it is gone', async () => {
+    const views = [kept('errors', 'ana@example.com', 'status:error')];
+    const { user, calls } = renderWithApp({ routes: [...routes, ...viewFixtures(views)], hash: '#/calls?q=status%3Aerror%20tier%3A1&range=all&view=errors' });
+    await rowOf(/support\.reply/);
+    const menu = await openViews(user, 'View: Errors, changed');
+    // Deleted in another tab.
+    views.splice(0, 1);
+    await user.click(within(menu).getByRole('button', { name: 'Save changes' }));
+    expect((await within(menu).findByRole('alert')).textContent).toBe('The view Errors was deleted since this page read it. Save this page as a new view to keep it.');
+    expect(viewWrites(calls).map((w) => w[3])).toEqual([{ page: 'calls', query: { measures: ['calls'], where: 'status:error tier:1' }, expected_updated_at: '2026-11-20T09:00:00Z' }]);
+    expect(views).toEqual([]);
+    // The list is read again: no view is open, and the list stays as it was.
+    await waitFor(() => expect(hashQuery().get('view')).toBeNull());
+    expect(hashQuery().get('q')).toBe('status:error tier:1');
+  });
+
+  it("deletes only the view this page read, and takes the person's own view that is gone as deleted, never the project's of its name", async () => {
+    const views = [kept('errors', 'ana@example.com', 'status:error'), kept('errors', '', 'vendor:fake-a'), kept('slow', '', 'latency:>5000')];
+    const { user, calls } = renderWithApp({ routes: [...routes, ...viewFixtures(views)], hash: '#/calls?q=status%3Aerror&range=all&view=errors' });
+    await rowOf(/support\.reply/);
+    // A colleague stores the shared view Slow again after this page read it.
+    views[2] = { ...views[2], query: { measures: ['calls'], where: 'latency:>9000' }, updated_at: '2026-11-23T11:00:00Z' };
+    const menu = await openViews(user, 'View: Errors');
+    await user.click(within(menu).getByRole('button', { name: 'Delete Slow' }));
+    await user.click(within(menu).getByRole('button', { name: 'Delete' }));
+    expect((await within(menu).findByRole('alert')).textContent).toBe('Someone changed the view Slow since this page read it. Look at what it holds now, then delete it again.');
+    expect(viewWrites(calls)).toEqual([['DELETE', '/admin/v1/views/slow', 'shared=true&expected_updated_at=2026-11-20T09%3A00%3A00Z', undefined]]);
+    expect(views).toHaveLength(3);
+    expect(screen.queryByText(/^Deleted the view/)).toBeNull();
+    // The person's own Errors is deleted in another tab, and the project has an Errors too. Its delete here finds
+    // nothing of theirs: that is a delete done, and nothing asks for the project's view.
+    views.splice(0, 1);
+    await user.click(within(within(menu).getByRole('group', { name: 'Yours' })).getByRole('button', { name: 'Delete Errors' }));
+    await user.click(within(menu).getByRole('button', { name: 'Delete' }));
+    expect(await within(document.querySelector<HTMLElement>('.toasts')!).findByText('The view errors was already deleted.')).toBeTruthy();
+    expect(viewWrites(calls).at(-1)).toEqual(['DELETE', '/admin/v1/views/errors', 'expected_updated_at=2026-11-20T09%3A00%3A00Z', undefined]);
+    expect(views.map((v) => [v.name, v.owner])).toEqual([['errors', ''], ['slow', '']]);
+    // It was the open view: the address lets go of it, and Yours lists it no more.
+    await waitFor(() => expect(hashQuery().get('view')).toBeNull());
+    await waitFor(() => expect(within(within(menu).getByRole('group', { name: 'Yours' })).queryByRole('button', { name: 'Delete Errors' })).toBeNull());
+    expect(within(within(menu).getByRole('group', { name: 'Presets and shared' })).getByRole('button', { name: 'Errors' })).toBeTruthy();
   });
 });
 
