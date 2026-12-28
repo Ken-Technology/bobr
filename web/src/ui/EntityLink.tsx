@@ -23,7 +23,7 @@
 import { type AnchorHTMLAttributes, Fragment, type ReactElement, type ReactNode } from 'react';
 import type { components } from '../api/schema';
 import type { ApiObject, APIKey, CallList, ChangeList, ModelSpec, ObjectKind, Quota, QuotaList, SpendReport } from '../api/types';
-import { ago, count, money, utcStamp } from '../lib/format';
+import { ago, count, money, oneCost, utcStamp } from '../lib/format';
 import { useObjects, useSharedGet } from '../lib/objects';
 import { callerTerm, formerNames } from '../screens/agents/agent';
 import { errorWords } from '../screens/calls/calls';
@@ -427,7 +427,8 @@ function BudgetCard({ name }: { name: string }) {
 }
 
 // UserCard and SessionCard are the cards of the two records the traces carry: the record's totals over all time.
-// A session's mark is red when a trace of it failed.
+// A session's mark is red when a trace of it failed. A user's cost is a total, in cents; a session is one record,
+// and its cost is written as its row and its page write it (oneCost).
 function UserCard({ id }: { id: string }) {
   const { data, error } = useSharedGet<S['UserDetail']>(`/admin/v1/users/${enc(id)}`);
   const u = data?.user;
@@ -444,7 +445,7 @@ function SessionCard({ id }: { id: string }) {
   const { data, error } = useSharedGet<S['SessionDetail']>(`/admin/v1/sessions/${enc(id)}`);
   const s = data?.session;
   const rows: HoverCardRow[] = s ? [
-    ['Traces', count(s.traces)], ['Calls', count(s.calls)], ['Cost', money(s.cost_usd)], ['Errors', count(s.errors)],
+    ['Traces', count(s.traces)], ['Calls', count(s.calls)], ['Cost', oneCost(s.cost_usd)], ['Errors', count(s.errors)],
     ...(s.user_id ? [['User', <span className="mono">{s.user_id}</span>] as HoverCardRow] : []), ['Last', when(s.last_at)],
   ] : [];
   return (

@@ -224,6 +224,27 @@ export const kit: { title: string; render(): ReactNode }[] = [
     ),
   },
   {
+    title: 'StatTile: the note beside the change, on one line with a dot between them',
+    render: () => (
+      <div className="tiles">
+        <StatTile label="Calls" value={count(12580)} delta={{ text: delta(-0.035), tone: 'neutral' }} note={`${count(13040)} before`} noteTitle="Compared with the 7 days before" noteBeside href="#/kit/cards" />
+        <StatTile label="Cost" value={money(751.42)} delta={{ text: delta(-0.133), tone: 'neutral' }} note={`${money(866.83)} before`} noteTitle="Compared with the 7 days before" noteBeside href="#/kit/cards" />
+        <StatTile label="Error rate" value={percent(0.023)} delta={{ text: delta(-0.107), tone: 'neutral' }} note={`${percent(0.026)} before`} noteTitle="Compared with the 7 days before" noteBeside href="#/kit/cards" />
+        <StatTile label="Latency p95" value={duration(4200)} note={`${duration(4200)} before`} noteBeside />
+      </div>
+    ),
+  },
+  {
+    title: 'ChartCard: a caption under the chart, with the chart\'s own legend',
+    render: () => (
+      <div className="cgrid">
+        <ChartCard title="Cost" subtitle="By operation, last 7 days" total={money(1444.1)} caption={<span>Each day is the cost of the calls that ended on it, in UTC.</span>}>
+          <Plot label="Cost by operation, with a caption" />
+        </ChartCard>
+      </div>
+    ),
+  },
+  {
     title: 'RadioCards and TemplateGrid: a word longer than the card breaks inside it',
     render: () => (
       <div style={{ display: 'grid', gap: 14 }}>

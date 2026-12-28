@@ -1065,7 +1065,9 @@ describe('EntityLink: the cards of an agent, a trace, a budget, a user and a ses
     fireEvent.keyDown(document, { key: 'Escape' });
     const session = await open('s-9', 'Session s-9');
     await waitFor(() => expect(session.querySelectorAll('.hc-row')).toHaveLength(6));
-    expect([...session.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['Traces4', 'Calls9', 'Cost$0.25', 'Errors0', 'Useru-17', 'LastDec 19, 09:20 UTC']);
+    // A session is one record: its cost is written as its row and its page write it, four decimals under a dollar.
+    // A user's is a total over time, in cents.
+    expect([...session.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['Traces4', 'Calls9', 'Cost$0.2500', 'Errors0', 'Useru-17', 'LastDec 19, 09:20 UTC']);
     expect(within(session).getByRole('link', { name: 'Open session' }).getAttribute('href')).toBe('#/traces/sessions/s-9');
   });
 
