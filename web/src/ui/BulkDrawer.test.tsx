@@ -377,7 +377,7 @@ describe('ReviewList', () => {
     };
     const { container } = render(<ReviewList result={result} describe={(c) => (c.kind === 'key' ? ['Role `change` → `read`.'] : undefined)} />);
     const items = within(screen.getByRole('list', { name: 'What changes' })).getAllByRole('listitem').filter((li) => li.parentElement!.className === 'bulk-items');
-    expect(items[0].textContent).toBe('support.answeroperationRenamed from support.reply.Changed the model to large-1 (was small-1).');
+    expect(items[0].textContent).toBe('support.answeroperationRenames it from support.reply.Changes the model to large-1 (was small-1).');
     expect([...items[0].querySelectorAll('.nm')].map((e) => e.textContent)).toEqual(['support.answer', 'support.reply', 'large-1', 'small-1']);
     // A review is a step of a drawer: a name in it is no link, which would leave the drawer.
     expect(container.querySelector('a')).toBeNull();

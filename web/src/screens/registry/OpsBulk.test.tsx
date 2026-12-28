@@ -252,7 +252,7 @@ describe('operations: selecting rows', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
     const done = (await screen.findByText(/^Moved 2 operations to/)).closest('[role="status"]') as HTMLElement;
     expect(done.textContent).toContain('Moved 2 operations to search. One entry in history.');
-    expect(within(done).getByText('search').className).toContain('mono');
+    expect(within(done).getByText('search').className).toBe('nm');
     expect(bar()).toBeNull();
     await waitFor(() => expect(bandOf('agents.plan')).toBe('search'));
     expect(bandOf('support.classify')).toBe('search');

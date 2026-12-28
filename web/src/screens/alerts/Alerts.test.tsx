@@ -687,7 +687,8 @@ describe('alert panel', () => {
     expect(p.queryByLabelText('Note (optional)')).toBeNull();
     // The write ends in a toast that says what it did, the alert's name in the code font.
     expect(toasts()).toEqual(['Muted the alert support-errors for 1 hour.']);
-    expect(document.querySelector('.toasts .mono')!.textContent).toBe('support-errors');
+    // The alert's name is a name: the text face.
+    expect([document.querySelector('.toasts .nm')!.textContent, document.querySelector('.toasts .mono')]).toEqual(['support-errors', null]);
   });
 
   it('unmute, disable and enable each end in a toast, and a write that fails has none', async () => {

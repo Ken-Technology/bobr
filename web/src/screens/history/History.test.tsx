@@ -119,6 +119,14 @@ describe('Settings > History', () => {
     expect(document.querySelector('.chg, .hs-bar, .hs-lede')).toBeNull();
   });
 
+  it('sets the model a row names in the text face, as a name is everywhere, and links none: the row is the link', async () => {
+    const page = { ...PAGE, change_sets: [], changes: [change(230, 'operation', 'support.reply', { settings: { model: 'small-1' } }, { settings: { model: 'large-1' } })] };
+    await renderSettled({ routes: [{ method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: page }) }, ...routes()], hash: '#/history' });
+    const line = [...document.querySelectorAll<HTMLElement>('.hs-line')].find((l) => l.textContent === 'Changed the model to large-1 (was small-1).')!;
+    expect([...line.querySelectorAll('.nm')].map((n) => n.textContent)).toEqual(['large-1', 'small-1']);
+    expect(line.querySelector('.mono, code, a')).toBeNull();
+  });
+
   it('on a phone the Filters button counts "Made by bobr", and Clear filters shows every change again', async () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
     try {

@@ -194,7 +194,7 @@ describe('operation form', () => {
     expect(bodyOf(puts(calls).at(-1)!)).toEqual({ spec: { ...REPLY, no_batch: true }, expected_version: 3 });
     // The save is said once, by the toast: the page has no status line of its own.
     expect(screen.getAllByRole('status').map((el) => el.textContent).filter(Boolean)).toEqual(['Saved the operation support.reply.']);
-    expect(screen.getByText('support.reply', { selector: '.toast .mono, .toast code' })).toBeTruthy();
+    expect(screen.getByText('support.reply', { selector: '.toast .nm' })).toBeTruthy();
     expect(document.querySelector('.rg-done')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' }));
   });
@@ -527,6 +527,9 @@ describe('operation form', () => {
     delete before.settings.model;
     expect(lines).toEqual(said('operation', before, after));
     expect(lines.join(' ')).toContain('large-1');
+    // The model is a name: the text face, and no link, which would leave the form. Nothing of the review is in the code font.
+    expect([...drawer.querySelectorAll('.oe-lines .nm')].map((n) => n.textContent)).toEqual(['large-1']);
+    expect(drawer.querySelector('.oe-lines .mono, .oe-lines a')).toBeNull();
     expect((within(drawer).getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('');
     await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -534,6 +537,8 @@ describe('operation form', () => {
     expect(saved.query.has('dry_run')).toBe(false);
     expect(saved.headers['X-Bobr-Reason'] ?? '').toBe('');
     expect(screen.getAllByRole('status').map((el) => el.textContent).filter(Boolean)).toEqual(['Saved the operation support.classify.']);
+    // A toast names what it saved in the text face too.
+    expect(screen.getAllByRole('status').flatMap((el) => [...el.querySelectorAll('.nm, .mono')].map((n) => [n.className, n.textContent]))).toEqual([['nm', 'support.classify']]);
 
     await user.click(screen.getAllByRole('link', { name: 'Changes' })[0]);
     await waitFor(() => expect(document.querySelector('.chg')?.textContent).toContain('v5'));

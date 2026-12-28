@@ -137,6 +137,9 @@ describe('ThinkingSelect for a model', () => {
     expect(await screen.findByText(/has no thinking control\./)).toBeTruthy();
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.getByText(/takes no thinking level\. Calls send none\./)).toBeTruthy();
+    // The model is a name: the text face, never the code font.
+    expect([...document.querySelectorAll('.th-pick .nm')].map((n) => n.textContent)).toEqual(['small-2', 'small-2']);
+    expect(document.querySelector('.th-pick .mono')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(onChange).toHaveBeenCalledWith(undefined);
   });

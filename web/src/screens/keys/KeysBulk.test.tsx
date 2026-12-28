@@ -279,7 +279,9 @@ describe('agents, API keys and people in bulk', () => {
 
     const done = await toast();
     expect(done.textContent).toContain('Renamed key checkout-web to checkout-app.');
-    expect([...done.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['checkout-web', 'checkout-app']);
+    // A key's name is a name: the text face.
+    expect([...done.querySelectorAll('.nm')].map((e) => e.textContent)).toEqual(['checkout-web', 'checkout-app']);
+    expect(done.querySelector('.mono')).toBeNull();
     expect(within(done).queryByRole('button', { name: /undo/i })).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
     // The keys and the spend are read again: the row has the new name and the same spend, and the old name

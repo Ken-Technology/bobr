@@ -135,6 +135,10 @@ describe("an operation's overview", () => {
     await renderSettled({ routes: [running, ...all], hash: '#/operations/support.reply' });
     const titles = [...document.querySelectorAll('.card-h h2')].map((h) => h.textContent);
     expect(titles.slice(0, 3)).toEqual(['Model', 'Thinking', 'A/B test']);
+    // A variant's name is a name: the text face, a little heavier than its share.
+    const names = [...document.querySelectorAll('.var .vn')];
+    expect(names.length).toBeGreaterThan(1);
+    expect(names.map((n) => n.className)).toEqual(names.map(() => 'vn'));
   });
 
   it('names its experiment as Experiment and a plain link, and its model as the tag the list draws', async () => {

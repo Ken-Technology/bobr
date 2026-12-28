@@ -39,7 +39,7 @@ function routes(writes: ApiRequest[]): FixtureRoute[] {
     ...inboxRoutes(),
   ];
 }
-// block is the vendor's price setting; its first line names the vendor in mono.
+// block is the vendor's price setting; its first line names the vendor, in the text face.
 const block = () => screen.getByText(/changes a price:/).closest('.rg-rule') as HTMLElement;
 
 describe('a vendor price setting', () => {
@@ -68,6 +68,8 @@ describe('a vendor price setting', () => {
     expect(block().textContent).toMatch(/^When fake-a changes a price:/);
     await user.click(within(block()).getByRole('button', { name: 'Change' }));
     const dialog = screen.getByRole('dialog', { name: 'Price changes at fake-a' });
+    // The vendor's name in the title is a name: the text face.
+    expect(within(dialog).getByText('Price changes at fake-a').querySelector('.mono, code')).toBeNull();
     await user.selectOptions(within(dialog).getByLabelText('When fake-a changes a price'), 'ignore');
     expect(within(dialog).getByText(ruleSentence('price_change', 'ignore'))).toBeTruthy();
     await user.type(within(dialog).getByLabelText('Note (optional)'), 'fake-a reprices daily');
