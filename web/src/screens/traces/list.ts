@@ -234,6 +234,9 @@ export function matchHref(traceId: string, m: TraceTextMatch): string {
   return `${href('traces', 't', traceId)}?span=${encodeURIComponent(m.span_id || m.call_id || '')}`;
 }
 
+// tagNote is what a tag's chip says when asked: the word is the app's own ("beta"), and says nothing by itself.
+export const tagNote = (tag: string): string => `The app tagged this trace "${tag}".`;
+
 // at is the date and the minute in UTC, labeled, for a time on its own: "Nov 20, 14:03 UTC". when is
 // a list's time in UTC under a head that says so: the time of day today, else "Nov 20, 14:03".
 export const at = (t: string) => `${utcStamp(t)} UTC`;

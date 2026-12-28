@@ -6,7 +6,7 @@
 // rubric of the same subject. Each is a button with a popover under it that lists the datasets or the rubrics;
 // the list is read only once the popover opens, and one that cannot be read says why there, with a way to try
 // again. A pick that worked closes the popover and says its answer in a toast; the API's error stays in the
-// popover. Neither is offered on anything sensitive: no dataset or label keeps its text, so the buttons could do
+// popover. Neither is offered on anything sensitive: no dataset or label takes it, so the buttons could do
 // nothing, and a button that can do nothing is not drawn. The page says why with a "Sensitive" chip (EvalReason):
 // a trace's in its line of totals, a session's after its status. Nor are they offered to a role under change:
 // both routes need it, as the other eval buttons' do, and the server would refuse the pick.
@@ -112,16 +112,17 @@ function Action({ label, icon, children }: { label: string; icon: IconName; chil
 
 // SENSITIVE is why a sensitive trace or session has no eval action, in a sentence.
 const SENSITIVE: Record<Subject, string> = {
-  trace: 'This trace is sensitive, so no dataset or label keeps its text.',
-  session: 'This session is sensitive, so no dataset or label keeps its text.',
+  trace: 'A step of this trace is sensitive, so no dataset or label takes the trace.',
+  session: 'A trace of this session is sensitive, so no dataset or label takes the session.',
 };
 
-// EvalReason is why the two actions are missing: a chip with a lock that says its sentence on hover, on focus and
-// on a press, as the other things to know about a trace do (TraceFlag). Nothing for a trace or a session that is
-// not sensitive.
+// EvalReason is why the two actions are missing: a chip with a shield that says its sentence on hover, on focus and
+// on a press, as the other things to know about a trace do (TraceFlag). Not the lock: that is one call's or one
+// step's, "Not stored", and the other steps of a sensitive trace still show their text. Nothing for a trace or a
+// session that is not sensitive.
 export function EvalReason({ subject, sensitive }: { subject: Subject; sensitive: boolean }): ReactElement | null {
   if (!sensitive) return null;
-  return <TraceFlag icon="lock" label="Sensitive" help={SENSITIVE[subject]} />;
+  return <TraceFlag icon="shield" label="Sensitive" help={SENSITIVE[subject]} />;
 }
 
 // EvalActions are the two buttons; nothing on anything sensitive, where neither could do a thing, and nothing

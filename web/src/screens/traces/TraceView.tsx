@@ -24,7 +24,7 @@ import { StatusMark } from '../../ui/StatusIcon';
 import { CostCell } from '../calls/CallCost';
 import { STEP_TABS, type StepTab, stepTabOf } from '../calls/CallParts';
 import { EvalActions, EvalReason } from './evalActions';
-import { at, traceTokens } from './list';
+import { at, tagNote, traceTokens } from './list';
 import { SessionLink, UserLink } from './scopeLinks';
 import { copyLink, NO_STEPS, TraceBody, TraceFlag, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
 import { getTrace, type TraceDetail } from './traces';
@@ -55,9 +55,6 @@ function addressOf(traceId: string, p: { view?: TraceLayout; span?: string; tab?
   return href('traces', 't', traceId) + (text ? `?${text}` : '');
 }
 
-// What a tag's chip says when asked: the word is the app's own, and says nothing by itself.
-const TAG = 'A tag the app sent with this trace.';
-
 // Meta is the trace's totals as chips, then when it started, its user and its session as the records' chips, and its
 // tags; and at the end of the line what to know about the trace, each a chip that says its sentence when asked: what
 // to know before trusting the numbers (TraceNotes), and that the trace is sensitive, which is why its header offers
@@ -72,7 +69,7 @@ function Meta({ t }: { t: TraceDetail['trace'] }) {
       <time className="tv-meta-at" dateTime={t.started_at} title="Started">{at(t.started_at)}</time>
       {t.user_id && <UserLink id={t.user_id} variant="tag" />}
       {t.session_id && <SessionLink id={t.session_id} variant="tag" />}
-      {t.tags?.map((tag) => <TraceFlag key={tag} tag label={tag} help={TAG} />)}
+      {t.tags?.map((tag) => <TraceFlag key={tag} tag label={tag} help={tagNote(tag)} />)}
       <TraceNotes t={t} />
       <EvalReason subject="trace" sensitive={t.sensitive} />
     </div>

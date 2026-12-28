@@ -12,10 +12,10 @@
 // and four times. "Reset zoom" goes back to the drawing's own size, and the wheel then goes out again to the size it
 // opened at. A plain wheel scrolls, as it does over any box.
 // A node starts with its status mark, as a row of the tree does, then the icon of its kind, from the tree's own
-// map (kindIcon), so a step has one icon in both views. The mark alone says that a step failed: the box and its
-// numbers take no red. A failing edge is red where its path is its own: on a rail it shares with a passing edge
-// of the same step only the branch to the step that failed is red, and the trunk stays neutral, so no passing
-// branch reads as failing.
+// map (kindIcon), so a step has one icon in both views. Its numbers are the kit's small measure chips, as the tree's
+// and the timeline's rows have them. The mark alone says that a step failed: the box and its numbers take no red.
+// A failing edge is red where its path is its own: on a rail it shares with a passing edge of the same step only
+// the branch to the step that failed is red, and the trunk stays neutral, so no passing branch reads as failing.
 // A node says what the tree's row of its step says: with the trace's detail at hand (detail), its name and its
 // cost are read by the tree's own rowOf, so a step that went through bobr is named by its span and its model,
 // and a step's cost holds the steps under it, in both views. A click, or Enter or Space on a focused node, opens
@@ -26,14 +26,15 @@
 // the drawing, so it lies on no node at any zoom.
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { components } from '../../api/schema';
-import { count, duration, NONE, oneCost, tokens } from '../../lib/format';
+import { count, duration, NONE, tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { Chip, DurationChip } from '../../ui/Chip';
 import { Section } from '../../ui/form';
 import { Button, ErrorState, Icon, Kbd, Panel, Segmented } from '../../ui/kit';
 import { countText } from '../../ui/listTools';
 import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues } from '../../ui/ValueRows';
-import { costFact, CostValue } from '../calls/CallCost';
+import { CostCell, costFact, CostValue } from '../calls/CallCost';
 import { type Layout, layoutGraph, NODE_H, NODE_W, type PlacedNode, type Point, type TraceGraph } from './graphLayout';
 import { buildTree, type TraceDetail } from './traces';
 import { kindIcon, rowOf, type StepRow, stepStatus } from './TreeRow';
@@ -168,11 +169,6 @@ function Node({ v, said, mark, at, selected, onSelect }: { v: GraphNode; said: S
     e.preventDefault();
     onSelect();
   };
-  // How often it ran is said from two runs on: a step that ran once is every other step.
-  const sub = [
-    ...(v.count > 1 ? [`×${count(v.count)}`] : []), ...(v.errors > 0 ? [`${count(v.errors)} err`] : []), duration(v.total_ms),
-    ...(said.cost === undefined ? [] : [oneCost(said.cost)]),
-  ];
   return (
     <g className="graph-node" transform={`translate(${at.x} ${at.y})`} role="button" tabIndex={0} aria-label={labelOf(v, said)}
       aria-pressed={selected} onClick={onSelect} onKeyDown={key}>
@@ -184,11 +180,15 @@ function Node({ v, said, mark, at, selected, onSelect }: { v: GraphNode; said: S
         <title>{said.name}</title>
         {cut(said.name, NAME_CHARS)}
       </text>
-      <text className="graph-sub" x={10} y={43}>
-        {/* The whole amount of a cost its decimals cut, as a cost chip's tooltip has it. */}
-        {said.cost !== undefined && costFact(said.cost) !== oneCost(said.cost) && <title>{costFact(said.cost)}</title>}
-        {sub.map((part, i) => <tspan key={i}>{i ? ` · ${part}` : part}</tspan>)}
-      </text>
+      <foreignObject x={8} y={30} width={NODE_W - 16} height={20}>
+        <span className="graph-nums">
+          {/* How often it ran is said from two runs on: a step that ran once is every other step. */}
+          {v.count > 1 && <Chip size="sm">{`×${count(v.count)}`}</Chip>}
+          {v.errors > 0 && <Chip size="sm">{`${count(v.errors)} err`}</Chip>}
+          <DurationChip size="sm" ms={v.total_ms} />
+          {said.cost !== undefined && <CostCell size="sm" usd={said.cost} />}
+        </span>
+      </foreignObject>
       {v.loop && (
         <g className="graph-loop" transform={`translate(${NODE_W - 10} -10)`}>
           <title>Loop</title>

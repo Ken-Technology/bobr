@@ -824,7 +824,7 @@ describe('sessions: eval actions', () => {
     // not drawn, and no banner stands over the tiles.
     const chip = await within(header).findByText('Sensitive', { selector: '.chip' });
     expect(document.getElementById(chip.closest('[tabindex="0"]')!.getAttribute('aria-describedby')!)!.textContent)
-      .toBe('This session is sensitive, so no dataset or label keeps its text.');
+      .toBe('A trace of this session is sensitive, so no dataset or label takes the session.');
     expect(document.querySelector('.note')).toBeNull();
     expect(within(header).queryByRole('button')).toBeNull();
   });

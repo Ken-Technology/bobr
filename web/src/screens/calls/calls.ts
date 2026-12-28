@@ -364,22 +364,26 @@ export function finishNote(reason?: string): string | undefined {
 
 // levelWord is a thinking level in bobr's words, the ones the forms use; a level it does not know reads as itself.
 const levelWord = (l: string) => (Object.hasOwn(LEVEL_WORDS, l) ? LEVEL_WORDS[l] : l);
+// midLine is a word where the line has begun before it: "Thinking: high", as "asked high" is.
+const midLine = (w: string) => w.charAt(0).toLowerCase() + w.slice(1);
 
 // thinkingLine is an attempt's thinking in words: the level it ran with, what its vendor was sent in the
 // vendor's word (from the levels route's entry for the attempt's model and route entry), and the request's
 // own level when the registry replaced it. wire is the request fields, '' when not known. null when the
 // attempt asked no level and was sent none.
+// "Thinking: high", "Thinking: asked max, sent high".
 export function thinkingLine(a: CallRow, model?: ModelThinking): { text: string; wire: string } | null {
   const asked = a.thinking_asked ?? '';
   const sent = a.thinking_sent ?? '';
   if (!asked && !sent) return null;
   const entry = model?.vendors.find((v) => v.vendor === a.vendor && v.vendor_model === a.vendor_model);
   const send = sent ? entry?.sends.find((s) => s.sent === sent && s.word) : undefined;
-  const word = send?.word ?? levelWord(sent);
+  const word = midLine(send?.word ?? levelWord(sent));
+  const askedWord = midLine(levelWord(asked));
   let text: string;
-  if (!sent) text = `Thinking: asked ${levelWord(asked)}, nothing sent`;
-  else if (sent === asked) text = word === levelWord(asked) ? `Thinking: ${word}` : `Thinking: ${levelWord(asked)}, sent as ${word}`;
-  else text = `Thinking: asked ${levelWord(asked)}, sent ${word}`;
-  if (a.thinking_caller && a.thinking_caller !== asked) text += ` (the request asked ${levelWord(a.thinking_caller)})`;
+  if (!sent) text = `Thinking: asked ${askedWord}, nothing sent`;
+  else if (sent === asked) text = word === askedWord ? `Thinking: ${word}` : `Thinking: ${askedWord}, sent as ${word}`;
+  else text = `Thinking: asked ${askedWord}, sent ${word}`;
+  if (a.thinking_caller && a.thinking_caller !== asked) text += ` (the request asked ${midLine(levelWord(a.thinking_caller))})`;
   return { text, wire: send?.wire ?? '' };
 }

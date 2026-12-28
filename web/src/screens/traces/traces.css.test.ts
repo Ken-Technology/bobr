@@ -67,8 +67,17 @@ describe('traces.css: a trace beside its list', () => {
     expect(css).toContain('.trb-steps{display:flex;flex-direction:column;flex:0 0 292px;');
     const wide = block(css, '@media (min-width:1280px)');
     expect(wide).toContain('.trb-steps{flex-basis:320px}');
-    // The page's own column is wider still, and its rule comes later, so it wins.
-    expect(wide.indexOf('.tv-page .trb-steps{flex-basis:360px}')).toBeGreaterThan(wide.indexOf('.trb-steps{flex-basis:320px}'));
+  });
+
+  it('on the trace\'s own page the steps have half the width, 480px at least, from a 1024px window up; beside the list they stay narrow', async () => {
+    const css = await sheet();
+    const page = block(css, '@media (min-width:1024px)');
+    expect(page).toContain('.tv-page .trb-steps{flex-basis:max(50%,480px)}');
+    // No other width gives the page's column a size, and the step totals and the graph still take the whole body.
+    expect(css.match(/\.tv-page \.trb-steps\{/g)).toHaveLength(1);
+    expect(css).toContain('.trb.all .trb-steps{flex:1;border-right:0}');
+    // The step has what is left, 308px in a 1024px window: a long status wraps in its row there and is not cut.
+    expect(css).toContain('.sd .tv-own .tv-own-st{white-space:normal}');
   });
 
   it("on a phone the step picker's previous and next are 36px, a finger's width", async () => {

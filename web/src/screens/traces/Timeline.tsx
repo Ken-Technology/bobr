@@ -10,6 +10,7 @@
 // (the same step and cap, traces.css), so a step under another reads as its child and not as its sibling.
 import { type CSSProperties, useMemo } from 'react';
 import { duration } from '../../lib/format';
+import { DurationChip } from '../../ui/Chip';
 import { StatusMark } from '../../ui/StatusIcon';
 import { buildTree, type TraceDetail, type TreeItem } from './traces';
 import { rowOf, StepName, type StepRow, stepStatus } from './TreeRow';
@@ -76,7 +77,7 @@ export function Timeline({ detail, selected, onSelect, below }: {
                 <span className="tv-tm-label">
                   <StatusMark {...stepStatus(b.row, below?.(b.item))} size={14} className="tv-tm-si" />
                   <span className="tv-tm-name"><StepName row={b.row} /></span>
-                  <span className="tv-tm-ms">{duration(b.row.ms)}</span>
+                  <DurationChip size="sm" ms={b.row.ms} />
                 </span>
                 <span className="tv-tm-track"><span className="tv-tm-bar" style={place(b)} /></span>
               </button>

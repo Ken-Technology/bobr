@@ -10,7 +10,8 @@
 // span id, call node id or call id is <id> and opens the folds that hide it. On a phone the column gives way
 // to a step picker ("Step 3 of 6", previous and next, and the steps as its menu), so the picked step is the
 // first thing on the screen; there a trace with a failed step opens on that step. Why the trace failed is the
-// body's first line, in both shapes. Escape closes that menu before it closes anything around the trace.
+// body's first line, in both shapes; on a phone the failed step itself says it, so that line leaves it out while
+// that step is the one on the screen. Escape closes that menu before it closes anything around the trace.
 // The tree is one tab stop. Up and Down move between its rows, Home and End go to the first and the last,
 // Left folds the steps under a row or goes to its parent, Right unfolds them or goes to the first of them,
 // and Enter picks the row. On a "more" row Enter, Space and Right show the steps it holds back, and the focus
@@ -71,7 +72,7 @@ export function copyLink() {
 // status is for a state the trace is in: the kit's status mark, its icon and the label, in place of the chip. tag is
 // one of the trace's own tags: the small outlined chip a tag is.
 export function TraceFlag({ label, help, icon, tone, status, tag }: {
-  label: string; help: string; icon?: 'warn' | 'lock'; tone?: 'warn'; status?: string; tag?: boolean;
+  label: string; help: string; icon?: 'warn' | 'lock' | 'shield'; tone?: 'warn'; status?: string; tag?: boolean;
 }): ReactElement {
   return (
     <Term help={help} className="tv-flag">
@@ -82,13 +83,13 @@ export function TraceFlag({ label, help, icon, tone, status, tag }: {
 
 // TraceNotes says what to know before trusting a trace's numbers: its summary was built on the read, because the
 // summary job has not reached it yet, or the trace was cut at the most steps the project keeps. Each is a chip
-// (TraceFlag), not a line of the page. A summary that is on its way is a state, the kit's amber "pending"; a trace
-// that was cut is an amber chip. Nothing for a trace that is whole and summarised.
+// (TraceFlag), not a line of the page. A summary that is on its way is a state that asks nothing, the kit's neutral
+// ring of what waits its turn; a trace that was cut is an amber chip. Nothing for a trace that is whole and summarised.
 export function TraceNotes({ t }: { t: Pick<TraceDetail['trace'], 'stale' | 'truncated' | 'spans'> }): ReactElement | null {
   if (!t.stale && !t.truncated) return null;
   return (
     <>
-      {t.stale && <TraceFlag status="pending" label="Summary pending" help="The summary of this trace is not built yet, so its numbers may still change." />}
+      {t.stale && <TraceFlag status="queued" label="Summary pending" help="The summary of this trace is not built yet, so its numbers may still change." />}
       {t.truncated && <TraceFlag tone="warn" label={`First ${count(t.spans)} steps`} help={`Only the first ${count(t.spans)} steps of this trace are kept.`} />}
     </>
   );
@@ -193,10 +194,12 @@ function placesOf(rows: TreeItem[], shut: Set<string>): { level: number; pos?: n
   return out;
 }
 
-// whyOf says in a sentence why the trace failed: its first failing step and what it said.
-function whyOf(detail: TraceDetail): string | undefined {
+// whyOf says in a sentence why the trace failed: its first failing step and what it said. said is for when the
+// step on the screen says that itself: only how many more steps failed is left, and nothing when none did.
+function whyOf(detail: TraceDetail, said?: boolean): string | undefined {
   const [first, ...more] = detail.failing ?? [];
   if (!first) return undefined;
+  if (said) return more.length ? `${count(more.length)} more ${more.length === 1 ? 'step' : 'steps'} failed.` : undefined;
   const what = first.error_text || first.error_type;
   const one = `${first.name} failed${what ? `: ${what}` : ''}`;
   return more.length ? `${one}. ${count(more.length)} more ${more.length === 1 ? 'step' : 'steps'} failed.` : `${one}.`;
@@ -393,14 +396,20 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
   const n = item ? list.indexOf(item) : -1;
   const row = item && rowOf(item);
   // Why the trace failed is the first thing the body says: the sentence in the text's own tone after a red mark,
-  // over the steps' title on a wide screen and over the step picker on a phone (top).
-  const reason = whyOf(detail);
-  const why = (top?: boolean) => reason && (
-    <p className={top ? 'trb-why top' : 'trb-why'}>
-      <StatusIcon tone="fail" size={14} aria-hidden="true" title={undefined} />
-      <span>{reason}</span>
-    </p>
-  );
+  // over the steps' title on a wide screen and over the step picker on a phone (top). The phone shows one step under
+  // that line. When it is the step the sentence names, a span whose own banner has the server's same words
+  // (StepDetail.tsx), the line there does not say them again; a step through bobr has no such banner.
+  const cause = detail.failing?.[0];
+  const here = sel?.kind === 'span' && !!cause?.error_text && keyOf(stepOf(detail, cause.id)?.sel ?? null) === keyOf(sel);
+  const why = (top?: boolean) => {
+    const reason = whyOf(detail, top && here);
+    return reason && (
+      <p className={top ? 'trb-why top' : 'trb-why'}>
+        <StatusIcon tone="fail" size={14} aria-hidden="true" title={undefined} />
+        <span>{reason}</span>
+      </p>
+    );
+  };
   // The graph needs two steps, counted as the callers count them.
   const graph = detail.spans.length + detail.calls.length >= 2;
   const views = VIEWS.filter((v) => (v.value !== 'steps' || totals) && (v.value !== 'graph' || graph));

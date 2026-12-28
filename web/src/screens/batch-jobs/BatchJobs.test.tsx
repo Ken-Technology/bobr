@@ -12,6 +12,14 @@ import { statusOf } from '../../ui/status';
 import { shortId } from './batch';
 import { batchData, batchRoutes, fixtures, T0 } from './fixtures';
 
+// sheet is the screen's stylesheet without its comments; no @types/node here, so the import is typed as what it uses.
+async function sheet(): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/batch-jobs.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 const NOW = new Date(T0 + 30 * 60_000);
 const data = () => batchData(NOW);
 const listCalls = (calls: { path: string; query: URLSearchParams }[]) => calls.filter((c) => c.path === '/admin/v1/batch/jobs');
@@ -298,7 +306,7 @@ describe('batch jobs', () => {
   it('the job page shows the money line and the escalation', async () => {
     const d = data();
     const esc = d.escalated;
-    renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${esc.job.id}` });
+    const { user } = renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${esc.job.id}` });
     const line = await screen.findByTestId('money-line');
     for (const [label, usd] of [['Cost', '$0.9500'], ['Sync equivalent', '$0.8400'], ['Savings', '−$0.1100'], ['Hedge tax', '$0.1100']] as const) {
       expect(within(line).getByText(label).parentElement!.textContent).toContain(usd);
@@ -314,18 +322,29 @@ describe('batch jobs', () => {
     expect(document.querySelector('.hdr a.crumb')!.getAttribute('href')).toBe('#/batch');
     // The whole id is a chip that copies it. The state is said once, in the header, as the kit's mark and word.
     const hdr = within(document.querySelector('.hdr') as HTMLElement);
-    expect(hdr.getByRole('button', { name: `Copy the id ${esc.job.id}` })).toBeTruthy();
+    const chip = hdr.getByRole('button', { name: `Copy the id ${esc.job.id}` });
+    await user.click(chip);
+    expect(await navigator.clipboard.readText()).toBe(esc.job.id);
+    // The chip shows the id's last eight characters, the short id the line over the title and the list's Job column
+    // write. jsdom lays nothing out, so the sheet says it: the kit's chip keeps an id's last four letters whole, and
+    // here the part before them is four letters wide and shows its end.
+    expect(document.querySelector('.crumb-here')!.textContent).toBe(shortId(esc.job.id));
+    expect(chip.querySelector('.idchip-z')!.textContent).toBe(shortId(esc.job.id).slice(-4));
+    expect(chip.querySelector('.idchip-a')!.textContent!.slice(-4)).toBe(shortId(esc.job.id).slice(0, 4));
+    expect(chip.querySelector('.idchip-v')!.getAttribute('title')).toBe(esc.job.id);
+    expect(await sheet()).toContain('.bj .hdr-bar > .idchip.mid .idchip-a{flex:none;display:flex;justify-content:flex-end;width:calc(4ch - .04em);text-overflow:clip}');
     const done = statusOf('completed');
     expect(hdr.getByText(done.word).closest('[data-tone]')!.getAttribute('data-tone')).toBe(done.tone);
     const info = document.querySelector('.bj-info') as HTMLElement;
     expect(info.textContent).not.toContain(done.word);
     // The operation is a tag that opens the operation.
     expect(within(info).getByRole('link', { name: esc.job.operation }).className).toContain('chip');
+    // Who made it is the record's chip too, with its icon, as the operation beside it is.
+    const by = within(info).getByRole('link', { name: esc.job.created_by });
+    expect([by.className, !!by.querySelector('svg'), by.parentElement!.textContent]).toEqual(['chip ol', true, `By ${esc.job.created_by}`]);
     // The lane and the deadline, in UTC and said so: the job started at 10:00 UTC and had 6 minutes.
     expect(info.textContent).toContain('Lanes sync 50');
     expect(within(info).getByText('sync 50').className).toBe('bj-lanes');
-    // Who made it is a link, as a caller is everywhere.
-    expect(within(info).getByRole('link', { name: esc.job.created_by }).className).toBe('ent');
     expect(info.textContent).toContain(`Deadline ${utcStamp(esc.job.deadline_at!)} UTC`);
     expect(utcStamp(esc.job.deadline_at!)).toMatch(/^[A-Z][a-z]{2} \d+, 10:06$/);
     // The job's calls are a button of the header, not words in this line.

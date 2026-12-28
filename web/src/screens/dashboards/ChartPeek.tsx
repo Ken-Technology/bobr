@@ -156,10 +156,10 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
                   empty={{ icon: 'calls', title: `No calls behind ${row ? row.label : 'this chart'}`, body: 'No call of the range matches what the chart counts.',
                     link: { label: 'Open the call list', href: list.href } }}>
                   {/* As in the call list: the calls sit under their day, so a start is its time alone, and a call's name
-                      is its own link (the column's), so a press on the row opens the call. */}
+                      is its own link (the column's), so a press on the row opens the call. A row is one line, as there. */}
                   <DataTable label="Calls behind this chart" rows={found} rowKey={(g) => callId(g) || String(found.indexOf(g))}
                     groupBy={(g) => callDay(g, now)} onRowClick={(g) => { if (callId(g)) navigate(callHref(callId(g))); }}
-                    columns={callColumns({ now, href: callHref, days: true, costDigits: digitsOf(found) }).filter((col) => CALL_COLUMNS.includes(col.key))} />
+                    columns={callColumns({ now, href: callHref, days: true, costDigits: digitsOf(found), oneLine: true }).filter((col) => CALL_COLUMNS.includes(col.key))} />
                 </ListBody>
               </div>
             )}

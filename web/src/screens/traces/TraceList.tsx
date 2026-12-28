@@ -55,7 +55,7 @@ import { FIRST_CALL, SendCall } from '../calls/SendCall';
 import { deleteView, saveView, ViewGone } from '../dashboards/store';
 import { hasTextSearch, keyNeedsValue, SEARCH_FIELD, searchOf, searchPlace, startsTerm, TEXT_KEY_MENU, TRACE_FIELDS, TRACE_KEY_MENU, withSearch } from './filterKeys';
 import { ALL_TIME, dayOf, failedIn, footWords, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, PAGE, rangeView, sortOf,
-  summaryStatus, type TraceSummary, traceTokens, usePaged, viewParams, viewQuery } from './list';
+  summaryStatus, tagNote, type TraceSummary, traceTokens, usePaged, viewParams, viewQuery } from './list';
 import type { TraceLayout } from './TraceBody';
 import { SessionLink, UserLink } from './scopeLinks';
 import { TracePeek } from './TracePeek';
@@ -399,7 +399,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
     { key: 'user', header: 'User', from: 1280, phone: 'hide', cell: (t) => (t.user_id ? <IdLink kind="users" id={t.user_id} /> : null) },
     { key: 'session', header: 'Session', from: 1280, phone: 'hide', cell: (t) => (t.session_id ? <IdLink kind="sessions" id={t.session_id} /> : null) },
     { key: 'tags', header: 'Tags', phone: 'hide', hidden: true,
-      cell: (t) => (t.tags.length ? <span className="tl-tags">{t.tags.map((g) => <Chip key={g} size="sm" outline>{g}</Chip>)}</span> : null) },
+      cell: (t) => (t.tags.length ? <span className="tl-tags">{t.tags.map((g) => <Chip key={g} size="sm" outline title={tagNote(g)}>{g}</Chip>)}</span> : null) },
     { key: 'environment', header: 'Environment', phone: 'hide', hidden: true, cell: (t) => <span className="tl-muted">{t.environment || 'default'}</span> },
   ];
   // Every cell stays on one line on a wide screen, as the sessions' and users' do: the column says so (the

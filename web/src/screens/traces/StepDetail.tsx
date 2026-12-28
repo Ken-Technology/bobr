@@ -19,6 +19,7 @@ import { ApiError } from '../../api/client';
 import { count, duration, utcStamp, utcTime } from '../../lib/format';
 import { useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { Chip, DurationChip } from '../../ui/Chip';
@@ -64,7 +65,7 @@ function errorText(d: SpanDetail): string | undefined {
 function factRows(s: SpanDetail['span'], status: ReturnType<typeof stepStatus>): [string, ReactNode][] {
   const rows: [string, ReactNode][] = [
     ['Type', TYPE_WORD[s.type] ?? s.type],
-    ['Status', <StatusMark {...status} word />],
+    ['Status', <StatusMark {...status} word className="tv-own-st" />],
     ['Duration', duration(s.latency_ms)],
     ['Started', `${utcStamp(s.started_at, true)} UTC`],
   ];
@@ -211,10 +212,11 @@ type Ran = { agent?: string; operation?: string; model?: string; vendor?: string
 
 // headOf is the two lines under a step's name. meta: its status in a word, then its row's measures, which go to
 // the next line together when they do not fit beside a long status, so no chip is left alone on it. tags: the
-// records it ran for, as linked tags in one order (agent, operation, model, vendor), then what kind of step it
-// is, as plain chips of the same line (StepKind: "through bobr", "Model call"). The line wraps: in a narrow
-// column a chip that does not fit beside the tags starts the next line, whole, and none is cut at the column's
-// edge. A step that ran for no record has no tags line: its kind follows its measures.
+// records it ran for, as linked tags in one order (agent, operation, model, vendor), then that it went through
+// bobr, as a plain chip of the same line (StepKind). What type of step it is stands over both, in the tile before
+// the name. The line wraps: in a narrow column a chip that does not fit beside the tags starts the next line,
+// whole, and none is cut at the column's edge. A step that ran for no record has no tags line: "through bobr"
+// follows its measures.
 // An operation, a model and a vendor open their own cards (EntityLink); a name the registry does not have says
 // so there. A call that fell back to another vendor draws both: the one tried first, an arrow, the one that
 // answered, as one group named by the sentence ("Fell back from fake-a to fake-b").
@@ -282,6 +284,10 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, item
   const row = rowOf(item ?? { kind: 'span', span, depth: 0 });
   // The step's one status, in its header and among its facts.
   const status = stepStatus(row, below);
+  // On a phone the banner alone says the error: the header's red chip of the same kind is left out there, and so are
+  // the rows of the output that hold the same sentence.
+  const phone = usePhone();
+  const headRow = phone && err !== undefined && s?.error_type === row.reason ? { ...row, reason: undefined } : row;
   const [feedback, setFeedback] = useState<number>();
   const session = useSession();
   // The Feedback section has a form to go to when a key can score or the person may comment.
@@ -291,7 +297,7 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, item
   // kept none says why where the text would be.
   const none = data?.text_format === 'none' && (
     <p className="tv-none">
-      {s?.sensitive ? <><Icon name="lock" size={14} />Sensitive: bobr keeps no text for this step</> : 'No text is stored for this step'}
+      {s?.sensitive ? <><Icon name="lock" size={14} />Not stored: this step is sensitive, so bobr keeps no text of it</> : 'No text is stored for this step'}
     </p>
   );
   const empty = d.error !== undefined ? 'Not loaded.' : none || undefined;
@@ -299,7 +305,7 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, item
     <StepFrame icon={kindIcon(span.type)} kind={kindWords(row)} title={<StepName row={row} />} idChip={span.span_id} idLabel="span id" header={header} tab={tab} onTab={onTab}
       actions={span.call_id && <Button size="sm" href={href('calls', span.call_id)}>Open call</Button>}
       // Its vendor is its ledger row's when it has one; else, for a model step alone, the one its span names.
-      {...headOf(row, { agent, operation: span.operation, model: span.model, call: span.call_id || undefined,
+      {...headOf(headRow, { agent, operation: span.operation, model: span.model, call: span.call_id || undefined,
         provider: span.type === 'generation' ? providerOf(span) : undefined }, below, costDigits)}
       lead={<>
         {d.error !== undefined && <ErrorState error={d.error} onRetry={d.error instanceof ApiError && d.error.status === 404 ? undefined : d.reload} />}
@@ -309,7 +315,7 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, item
         )}
       </>}>
       <TextSection tab="input" parsed={request} sent={call && typeof data.input === 'string' ? data.input : undefined} value={own ? data.input : undefined} tool={span.tool} wait={wait} empty={empty} />
-      <TextSection tab="output" parsed={response} sent={call && typeof data.output === 'string' ? data.output : undefined} value={own ? data.output : undefined} tool={span.tool} wait={wait} empty={empty}
+      <TextSection tab="output" parsed={response} sent={call && typeof data.output === 'string' ? data.output : undefined} value={own ? data.output : undefined} tool={span.tool} wait={wait} empty={empty} said={phone ? err : undefined}
         note={data?.truncated && 'Cut to fit 1 MiB'} />
       <StepSection tab="attributes" title="Attributes" count={wait ? undefined : factRows(facts, status).length + Object.keys(facts.attributes ?? {}).length}>
         {/* When the detail cannot be read, the facts the tree's row holds are still true. */}

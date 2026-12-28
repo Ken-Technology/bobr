@@ -35,20 +35,31 @@ const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
 
 type ModelOf = (a: CallRow) => ModelThinking | undefined;
 
+// wireRepeats says that the request fields a vendor was sent ("reasoning_effort: high, thinking.type: adaptive")
+// say again what the thinking line's words have said: one of their values is a word of it. A budget of tokens the
+// words do not name is not a repeat.
+const wireRepeats = (text: string, wire: string): boolean => {
+  const words = new Set(text.toLowerCase().split(/[^a-z0-9]+/));
+  return wire.split(', ').some((f) => words.has(f.slice(f.indexOf(': ') + 2).toLowerCase()));
+};
+
 // attemptNotes are the lines only the call knows about an attempt: the thinking level it ran with and what
 // its vendor was sent (model is the levels route's entry for its model, absent when not known), and how it
 // ended in words, the finish note of an answer or the vendor's message of a failure. null when it has neither.
+// The level is said once: the request fields stand after the words only where they say more, and else are the
+// line's tooltip.
 function attemptNotes(a: CallRow, model?: ModelThinking): ReactNode {
   const ok = a.status === 'ok';
   const thinking = thinkingLine(a, model);
   const note = ok ? finishNote(a.finish_reason) : a.error_message;
   if (!thinking && !note) return null;
+  const again = !!thinking?.wire && wireRepeats(thinking.text, thinking.wire);
   return (
     <>
       {thinking && (
-        <span className="sd-at-l sd-at-th">
+        <span className="sd-at-l sd-at-th" title={again ? `Sent as ${thinking.wire}` : undefined}>
           {thinking.text}
-          {thinking.wire && <> <span className="mono muted">{thinking.wire}</span></>}
+          {thinking.wire && !again && <> <span className="mono muted">{thinking.wire}</span></>}
         </span>
       )}
       {note && <span className={ok ? 'sd-at-l sd-at-fn' : 'sd-at-l sd-at-em'}>{note}</span>}

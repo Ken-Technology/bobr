@@ -89,9 +89,9 @@ describe('trace peek', () => {
     // On the steps' title line, so no line of the peek goes to them; a phone, whose steps are a menu, has them
     // over the step (traces.css shows one of the two).
     const notes = p.querySelector<HTMLElement>('.trb-head .trb-notes')!;
-    // A summary on its way is a state, the kit's amber mark and its words; a trace that was cut is an amber chip.
+    // A summary on its way is a state, the kit's neutral ring and its words; a trace that was cut is an amber chip.
     const pending = within(notes).getByText('Summary pending').closest<HTMLElement>('[data-tone]')!;
-    expect([pending.getAttribute('data-tone'), !!pending.querySelector('svg')]).toEqual(['warn', true]);
+    expect([pending.getAttribute('data-tone'), !!pending.querySelector('svg')]).toEqual(['none', true]);
     const cutChip = within(notes).getByText('First 6 steps');
     expect([cutChip.classList.contains('chip'), cutChip.classList.contains('warn')]).toEqual([true, true]);
     expect([...notes.querySelectorAll('[role="tooltip"]')].map((c) => c.textContent))
@@ -164,6 +164,35 @@ describe('trace peek', () => {
       renderWithApp({ routes: [detailRoute(passed), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
       const first = (await steps()).closest<HTMLElement>('.trb')!.querySelector<HTMLElement>('.trb-pick')!;
       expect(within(first).getByRole('button', { name: /Step 1 of 5/ }).textContent).toContain('invoke_agent support-bot');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('on a phone the step that failed says its error once, in its own banner', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
+      const body = (await steps()).closest<HTMLElement>('.trb')!;
+      const step = await within(body).findByRole('region', { name: 'Step' });
+      await waitFor(() => expect(step.querySelector('.tv-err')?.textContent).toBe('PermissionDeniedrefund not allowed for order 1234'));
+      // Neither the line over the step nor the header's red chip says it again.
+      expect(body.querySelector('.trb-why.top')).toBeNull();
+      expect(within(step.querySelector<HTMLElement>('.sd-meta')!).queryByText('PermissionDenied')).toBeNull();
+      // Nor do the output's rows: the exception keeps its type and its trace there.
+      await user.click(within(step).getByRole('tab', { name: /^Output/ }));
+      const output = step.querySelector<HTMLElement>('[data-step="output"]')!;
+      expect(within(output).getByText('Exceptions')).toBeTruthy();
+      expect(within(output).queryByText('Status message')).toBeNull();
+      expect(within(output).queryByText('refund not allowed for order 1234')).toBeNull();
+      // On another step the line is back: there it says what the step on screen does not.
+      await user.click(within(body).getByRole('button', { name: 'Previous step' }));
+      await waitFor(() => expect(body.querySelector('.trb-why.top')!.textContent).toBe('execute_tool refund failed: refund not allowed for order 1234.'));
+      cleanup();
+      // With more steps that failed, the line keeps what the banner does not say.
+      const failing = [AGENT_DETAIL.failing[0], { ...AGENT_DETAIL.failing[0], id: S2.span_id, name: 'chat small-1' }];
+      renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, failing }), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
+      expect((await steps()).closest('.trb')!.querySelector('.trb-why.top')!.textContent).toBe('1 more step failed.');
     } finally {
       vi.unstubAllGlobals();
     }
