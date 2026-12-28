@@ -652,7 +652,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <It note="in a card: the toolbar, the cells and the footer start at one x, 16px in; the dot after the count is spaced as the dots in the footer's own words">
             <div className="card">
               <Toolbar label="Traces in a card"><Segmented label="Show" value="all" options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Failed' }]} onChange={() => undefined} /></Toolbar>
-              <ListBody label="Traces in a card" count={4} footer="2 agents · In the last 7 days">
+              <ListBody label="Traces" count={4} footer="2 agents · In the last 7 days">
                 <DataTable rows={RUNS} columns={BRIEF} rowKey={id} label="Traces in a card" />
               </ListBody>
             </div>
