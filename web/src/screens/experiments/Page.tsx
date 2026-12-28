@@ -342,7 +342,9 @@ function SplitCard({ r, arms }: { r: Report; arms: string[] }) {
   const total = Object.values(sc.units).reduce((n, u) => n + u, 0);
   // An arm with no share to show answers nothing, and the table draws its dash.
   const columns: Column<string>[] = [
-    { key: 'arm', header: 'Arm', mono: true, cell: (a) => a },
+    // An arm is a variant by its name, and a metric is a name too: both in the text face, as the page's headline
+    // writes them. The code font is for a raw id.
+    { key: 'arm', header: 'Arm', cell: (a) => a },
     { key: 'units', header: 'Units', align: 'right', phone: 'line', phoneLabel: true, cell: (a) => count(lookup(sc.units, a) ?? 0) },
     { key: 'observed', header: 'Observed', align: 'right', phone: 'line', phoneLabel: true, cell: (a) => (total ? share((lookup(sc.units, a) ?? 0) / total) : null) },
     { key: 'expected', header: 'Expected', align: 'right', phone: 'line', phoneLabel: true, cell: (a) => (fin(lookup(sc.expected, a)) ? share(lookup(sc.expected, a)!) : null) },
@@ -435,7 +437,7 @@ function MetricsCard({ r, arms }: { r: Report; arms: string[] }) {
   const quiet = (m: Metric) => (m.role !== 'decides' ? 'exp-quiet' : undefined);
   const columns: Column<Metric>[] = [
     {
-      key: 'metric', header: 'Metric', cut: false, cell: (m) => <span className="mono">{m.metric}</span>,
+      key: 'metric', header: 'Metric', cut: false, cell: (m) => m.metric,
       after: (m) => (m === r.metrics[0] || m.role !== 'decides' ? (
         <span className="exp-tags">
           {m === r.metrics[0] && <Chip outline>primary</Chip>}
@@ -444,7 +446,7 @@ function MetricsCard({ r, arms }: { r: Report; arms: string[] }) {
       ) : null),
     },
     ...arms.map((a): Column<Metric> => ({
-      key: `arm:${a}`, header: <span className="mono">{a}</span>, label: a, phone: 'line', phoneLabel: true,
+      key: `arm:${a}`, header: a, label: a, phone: 'line', phoneLabel: true,
       cell: (m) => {
         const v = m.arms.find((x) => x.variant === a);
         return (
@@ -478,8 +480,8 @@ function MetricsCard({ r, arms }: { r: Report; arms: string[] }) {
 }
 
 const GUARD_COLUMNS: Column<Guard>[] = [
-  { key: 'metric', header: 'Metric', mono: true, cut: false, cell: (g) => g.metric },
-  { key: 'arm', header: 'Arm', mono: true, phone: 'line', phoneLabel: true, cell: (g) => g.variant },
+  { key: 'metric', header: 'Metric', cut: false, cell: (g) => g.metric },
+  { key: 'arm', header: 'Arm', phone: 'line', phoneLabel: true, cell: (g) => g.variant },
   { key: 'limit', header: 'Limit', align: 'right', phone: 'line', phoneLabel: true, cell: (g) => guardNum(g, g.max_worse) },
   {
     key: 'change', header: 'Change', align: 'right', phone: 'line', phoneLabel: true,
@@ -523,7 +525,7 @@ type Diff = NonNullable<NonNullable<Replay['summary']>['diffs']>[number];
 // A replay's arms: the paired difference against the baseline, its interval and how many cases it compared. A
 // number the run did not give answers nothing, and the table draws its dash.
 const DIFF_COLUMNS: Column<Diff>[] = [
-  { key: 'arm', header: 'Arm', mono: true, cell: (x) => x.variant ?? x.candidate?.replace(/^variant:/, '') },
+  { key: 'arm', header: 'Arm', cell: (x) => x.variant ?? x.candidate?.replace(/^variant:/, '') },
   { key: 'diff', header: 'Paired diff', align: 'right', phone: 'line', phoneLabel: true, cell: (x) => (fin(x.diff) ? diffNum(x.diff) : null) },
   {
     key: 'interval', header: 'Interval', align: 'right', phone: 'line', phoneLabel: true,

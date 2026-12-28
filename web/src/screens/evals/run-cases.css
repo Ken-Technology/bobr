@@ -19,9 +19,10 @@
 .ev-page .cs-card > .dtbl-wrap > .dtbl > tbody > .dtbl-row{scroll-margin-top:12px}
 /* With up to two candidates the header sticks to the page's scroll box, so the table is not its own sideways
    scroll box (ui/DataTable.tsx, stickyHeader): its columns share the card's width and none is cut off. A row
-   brought into view stops under the header. */
+   brought into view stops right under the header, which is 36px high (45px on a phone, where it is the bar of
+   Select all): with more room than that a strip of the row above shows under it. */
 .ev-page .cs-card > .dtbl-wrap > .dtbl.sticky{min-width:0}
-.ev-page .cs-card > .dtbl-wrap > .dtbl.sticky > tbody > .dtbl-row{scroll-margin-top:48px}
+.ev-page .cs-card > .dtbl-wrap > .dtbl.sticky > tbody > .dtbl-row{scroll-margin-top:36px}
 /* a pill after the id is in the text font: the id's cell is in the code font */
 .ev-page .cs-card .dtbl-after{font-family:var(--sans)}
 .ev-page .cs-2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;color:var(--text-2)}
@@ -55,12 +56,18 @@
 .ev-page .cs-why ul{margin:0;padding:0;list-style:none}
 .ev-page .cs-why li + li{margin-top:8px}
 
-/* a phone: each row is the kit's two lines, the question, the expected answer and each candidate's answer on a
-   line of its own after its name */
+/* a phone: each row is the kit's two lines, then the question, the expected answer and each candidate's answer,
+   each under its name */
 @media (max-width:767px){
   .ev-page .cs-head .seg{margin-left:0;overflow-x:auto;max-width:100%}
   .ev-page .cs-card > .dtbl-wrap > .dtbl{min-width:0}
-  .ev-page .cs-card > .dtbl-wrap > .dtbl > tbody > .dtbl-row > td:has(> .dtbl-v > :is(.cs-1,.cs-2)){flex-basis:100%}
+  .ev-page .cs-card > .dtbl-wrap > .dtbl.sticky > tbody > .dtbl-row{scroll-margin-top:45px}
+  .ev-page .cs-card > .dtbl-wrap > .dtbl > tbody > .dtbl-row > td:has(> .dtbl-v > :is(.cs-1,.cs-2)){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;row-gap:2px;flex-basis:100%}
+  /* a value is a sentence: it starts under its label, at the label's left edge, and an answer's mark and score
+     end the label's line, so the two sides' scores are one under the other */
+  .ev-page .cs-card > .dtbl-wrap > .dtbl > tbody > .dtbl-row > td:has(> .dtbl-v > :is(.cs-1,.cs-2)) > .dtbl-v{display:contents}
+  .ev-page .cs-card .dtbl-row > td > .dtbl-v > :is(.cs-1,.cs-2){grid-area:2 / 1 / auto / -1;text-align:left}
+  .ev-page .cs-card .dtbl-row > td > .dtbl-v > .cs-sc{grid-area:1 / 2;justify-content:flex-end;margin-top:0;text-align:right}
   .ev-page .cs-1{white-space:normal;overflow-wrap:anywhere}
   .ev-page .cs-open{padding:14px 16px}
   .ev-page .cs-msg{grid-template-columns:minmax(0,1fr)}

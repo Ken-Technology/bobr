@@ -60,8 +60,9 @@ describe('a run: cases', () => {
     expect(ids().slice(0, 3)).toEqual(['c01', 'c02', 'c03']);
     const cands = candidatesOf(runs['run-q2']);
     expect([...table.querySelectorAll('thead th[scope="col"]')].map((th) => th.textContent)).toEqual(['Case', 'Input', 'Expected', ...cands]);
-    // A candidate's column is headed by its id in the code font.
-    expect([...table.querySelectorAll('thead th[scope="col"] .mono')].map((e) => e.textContent)).toEqual(cands);
+    // A candidate's column is headed by its name, in the text face: only the case's id is in the code font.
+    expect([...table.querySelectorAll('thead th[scope="col"] .cs-cand')].map((e) => e.textContent)).toEqual(cands);
+    expect(table.querySelector('thead .mono')).toBeNull();
     expect(cell(row('c11'), 2)).toBe('[q11] Can I change my billing address?');
     expect(cell(row('c11'), 3)).toBe('Answer 11: point to the help page.');
     expect(cell(row('c12'), 3)).toBe(NONE);
@@ -94,7 +95,7 @@ describe('a run: cases', () => {
     const cells = [...row('c12').querySelectorAll<HTMLElement>(':scope > td:not(.dtbl-ck)')];
     expect(cells.map((td) => td.querySelector('.dtbl-lbl')!.textContent)).toEqual(['Input', 'Expected', ...cands]);
     expect(cells.every((td) => td.classList.contains('dtbl-named'))).toBe(true);
-    expect(cells.slice(2).map((td) => td.querySelector('.dtbl-lbl .mono')?.textContent)).toEqual(cands);
+    expect(cells.slice(2).map((td) => td.querySelector('.dtbl-lbl .cs-cand')?.textContent)).toEqual(cands);
   });
 
   it("shows an answer's error and its kind in words, as the kit's failing mark", async () => {
@@ -353,7 +354,8 @@ describe('a run: cases', () => {
     const d = await detail('c12');
     await within(d).findByRole('heading', { name: 'Answers', level: 3 });
     const sides = [...d.querySelectorAll<HTMLElement>('.ev-col')];
-    expect(sides.map((s) => s.querySelector('.ev-colh .mono')!.textContent)).toEqual(candidatesOf(runs['run-q2']));
+    expect(sides.map((s) => s.querySelector('.ev-colh .ev-cand')!.textContent)).toEqual(candidatesOf(runs['run-q2']));
+    expect(d.querySelector('.ev-colh .mono')).toBeNull();
     // One verdict per side, the row's own, at the head of its column, with what it read.
     expect(sides.map((s) => scoreOf(s.querySelector('.ev-colh') as HTMLElement))).toEqual(rowSays);
     expect(sides.map((s) => s.querySelector('.ev-colh')!.textContent)).toEqual(['variant:default1.000on the code checks', 'variant:concise1.000on the code checks']);
@@ -385,6 +387,9 @@ describe('a run: cases', () => {
     expect(table.classList.contains('sticky')).toBe(true);
     // The table is then not its own sideways scroll box, so its columns share the card's width.
     expect(await cssOf('run-cases.css')).toMatch(/\.cs-card > \.dtbl-wrap > \.dtbl\.sticky\{min-width:0\}/);
+    // A case opened from its address stops right under the header: the header's own height, so no strip of the
+    // row above shows between them.
+    expect(await cssOf('run-cases.css')).toMatch(/\.dtbl\.sticky > tbody > \.dtbl-row\{scroll-margin-top:36px\}/);
   });
 
   it('sets an answer and a reason in the text face: the code face is for ids', async () => {

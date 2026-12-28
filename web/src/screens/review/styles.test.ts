@@ -15,11 +15,11 @@ describe('review stylesheet', () => {
   const wide = () => css.slice(css.indexOf('@media (min-width:768px)'), css.indexOf('@media (max-width:767px)'));
   const phone = () => css.slice(css.indexOf('@media (max-width:767px)'));
 
-  it('draws a row as the inbox draws an item: a regular sentence, muted lines, the buttons at the right end', () => {
+  it('draws a row as the inbox draws an item: a regular sentence, muted lines, the buttons in a column of one width at the right end', () => {
     expect(css).toMatch(/\.rv \.rv-what\{min-width:0;font-weight:400\}/);
     expect(css).toMatch(/\.rv \.rv-sentence\{color:var\(--text\);line-height:1\.5;overflow-wrap:anywhere\}/);
     expect(css).toMatch(/\.rv \.rv-sub\{margin-top:2px;font-size:12\.5px;line-height:1\.5;color:var\(--muted\);overflow-wrap:anywhere\}/);
-    expect(css).toMatch(/\.rv \.rv-acts\{display:flex;gap:6px;justify-content:flex-end;white-space:nowrap\}/);
+    expect(css).toMatch(/\.rv \.rv-acts\{display:flex;gap:6px;justify-content:flex-start;white-space:nowrap\}/);
     // No grid of its own, no pill and no color of its own: the table lays the row out and the kit colors it.
     expect(css).not.toMatch(/grid-template-columns:128px/);
     expect(css).not.toMatch(/rv-kind|rv-red|rv-err|rv-item|rv-btns/);
@@ -46,7 +46,7 @@ describe('review stylesheet', () => {
   it('reads a wide row from its first line: the mark and the buttons sit on the sentence\'s first line', () => {
     expect(wide()).toMatch(/\.rv \.rv-list \.dtbl-row > th,\.rv \.rv-list \.dtbl-row > td\{vertical-align:top;padding-top:10px;padding-bottom:10px\}/);
     expect(wide()).toMatch(/\.rv \.rv-list \.dtbl-row > \.dtbl-ic\{padding-top:12px\}/);
-    expect(wide()).toMatch(/\.rv \.rv-list \.dtbl-row \.rv-acts\{margin-top:-4px\}/);
+    expect(wide()).toMatch(/\.rv \.rv-list \.dtbl-row \.rv-acts\{width:\d+px;margin-top:-4px\}/);
   });
 
   it('starts the form under a row at the sentence\'s left edge, and ends it with its buttons at the right', () => {

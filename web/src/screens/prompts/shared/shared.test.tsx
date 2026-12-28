@@ -53,6 +53,23 @@ describe('CodeEditor', () => {
     expect((await editorOf('Next')).state.doc.toString()).toBe('loads');
   });
 
+  it('keeps the room of its lines before CodeMirror has loaded: the least it is made with, or the lines its text has', async () => {
+    const { container, rerender } = render(<CodeEditor label="Short" value="one line" />);
+    const host = container.querySelector<HTMLElement>('.pr-code')!;
+    // No editor is mounted yet: the host alone holds the height (prompts.css reads --pr-lines).
+    expect(host.shadowRoot).toBeNull();
+    expect(host.style.getPropertyValue('--pr-lines')).toBe('3');
+    rerender(<CodeEditor label="Short" value={'a\nb\nc\nd\ne'} minLines={2} />);
+    expect(host.style.getPropertyValue('--pr-lines')).toBe('5');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../prompts.css`, 'utf8');
+    // A line is 1.55 of 12.5px, and the content has 8px over and under it, inside a 1px border: the editor's own
+    // least height (minHeight), so the block does not move when the editor arrives.
+    expect(css).toContain('.pr-code{min-height:calc(var(--pr-lines,3) * 19.375px + 18px)}');
+    await editorOf('Short');
+  });
+
   it('shows its value in a shadow root, marks the tokens, and reports a change', async () => {
     const changes: string[] = [];
     function Host() {

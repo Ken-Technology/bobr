@@ -12,12 +12,13 @@ import { Fragment, type ReactElement } from 'react';
 import { count, dateShort } from '../../lib/format';
 import { href } from '../../shell/route';
 import { EntityLink } from '../../ui/EntityLink';
-import { Icon } from '../../ui/kit';
+import { StatusIcon } from '../../ui/StatusIcon';
 import { CalibrateButton } from './Calibrate';
 import { heldOutWords, type JudgeOverview, kappaWords, trustWords } from './judges';
 import './judge-trust.css';
 
-const ICON = { ok: 'check', warn: 'info', none: 'info' } as const;
+// MARK_WORD names the card's status mark for each tone of trustWords, as the judge's status reads in the header.
+const MARK_WORD = { ok: 'Trusted', warn: 'Not trusted yet', none: 'Not calibrated' } as const;
 
 function TrustStrip({ overview }: { overview: JudgeOverview }): ReactElement {
   const t = overview.trust;
@@ -95,7 +96,9 @@ export function JudgeTrustCard({ overview, onChanged, steps = true, runSlot }: {
   return (
     <section className={steps ? 'card jt' : 'card jt solo'} aria-label="Whether its scores count">
       <div className="jt-hl">
-        <span className={`jt-ic ${words.tone}`} aria-hidden="true"><Icon name={ICON[words.tone]} size={18} /></span>
+        {/* The card leads with the judge's status mark, the kit's, as a run's result and an experiment's do. The
+            headline says the state in words, so the mark is not read twice. */}
+        <span className={`jt-ic ${words.tone}`} aria-hidden="true"><StatusIcon tone={words.tone} label={MARK_WORD[words.tone]} size={20} /></span>
         <div className="jt-text">
           <h2 className="jt-title">{whole(words.title)}</h2>
           <p className="jt-detail">{words.detail}</p>

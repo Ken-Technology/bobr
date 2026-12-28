@@ -12,7 +12,7 @@
 // root of its host element: its look comes from the theme below, its size and border from
 // prompts.css on the host. CodeMirror sets inline styles only through the CSSOM, which the CSP
 // allows too.
-import { useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import type { AnnotationType, Compartment, Extension } from '@codemirror/state';
 import type { DecorationSet, EditorView, ViewUpdate } from '@codemirror/view';
 import { scanTemplate } from './template';
@@ -176,7 +176,14 @@ export function CodeEditor({ value, onChange, label, minLines = 3 }: {
   }, [value]);
 
   // CodeMirror mounts in a shadow root only once it loaded, so a message in the box shows.
-  return <div ref={host} className={onChange ? 'pr-code' : 'pr-code ro'}>{failed && <p className="pr-err" role="alert">{NOT_LOADED}</p>}</div>;
+  // The host holds the editor's height before the editor is there (prompts.css reads --pr-lines): the least it is
+  // made with, or the lines its text has, so what is under it does not move when CodeMirror arrives.
+  const lines = Math.max(minLines, value.split('\n').length);
+  return (
+    <div ref={host} className={onChange ? 'pr-code' : 'pr-code ro'} style={{ '--pr-lines': lines } as CSSProperties}>
+      {failed && <p className="pr-err" role="alert">{NOT_LOADED}</p>}
+    </div>
+  );
 }
 
 // accessOf is whether an editor takes typing, and its aria-label.

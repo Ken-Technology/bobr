@@ -5,15 +5,15 @@
    strip, then a line for each other candidate. Every rule sits under .ev-page, the screen's root. */
 .ev-page .rr-ban{display:flex;flex-direction:column;gap:16px;padding:20px 22px}
 .ev-page .rr-hl{display:flex;gap:14px;align-items:flex-start}
-.ev-page .rr-ic{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;margin-top:1px;border-radius:99px}
-.ev-page .rr-hl.ok .rr-ic{background:var(--green-bg);color:var(--green)}
-.ev-page .rr-hl.fail .rr-ic{background:var(--red-bg);color:var(--red)}
-.ev-page .rr-hl.neutral .rr-ic{background:var(--well);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--line)}
+/* the verdict's status mark, the kit's at 20px, level with the headline's first line: it holds the result's
+   color, so its place has no tint of its own */
+.ev-page .rr-ic{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:25px}
 .ev-page .rr-tx{min-width:0}
 /* the headline uses the card's width before it wraps: it is not balanced into two half lines, and a line it
    does wrap to is not one lone word */
 .ev-page .rr-title{margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em;line-height:1.4;text-wrap:pretty;overflow-wrap:anywhere}
-.ev-page .rr-title .mono{font-weight:500}
+/* a name in the headline is in the headline's own face and weight */
+.ev-page .rr-title .nm{font-weight:inherit}
 .ev-page .rr-why,.ev-page .rr-info{margin:6px 0 0;padding:0;list-style:none;line-height:1.5;max-width:68ch}
 /* the link to where a judge disagreed with people sits on its own line, under its sentence */
 .ev-page .rr-see{display:block;width:fit-content;margin-top:4px}

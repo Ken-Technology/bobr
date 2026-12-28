@@ -186,6 +186,8 @@ describe('experiment page', () => {
     // A number sits at the right of its column, under its header.
     const split = within(await card('Split check')).getByRole('table', { name: 'Split check' });
     expect(within(split).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Arm', 'Units', 'Observed', 'Expected']);
+    // An arm is a variant by its name: the text face, as the page's headline writes it.
+    expect(split.querySelector('.mono')).toBeNull();
     expect(within(split).getByText('1,194').closest('td')!.classList.contains('r')).toBe(true);
     // The metric's row starts with its name, then what it is for.
     const cost = await metricRow('cost_per_call');

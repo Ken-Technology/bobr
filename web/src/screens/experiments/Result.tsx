@@ -13,7 +13,9 @@ import { count, delta } from '../../lib/format';
 import { Chip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
-import { Card, CardHeader, Icon, type IconName } from '../../ui/kit';
+import { Card, CardHeader } from '../../ui/kit';
+import { statusOf } from '../../ui/status';
+import { StatusIcon } from '../../ui/StatusIcon';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { places } from './places';
 import { change, minusSigns, sig4Change } from './units';
@@ -47,7 +49,8 @@ export function resultTone(res: Pick<ExperimentResult, 'status' | 'winner'>): Re
   }
 }
 
-const ICON: Record<ResultTone, IconName> = { ok: 'check', fail: 'x', warn: 'info', none: 'scale' };
+// markWord names the card's mark for a screen reader and a tooltip: the result's status in the kit's word.
+const markWord = (res: Pick<ExperimentResult, 'status' | 'winner'>) => statusOf(res.status, { of: 'comparison' }).word;
 
 export type Part = string | { name: string };
 
@@ -98,7 +101,7 @@ export function headline(sentence: string, shown: { change?: boolean; interval?:
 // intervalWords names the interval as the sentence does, "95% interval", for the numbers that show its two ends.
 const intervalWords = (sentence: string) => /\(((?:[\d.]+% )?interval) /.exec(sentence)?.[1] ?? 'interval';
 
-interface Num { k: ReactNode; v: string; s?: string; mono?: boolean }
+interface Num { k: ReactNode; v: string; s?: string }
 
 // resultNums are the numbers under the sentence, those the result has, in reading order.
 function resultNums(res: ExperimentResult): Num[] {
@@ -109,7 +112,8 @@ function resultNums(res: ExperimentResult): Num[] {
     const dp = places([res.change, res.low, res.high]);
     const say = (v: number) => (res.metric ? change(res.metric, dp, v) : sig4Change(v));
     out.push({
-      k: res.metric ? <>Change on <span className="mono">{res.metric}</span></> : 'Change',
+      // The metric is a name, in the text face as the headline over it writes it.
+      k: res.metric ? `Change on ${res.metric}` : 'Change',
       v: say(res.change),
       s: res.low !== undefined && res.high !== undefined ? `${interval} ${say(res.low)} to ${say(res.high)}` : undefined,
     });
@@ -123,7 +127,7 @@ function resultNums(res: ExperimentResult): Num[] {
         : undefined,
     });
   }
-  if (res.winner) out.push({ k: 'Winner', v: res.winner, mono: true });
+  if (res.winner) out.push({ k: 'Winner', v: res.winner });
   // units_needed is the units per arm that would settle the arm, a total, not how many more.
   if (res.units_needed !== undefined) out.push({ k: 'To decide', v: `About ${count(res.units_needed)}`, s: 'units per arm' });
   return out;
@@ -144,7 +148,9 @@ export function ExperimentResultCard({ r }: { r: Report }): ReactElement | null 
   return (
     <section className="card xr-ban" aria-label="Result">
       <div className="xr-hl">
-        <span className={`xr-ic ${tone}`}><Icon name={ICON[tone]} size={16} /></span>
+        {/* The card leads with the result's status mark, the kit's: the one the list's row and the metrics' table
+            draw for it, and the one a run's result and a judge's trust lead with. */}
+        <span className={`xr-ic ${tone}`}><StatusIcon tone={tone} label={markWord(res)} size={20} /></span>
         <div className="xr-said">
           <h2 className="xr-h">{said(line)}</h2>
           {rest && <p className="xr-rest">{said(rest)}</p>}
@@ -155,7 +161,7 @@ export function ExperimentResultCard({ r }: { r: Report }): ReactElement | null 
           {nums.map((n, i) => (
             <div key={i} className="xr-num">
               <dt>{n.k}</dt>
-              <dd className={n.mono ? 'xr-v mono' : 'xr-v'}>{n.v}</dd>
+              <dd className="xr-v">{n.v}</dd>
               {n.s && <dd className="xr-s muted">{n.s}</dd>}
             </div>
           ))}
@@ -231,7 +237,7 @@ function ArmBlock({ arm, control }: { arm: Arm; control: boolean }) {
   return (
     <section className="xr-arm" aria-label={`Variant ${arm.variant}`}>
       <div className="xr-ah">
-        <span className="mono xr-an">{arm.variant}</span>
+        <span className="xr-an">{arm.variant}</span>
         {control && <Chip outline>control</Chip>}
         <span className="sp" />
         <span className="muted">{callsWords(arm.calls)}</span>

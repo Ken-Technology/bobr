@@ -68,6 +68,13 @@ describe('experiment result', () => {
     expect(within(res).queryByText('Winner')).toBeNull();
     // Undecided is no warning, here as on the list and beside the metric.
     expect(res.querySelector('.xr-ic')!.className).toContain('none');
+    // The card leads with the kit's status mark of the result, as a run's result does: the neutral ring.
+    const mark = res.querySelector('.xr-ic [role="img"]')!;
+    expect([mark.className, mark.getAttribute('data-tone'), mark.getAttribute('aria-label')]).toEqual(['si s20', 'none', 'Undecided']);
+    expect(res.querySelector('.xr-ic > svg')).toBeNull();
+    // A metric is a name: the text face, in the headline and over its number.
+    expect(within(res).getByText('Change on latency_ms')).toBeTruthy();
+    expect(res.querySelector('.mono')).toBeNull();
   });
 
   it('lists what each variant sent, with its share of the calls', async () => {
@@ -168,8 +175,11 @@ describe('experiment result', () => {
     open('#/experiments/reply-thinking', [won]);
     const res = await result();
     expect(res.querySelector('.xr-ic')!.className).toContain('ok');
+    expect(res.querySelector('.xr-ic [role="img"]')!.getAttribute('data-tone')).toBe('ok');
+    // The winner is a variant by its name: the text face.
     const winner = within(res).getByText('Winner').closest('.xr-num')!;
-    expect(winner.querySelector('dd.mono')!.textContent).toBe('low-thinking');
+    expect(winner.querySelector('dd.xr-v')!.textContent).toBe('low-thinking');
+    expect(winner.querySelector('.mono')).toBeNull();
     expect(within(res).queryByText('To decide')).toBeNull();
     expect(res.querySelector('h2')!.textContent).toBe('low-thinking is as good as control default on latency_ms and cheaper per call: \u22122.7% (95% interval \u22128.1% to +2.7%).');
     expect(screen.queryByText(/winner low-thinking/)).toBeNull();
@@ -215,6 +225,7 @@ describe('experiment result', () => {
     expect(res.querySelector('h2')!.textContent).toBe('Guardrail broken: concise made error_rate worse than control default by more than its guardrail allows.');
     expect(res.querySelector('.xr-rest')!.textContent).toBe('Its limit is +2.0%.');
     expect(res.querySelector('.xr-ic')!.className).toContain('fail');
+    expect(res.querySelector('.xr-ic [role="img"]')!.getAttribute('data-tone')).toBe('fail');
     expect(within(res).getByText('+25.0%')).toBeTruthy();
     expect(within(res).getByText('interval +13.0% to +37.0%')).toBeTruthy();
     expect(document.querySelector('.exp-banner')).toBeNull();

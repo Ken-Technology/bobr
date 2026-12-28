@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { suiteObjects } from '../evals/fixtures.data';
 import { fixtures } from './fixtures';
 
 const empty: FixtureRoute = { method: 'GET', path: '/admin/v1/eval/datasets', reply: () => ({ body: { datasets: [] } }) };
@@ -19,10 +20,13 @@ const asReader: FixtureRoute = {
 };
 
 const row = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
-// values are a row's cells after its name, as the table draws them: Kind, Operation or rubric, Cases, Dev, Held out.
+// values are a row's cells after its name, as the table draws them: Kind, Operation or rubric, Suites, Cases, Dev,
+// Held out.
 const values = (name: string) => [...row(name).querySelectorAll('.dtbl-v')].map((v) => v.textContent);
 const shown = () => within(screen.getByRole('table', { name: 'Datasets' })).getAllByRole('rowheader').map((h) => h.textContent);
 const links = (name: string) => within(row(name)).getAllByRole('link').map((a) => a.getAttribute('href'));
+// suitesOf is a row's Suites cell: the third of its values, after Kind and Operation or rubric.
+const suitesOf = (name: string) => row(name).querySelectorAll('.dtbl-v')[2] as HTMLElement;
 const search = () => screen.getByRole('textbox', { name: 'Search datasets' });
 
 describe('datasets', () => {
@@ -40,13 +44,13 @@ describe('datasets', () => {
     // The column names both things it holds: a labels dataset's cell is a rubric, not an operation.
     expect(within(screen.getByRole('table', { name: 'Datasets' })).getAllByRole('columnheader').map((h) => h.textContent))
       .toEqual(expect.arrayContaining(['Operation or rubric']));
-    expect(gold.slice(2)).toEqual(['40', '34', '6']);
+    expect(gold.slice(3)).toEqual(['40', '34', '6']);
     expect(gold[1]).toContain('support.reply');
-    expect(links('support-gold')).toEqual(['#/datasets/support-gold', '#/operations/support.reply']);
+    expect(links('support-gold').slice(0, 2)).toEqual(['#/datasets/support-gold', '#/operations/support.reply']);
 
     const labels = values('labels.helpful');
     expect(labels[0]).toBe('Labels');
-    expect(labels.slice(2)).toEqual(['34', '15', '19']);
+    expect(labels.slice(3)).toEqual(['34', '15', '19']);
     // A labels dataset belongs to a rubric: its tag opens the rubric.
     expect(links('labels.helpful')).toEqual(['#/datasets/labels.helpful', '#/labels/helpful']);
 
@@ -54,6 +58,26 @@ describe('datasets', () => {
     // In the header New dataset is the small button every list's header has.
     expect(screen.getByRole('button', { name: 'New dataset' }).classList.contains('sm')).toBe(true);
     expect(calls.some((c) => c.path === '/admin/v1/eval/datasets')).toBe(true);
+  });
+
+  it('names the suites that run on a dataset: the first as its tag, the rest as a count that opens them', async () => {
+    // The list of suites is the one the header's Suites tab counts: the page reads it once.
+    const suites: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/suite', reply: () => ({ body: suiteObjects }) };
+    const { calls } = renderWithApp({ routes: [suites, ...fixtures], hash: '#/datasets' });
+    await screen.findByRole('link', { name: 'support-gold' });
+    const cell = () => suitesOf('support-gold');
+    await waitFor(() => expect(cell().querySelector('a')).toBeTruthy());
+    const names = suiteObjects.filter((o) => (o.spec as { dataset?: string }).dataset === 'support-gold').map((o) => o.name).sort();
+    expect(names.length).toBeGreaterThan(1);
+    const [first, more] = [...cell().querySelectorAll('a')];
+    expect([first.textContent, first.getAttribute('href')]).toEqual([names[0], `#/evals?suite=${names[0]}`]);
+    expect(more.textContent).toBe(`+${names.length - 1}`);
+    expect(more.getAttribute('href')).toBe('#/suites?dataset=support-gold');
+    expect(more.getAttribute('aria-label')).toBe(`${names.length - 1} more ${names.length === 2 ? 'suite' : 'suites'}: ${names.slice(1).join(', ')}. Open Suites`);
+    // A dataset no suite runs on has nothing to name.
+    expect(suitesOf('search-gold').querySelector('a')).toBeNull();
+    expect(calls.filter((c) => c.path === '/admin/v1/objects/suite')).toHaveLength(1);
+    expect(within(screen.getByRole('table', { name: 'Datasets' })).getAllByRole('columnheader').map((h) => h.textContent)).toContain('Suites');
   });
 
   it('filters by kind, operation and text, in the address', async () => {

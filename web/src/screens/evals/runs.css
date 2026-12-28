@@ -12,3 +12,14 @@
 .ev-page .rl-prog{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 /* a run's start: the list's times are muted, as the Traces list's are */
 .ev-page .rl-at{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+/* why nothing decided a run, after "Undecided" and its score: a few words in the secondary tone, on the row's
+   line, cut at 200px with the verdict's whole sentence in the result's tooltip */
+.ev-page .rl-und{display:inline-block;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;color:var(--muted)}
+/* a phone: the card's second line is the operation and, at the line's end, the start, under the result of the
+   first line. The result's word there is in the text's tone, as in the wide table: the end of a card's first
+   line is muted, which is for a time or an amount. Why nothing decided a run has a line of its own, and wraps. */
+@media (max-width:767px){
+  .ev-page .dtbl-row > td:has(> .dtbl-v > .rl-at){margin-left:auto}
+  .ev-page .dtbl-row > .dtbl-aside .resw:not(.quiet) .resw-w{color:var(--text)}
+  .ev-page .dtbl-row .rl-und{max-width:100%;overflow:visible;white-space:normal;overflow-wrap:anywhere}
+}

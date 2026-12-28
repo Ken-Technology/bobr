@@ -131,7 +131,7 @@ function Primary({ e }: { e: Summary }) {
   return (
     <span className={comparisons.length > 1 ? 'exl-metric many' : 'exl-metric'}>
       <span>
-        <span className="mono exl-metric-name">{e.primary?.metric ?? e.spec.primary.metric}</span>
+        <span className="exl-metric-name">{e.primary?.metric ?? e.spec.primary.metric}</span>
         {old && <span className="exl-sub">{` Report of phase ${e.report_phase}`}</span>}
       </span>
       {!reported(e) && <span className="muted">No report yet</span>}

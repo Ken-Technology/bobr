@@ -124,11 +124,11 @@ export function RunChecks({ run }: { run: EvalRunDetail }): ReactElement | null 
     },
     // The score has no kind: its cell holds nothing, which is not the dash of a value that is missing.
     { key: 'kind', header: 'Kind', cell: ({ check }) => (check ? KIND_WORDS[check.kind] ?? check.kind : <></>) },
-    // A side's header is its candidate, in the code font, under its role (the header row over it). The role is in
+    // A side's header is its candidate, a name in the text face, under its role (the header row over it). The role is in
     // the header too, for a phone card's label, which reads "Candidate variant:concise"; the wide table hides it.
     ...cols.map((c): Column<Line> => ({
       key: `side:${c}`, label: c, group: roles ? role(c) : undefined,
-      header: <>{roles && <span className="rc-role">{`${role(c)} `}</span>}<span className="rc-col mono">{c}</span></>,
+      header: <>{roles && <span className="rc-role">{`${role(c)} `}</span>}<span className="rc-col">{c}</span></>,
       cell: ({ check }) => {
         if (check) return sideCell(sideOf(check, c), check.kind === 'judge');
         return scoreOf(c) === null ? null : fmtScore(scoreOf(c));

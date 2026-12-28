@@ -517,7 +517,7 @@ export function VariantsSection(p: { operation: string; control: string; onContr
             <input type="radio" name={`${uid}-control`} value={a.name} checked={a.name === p.control} disabled={p.started}
               aria-label={a.name} aria-describedby={`${uid}-${a.name}`} onChange={() => p.onControl(a.name)} />
             <span className="exf-arm-m">
-              <span className="mono exf-arm-n" aria-hidden="true">{a.name}</span>
+              <span className="exf-arm-n" aria-hidden="true">{a.name}</span>
               <span className="exf-arm-s" id={`${uid}-${a.name}`}>
                 {settingsWords(a.settings)}
                 {sum > 0 && <>{' · '}{`${Math.round((a.weight / sum) * 100)}% of calls today`}</>}

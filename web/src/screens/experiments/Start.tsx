@@ -72,9 +72,10 @@ function sharesProblem(s: Shares, variants: string[], control: string, operation
 function nodeList(xs: ReactNode[], word = 'and'): ReactNode {
   return xs.map((x, i) => <Fragment key={i}>{i === 0 ? '' : i === xs.length - 1 ? ` ${word} ` : ', '}{x}</Fragment>);
 }
-const code = (name: string) => <span className="mono">{name}</span>;
+// code is a variant's name in a sentence: a name, in the text face, a little heavier than the words around it.
+const code = (name: string) => <span className="nm">{name}</span>;
 
-// splitWords is the split in words, the variants' names in mono: "From now, of demo.hello's units, 50% get default and 50% get b,
+// splitWords is the split in words, each variant by its name: "From now, of demo.hello's units, 50% get default and 50% get b,
 // and none get c."
 function splitWords(s: Shares, variants: string[], operation: string, unit: Unit): ReactNode {
   const on = variants.filter((v) => (lookup(s, v) ?? 0) > 0).map((v) => <>{`${lookup(s, v)}% get `}{code(v)}</>);
