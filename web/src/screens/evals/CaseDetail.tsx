@@ -17,7 +17,7 @@
 import { type ReactElement, useEffect, useRef } from 'react';
 import { ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
-import { NONE } from '../../lib/format';
+import { costDecimals, NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { Chip, CostChip, DurationChip } from '../../ui/Chip';
@@ -195,8 +195,9 @@ function DecidedBy({ run, name, gate }: { run: EvalRunDetail; name: string; gate
 // Output is one answer of a side: the answer, a line of what its verdict does not say (a failure, a repeat's own
 // score, a state that is not scored, the judges' score while it does not count, who decided it, its cost and
 // time), its checks and the judges' reasons. own is set for a side with repeats: each then says its own score.
-function Output({ r, run, gate, itemPass, pairwise, measure, own }: {
-  r: EvalResult; run: EvalRunDetail; gate?: GateDecision; itemPass: number; pairwise: ReadonlySet<string>; measure: Measure; own: boolean;
+// digits is the decimals the costs of the case's answers share, so the sides read against each other.
+function Output({ r, run, gate, itemPass, pairwise, measure, own, digits }: {
+  r: EvalResult; run: EvalRunDetail; gate?: GateDecision; itemPass: number; pairwise: ReadonlySet<string>; measure: Measure; own: boolean; digits: number;
 }) {
   const imported = run.kind === 'import';
   const scores = r.scores ?? [];
@@ -217,7 +218,7 @@ function Output({ r, run, gate, itemPass, pairwise, measure, own }: {
         {r.decided_by && <DecidedBy run={run} name={r.decided_by} gate={gate} />}
         {(recorded(r.cost_usd, imported) || recorded(r.latency_ms, imported)) && (
           <span className="ev-ms">
-            {recorded(r.cost_usd, imported) && <CostChip usd={r.cost_usd} size="sm" />}
+            {recorded(r.cost_usd, imported) && <CostChip usd={r.cost_usd} size="sm" digits={digits} />}
             {recorded(r.latency_ms, imported) && <DurationChip ms={r.latency_ms} size="sm" />}
           </span>
         )}
@@ -250,6 +251,8 @@ function Explain({ run, gate, data, answers, measure }: {
   const traceId = c?.meta?.trace_id || data.results.find((r) => r.trace_id)?.trace_id;
   const itemPass = run.tested?.item_pass ?? (run.specs.suite?.item_pass || 0.5);
   const pairwise = new Set((run.specs.suite?.scorers ?? []).filter((s) => s.type === 'pairwise').map((s) => s.name));
+  // What the answers cost share one precision (costDecimals over the costs the run recorded).
+  const digits = costDecimals(data.results.filter((r) => recorded(r.cost_usd, run.kind === 'import')).map((r) => r.cost_usd));
   const input = run.dataset && c ? <Input system={c.input?.system} messages={c.input?.messages ?? []} /> : null;
   const expected = run.dataset && c && c.expected !== undefined && c.expected !== null ? <Expected value={c.expected} /> : null;
   return (
@@ -271,7 +274,7 @@ function Explain({ run, gate, data, answers, measure }: {
                   {verdict && <AnswerMark a={verdict} />}
                   {verdict && measure === 'code_score' && verdict.status !== 'error' && <span className="muted">on the code checks</span>}
                 </div>
-                {rs.map((r) => <Output key={r.id} r={r} run={run} gate={gate} itemPass={itemPass} pairwise={pairwise} measure={measure} own={rs.length > 1} />)}
+                {rs.map((r) => <Output key={r.id} r={r} run={run} gate={gate} itemPass={itemPass} pairwise={pairwise} measure={measure} own={rs.length > 1} digits={digits} />)}
               </div>
             );
           })}
