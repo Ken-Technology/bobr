@@ -77,7 +77,7 @@ async function openNew(user: UserEvent): Promise<HTMLElement> {
   await user.click(await screen.findByRole('button', { name: 'New judge' }));
   return screen.findByRole('dialog', { name: 'New judge' });
 }
-// openEdit presses Edit judge and waits for the stored judge's form: the drawer first shows a panel of the
+// openEdit presses Edit and waits for the stored judge's form: the drawer first shows a panel of the
 // same name while the judge loads, and the form replaces that element.
 async function openEdit(user: UserEvent, name: string): Promise<HTMLElement> {
   // The header's: a judge that runs nowhere offers the same editor again where its numbers would be.
@@ -551,7 +551,7 @@ describe('a stored judge', () => {
     expect(within(await header('helpful')).getByText('v2')).toBeTruthy();
   });
 
-  it("points a runner judge's calibration card at Edit judge, and shows a reader the fields to set", async () => {
+  it("points a runner judge's calibration card at Edit, and shows a reader the fields to set", async () => {
     store({ ...judge('tone')!, name: 'tone-cli', spec: { rubric: 'tone', kind: 'classify', runner: 'cli/large-1' } });
     renderWithApp({ hash: '#/judges/tone-cli', routes: routes() });
     expect(await screen.findByText(/Pick a model or a panel with Edit to calibrate it\./)).toBeTruthy();

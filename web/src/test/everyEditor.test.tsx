@@ -228,7 +228,7 @@ const PATHS: Path[] = [
 
   // Judges: web/src/screens/judges (JudgeEditor).
   { screen: 'judges', name: 'new judge', route: '#/judges', open: (u) => editor(u, 'New judge', /^New judge/) },
-  { screen: 'judges', name: 'edit a judge, from its page', route: '#/judges/tone', open: (u) => editor(u, 'Edit judge', /^judge tone/) },
+  { screen: 'judges', name: 'edit a judge, from its page', route: '#/judges/tone', open: (u) => editor(u, 'Edit', /^judge tone/) },
 
   // Experiments: web/src/screens/experiments (ExperimentForm).
   { screen: 'experiments', name: 'new experiment', route: '#/experiments', open: (u) => editor(u, 'New experiment', /^New experiment/) },
