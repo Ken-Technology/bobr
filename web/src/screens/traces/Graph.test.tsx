@@ -64,7 +64,9 @@ describe('trace view: graph', () => {
     // One state, said once: the mark is red, and the box and its numbers are as every node's.
     expect(within(refund).getByRole('img', { name: 'Error' }).getAttribute('data-tone')).toBe('fail');
     expect(refund.querySelector('rect')!.getAttribute('class')).toBeNull();
-    expect(within(refund).getByText('1 err', { exact: false })).toBeTruthy();
+    // The numbers are the kit's small measure chips, as a step's are in the timeline and the tree.
+    expect([...refund.querySelectorAll('.graph-nums .chip')].map((c) => c.className)).toEqual(['chip sm', 'chip sm']);
+    expect(within(refund).getByText('1 err')).toBeTruthy();
     const failing = svg.querySelectorAll('path.graph-fail');
     expect(failing).toHaveLength(1);
     expect(failing[0].getAttribute('data-from')).toBe(AGENT_ROOT);

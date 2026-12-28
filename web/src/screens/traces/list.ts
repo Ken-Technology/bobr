@@ -13,6 +13,7 @@ import { href } from '../../shell/route';
 import type { Sort } from '../../ui/DataTable';
 import { shortRange } from '../../ui/RangeChip';
 import { BYS, type Filter, measureLabel, OTHER, type QuerySpec, termOf, type Unit } from '../analytics/analytics';
+import { stamp } from '../calls/calls';
 
 type S = components['schemas'];
 export type TraceSummary = S['TraceSummary'];
@@ -129,10 +130,11 @@ export function counted(one: string, many: string, tail: string): [string, strin
 // hours" while more can be loaded. Nothing for all time.
 export const footWords = (tail: string): string => tail && tail[0].toUpperCase() + tail.slice(1);
 
-// timeOf is the address's since or until, left out when Date.parse cannot read it.
+// timeOf is the address's since or until as the API takes it, by the call list's own rule: a date with no time
+// ("2025-03-01") is its UTC midnight. One Date.parse cannot read is left out.
 export function timeOf(query: URLSearchParams, key: 'since' | 'until'): string | undefined {
   const v = query.get(key);
-  return v && !Number.isNaN(Date.parse(v)) ? v : undefined;
+  return v && !Number.isNaN(Date.parse(v)) ? stamp(v) : undefined;
 }
 
 // listQuery is the list request of an address: since and until when it has either, else the range's
@@ -233,6 +235,9 @@ export function viewPath(name: string, shared: boolean): string {
 export function matchHref(traceId: string, m: TraceTextMatch): string {
   return `${href('traces', 't', traceId)}?span=${encodeURIComponent(m.span_id || m.call_id || '')}`;
 }
+
+// tagNote is what a tag's chip says when asked: the word is the app's own ("beta"), and says nothing by itself.
+export const tagNote = (tag: string): string => `The app tagged this trace "${tag}".`;
 
 // at is the date and the minute in UTC, labeled, for a time on its own: "Nov 20, 14:03 UTC". when is
 // a list's time in UTC under a head that says so: the time of day today, else "Nov 20, 14:03".

@@ -189,7 +189,7 @@ function Comments({ onCount, ...t }: Target & { onCount(n: number): void }) {
       {list.error ? <Unread what="Comments" onRetry={list.reload} /> : list.data && !mine.length && <p className="tv-note">No comments on this step.</p>}
       {mine.map((c) => <CommentRow key={c.id} c={c} deletable={c.can_delete} onDone={list.reload} />)}
       {trace.sensitive
-        ? <p className="note tv-fb-kept"><Icon name="lock" size={14} /><span>Comments are not kept on a sensitive trace</span></p>
+        ? <p className="note tv-fb-kept"><Icon name="shield" size={14} /><span>Comments are not kept on a sensitive trace</span></p>
         : can(session, 'change') && <CommentForm {...t} onDone={list.reload} />}
     </Section>
   );

@@ -39,10 +39,11 @@
 /* red is for rows that failed: "Failed 0" stays plain */
 .bj .bj-state.bad,.bj .bj-state.bad b{color:var(--red)}
 
-/* a phone's header: the id chip gives way in its middle, so the job's name, its state and Refresh stay on one line */
-@media (max-width:767px){
-  .bj .hdr-bar > .idchip.mid{flex:100 1 64px}
-}
+/* the header's id chip shows the job's short id, its last eight characters (batch.ts's shortId), as the line over
+   the title and the list's Job column do, and still copies, names and explains the whole one. The kit's chip has the
+   id in two parts and keeps the last four characters whole; here the part before them is four characters wide and
+   shows its end */
+.bj .hdr-bar > .idchip.mid .idchip-a{flex:none;display:flex;justify-content:flex-end;width:calc(4ch - .04em);text-overflow:clip}
 
 /* the timeline opened large: the kit's dialog, as wide as the window lets it, the plot and then its chunks. Its
    content is a .bj of its own, so the plot's rules hold there too. */
