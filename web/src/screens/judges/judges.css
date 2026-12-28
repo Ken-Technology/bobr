@@ -24,7 +24,9 @@
 /* the status in words on a phone row's second line */
 .jg .jg-word{color:var(--text-2)}
 .jg .jg-runs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
-.jg .jg-dist{display:flex;flex-direction:column;font-size:12.5px}
+/* the distance to the bar is one line of the row; it wraps where the window is too narrow for the table's columns */
+.jg .jg-dist{display:inline-flex;flex-wrap:wrap;gap:0 10px;font-size:12.5px}
+@media (min-width:1280px){.jg .jg-dist{flex-wrap:nowrap;white-space:nowrap}}
 /* the line under the toolbar when a status filter cannot see every judge */
 .jg .jg-fnote{flex:none;margin:0;padding:0 20px 10px;color:var(--muted);font-size:12.5px}
 /* the page header's state: the version, then the trust mark with its word */

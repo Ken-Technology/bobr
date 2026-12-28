@@ -33,10 +33,10 @@ describe('datasets', () => {
     expect(name.closest('.mono')).toBeNull();
 
     const gold = values('support-gold');
-    expect(gold[0]).toBe('cases');
+    expect(gold[0]).toBe('Cases');
     // A kind is plain text in the secondary tone, as the Judges list's Kind is: no chip.
     expect(row('support-gold').querySelector('.chip:not(a)')).toBeNull();
-    expect(within(row('support-gold')).getByText('cases').className).toBe('muted');
+    expect(within(row('support-gold')).getByText('Cases', { selector: 'td .muted' }).className).toBe('muted');
     // The column names both things it holds: a labels dataset's cell is a rubric, not an operation.
     expect(within(screen.getByRole('table', { name: 'Datasets' })).getAllByRole('columnheader').map((h) => h.textContent))
       .toEqual(expect.arrayContaining(['Operation or rubric']));
@@ -45,7 +45,7 @@ describe('datasets', () => {
     expect(links('support-gold')).toEqual(['#/datasets/support-gold', '#/operations/support.reply']);
 
     const labels = values('labels.helpful');
-    expect(labels[0]).toBe('labels');
+    expect(labels[0]).toBe('Labels');
     expect(labels.slice(2)).toEqual(['34', '15', '19']);
     // A labels dataset belongs to a rubric: its tag opens the rubric.
     expect(links('labels.helpful')).toEqual(['#/datasets/labels.helpful', '#/labels/helpful']);
@@ -62,7 +62,7 @@ describe('datasets', () => {
     await user.type(search(), 'kind:labels{Enter}');
     await waitFor(() => expect(shown()).toEqual(['labels.helpful']));
     expect(window.location.hash).toBe('#/datasets?kind=labels');
-    expect(screen.getByRole('button', { name: 'Remove filter: Kind is labels' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove filter: Kind is Labels' })).toBeTruthy();
     expect(screen.getByText('1 of 4 datasets')).toBeTruthy();
     window.location.hash = '#/datasets?operation=support.reply';
     await waitFor(() => expect(shown().sort()).toEqual(['from-prod', 'support-gold']));

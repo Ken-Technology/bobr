@@ -80,6 +80,13 @@ export function kappaWords(estimate: number | null | undefined, lower: number | 
   return estimate === null || estimate === undefined ? `Agreement: ${low}` : `Agreement ${fmtKappa(estimate)}, ${low}`;
 }
 
+// kappaShort is the same against the bar for a list's one line: the lowest likely agreement alone, which is the number
+// the bar checks, "Agreement at least 0.42, needs 0.60". The bar never stands on a line without its "needs".
+export function kappaShort(lower: number | null | undefined, bar: number): string {
+  const measured = lower === null || lower === undefined ? 'No agreement measured yet' : `Agreement at least ${fmtKappa(lower)}`;
+  return `${measured}, needs\u00a0${fmtKappa(bar)}`;
+}
+
 // VERSION_WORDS is a version's status inside a sentence: the kit's word for it (ui/status.ts), in lower case, so
 // this file keeps no words of its own for a status.
 const JUDGE_STATUSES: JudgeStatus[] = ['gate', 'advisory', 'uncalibrated'];

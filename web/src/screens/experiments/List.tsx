@@ -38,6 +38,7 @@ import { Toolbar } from '../../ui/Toolbar';
 import { ResultWord } from '../evals/ResultWord';
 import { ExperimentForm } from './ExperimentForm';
 import { sig4Change } from './units';
+import '../evals/phone-pairs.css';
 import './list.css';
 
 type S = components['schemas'];
@@ -210,11 +211,11 @@ const COLUMNS: Column<Summary>[] = [
   },
   { key: 'name', header: 'Experiment', cell: (e) => e.name, after: stateWord },
   {
-    key: 'operation', header: 'Operation', phone: 'line', phoneLabel: false,
+    key: 'operation', header: 'Operation', phone: 'line', phoneLabel: true,
     cell: (e) => <EntityLink kind="operation" name={e.spec.operation} variant="tag" />,
   },
   {
-    key: 'phase', header: 'Phase', phone: 'line', phoneLabel: false, nowrap: true,
+    key: 'phase', header: 'Phase', phone: 'line', phoneLabel: true, nowrap: true,
     cell: (e) => (e.phase ? (
       <span className="exl-phase">
         <span>{`Phase ${e.phase.number}`}</span>
@@ -226,23 +227,23 @@ const COLUMNS: Column<Summary>[] = [
   },
   { key: 'days', header: 'Running', phone: 'end', align: 'right', nowrap: true, cell: (e) => daysRunning(e, Date.now()) },
   {
-    key: 'split', header: 'Split', phone: 'line', phoneLabel: false, nowrap: true,
+    key: 'split', header: 'Split', phone: 'line', phoneLabel: true, nowrap: true,
     cell: (e) => (e.split ? <Split e={e} /> : null),
   },
   {
-    key: 'metric', header: 'Primary metric', phone: 'line', phoneLabel: false, nowrap: true,
+    key: 'metric', header: 'Primary metric', phone: 'line', phoneLabel: true, nowrap: true,
     cell: (e) => <Primary e={e} />,
   },
   {
-    key: 'result', header: 'Result', phone: 'line', phoneLabel: false, nowrap: true,
+    key: 'result', header: 'Result', phone: 'line', phoneLabel: true, nowrap: true,
     cell: (e) => (overruled(e) || e.primary?.comparisons?.length ? <Verdict e={e} /> : null),
   },
 ];
 
-// WORD is the state in words: a phone row's second line starts with it, since a phone has no tooltip to read the
+// WORD is the state in words: a phone card's values start with it, since a phone has no tooltip to read the
 // status mark with. It is no column of the wide table and not in the columns menu.
 const WORD: Column<Summary> = {
-  key: 'word', header: 'State in words', phone: 'line', phoneLabel: false, hideable: false,
+  key: 'word', header: 'State', phone: 'line', phoneLabel: true, hideable: false,
   cell: (e) => <span className="exl-word">{statusOf(stateOf(e)).word}</span>,
 };
 
@@ -308,8 +309,8 @@ export function List({ query }: { query: URLSearchParams }) {
   const cols = useColumns('experiments', TABLES[step]);
   const shown = useMemo(() => {
     if (!phone) return cols.columns;
-    const at = cols.columns.findIndex((c) => c.key === 'name') + 1;
-    return [...cols.columns.slice(0, at), WORD, ...cols.columns.slice(at)];
+    // The card says the state in words on its own line, so the name has none after it.
+    return cols.columns.flatMap((c) => (c.key === 'name' ? [{ ...c, after: undefined }, WORD] : [c]));
   }, [phone, cols.columns]);
   const [density, setDensity] = useDensity('experiments');
   // Creating an experiment takes the change role, as the server asks for the write.
@@ -329,7 +330,7 @@ export function List({ query }: { query: URLSearchParams }) {
           <FilterBuilder {...tools.builder} />
         </Toolbar>
       )}
-      <ListBody label="Experiments" density={density} loading={!list.data && !list.error} error={list.error} onRetry={list.reload} {...tools.body}
+      <ListBody label="Experiments" className="phone-pairs" density={density} loading={!list.data && !list.error} error={list.error} onRetry={list.reload} {...tools.body}
         filtered={tools.body.filtered && !none}
         empty={{
           icon: 'flask', title: 'No experiments yet',

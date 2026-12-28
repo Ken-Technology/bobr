@@ -8,7 +8,7 @@
 // its runs and its judges, each a link with the kit's word for how far it is trusted (the first, then "+N"). The
 // operation and the dataset are their tags, the shape each has wherever it is named. The row's
 // two actions, Start a run (StartRun.tsx) and Edit (SuiteEditor.tsx), are in its More menu. On a phone a row is
-// two lines: the mark, the name and the menu, then the operation and the last result.
+// the mark, the name and the menu, then the operation and the last result, each after its label.
 // A suite has no page: its name opens the runs list filtered to it, and the row itself opens nothing.
 // The filter is in the address (operation, dataset and the text), through useListTools.
 import { type ReactElement, useEffect, useMemo, useState } from 'react';
@@ -60,6 +60,7 @@ import { runHref } from './RunState';
 import { StartRun } from './StartRun';
 import { NewSuiteButton, SuiteEditor } from './SuiteEditor';
 import { suiteActions } from './SuitesBulk';
+import './phone-pairs.css';
 import './suites.css';
 
 const RUNS = '/admin/v1/eval/runs';
@@ -305,8 +306,8 @@ export function SuitesPage(): ReactElement {
       cell: (o) => <SuiteStatus suite={o.name} /> },
     { key: 'suite', header: 'Suite', sort: byName, hideable: false,
       cell: (o) => <EntityLink kind="suite" name={o.name} className="su-link" title={o.name} /> },
-    // A tag and a result in words say what they are: no label before them on a phone.
-    { key: 'operation', header: 'Operation', phone: 'line', phoneLabel: false,
+    // A phone card is the name and its menu, then the labelled values: the operation and the last result.
+    { key: 'operation', header: 'Operation', phone: 'line', phoneLabel: true,
       cell: (o) => {
         const op = specOf(o).operation;
         return op ? <EntityLink kind="operation" name={op} variant="tag" className="sm" /> : null;
@@ -317,7 +318,7 @@ export function SuitesPage(): ReactElement {
         return d ? <EntityLink kind="dataset" name={d} variant="tag" className="sm" /> : null;
       } },
     { key: 'checks', header: 'Checks', phone: 'hide', cell: (o) => <span className="su-nw" title={checksWords(specOf(o))}>{checksShort(specOf(o))}</span> },
-    { key: 'last', header: 'Last result', phone: 'line', phoneLabel: false, cell: (o) => <SuiteLast suite={o.name} /> },
+    { key: 'last', header: 'Last result', phone: 'line', phoneLabel: true, cell: (o) => <SuiteLast suite={o.name} /> },
     { key: 'trend', header: 'Trend', phone: 'hide', cell: (o) => <SuiteTrend suite={o.name} /> },
     { key: 'judges', header: 'Judges', phone: 'hide', cell: (o) => {
         const names = judgesOf(specOf(o));
@@ -355,7 +356,7 @@ export function SuitesPage(): ReactElement {
       )}
       {changer && bulk.banner}
       {/* With no suite at all a filter left in the address matches nothing because there is nothing: how to start. */}
-      <ListBody className="su-list" label="Suites" density={density}
+      <ListBody className="su-list phone-pairs" label="Suites" density={density}
         loading={!all && !suites.error} error={suites.error} onRetry={suites.reload}
         {...tools.body} filtered={tools.filtered && !none} empty={empty}>
         <DataTable label="Suites" rows={tools.rows} columns={cols.columns} rowKey={(o) => o.name} stickyHeader density={density}

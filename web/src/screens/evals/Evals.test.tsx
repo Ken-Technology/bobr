@@ -195,9 +195,8 @@ describe('evals list', () => {
     const quiet = async (id: string) => cell(await runRow(id), 'Result').querySelector('.resw')!.classList.contains('quiet');
     expect([await quiet('run-a'), await quiet('run-b'), await quiet('run-c')]).toEqual([false, false, true]);
     // The row's first mark carries the verdict, as a suite's does: the green check passed, the red cross failed, and
-    // the grey dash in a circle undecided, which is neither a warning nor stale, and no empty ring: that reads as a
-    // radio button. A done run with no verdict is the ring, named for what it is. The word under Result is plain
-    // text: no chip, no second mark.
+    // the kit's neutral mark undecided, which is neither a warning nor stale. A done run with no verdict has that mark
+    // too, named for what it is. The word under Result is plain text: no chip, no second mark.
     const mark = async (id: string) => {
       const icon = within(await runRow(id)).getByRole('img');
       return [icon.getAttribute('aria-label'), icon.getAttribute('data-tone')];
@@ -206,8 +205,7 @@ describe('evals list', () => {
     expect(await mark('run-b')).toEqual(['Failed', 'fail']);
     expect(await mark('run-c')).toEqual(['Undecided', 'none']);
     expect(await mark('run-d')).toEqual(['Done: no result', 'none']);
-    expect(within(await runRow('run-c')).getByRole('img').querySelector('svg')).toBeTruthy();
-    expect(within(await runRow('run-c')).getByRole('img').className).toBe('resw-und');
+    expect(within(await runRow('run-c')).getByRole('img').className).toBe('si');
     for (const id of ['run-a', 'run-b', 'run-c']) {
       const result = cell(await runRow(id), 'Result');
       expect(result.querySelector('.chip')).toBeNull();

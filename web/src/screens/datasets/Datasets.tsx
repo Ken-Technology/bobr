@@ -25,7 +25,8 @@ import { type ListField, useListTools } from '../../ui/listTools';
 import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { SUBJECTS } from '../evals/suite';
-import { type Dataset, datasetActions } from './DatasetsBulk';
+import '../evals/phone-pairs.css';
+import { type Dataset, datasetActions, KIND_WORDS, kindWord } from './DatasetsBulk';
 import { NewDataset } from './NewDataset';
 
 type DatasetList = components['schemas']['DatasetList'];
@@ -43,14 +44,15 @@ function belongsTo(d: Dataset) {
   return words ? <span className="muted">{words}</span> : '';
 }
 
-// On a phone a row is the name with its cases at the right, then the kind, what it belongs to and the two sides.
+// On a phone a row is the name, then its values in one order, each after its label: the kind, what it belongs to, its
+// cases and the two sides.
 const COLUMNS: Column<Dataset>[] = [
   { key: 'name', header: 'Name', cell: (d) => d.name },
   // A kind is plain text in the secondary tone, as every list's Kind is.
-  { key: 'kind', header: 'Kind', phone: 'line', phoneLabel: false, cell: (d) => <span className="muted">{d.kind}</span> },
+  { key: 'kind', header: 'Kind', phone: 'line', phoneLabel: true, cell: (d) => <span className="muted">{kindWord(d.kind)}</span> },
   // The column holds an operation or, for a labels dataset, a rubric, and its head says both.
-  { key: 'operation', header: 'Operation or rubric', label: 'Operation or rubric', phone: 'line', phoneLabel: false, cell: belongsTo },
-  { key: 'cases', header: 'Cases', align: 'right', phone: 'end', phoneLabel: true, cell: (d) => count(d.cases) },
+  { key: 'operation', header: 'Operation or rubric', label: 'Operation or rubric', phone: 'line', phoneLabel: true, cell: belongsTo },
+  { key: 'cases', header: 'Cases', align: 'right', phone: 'line', phoneLabel: true, cell: (d) => count(d.cases) },
   { key: 'dev', header: 'Dev', align: 'right', phone: 'line', phoneLabel: true, cell: (d) => count(d.dev) },
   { key: 'holdout', header: 'Held out', align: 'right', phone: 'line', phoneLabel: true, cell: (d) => count(d.holdout) },
 ];
@@ -65,7 +67,7 @@ export function Datasets() {
     // With no operation to pick, the filter takes one as text: a list of none would draw an empty select.
     const operations = [...new Set((list ?? []).flatMap((d) => (d.operation ? [d.operation] : [])))].sort();
     return [
-      { key: 'kind', label: 'Kind', values: ['cases', 'labels'], get: (d) => d.kind },
+      { key: 'kind', label: 'Kind', values: ['cases', 'labels'], words: KIND_WORDS, get: (d) => d.kind },
       { key: 'operation', label: 'Operation', values: operations.length ? operations : undefined, get: (d) => d.operation },
     ];
   }, [list]);
@@ -90,7 +92,7 @@ export function Datasets() {
       )}
       {/* A reload after a write keeps the rows it has until the answer comes. With no dataset at all a filter left
           in the address filters nothing: the page says there is none yet, with its action. */}
-      <ListBody label="Datasets" density={density} loading={loading && !list} error={error} onRetry={reload} {...tools.body}
+      <ListBody label="Datasets" className="phone-pairs" density={density} loading={loading && !list} error={error} onRetry={reload} {...tools.body}
         filtered={tools.filtered && !none}
         empty={{
           icon: 'table', title: 'No datasets yet',

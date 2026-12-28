@@ -1,12 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The two cards that open an experiment's page, above its numbers. The result is the report's own sentence (the
-// one bobr ab report prints first), its names in mono, with the numbers it reads under it. What each variant ran
+// The two cards that open an experiment's page, above its numbers. The result is the report's own sentence (the one
+// bobr ab report prints first) as one line of the text face, with the numbers it reads under it: what the numbers
+// say already, or what follows the result, is not in the line (headline). What each variant ran
 // groups each arm's calls by the model, thinking level and prompt version they sent, with each group's share of
 // the arm's calls. A report from a server older than the result has no sentence, and one stored before the
 // groups were recorded has none of them: the page then shows what it showed before.
-import { Fragment, type ReactElement, type ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import type { components } from '../../api/schema';
 import { count, delta } from '../../lib/format';
 import { Chip } from '../../ui/Chip';
@@ -50,7 +51,8 @@ const ICON: Record<ResultTone, IconName> = { ok: 'check', fail: 'x', warn: 'info
 
 export type Part = string | { name: string };
 
-// withNames splits a sentence into its words and the names in it, so the names can be drawn in mono. A name
+// withNames splits a sentence into its words and the names in it, so a hyphen in a name stays a hyphen while a
+// number's becomes the minus sign the numbers have. A name
 // matches only as a whole word: "default" is not found in "defaults", nor "low" in "low-thinking". The longest
 // name is tried first. A name may end a sentence: the full stop after it is not part of it.
 export function withNames(sentence: string, names: string[]): Part[] {
@@ -70,11 +72,38 @@ export function withNames(sentence: string, names: string[]): Part[] {
   return out;
 }
 
+// headline is a result's sentence as the card's one line, and what the card says under it. The change, its interval
+// and the units to decide are among the numbers below: said there (shown), they are not said again. What
+// follows the result, a guardrail's numbers against its limit, why it is undecided and the other arms' verdicts, is
+// the second line. The sentences are internal/ab/report/result.go's; one this does not know stays whole.
+export function headline(sentence: string, shown: { change?: boolean; interval?: boolean; units?: boolean } = {}): { line: string; rest?: string } {
+  let line = sentence.trim();
+  const rest: string[] = [];
+  const take = (re: RegExp, say: (m: RegExpExecArray) => string | undefined, left = '.') => {
+    const m = re.exec(line);
+    if (!m) return;
+    line = line.slice(0, m.index) + left;
+    const said = say(m);
+    if (said) rest.unshift(said);
+  };
+  take(/ (Other arms: .*\.)$/, (m) => m[1], '');
+  take(/; ([^;]+)\.$/, (m) => (shown.units && m[1].startsWith('it needs about ') ? undefined : `${m[1].charAt(0).toUpperCase()}${m[1].slice(1)}.`));
+  take(/: ([^:]+), limit ([^:]+)\.$/, (m) => (shown.change ? `Its limit is ${m[2]}.` : `Change ${m[1]}, limit ${m[2]}.`));
+  take(/(?<=^No arm beats control \S+): (.+)$/, (m) => m[1]);
+  take(/, so (no number on this report counts .+)\.$/, (m) => `N${m[1].slice(1)}.`);
+  if (shown.interval) line = line.replace(/ \((?:[\d.]+% )?interval [^()]*\)/, '');
+  return { line, rest: rest.length ? rest.join(' ') : undefined };
+}
+
+// intervalWords names the interval as the sentence does, "95% interval", for the numbers that show its two ends.
+const intervalWords = (sentence: string) => /\(((?:[\d.]+% )?interval) /.exec(sentence)?.[1] ?? 'interval';
+
 interface Num { k: ReactNode; v: string; s?: string; mono?: boolean }
 
 // resultNums are the numbers under the sentence, those the result has, in reading order.
 function resultNums(res: ExperimentResult): Num[] {
   const out: Num[] = [];
+  const interval = intervalWords(res.sentence);
   if (res.change !== undefined) {
     // In the metric's unit, as the tables below write it: an error_rate change of 0.25 is "+25.0%".
     const dp = places([res.change, res.low, res.high]);
@@ -82,7 +111,7 @@ function resultNums(res: ExperimentResult): Num[] {
     out.push({
       k: res.metric ? <>Change on <span className="mono">{res.metric}</span></> : 'Change',
       v: say(res.change),
-      s: res.low !== undefined && res.high !== undefined ? `interval ${say(res.low)} to ${say(res.high)}` : undefined,
+      s: res.low !== undefined && res.high !== undefined ? `${interval} ${say(res.low)} to ${say(res.high)}` : undefined,
     });
   }
   if (res.relative !== undefined) {
@@ -90,7 +119,7 @@ function resultNums(res: ExperimentResult): Num[] {
       k: 'Against the control',
       v: delta(res.relative),
       s: res.relative_low !== undefined && res.relative_high !== undefined
-        ? `interval ${delta(res.relative_low)} to ${delta(res.relative_high)}`
+        ? `${interval} ${delta(res.relative_low)} to ${delta(res.relative_high)}`
         : undefined,
     });
   }
@@ -108,15 +137,18 @@ export function ExperimentResultCard({ r }: { r: Report }): ReactElement | null 
   const names = [r.control, ...r.arms.map((a) => a.variant), ...r.metrics.map((m) => m.metric), res.metric, res.arm, res.winner]
     .filter((n): n is string => !!n);
   const nums = resultNums(res);
+  const { line, rest } = headline(res.sentence, {
+    change: res.change !== undefined || res.relative !== undefined, interval: nums.some((n) => n.s?.includes('interval')), units: res.units_needed !== undefined,
+  });
+  const said = (text: string) => withNames(text, names).map((p) => (typeof p === 'string' ? minusSigns(p) : p.name)).join('');
   return (
     <section className="card xr-ban" aria-label="Result">
       <div className="xr-hl">
         <span className={`xr-ic ${tone}`}><Icon name={ICON[tone]} size={16} /></span>
-        <h2 className="xr-h">
-          {withNames(res.sentence, names).map((p, i) =>
-            typeof p === 'string' ? <Fragment key={i}>{minusSigns(p)}</Fragment> : <span key={i} className="mono">{p.name}</span>,
-          )}
-        </h2>
+        <div className="xr-said">
+          <h2 className="xr-h">{said(line)}</h2>
+          {rest && <p className="xr-rest">{said(rest)}</p>}
+        </div>
       </div>
       {nums.length > 0 && (
         <dl className="xr-nums">

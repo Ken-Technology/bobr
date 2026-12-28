@@ -1,0 +1,14 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A phone card's values as labelled pairs that flow in lines, in one order for every row, as the mock's operations
+   list draws a card: "Suite support-quality  Result Passed", then "Cost $0.14  Duration 6 min". The kit's own line
+   per value makes a card five lines tall. A list takes it with the class phone-pairs on its ListBody: the runs, the
+   suites, the judges, the label queues, the datasets and the experiments. A long value takes the line and wraps. */
+@media (max-width:767px){
+  .phone-pairs .dtbl:not(.brief) .dtbl-row > .dtbl-named:not(.dtbl-nil){display:inline-flex;flex:0 1 auto;align-self:baseline;align-items:baseline;column-gap:6px;margin-right:6px}
+  .phone-pairs .dtbl:not(.brief) .dtbl-row > .dtbl-named > .dtbl-lbl{flex:none}
+  /* a button at the end of the first line does not make that line taller than the name: the checkbox and the status
+     mark stand at the height of a line of text */
+  .phone-pairs .dtbl:not(.brief) .dtbl-row > .dtbl-aside:has(button,.btn){margin-block:-6px}
+}

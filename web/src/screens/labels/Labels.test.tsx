@@ -489,7 +489,7 @@ describe('labels', () => {
     // One name for the thing the page lists: label queues, in the search, the table and the count.
     expect(document.querySelector('.lbody-foot [role="status"]')!.textContent).toBe('2 label queues');
     expect(screen.getByRole('textbox', { name: 'Search label queues' })).toBeTruthy();
-    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Status', 'Rubric', 'Labelled', 'To label', 'Judges that need labels', 'Actions']);
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Status', 'Rubric', 'Labelled', 'To label', 'Judge', 'Actions']);
     expect(window.location.hash).toBe('#/labels');
     expect(screen.getByRole('heading', { name: 'Evals' })).toBeTruthy();
     // The tab says how many queues there are, as every tab over a list does.
@@ -499,13 +499,13 @@ describe('labels', () => {
   it('says in each row how many more held-out labels each judge of its rubric needs, the judge a link to its page', async () => {
     renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
     const tone = await queueRow('tone');
-    expect(tone.querySelector('.lb-needs')!.textContent).toBe('Judge tone needs 18 more held-out labels.');
-    const helpful = await queueRow('helpful');
-    expect(helpful.querySelector('.lb-needs')!.textContent).toBe('Judge helpful needs 11 more held-out labels.');
-    // The judge is the kit's entity link, in the text face: a name, not an id.
-    const judge = within(helpful.querySelector('.lb-needs') as HTMLElement).getByRole('link', { name: 'helpful' });
-    expect([judge.getAttribute('href'), judge.className]).toEqual(['#/judges/helpful', 'ent']);
-    expect(helpful.querySelector('.lb-needs .mono')).toBeNull();
+    expect(cellOf(tone, 'Judge').querySelector('.dtbl-v')!.textContent).toBe('tone needs 18 more held-out labels');
+    const helpful = cellOf(await queueRow('helpful'), 'Judge');
+    expect(helpful.querySelector('.dtbl-v')!.textContent).toBe('helpful needs 11 more held-out labels');
+    // The judge is the kit's tag of a judge, as the suites list names one; the queue's rubric has the same name.
+    const judge = within(helpful).getByRole('link', { name: 'helpful' });
+    expect([judge.getAttribute('href'), judge.className]).toEqual(['#/judges/helpful', 'chip ol']);
+    expect(helpful.querySelector('.mono')).toBeNull();
   });
 
   it('shows a queue with nothing left as done: the green check, every answer labelled and no Label action', async () => {
@@ -516,7 +516,7 @@ describe('labels', () => {
     expect(within(old).getByRole('img', { name: 'Done' }).getAttribute('data-tone')).toBe('ok');
     expect(within(old).queryByRole('link', { name: 'Label old' })).toBeNull();
     // No judge needs labels there: the cell is the table's dash.
-    expect(cellOf(old, 'Judges that need labels').querySelector('.dtbl-v')!.textContent).toBe('–');
+    expect(cellOf(old, 'Judge').querySelector('.dtbl-v')!.textContent).toBe('–');
   });
 
   it('has one toolbar, searches the queues and filters them by what is left', async () => {

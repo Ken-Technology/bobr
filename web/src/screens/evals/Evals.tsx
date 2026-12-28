@@ -58,6 +58,7 @@ import { ResultMark } from './RunResult';
 import { RunCost, RunState, RunWhy, runHref } from './RunState';
 import { StartRunButton } from './StartRun';
 import { RESULT_WORDS } from './verdicts';
+import './phone-pairs.css';
 import './runs.css';
 
 const RUNS = '/admin/v1/eval/runs';
@@ -355,7 +356,7 @@ export function Evals(): ReactElement {
         </Toolbar>
       )}
       <ListBody
-        className="rl-list"
+        className="phone-pairs"
         label="Runs"
         density={density}
         loading={pages.runs === undefined && !pages.first.error}

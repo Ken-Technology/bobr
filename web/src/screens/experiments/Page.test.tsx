@@ -122,7 +122,20 @@ describe('experiment page', () => {
     expect(phase3.getAttribute('aria-pressed')).toBe('true');
     await waitFor(() => expect(reports(calls).length).toBe(1));
     expect(reports(calls)[0].query.has('phase')).toBe(false);
-    expect(await screen.findByText(/^Phase 3, /)).toBeTruthy();
+    // Which phase the page reads is a fact of the header: the switch, then its dates and when it was computed.
+    const phase = document.querySelector('.hdr-facts .exp-phase') as HTMLElement;
+    expect(phase.contains(phase3)).toBe(true);
+    await waitFor(() => expect(phase.querySelector('.exp-ran')!.textContent).toMatch(/^\w+ \d+ to \w+ \d+, computed /));
+  });
+
+  it('names the one phase of an experiment as a fact, with no switch of one', async () => {
+    open('#/experiments/reply-thinking');
+    await waitFor(() => expect(factsOf().at(-1)).toMatch(/^Phase 1, \w+ \d+ to nowComputed /));
+    expect(document.querySelector('.hdr-facts .exp-phase > .chip')!.textContent).toMatch(/^Phase 1, \w+ \d+ to now$/);
+    expect(screen.queryByRole('group', { name: 'Phase' })).toBeNull();
+    // Nothing floats between the cards.
+    await screen.findByRole('heading', { name: 'Split check' });
+    expect([...document.querySelectorAll('.exp-page .content > *')].every((e) => e.classList.contains('card'))).toBe(true);
   });
 
   it('reads the phase in the address and the one picked', async () => {
@@ -572,7 +585,7 @@ describe('experiment page', () => {
       ...r, no_control: true, verdict: { status: 'no_control', decided: false }, result: undefined,
     }));
     open('#/experiments/reply-thinking', [waiting]);
-    expect((await screen.findByText(/^Phase \d+, /)).textContent).toMatch(/ No result yet: the control has had no units\.$/);
+    expect(await screen.findByText('No result yet: the control has had no units.')).toBeTruthy();
     expect(screen.queryByText(/Verdict: no_control/)).toBeNull();
     expect(screen.queryByText(/^No control:/)).toBeNull();
   });

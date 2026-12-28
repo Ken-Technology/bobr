@@ -170,12 +170,10 @@ describe('suites tab', () => {
     at('#/suites');
     const mark = async (name: string, word: string) => within(await findSuite(name)).findByRole('img', { name: word });
     expect((await mark('support-quality', 'Passed')).getAttribute('data-tone')).toBe('ok');
-    // An undecided result is neither a warning nor stale: the grey dash in a circle, not the amber dash, and not
-    // the empty ring, which reads as a radio button beside the row's checkbox.
+    // An undecided result is neither a warning nor stale: the kit's neutral mark, not the amber dash.
     expect((await mark('support-smoke', 'Undecided')).getAttribute('data-tone')).toBe('none');
     expect((await mark('support-pairwise', 'Undecided')).getAttribute('data-tone')).toBe('none');
-    expect((await mark('support-smoke', 'Undecided')).className).toBe('resw-und');
-    expect((await mark('support-smoke', 'Undecided')).querySelector('svg')).toBeTruthy();
+    expect((await mark('support-smoke', 'Undecided')).className).toBe('si');
     // The word is the kit's, as text in the cell: no pill and no second mark. Undecided stands back.
     expect(table().querySelector('.pill.green, .pill.red, .pill.amber')).toBeNull();
     const word = async (name: string) => value(await findSuite(name), 'Last result').querySelector('.resw-w')?.textContent;
@@ -533,12 +531,12 @@ describe('suites tab', () => {
   it('says where each cell goes in a phone row: the name and the menu, then the operation and the last result', async () => {
     at('#/suites');
     const row = await findSuite('support-quality');
-    // A phone row is two lines. The second holds what a person scans a list of suites for, the operation and the
-    // last result, each saying what it is by itself; the rest is one tap away, in the editor and on the run.
+    // Under the name a phone card holds what a person scans a list of suites for, the operation and the last result,
+    // each after its label; the rest is one tap away, in the editor and on the run.
     for (const off of ['Dataset', 'Checks', 'Trend', 'Judges']) expect(cellOf(row, off).className).toContain('hide-phone');
     for (const line of ['Operation', 'Last result']) {
       expect(cellOf(row, line).className).not.toContain('hide-phone');
-      expect(cellOf(row, line).className).not.toContain('dtbl-named');
+      expect(cellOf(row, line).className).toContain('dtbl-named');
     }
     // The row's menu stays, at the end of the first line.
     expect(cellOf(row, '').className).not.toContain('hide-phone');

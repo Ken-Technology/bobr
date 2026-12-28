@@ -323,7 +323,7 @@ describe('experiment list', () => {
       // No cell holds its line by force here: a long metric name or verdict wraps inside its cell.
       for (const h of ['Primary metric', 'Result']) expect(cellOf('draft-concise', h).classList.contains('dtbl-nw'), h).toBe(false);
       // It is the wide table still, not a phone's rows: no state in words.
-      expect(within(table()).queryByText('State in words')).toBeNull();
+      expect(document.querySelector('.exl-word')).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -363,14 +363,17 @@ describe('experiment list', () => {
     try {
       renderWithApp({ routes: fixtures, hash: '#/experiments' });
       await screen.findByRole('link', { name: 'reply-thinking' });
-      const word = (name: string) => [...rowOf(name).querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === 'State in words')!;
+      const word = (name: string) => rowOf(name).querySelector('.exl-word')!.closest('td') as HTMLElement;
       expect(word('reply-thinking').querySelector('.dtbl-v')!.textContent).toBe('Running');
       expect(word('draft-concise').querySelector('.dtbl-v')!.textContent).toBe('Concluded');
       expect(word('classify-small').querySelector('.dtbl-v')!.textContent).toBe('Draft');
       // It is the first cell after the name, a phone keeps it, and it is not one of the columns to hide.
       expect(rowOf('reply-thinking').querySelector('th.dtbl-title')!.nextElementSibling).toBe(word('reply-thinking'));
       expect(word('reply-thinking').className).not.toContain('hide-phone');
-      expect(screen.getAllByRole('columnheader', { name: 'State' })).toHaveLength(1);
+      // Its label is before it, as before every value of the card, and the name does not say the state a second time.
+      expect(word('draft-concise').querySelector('.dtbl-lbl')!.textContent).toBe('State');
+      expect(word('draft-concise').className).toContain('dtbl-named');
+      expect(rowOf('draft-concise').querySelector('.exl-state')).toBeNull();
       // The arms' weights are the wide table's: a phone row keeps the phase alone on its line.
       expect(rowOf('reply-thinking').querySelector('.exl-w')!.classList.contains('hide-phone')).toBe(true);
     } finally {
@@ -381,7 +384,7 @@ describe('experiment list', () => {
   it('has no column of words on a wide screen, where the mark has its tooltip', async () => {
     renderWithApp({ routes: fixtures, hash: '#/experiments' });
     await screen.findByRole('link', { name: 'reply-thinking' });
-    expect(screen.queryByRole('columnheader', { name: 'State in words' })).toBeNull();
+    expect(screen.getAllByRole('columnheader', { name: 'State' })).toHaveLength(1);
     expect(document.querySelector('.exl-word')).toBeNull();
   });
 

@@ -15,11 +15,9 @@ import { count, duration, money, NONE } from '../../lib/format';
 import { href } from '../../shell/route';
 import { EntityLink } from '../../ui/EntityLink';
 import { Icon, type IconName } from '../../ui/kit';
-import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { type EvalRunDetail, fmtBetween, fmtDiff, fmtInterval, fmtScore, type RunVerdict, type VerdictReason } from './evals';
 import { canMakeDefault, MakeDefaultButton } from './MakeDefault';
-import { UndecidedMark } from './ResultWord';
 import { headlineVerdict, reasonWords, RESULT_WORDS, resultTone, sentenceReason, soFarWords } from './verdicts';
 import './run-result.css';
 
@@ -27,12 +25,10 @@ const ICON: Record<RunVerdict['result'], IconName> = { passed: 'check', failed: 
 
 // ResultMark is a verdict's result as a status mark, with the kit's word for it (Passed, Failed, Undecided);
 // with word the word follows the mark. Passed is the kit's green check and Failed its red cross. Undecided is the
-// grey dash in a circle (UndecidedMark): the kit reads it as a warning, and amber is kept for a warning or
-// something stale, which a result its interval leaves open is not; and it is no empty ring, which reads as a
-// radio button beside a row's checkbox.
+// kit's neutral mark, as an experiment's undecided comparison is: on its own the word reads as a warning, and amber
+// is kept for a warning or something stale, which a result its interval leaves open is not.
 export function ResultMark({ result, word }: { result: RunVerdict['result']; word?: boolean }): ReactElement {
-  if (result !== 'undecided') return <StatusMark value={result} word={word} />;
-  return <UndecidedMark label={statusOf(result).word} word={word} />;
+  return <StatusMark value={result} of={result === 'undecided' ? 'comparison' : undefined} word={word} />;
 }
 
 // ResultPill is a verdict's result as its mark and its word, and the faint dash of an empty cell with no verdict.
