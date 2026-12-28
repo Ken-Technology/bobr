@@ -11,7 +11,7 @@ import { Chip, CostChip } from '../../ui/Chip';
 export const hasCost = (usd: number | undefined, status: string | undefined): boolean => !!usd || status === 'ok';
 
 // costDigits is how many decimals a column of costs writes, the same for every row of it: the kit's costDecimals
-// (lib/format.ts) over the column's amounts, two, or as many as the smallest amount under a cent takes. A call
+// (lib/format.ts) over the column's amounts: two when every amount is a cent or more, else four, never more. A call
 // with no cost recorded counts as none. A list reads it from the rows it shows and hands it to each cell
 // (costText, CostCell, CallCost), so the costs of a column line up at their right edge.
 export function costDigits(amounts: readonly (number | undefined)[]): number {

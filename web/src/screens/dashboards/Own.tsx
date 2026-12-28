@@ -80,7 +80,7 @@ export function NewDashboard({ views, me, canShare, onMade, onChanged }: {
                 onChange={(e) => { setTyped(e.target.value); setError(''); }} />
             </Field>
             {canShare && (
-              <Switch label="Everyone in the project sees it" hint="On, everyone in the project sees it." checked={shared}
+              <Switch label="Everyone in the project sees it" hint="Off, it is yours alone." checked={shared}
                 onChange={(v) => { setShared(v); setError(''); }} />
             )}
           </form>
