@@ -389,8 +389,9 @@ export function Queue({ query, lead }: { query: URLSearchParams; lead: ReactNode
     setSeen((was) => ({ ...(was.source === source ? was : { source }), open, ...(status === 'all' ? { all: items.length } : {}) }));
   }, [items, status, source]);
   const counts: QueueCounts = seen.source === source ? { open: seen.open, all: seen.all } : {};
-  // The Review tab says how many items are open, on every tab of Models: one source's items are not the queue's.
-  useTabCount('review', source ? undefined : counts.open);
+  // The Review tab says how many items are open, on every tab of Models: one source's items are not the queue's,
+  // so the shell reads the number then, and again after a decision made here.
+  useTabCount('review', counts.open, { skip: !!source, changed: items });
 
   // One form is open at a time: opening another row's, or the row's other action, closes it.
   const [form, setForm] = useState<{ id: number; action: Action } | null>(null);

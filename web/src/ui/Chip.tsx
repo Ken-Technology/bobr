@@ -8,7 +8,7 @@ import type { StatusTone } from './status';
 import '../styles/chip.css';
 
 // A chip's tones are a status's (ui/status.ts), so statusOf's answer goes straight in: <Chip tone={statusOf(v).tone}>.
-// neutral, none and off draw the same plain chip: an empty ring and a slash have no color.
+// neutral, none and off draw the same plain chip: a ring with a dash and a slash have no color.
 type Tone = 'neutral' | StatusTone;
 type Size = 'md' | 'sm';
 const PLAIN: ReadonlySet<Tone> = new Set<Tone>(['neutral', 'none', 'off']);

@@ -30,6 +30,9 @@
 .ib .ib-k{margin-right:6px;color:var(--faint)}
 /* the row's last line: its group, what made it ask and when it happened */
 .ib .ib-sub{margin-top:2px;font-size:12.5px;line-height:1.5;color:var(--muted)}
+/* what fails now, first on that line: a plain word in the darker grey, so it reads before the facts after it. The
+   row's mark says the state in red, once. */
+.ib .ib-state{color:var(--text-2)}
 .ib .ib-acts{display:flex;gap:6px;justify-content:flex-end;white-space:nowrap}
 .ib .ib-by{font-size:12.5px;color:var(--muted);align-self:center}
 /* the line about the unmatched ids that wait in the review queue: after the last row of Needs you's list, whose

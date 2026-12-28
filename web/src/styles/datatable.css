@@ -108,10 +108,8 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
 .dtbl .dtbl-tag{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2);transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
 .dtbl a.dtbl-tag:hover,.dtbl a.dtbl-tag:focus-visible{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text)}
 /* a record's link in a cell is a name, not a number: it keeps the proportional figures and the narrow hyphen
-   ("fake-a", "support-gold") in a value cell, whose numbers are tabular (tokens.css). So does text with a hyphen
-   in it ("chunk-2", dtbl-word): a number is never written with one. */
+   ("fake-a", "support-gold") in a number column too, whose figures are tabular (tokens.css). */
 .dtbl .ent{font-variant-numeric:normal}
-.dtbl .dtbl-v.dtbl-word{font-variant-numeric:normal}
 /* a total that is the row's problem (an error rate over its limit): red, and nothing else in the row is */
 .dtbl .dtbl-bad{color:var(--red);font-weight:500}
 /* a cell's label is for a phone; on a wide screen its column header says it */

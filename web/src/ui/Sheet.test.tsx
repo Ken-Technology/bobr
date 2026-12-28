@@ -432,17 +432,20 @@ describe('Sheet', () => {
     });
     const onPhone = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener: nothing, removeEventListener: nothing }));
 
-    it('closes with a button that says Close, the word and not the chevron alone', async () => {
+    it('says the word a wide screen says, in the corner: Cancel beside a submit button, Close where it only shows', async () => {
       onPhone();
       const onClose = vi.fn();
       const user = userEvent.setup();
       const { rerender } = render(<Sheet title="New alert" onClose={onClose} primary={<Button variant="primary">Create alert</Button>}>x</Sheet>);
       const dialog = screen.getByRole('dialog', { name: 'New alert' });
-      const close = within(dialog).getByRole('button', { name: 'Close' });
+      // A sheet with a submit button: the way out is Cancel, as on a wide screen, and no button says Close.
+      const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+      expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull();
       // The word is in the button, for the eye; sheet.css draws it on a phone and the chevron on a wide screen.
-      expect(close.querySelector('.ph-xw')?.textContent).toBe('Close');
-      expect(close).toBe(dialog.querySelector('.ph-x'));
-      await user.click(close);
+      expect(cancel.querySelector('.ph-xw')?.textContent).toBe('Cancel');
+      expect(cancel).toBe(dialog.querySelector('.ph-x'));
+      expect(cancel.title).toBe('Cancel');
+      await user.click(cancel);
       expect(onClose).toHaveBeenCalledTimes(1);
       const css = await sheet('sheet.css');
       const at = css.indexOf('@media (max-width:767px)');
@@ -452,6 +455,17 @@ describe('Sheet', () => {
       expect(phone).toContain('.sht:not([data-done]) > .ph-x:not([aria-hidden])::before{display:none}');
       expect(phone).toContain('.sht:not([data-done]) > .ph-x:not([aria-hidden]) > .ph-xw{display:inline}');
       expect(dialog.hasAttribute('data-done')).toBe(false);
+      // A sheet that only shows something says Close, as its outline button does on a wide screen.
+      rerender(<Sheet title="New alert" cancelLabel="Close" onClose={onClose}>x</Sheet>);
+      expect(within(dialog).getByRole('button', { name: 'Close' })).toBe(dialog.querySelector('.ph-x'));
+      expect(dialog.querySelector('.ph-x .ph-xw')!.textContent).toBe('Close');
+      expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
+      // A second step keeps Back, and the corner still says the sheet's way out: Cancel beside a submit button,
+      // Close with none.
+      rerender(<Sheet title="New alert" cancelLabel="Back" onCancel={nothing} onClose={onClose} primary={<Button variant="primary">Create alert</Button>}>x</Sheet>);
+      expect([...dialog.querySelectorAll('.ph-acts > .btn, .ph-x')].map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Back', 'Create alert', 'Cancel']);
+      rerender(<Sheet title="New alert" cancelLabel="Back" onCancel={nothing} onClose={onClose}>x</Sheet>);
+      expect([...dialog.querySelectorAll('.ph-acts > .btn, .ph-x')].map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Back', 'Close']);
       // A sheet whose last step is one filled button that closes says the way out there: its corner keeps the chevron.
       rerender(<Sheet title="New alert" done="Done" onClose={onClose}>x</Sheet>);
       expect(dialog.getAttribute('data-done')).toBe('');
@@ -461,6 +475,27 @@ describe('Sheet', () => {
       expect(dialog.querySelector('.ph-x')!.getAttribute('aria-hidden')).toBe('true');
       expect(dialog.querySelector('.ph-x .ph-xw')).toBeNull();
       expect(within(dialog).getAllByRole('button', { name: 'Close' }).map((b) => b.className)).toEqual(['btn pri']);
+    });
+
+    it('says one word for its way out at every width', () => {
+      // The way out in a word: the outline button of a wide screen's bar, the corner button of a phone's.
+      const cases = [
+        <Sheet key="a" title="New alert" onClose={nothing} primary={<Button variant="primary">Create alert</Button>}>x</Sheet>,
+        <Sheet key="b" title="A key" cancelLabel="Close" onClose={nothing}>x</Sheet>,
+      ];
+      const said: string[][] = [];
+      for (const sheetOf of cases) {
+        vi.unstubAllGlobals();
+        const wide = render(sheetOf);
+        const onWide = document.querySelector('.ph-acts > .btn.out')!.textContent;
+        wide.unmount();
+        onPhone();
+        const small = render(sheetOf);
+        expect(document.querySelector('.ph-acts > .btn.out')).toBeNull();
+        said.push([onWide, document.querySelector('.ph-x .ph-xw')!.textContent]);
+        small.unmount();
+      }
+      expect(said).toEqual([['Cancel', 'Cancel'], ['Close', 'Close']]);
     });
     // jsdom lays nothing out: sizes says how wide the title's text is, and how wide its box is beside the buttons
     // as they are (full), beside the short ones, and under the bar.
@@ -490,6 +525,25 @@ describe('Sheet', () => {
       expect(dialog.hasAttribute('data-bar')).toBe(false);
     });
 
+    it('shortens the buttons for a title cut by less than a pixel, which the whole-number widths do not show', () => {
+      onPhone();
+      // "New operation" beside Cancel and "Review and create" at 390px: the text is 109.94px in a box of 109.59px,
+      // so it is drawn "New operati…", while scrollWidth and clientWidth both say 110.
+      sizes(110, { full: 110, short: 180 });
+      const exact = (el: Element) => (el.closest('.panel')?.getAttribute('data-bar') === 'short' ? 180 : 109.59375);
+      const rect = (width: number) => ({ width, height: 21, top: 0, left: 0, right: width, bottom: 21, x: 0, y: 0, toJSON: nothing }) as DOMRect;
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        return rect(this.classList.contains('sht-t') ? exact(this) : 0);
+      });
+      Range.prototype.getBoundingClientRect ??= () => rect(0);
+      vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(function (this: Range) {
+        return rect((this.commonAncestorContainer as Element).classList?.contains('sht-t') ? 109.9375 : 0);
+      });
+      const dialog = draw('New operation');
+      expect(dialog.getAttribute('data-bar')).toBe('short');
+      expect(dialog.hasAttribute('data-title')).toBe(false);
+    });
+
     it('shortens the buttons when the title does not fit beside them whole, and keeps the title on its line', () => {
       onPhone();
       sizes(140, { full: 60, short: 180 });
@@ -510,17 +564,18 @@ describe('Sheet', () => {
       expect(dialog.hasAttribute('data-bar')).toBe(false);
     });
 
-    it('does not draw the outline button that only closes: the chevron in the corner closes, and is the one Close', async () => {
+    it('does not draw the outline button that only closes: the corner closes, and says the word of that button', async () => {
       onPhone();
       sizes(96, { full: 120, short: 200 });
       const onClose = vi.fn();
       const user = userEvent.setup();
       const { rerender } = render(<Sheet title="New alert" onClose={onClose} primary={<Button variant="primary">Create alert</Button>}><input aria-label="Name" /></Sheet>);
       const dialog = screen.getByRole('dialog', { name: 'New alert' });
-      expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
       expect([...dialog.querySelectorAll('.ph-acts > *')].map((b) => b.textContent)).toEqual(['Create alert']);
       const chevron = dialog.querySelector<HTMLElement>('.ph-x')!;
-      expect(within(dialog).getByRole('button', { name: 'Close' })).toBe(chevron);
+      // One button says Cancel, the corner's, and none says Close.
+      expect(within(dialog).getAllByRole('button', { name: 'Cancel' })).toEqual([chevron]);
+      expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull();
       await user.click(chevron);
       expect(onClose).toHaveBeenCalledTimes(1);
       // An outline button named Close leaves too, and the chevron takes its name back: on a wide screen the bar's

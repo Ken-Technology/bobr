@@ -285,25 +285,25 @@ function Draft({ name }: { name: string }) {
                 ))}
               </ul>
             )}
-            <div className="pe-split">
-              <Card className="pe-tpl">
-                <CardHeader title="Template">
-                  <span className="pe-muted">{draft.type === 'chat' ? 'Chat' : 'Text'}</span>
-                </CardHeader>
-                <div className="pe-body">
-                  {draft.type === 'chat' ? (
-                    <ChatRows messages={draft.messages ?? []} onChange={allowed ? (messages) => update({ messages }) : undefined} />
-                  ) : (
-                    <TemplateEditor label="Template" value={draft.text ?? ''} minLines={8} onChange={allowed ? (text) => update({ text }) : undefined} />
-                  )}
-                  {prefix && <p className="pe-prefix" aria-live="polite">{prefix}</p>}
-                </div>
-              </Card>
-              <Card>
-                <CardHeader title="Variables" />
-                <VariablesTable spec={draft} onChange={(variables) => update({ variables })} />
-              </Card>
-            </div>
+            {/* The template, then its variables, each as wide as the page: a variable's row has room for its
+                description on one line, as an example's row under it has for a value per variable. */}
+            <Card>
+              <CardHeader title="Template">
+                <span className="pe-muted">{draft.type === 'chat' ? 'Chat' : 'Text'}</span>
+              </CardHeader>
+              <div className="pe-body">
+                {draft.type === 'chat' ? (
+                  <ChatRows messages={draft.messages ?? []} onChange={allowed ? (messages) => update({ messages }) : undefined} />
+                ) : (
+                  <TemplateEditor label="Template" value={draft.text ?? ''} minLines={6} onChange={allowed ? (text) => update({ text }) : undefined} />
+                )}
+                {prefix && <p className="pe-prefix" aria-live="polite">{prefix}</p>}
+              </div>
+            </Card>
+            <Card>
+              <CardHeader title="Variables" />
+              <VariablesTable spec={draft} onChange={(variables) => update({ variables })} />
+            </Card>
             <Card>
               <CardHeader title="Examples" />
               <Examples spec={draft} onChange={(examples) => update({ examples })} />

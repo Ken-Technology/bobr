@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // #/prompts: the Prompts part of Operations > Prompts, every prompt by name, with its folder, its labels,
-// newest version, last change, what binds it and its calls in the last 7 days. It is built like the trace list:
+// newest version, last change, what binds it and its calls in the last 24 hours, the range every list of stored
+// things counts its traffic in. A row starts as a row of Operations does: its box (for a person who may change
+// prompts, who has the bulk actions), the status of those calls, the name. It is built like the trace list:
 // the section header, one toolbar (the All prompts / Variables switch, the search, the filters as chips, the
 // columns menu and the row height), then the table in the box it scrolls in, with the count at its foot.
 // One request answers every prompt, so the filter is the browser's (ui/listTools.tsx): Label, Type and Tag are
 // chips, the plain words look in the name and the description, and the address holds them as it always has.
 // A row's calls come from its prompt's stats route, asked for once the row comes into view. A person who may
 // change prompts ticks rows to move a label, rename or delete them together, from the bar under the list.
+// A phone card has one shape (prompts.css): the name with its calls, then Folder and Newest, Labels, Used by.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { ago, count } from '../../lib/format';
@@ -29,7 +32,9 @@ import { Button } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { SearchField } from '../../ui/SearchField';
+import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
+import { health, type OpUse, RANGE } from '../registry/opsUse';
 import { Bound } from './Bound';
 import { LabelPills } from './Detail';
 import { PromptParts } from './PromptParts';
@@ -46,12 +51,18 @@ const NOUN = ['prompt', 'prompts'] as const;
 const promptText = (p: PromptSummary) => [p.name, p.description];
 const byName = (a: PromptSummary, b: PromptSummary) => a.name.localeCompare(b.name);
 
-// callsOf sums a prompt's calls over its versions in the stats' default window, the last 7 days;
-// null when the request fails.
-async function callsOf(name: string): Promise<number | null> {
+// SINCE is the range the list asks the stats route for: RANGE, the last 24 hours, as the route writes it.
+const SINCE = '24h';
+
+// useOf is a prompt's calls of the last 24 hours, summed over its versions, with the share that failed: what an
+// operation's row knows of its calls (OpUse), so the two lists read a status the same way. null when the request
+// fails.
+async function useOf(name: string): Promise<OpUse | null> {
   try {
-    const s = await api.get<PromptStats>(`/admin/v1/prompts/${encodeURIComponent(name)}/stats`);
-    return s.versions.reduce((n, v) => n + v.calls, 0);
+    const s = await api.get<PromptStats>(`/admin/v1/prompts/${encodeURIComponent(name)}/stats`, { since: SINCE });
+    const calls = s.versions.reduce((n, v) => n + v.calls, 0);
+    const errors = s.versions.reduce((n, v) => n + v.errors, 0);
+    return { calls, errorRate: calls > 0 ? errors / calls : undefined };
   } catch {
     return null;
   }
@@ -60,8 +71,8 @@ async function callsOf(name: string): Promise<number | null> {
 const AT_ONCE = 6;
 
 // useCalls fetches the calls of each prompt in names once, at most AT_ONCE requests at a time.
-function useCalls(names: string[]): Record<string, number | null> {
-  const [calls, setCalls] = useState<Record<string, number | null>>({});
+function useCalls(names: string[]): Record<string, OpUse | null> {
+  const [calls, setCalls] = useState<Record<string, OpUse | null>>({});
   const pool = useRef({ queue: [] as string[], running: 0, asked: new Set<string>() });
   const key = names.join('\n');
   useEffect(() => {
@@ -72,7 +83,7 @@ function useCalls(names: string[]): Record<string, number | null> {
         const n = s.queue.shift()!;
         s.asked.add(n);
         s.running++;
-        void callsOf(n).then((v) => {
+        void useOf(n).then((v) => {
           s.running--;
           setCalls((c) => ({ ...c, [n]: v }));
           pump();
@@ -153,13 +164,24 @@ export function List() {
   const none = all !== undefined && all.length === 0;
   const columns = useMemo<Column<PromptSummary>[]>(() => [
     {
+      // The row's one status, as narrow as its icon: its calls of the last 24 hours read as an operation's are
+      // (serving, failing from 5% of failed calls, the empty ring with none). Its header is for a screen reader
+      // and the columns menu.
+      key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
+      cell: (p) => {
+        const u = lookup(calls, p.name);
+        return <StatusMark {...health(u ?? {}, u === null)} />;
+      },
+    },
+    {
       // The row is the link (rowHref). The span carries the name the stats observer reads, and the whole name on hover.
       key: 'name', header: 'Name',
       cell: (p) => <span className="pr-cell-name" data-prompt={p.name} title={p.name}>{p.name.split('/').at(-1)}</span>,
     },
     { key: 'folder', header: 'Folder', phoneLabel: true, cell: (p) => folderOf(p.name) },
     {
-      key: 'labels', header: 'Labels', phoneLabel: false,
+      // A phone card's line of labels says what it is, as its other lines do.
+      key: 'labels', header: 'Labels', phoneLabel: true,
       cell: (p) => (Object.keys(p.labels ?? {}).length ? <span className="pr-badges"><LabelPills labels={p.labels ?? {}} /></span> : null),
     },
     { key: 'newest', header: 'Newest', mono: true, phoneLabel: true, cell: (p) => `v${p.newest_version}` },
@@ -169,13 +191,15 @@ export function List() {
     },
     { key: 'bound', header: 'Used by', phoneLabel: true, cell: (p) => (p.bindings.length ? <Bound name={p.name} bindings={p.bindings} /> : null) },
     {
-      key: 'calls', header: 'Calls, 7 days', align: 'right', phone: 'end', phoneLabel: false,
+      // The header names the range in the words every list of stored things does ("Calls, 24 hours"), in one piece:
+      // a right-aligned header draws its pieces in reverse.
+      key: 'calls', header: <span>Calls, {RANGE}</span>, label: `Calls, ${RANGE}`, align: 'right', nowrap: true, phone: 'end', phoneLabel: false,
       cell: (p) => {
         const c = lookup(calls, p.name);
         if (c === null) return ''; // the stats did not load: the table draws its dash
-        if (c === undefined) return <span title={`Calls of ${p.name} in the last 7 days`} />;
+        if (c?.calls === undefined) return <span title={`Calls of ${p.name} in the last ${RANGE}`} />;
         // A phone row has no column header to say what the number is: the words stand beside it there.
-        return <span title={`Calls of ${p.name} in the last 7 days`}>{count(c)}<span className="only-phone pr-unit">{c === 1 ? ' call, 7 days' : ' calls, 7 days'}</span></span>;
+        return <span title={`Calls of ${p.name} in the last ${RANGE}`}>{count(c.calls)}<span className="only-phone pr-unit">{c.calls === 1 ? ' call' : ' calls'}, {RANGE}</span></span>;
       },
     },
   ], [calls]);

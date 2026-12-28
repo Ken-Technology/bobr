@@ -4,7 +4,7 @@
 // Settings > Export: what the project's registry holds, kind by kind, and the header's button that saves it as
 // the YAML file bobr export writes and bobr apply reads. Both read GET /admin/v1/export: the counts as
 // JSON, the file as YAML.
-import { Fragment, type ReactNode, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
 import type { ExportDocument, ObjectKind } from '../../api/types';
 import { downloadText } from '../../lib/download';
@@ -75,13 +75,13 @@ export function ExportPage({ extra }: { extra?: ReactNode }) {
   else {
     body = (
       <>
-        {/* What the file holds, in the kit's rows of a key and a value: a kind in words, then its count. */}
-        <dl className="kv plain ex-kinds">
+        {/* What the file holds, as a grid of labelled numbers across the card: a kind in words over its count. */}
+        <dl className="ex-kinds" aria-label="What the file holds">
           {kindCounts(docs.data).map(([kind, n]) => (
-            <Fragment key={kind}>
+            <div key={kind} className="ex-kind">
               <dt>{KIND_WORDS[kind] ?? kind}</dt>
               <dd>{count(n)}</dd>
-            </Fragment>
+            </div>
           ))}
         </dl>
         {failed && <p className="note fail ex-failed" role="alert"><Icon name="x-circle" size={14} /><span><b>Could not download the registry:</b> {failed}</span></p>}

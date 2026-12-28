@@ -16,6 +16,38 @@ describe('the kit page\'s table group', () => {
     }
   });
 
+  it('starts every specimen\'s rows with what the list has: the checkbox, the status right after it, then the name, and no empty cell', () => {
+    // A list keeps no room for a column it does not have (listbody.css), so what leads a row is in the cells
+    // themselves: a table with a checkbox starts with it, the status column is the next cell in every table that
+    // has both, and the name follows whichever is last. No specimen leads with a cell that draws nothing.
+    const kinds = new Set<string>();
+    for (const entry of kit) {
+      const { container, unmount } = render(<>{entry.render()}</>);
+      for (const table of container.querySelectorAll<HTMLTableElement>('table.dtbl')) {
+        const where = `${entry.title}: ${table.getAttribute('aria-label')}`;
+        const boxed = table.classList.contains('can-sel');
+        const lines = [...table.querySelectorAll(':scope > thead > tr.dtbl-hd, :scope > tbody > tr.dtbl-row')];
+        for (const tr of lines) {
+          const lead = [...tr.children].slice(0, 3).map((c) => (c.classList.contains('dtbl-ck') ? 'box' : c.classList.contains('dtbl-ic') ? 'status' : 'cell'));
+          const until = lead.indexOf('cell') < 0 ? lead.length : lead.indexOf('cell');
+          const has = lead.slice(0, until).join(' ');
+          // The box, when the table has one, is first; the status never stands anywhere but first or right after it.
+          expect(['', 'box', 'status', 'box status'], where).toContain(has);
+          expect(has.startsWith('box'), where).toBe(boxed);
+          expect(tr.querySelectorAll(':scope > .dtbl-ic').length, where).toBe(has.endsWith('status') ? 1 : 0);
+          kinds.add(has);
+          // In a row the cell after them is the name, and a status cell is never empty: no gutter of nothing.
+          if (!tr.classList.contains('dtbl-row')) continue;
+          expect(tr.children[until].classList.contains('dtbl-title'), where).toBe(true);
+          if (has.endsWith('status')) expect(tr.children[until - 1].childElementCount, where).toBeGreaterThan(0);
+        }
+      }
+      unmount();
+    }
+    // The specimens show all four: neither, a box alone, a status alone, and both.
+    expect([...kinds].sort()).toEqual(['', 'box', 'box status', 'status']);
+  });
+
   it('follows the rules the product\'s lists follow: the status leads, one call\'s measures are chips, the model is an outlined tag that links to it', () => {
     draw('DataTable');
     const table = screen.getAllByRole('table', { name: 'Traces' })[0];
