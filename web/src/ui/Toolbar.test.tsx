@@ -196,7 +196,7 @@ describe('Toolbar', () => {
       { key: 'note', header: 'Note', cell: () => 'x' },
     ];
     // List is a list page as a screen builds it: the toolbar, then its table, both named Operations.
-    function List({ start = '', onClear, filters }: { start?: string; onClear?(): void; filters?: number }) {
+    function List({ start = '', onClear, filters, canClear }: { start?: string; onClear?(): void; filters?: number; canClear?: boolean }) {
       const [scope, setScope] = useState('all');
       const [range, setRange] = useState('24h');
       const [q, setQ] = useState('');
@@ -204,7 +204,7 @@ describe('Toolbar', () => {
       const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
       return (
         <div className="view">
-          <Toolbar label="Operations" onClear={onClear} filters={filters} end={<LayoutMenu density={density} onDensity={setDensity} />}>
+          <Toolbar label="Operations" onClear={onClear} filters={filters} canClear={canClear} end={<LayoutMenu density={density} onDensity={setDensity} />}>
             <RangeChip value={range} options={RANGES} onChange={setRange} />
             <Segmented label="Scope" value={scope} options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} onChange={setScope} />
             <SearchField value={q} onChange={setQ} placeholder="Search operations" />
@@ -372,6 +372,23 @@ describe('Toolbar', () => {
       await user.click(screen.getByRole('button', { name: 'Filters, 2 set' }));
       await user.click(screen.getByRole('button', { name: 'Clear filters' }));
       expect(screen.getByRole('dialog', { name: 'Filters' }).querySelectorAll('.fchip')).toHaveLength(0);
+    });
+
+    it('leaves Clear filters to the page that says whether it has something to take away', async () => {
+      onPhone();
+      const user = userEvent.setup();
+      // A scope the page counts and its Clear filters does not take away: counted on the button, nothing to clear.
+      const { rerender } = render(<List filters={1} onClear={() => {}} canClear={false} />);
+      await user.click(screen.getByRole('button', { name: 'Filters, 1 set' }));
+      expect(screen.getByRole('button', { name: 'Clear filters' })).toHaveProperty('disabled', true);
+      // A search the page clears and the kit does not count.
+      rerender(<List onClear={() => {}} canClear />);
+      expect(screen.getByRole('button', { name: 'Clear filters' })).toHaveProperty('disabled', false);
+      // Without a word of the page, the count decides, as before.
+      rerender(<List filters={1} onClear={() => {}} />);
+      expect(screen.getByRole('button', { name: 'Clear filters' })).toHaveProperty('disabled', false);
+      rerender(<List onClear={() => {}} />);
+      expect(screen.getByRole('button', { name: 'Clear filters' })).toHaveProperty('disabled', true);
     });
 
     it('sorts the list from the sheet, and the table draws no sort buttons of its own', async () => {
