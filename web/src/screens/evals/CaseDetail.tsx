@@ -120,32 +120,38 @@ function Expected({ value }: { value: unknown }) {
   );
 }
 
-type Mark = 'passed' | 'failed' | 'none' | 'aside';
+type Mark = 'passed' | 'failed' | 'none';
+// CheckMark is a check's mark, and whether the check counts for its side's verdict.
+interface CheckMark { mark: Mark; counted: boolean }
 
 // scoreMark is whether a check passed: a score at least item_pass passes, a lower one fails. A grader error, an
-// unscored check and a pairwise judge's preference (which compares two answers) are neither. A judge's check
-// while the code checks alone count (measure) is aside: shown, not counted, so it neither passes nor fails.
-function scoreMark(s: Score, itemPass: number, pairwise: ReadonlySet<string>, measure: Measure): Mark {
-  if (s.state !== 'scored' || s.value === null || s.value === undefined || pairwise.has(s.name)) return 'none';
-  if (measure === 'code_score' && s.source === 'judge') return 'aside';
-  return s.value >= itemPass ? 'passed' : 'failed';
+// unscored check and a pairwise judge's preference (which compares two answers) are neither. counted is false for
+// a judge's check while the code checks alone count (measure): it is shown, with the mark of what it said, and
+// does not count for the side's verdict.
+function scoreMark(s: Score, itemPass: number, pairwise: ReadonlySet<string>, measure: Measure): CheckMark {
+  if (s.state !== 'scored' || s.value === null || s.value === undefined || pairwise.has(s.name)) return { mark: 'none', counted: true };
+  return { mark: s.value >= itemPass ? 'passed' : 'failed', counted: !(measure === 'code_score' && s.source === 'judge') };
 }
 
 // ScoreLine is one check of an answer: its mark, name, criterion (when it has another name than the check),
-// source, state, choice and value, then "Not counted" for a check that is aside. A judge's scored reason is left
-// to Why; a grader error's reason and any other source's stay under the line.
-function ScoreLine({ s, mark }: { s: Score; mark: Mark }) {
+// source, state, choice and value, then "Not counted" for a check that does not count. Every check that passed or
+// failed has its mark first, at one indent, so a judge's "no" is told from its "yes" as a code check's is; the mark
+// of one that does not count is named so ("Failed, not counted"). A judge's scored reason is left to Why; a grader
+// error's reason and any other source's stay under the line.
+function ScoreLine({ s, mark, counted }: { s: Score } & CheckMark) {
   return (
     <li className="ev-sc">
       <div className="ev-sch">
-        {mark === 'none' || mark === 'aside' ? <span className="cs-mk" aria-hidden="true" /> : <StatusMark value={mark} size={14} />}
+        {mark === 'none'
+          ? <span className="cs-mk" aria-hidden="true" />
+          : <StatusMark value={mark} size={14} label={counted ? undefined : `${statusOf(mark).word}, not counted`} />}
         <b>{s.name}</b>
         {s.criterion && s.criterion !== s.name && <span className="muted">{s.criterion}</span>}
         <Chip size="sm">{SOURCE_WORDS[s.source] ?? s.source}</Chip>
         {s.state === 'grader_error' ? <StatusMark value="grader_error" word size={14} /> : s.state !== 'scored' && <span className="muted">{statusOf(s.state).word}</span>}
         {s.choice && <span>{s.choice}</span>}
         {s.value !== null && s.value !== undefined && <span className="cs-num">{fmtScore(s.value)}</span>}
-        {mark === 'aside' && <span className="muted">Not counted</span>}
+        {!counted && <span className="muted">Not counted</span>}
       </div>
       {s.reason && (s.source !== 'judge' || s.state !== 'scored') && <div className="ev-text ev-reason">{s.reason}</div>}
     </li>
@@ -225,7 +231,7 @@ function Output({ r, run, gate, itemPass, pairwise, measure, own, digits }: {
       </div>
       {scores.length > 0 && (
         <ul className="cs-checks" aria-label="Checks">
-          {scores.map((s) => <ScoreLine key={s.id || `${s.name} ${s.criterion ?? ''}`} s={s} mark={scoreMark(s, itemPass, pairwise, measure)} />)}
+          {scores.map((s) => <ScoreLine key={s.id || `${s.name} ${s.criterion ?? ''}`} s={s} {...scoreMark(s, itemPass, pairwise, measure)} />)}
         </ul>
       )}
       <Why scores={scores} />
