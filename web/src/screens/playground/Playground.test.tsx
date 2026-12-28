@@ -959,8 +959,8 @@ describe('playground', () => {
     const { user, calls } = await opened([signedInAs('read'), ...playgroundFixtures()]);
     const run = button('Run');
     expect(run.disabled).toBe(true);
-    // The reason is text beside the button, which the button names as its description: no tooltip holds it.
-    expect(run.title).toBe('');
+    // The reason is text beside the button, which the button names as its description; the tooltip only repeats it.
+    expect(run.title).toBe(NO_ROLE);
     expect(screen.getByText(NO_ROLE).closest('.acts')).toBe(run.closest('.acts'));
     expect(run.getAttribute('aria-describedby')).toBe(screen.getByText(NO_ROLE).id);
     await user.click(run);
