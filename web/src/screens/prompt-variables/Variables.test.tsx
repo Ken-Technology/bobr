@@ -234,9 +234,9 @@ describe('Prompts > Variables', () => {
 
   it("leaves the prompt list's own columns and search as they were", async () => {
     const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
-    await screen.findByRole('link', { name: 'reply-system' });
+    await screen.findByRole('link', { name: 'support/reply-system' });
     expect([...screen.getByRole('table', { name: 'Prompts' }).querySelectorAll('th[scope="col"]')].map((s) => s.textContent)).toEqual(
-      ['Status', 'Name', 'Folder', 'Labels', 'Newest', 'Last change', 'Used by', 'Calls, 24 hours'],
+      ['Status', 'Name', 'Labels', 'Newest', 'Last change', 'Used by', 'Calls, 24 hours'],
     );
     const box = screen.getByRole('textbox', { name: 'Search prompts' });
     await user.type(box, 'label:production{Enter}');
@@ -345,7 +345,7 @@ describe('Prompts > Variables', () => {
   it('shows a prompt saved in the demo', async () => {
     const routes = promptFixtures();
     const { user } = renderWithApp({ routes, hash: '#/prompts' });
-    await screen.findByRole('link', { name: 'reply-system' });
+    await screen.findByRole('link', { name: 'support/reply-system' });
     // Save a new prompt through the fixture's own write route, as the editor does.
     await api.send('PUT', '/admin/v1/objects/prompt/support%2Fsurvey', { spec: { type: 'text', text: 'Ask {{customer_name}} about {{topic}}.' }, expected_version: 0 }, { reason: 'Survey' });
     await user.click(within(screen.getByRole('toolbar', { name: 'Prompts' })).getByRole('button', { name: 'Variables' }));

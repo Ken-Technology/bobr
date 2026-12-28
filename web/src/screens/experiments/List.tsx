@@ -8,8 +8,9 @@
 // worst thing the row says, once: a broken guardrail or a split that went wrong is the red cross there, and else
 // the mark is the experiment's own state. The split check and the verdict are then plain words (ResultWord, the
 // part the runs and the suites lists draw their results with): no second mark, so a row never opens green and ends
-// red. A cell holds one line per fact, two at most, so the rows share a height. The eight columns need more room
-// than a 1280px window has: under 1340px the table gives up columns in steps instead of scrolling sideways in its
+// red. A cell is one line, so every row is the table's own height: what would take a second line (the arms' names,
+// an interval beside several arms) is on a tooltip and on the experiment's page. The eight columns need more room
+// than a 1280px window has: under 1380px the table gives up columns in steps instead of scrolling sideways in its
 // box (STEPS). The list asks once, for every experiment, and filters in the browser (useListTools): the state and
 // the operation sit in the address under their keys, the plain words of the search under q. New experiment, for the
 // change role, opens the experiment form (ExperimentForm.tsx) over the list, on the operation the address names; a
@@ -62,6 +63,21 @@ const VERDICT_TITLE: Record<string, string> = {
 
 // weights is the arms of a phase with their weights: "default 90 / low-thinking 10".
 const weights = (p: NonNullable<Summary['phase']>) => p.arms.map((a) => `${a} ${lookup(p.weights, a) ?? 0}`).join(' / ');
+// shares is the weights alone, in the arms' order: "90 / 10", what a row has room for beside its phase.
+const shares = (p: NonNullable<Summary['phase']>) => p.arms.map((a) => lookup(p.weights, a) ?? 0).join(' / ');
+
+// Weights is a phase's split after its number, on the phase's line: the shares, with the arms they belong to on
+// the tooltip and for a screen reader. brief leaves the shares to the tooltip, where the row has no room for them.
+function Weights({ p, brief }: { p: NonNullable<Summary['phase']>; brief?: boolean }) {
+  if (brief) return <span className="sr exl-w">{`, ${weights(p)}`}</span>;
+  // A phone row has no room for the shares beside the phase either: they are on the experiment's page.
+  return (
+    <span className="exl-sub exl-w hide-phone" title={weights(p)}>
+      <span aria-hidden="true">{shares(p)}</span>
+      <span className="sr">{weights(p)}</span>
+    </span>
+  );
+}
 
 const stateOf = (e: Summary) => e.spec.state ?? 'draft';
 
@@ -106,13 +122,14 @@ function overruled(e: Summary): string | undefined {
   return status === 'untrustworthy' || status === 'guardrail' ? status : undefined;
 }
 
-// Primary is the primary metric's name over its change, one line per treatment arm. An experiment with no report
-// yet names the metric it will be read by all the same.
+// Primary is the primary metric's name and after it its change with the interval, on one line. Several treatment
+// arms follow one another on that line, each named, and their intervals are on the changes' tooltips (many): the
+// line has no room for them. An experiment with no report yet names the metric it will be read by all the same.
 function Primary({ e }: { e: Summary }) {
   const comparisons = e.primary?.comparisons ?? [];
   const old = e.phase && e.report_phase !== undefined && e.report_phase !== e.phase.number;
   return (
-    <span className="exl-metric">
+    <span className={comparisons.length > 1 ? 'exl-metric many' : 'exl-metric'}>
       <span>
         <span className="mono exl-metric-name">{e.primary?.metric ?? e.spec.primary.metric}</span>
         {old && <span className="exl-sub">{` Report of phase ${e.report_phase}`}</span>}
@@ -124,7 +141,7 @@ function Primary({ e }: { e: Summary }) {
         return (
           <span key={c.variant} className="exl-line">
             {comparisons.length > 1 && <span className="exl-arm">{c.variant}</span>}
-            <span className="exl-chg">{value}</span>
+            <span className="exl-chg" title={raw && `Interval ${raw}`}>{value}</span>
             <span className="exl-ci" title={raw && `Interval ${raw}`}>{interval}</span>
           </span>
         );
@@ -144,9 +161,9 @@ function Split({ e }: { e: Summary }) {
   return <ResultWord word={statusOf(e.split, { of: 'split' }).word} quiet={!splitOff(e)} title={lookup(SPLIT_TITLE, e.split)} />;
 }
 
-// Verdict is what the report concludes: the word per treatment arm, on the line of the arm's change, or the one
+// Verdict is what the report concludes: the word per treatment arm, each named when there are several, or the one
 // verdict that overrules them. Plain words: the row's first mark holds the color. A folded table has no Split
-// column: there (split) a split that is not as planned is said on the line after, and one as planned takes no line.
+// column: there (split) a split that is not as planned is said after the verdict, and one as planned says nothing.
 function Verdict({ e, split }: { e: Summary; split?: boolean }) {
   const over = overruled(e);
   const comparisons = e.primary?.comparisons ?? [];
@@ -219,9 +236,7 @@ const COLUMNS: Column<Summary>[] = [
     cell: (e) => (e.phase ? (
       <span className="exl-phase">
         <span>{`Phase ${e.phase.number}`}</span>
-        {/* The arms and their weights on one line, a long one cut with the whole of it on the tooltip. A phone row
-            has no room for them beside the phase: they are on the experiment's page. */}
-        <span className="exl-sub exl-w hide-phone" title={weights(e.phase)}>{weights(e.phase)}</span>
+        <Weights p={e.phase} />
       </span>
     ) : <span className="muted">Not started</span>),
   },
@@ -248,15 +263,16 @@ const WORD: Column<Summary> = {
 };
 
 // The table's box is the window less the sidebar, and no cell of the eight columns breaks its line: with the demo's
-// rows they need 1,057px, which a 1280px window does not have. So the table gives up columns before it would scroll
+// rows they need 1,125px, which a 1280px window does not have. So the table gives up columns before it would scroll
 // sideways in its box, in three steps, and a phone draws its own rows from all eight:
-//   - under 1340px (NO_SPLIT) the Split column goes: a split as planned takes no room, and one that is not is said
-//     on the line after the verdict (Verdict);
-//   - under 1280px (FOLDED) the operation's tag goes under the name, in the name's cell (list.css stacks the two in
-//     a row with the class exl-fold), and how long it runs goes on the phase's line;
+//   - under 1380px (NO_SPLIT) the Split column goes: a split as planned takes no room, and one that is not is said
+//     after the verdict (Verdict);
+//   - under 1280px (FOLDED) the operation's tag goes after the name, in the name's cell, how long it runs goes on
+//     the phase's line, and the weights and a change's interval are on their tooltips (list.css draws no interval
+//     in a row with the class exl-fold);
 //   - under 1024px (NARROW), in a box of 532px and up, the phase is left to the experiment's page, and no cell holds
-//     its line by force: a long metric name, interval or verdict wraps inside its cell.
-const STEPS = ['(max-width: 1339px)', '(max-width: 1279px)', '(max-width: 1023px)'] as const;
+//     its line by force: a long metric name or verdict wraps inside its cell.
+const STEPS = ['(max-width: 1379px)', '(max-width: 1279px)', '(max-width: 1023px)'] as const;
 const by = (key: string) => COLUMNS.find((c) => c.key === key)!;
 const RESULT: Column<Summary> = {
   ...by('result'), cell: (e) => (overruled(e) || e.primary?.comparisons?.length || (e.split && e.split !== 'ok') ? <Verdict e={e} split /> : null),
@@ -268,9 +284,9 @@ const FOLDED: Column<Summary>[] = [
   {
     ...by('phase'),
     cell: (e) => (e.phase ? (
-      <span className="exl-phase">
+      <span className="exl-phase" title={weights(e.phase)}>
         <span>{[`Phase ${e.phase.number}`, daysRunning(e, Date.now())].filter(Boolean).join(', ')}</span>
-        <span className="exl-sub exl-w" title={weights(e.phase)}>{weights(e.phase)}</span>
+        <Weights p={e.phase} brief />
       </span>
     ) : <span className="muted">Not started</span>),
   },
