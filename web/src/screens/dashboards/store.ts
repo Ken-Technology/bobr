@@ -246,6 +246,8 @@ export class ViewGone extends ViewRefused {}
 //   new      no view of the name was in the list: it is stored only when none is stored still (expected_absent).
 //   replace  the person agreed to replace the one in the list: it is stored over whatever is there.
 //   changes  Save changes over the open view: it is stored only over the view that was read (expected_updated_at).
+//            A view of that name and group the list read does not hold was never read: nothing is sent, and the
+//            refusal is the one of a view deleted since (ViewGone).
 // A save that does not say how is one of the two that ask the server first: changes over a view the list holds,
 // else new. When the server refuses one of those two (409) the list is read again, and a ViewRefused says what
 // stood in the way. One refusal is thrown as it came, for the picker to say and to ask about: a new view under a
@@ -255,6 +257,9 @@ export async function saveView(
 ): Promise<SavedView> {
   const was = listed(read, v);
   const kind = how ?? (was ? 'changes' : 'new');
+  const label = viewWords(v.name);
+  const gone = () => new ViewGone(`The view ${label} was deleted since this page read it. Save this page as a new view to keep it.`);
+  if (kind === 'changes' && !was) throw gone();
   const expects = kind === 'new' ? { expected_absent: true } : kind === 'changes' && was?.updated_at ? { expected_updated_at: was.updated_at } : {};
   let refusal: ApiError;
   try {
@@ -263,7 +268,6 @@ export async function saveView(
     if (kind === 'replace' || !(e instanceof ApiError) || e.status !== 409) throw e;
     refusal = e;
   }
-  const label = viewWords(v.name);
   const { views } = await api.get<ViewList>('/admin/v1/views');
   const now = listed(views, v);
   if (kind === 'new') {
@@ -273,7 +277,7 @@ export async function saveView(
     }
     throw refusal;
   }
-  if (now?.page !== v.page) throw new ViewGone(`The view ${label} was deleted since this page read it. Save this page as a new view to keep it.`);
+  if (now?.page !== v.page) throw gone();
   throw new ViewRefused(`Someone changed the view ${label} since this page read it. Save changes again to replace what it holds now, or save this page as a new view.`);
 }
 
