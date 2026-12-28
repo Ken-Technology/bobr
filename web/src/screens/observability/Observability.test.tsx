@@ -523,6 +523,29 @@ describe('observability', () => {
     expect(link.value).toBe(theirs);
   });
 
+  it('a save that went through ends the edit: the field takes what is stored, also when that is a later save of someone else', async () => {
+    const s = server();
+    const theirs = 'https://other.example.com/t/{trace_id}';
+    const all = routes(s);
+    const put = all.find((r) => r.method === 'PUT' && r.path === SETTINGS)!;
+    const store = put.reply;
+    // Right after this page's save, someone else saves another link: the reload brings theirs.
+    put.reply = (req, m) => {
+      const answer = store(req, m);
+      s.version++;
+      s.spec = { observability: { ...SEED.observability, trace_url: theirs } };
+      return answer;
+    };
+    const { user } = renderWithApp({ routes: all, hash: '#/observability' });
+    const link = await traceLink();
+    await user.type(link, '?mine=1');
+    await user.click(await inHeader('Save changes'));
+    await user.click(within(await sheet('Save the trace link?')).getByRole('button', { name: 'Save trace link' }));
+    await waitFor(() => expect(link.value).toBe(theirs));
+    // Nothing of this page's is unsaved: the header's two buttons are gone.
+    await waitFor(() => expect([...document.querySelectorAll('header.hdr .btn')].map((x) => x.textContent)).toEqual(['New exporter']));
+  });
+
   it('a second save before the reload is back builds on the first', async () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });

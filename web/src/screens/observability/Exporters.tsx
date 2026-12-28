@@ -259,13 +259,17 @@ export function useTraceLink(o: Obs): TraceLinkDraft {
   const [error, setError] = useState<string>();
   // asking is the link the open dialog asks about: the one it was opened with, whatever the settings do under it.
   const [asking, setAsking] = useState<string>();
+  // settled says a press of the person's own ended the edit: Discard, or a save that went through. It holds until
+  // the header's two buttons are gone, or the field is changed again.
+  const settled = useRef(false);
   // The field takes the stored link when the settings load, and again when a save (here or someone else's) changes
-  // it, unless the person changed the field: a reload after a conflict leaves what they typed, and the header's
-  // Discard is the way to the stored link. seen is the stored link the field was last compared with.
+  // it, unless the person changed the field and has not settled it: a reload after a conflict leaves what they
+  // typed, and the header's Discard is the way to the stored link. seen is the stored link the field was last
+  // compared with.
   const [seen, setSeen] = useState(current);
   if (seen !== current) {
     setSeen(current);
-    if (url.trim() === seen || url.trim() === current) setUrl(current);
+    if (settled.current || url.trim() === seen || url.trim() === current) setUrl(current);
   }
   const value = url.trim();
   const dirty = value !== current;
@@ -274,10 +278,9 @@ export function useTraceLink(o: Obs): TraceLinkDraft {
   // left on the page's body. A focus that is somewhere by then (Enter in the field gets it back from the dialog)
   // stays where it is.
   const field = useRef<HTMLInputElement>(null);
-  const leaving = useRef(false);
   useEffect(() => {
-    if (dirty || asking !== undefined || !leaving.current) return;
-    leaving.current = false;
+    if (dirty || asking !== undefined || !settled.current) return;
+    settled.current = false;
     const at = document.activeElement;
     if (!at || at === document.body) field.current?.focus();
   }, [dirty, asking]);
@@ -287,7 +290,7 @@ export function useTraceLink(o: Obs): TraceLinkDraft {
     dirty,
     field,
     set: (next) => {
-      leaving.current = false;
+      settled.current = false;
       setUrl(next);
       setError(undefined);
     },
@@ -297,13 +300,13 @@ export function useTraceLink(o: Obs): TraceLinkDraft {
       if (!problem) setAsking(value);
     },
     discard: () => {
-      leaving.current = true;
+      settled.current = true;
       setUrl(current);
       setError(undefined);
     },
     dialog: asking !== undefined && (
       <SaveTraceLink o={o} url={asking} onClose={() => setAsking(undefined)} onSaved={() => {
-        leaving.current = true;
+        settled.current = true;
       }} />
     ),
   };
