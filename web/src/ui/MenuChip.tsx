@@ -8,7 +8,7 @@
 // picks, Escape closes it and gives the focus back to the chip.
 //
 // A value that is no choice is shown as it is, and no value shows the label alone. heading is a line over the
-// choices that says what the choice does ("Group every chart by"), and names the menu. icon is drawn before the
+// choices that says what the choice does ("Group charts by"), and names the menu. icon is drawn before the
 // words. bare shows the value without the label, for a chip whose icon says what it is (a time range); the name
 // a screen reader hears keeps the label. text is what the closed chip shows in the value's place (a range's
 // short dates); whole keeps it from being cut at the chip's width, and both give the chip the value as its title.

@@ -71,9 +71,10 @@ describe('StatusIcon', () => {
     expect(drawn.every((d) => typeof d === 'string' && d.length > 0)).toBe(true);
     expect(new Set(drawn).size).toBe(5);
     expect([glyph('run'), glyph('running')]).toEqual([null, null]);
-    // The neutral mark (undecided, a draft, no status) is a short dash in its ring: an empty ring beside a row's
-    // checkbox read as a radio button. The dash is level and centred on the 16px grid, shorter than the warning's.
-    expect(glyph('none')).toBe('M5.6 8h4.8');
+    // The neutral mark (undecided, a draft, no status) is a ring of dashes with nothing in it, as large as the
+    // other marks' discs: a whole ring beside a row's checkbox read as a radio button, and a ring with a dash in
+    // it as the warning's mark without its fill.
+    expect(glyph('none')).toBe('M8 .75a7.25 7.25 0 1 1 0 14.5a7.25 7.25 0 1 1 0-14.5');
   });
 
   it('is 16px by default and 14px when asked, and keeps the caller\'s class and attributes', () => {
@@ -100,17 +101,21 @@ describe('StatusIcon', () => {
     expect(screen.getByRole('img', { name: 'Paused' }).getAttribute('data-tone')).toBe('off');
   });
 
-  it('draws every tone from the stylesheet: a solid circle for ok, fail, warn and off, a ring for run, a quiet ring with a dash for none', async () => {
+  it('draws every tone from the stylesheet: a solid circle for ok, fail, warn and off, a ring for run, a ring of dashes for none', async () => {
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/chip.css`, 'utf8');
     for (const [tone, color] of [['ok', '--green'], ['fail', '--red'], ['warn', '--amber-dot'], ['off', '--faint']]) {
       expect(css).toContain(`.si[data-tone="${tone}"]{background:var(${color})}`);
     }
-    expect(css).toMatch(/\.si\[data-tone="run"\],\.si\[data-tone="running"\]\{background:transparent;border:2px solid var\(--track\)/);
-    expect(css).toContain('.si[data-tone="none"]{background:transparent;box-shadow:inset 0 0 0 1.5px var(--line-strong)}');
-    // Its dash is grey, as its ring is: the colors say failing, warning and passing, and this says none of them.
-    expect(css).toContain('.si[data-tone="none"] svg{stroke:var(--muted)}');
+    // The running ring is green all round, as strong as the discs of the other states, with one quarter of it
+    // light: that quarter is what turns. On the track's grey the ring was three quarters of nothing.
+    expect(css).toContain('.si[data-tone="run"],.si[data-tone="running"]{background:transparent;border:2px solid var(--green);border-right-color:color-mix(in srgb,var(--green) 28%,transparent);animation:si-spin 900ms linear infinite}');
+    // The neutral mark has no fill and no whole ring: its dashes are grey, since the colors say failing, warning
+    // and passing, and this says none of them.
+    expect(css).toContain('.si[data-tone="none"]{background:transparent}');
+    expect(css).toContain('.si[data-tone="none"] svg{stroke:var(--muted);stroke-dasharray:2.2 3.494}');
+    expect(css).not.toMatch(/\.si\[data-tone="none"\]\{[^}]*box-shadow/);
   });
 });
 
