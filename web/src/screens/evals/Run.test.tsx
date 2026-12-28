@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { api, ApiError, setTransport } from '../../api/client';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
@@ -15,6 +15,7 @@ import { runVerdicts } from './fixtures.verdicts';
 import { runHref } from './RunState';
 
 const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures] });
+afterEach(() => vi.unstubAllGlobals());
 const diffAnswer = (body: RunDiff): FixtureRoute => ({ method: 'GET', path: '/admin/v1/eval/runs/run-q2/diff', reply: () => ({ body }) });
 
 describe('a run: the code diff', () => {
@@ -183,6 +184,22 @@ describe('a run: what the split keeps', () => {
     expect(suite.getAttribute('href')).toBe('#/evals?suite=support-quality');
     const read = [...line.children].map((c) => c.getAttribute('data-label') ?? c.textContent).join(' ');
     expect(read).toMatch(/(^| )Evals \/ support-quality \/ run-q3$/);
+  });
+
+  it('leaves the time out of the title on a phone, whose bar has no room for it, and says it first under the bar', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    const heads = async (hash: string, name: string) => {
+      at(hash);
+      const title = await screen.findByRole('heading', { level: 1, name });
+      const when = title.closest('header')!.querySelector('.ev-when');
+      const read = [when?.textContent, when?.nextElementSibling?.textContent];
+      cleanup();
+      return read;
+    };
+    const time = (id: string) => `${utcStamp(runs[id].created_at)} UTC`;
+    expect(await heads('#/evals/runs/run-q2', 'support-quality')).toEqual([time('run-q2'), undefined]);
+    expect(await heads('#/evals/runs/run-pair-1', 'support-pairwise')).toEqual([time('run-pair-1'), 'Pairwise']);
+    expect(await heads('#/evals/runs/run-imp-1', 'Imported run')).toEqual([time('run-imp-1'), undefined]);
   });
 
   it("says a suite run's kind under the bar when it is no plain eval, titles a run of no suite by what it is, and heads it under Evals alone", async () => {

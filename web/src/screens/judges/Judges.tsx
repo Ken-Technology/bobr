@@ -408,7 +408,7 @@ const NOT_COMPUTED = { tone: 'none', text: 'not computed' } as const;
 const CHECK_COLUMNS: Column<BiasCheck>[] = [
   { key: 'check', header: 'Check', cut: false, cell: (k) => k.label },
   { key: 'hint', header: 'What it measures', phone: 'line', phoneLabel: false, cell: (k) => <span className="muted jg-hint">{k.hint}</span> },
-  { key: 'value', header: 'Value', align: 'right', mono: true, phone: 'line', phoneLabel: true, cell: (k) => k.value },
+  { key: 'value', header: 'Value', align: 'right', phone: 'line', phoneLabel: true, cell: (k) => k.value },
   { key: 'status', header: 'Result', phone: 'end', cell: (k) => k.status && <StatusMark tone={k.status.tone} word={k.status.text} /> },
 ];
 

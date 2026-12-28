@@ -63,10 +63,11 @@
 .jg .jg-one{margin-top:8px}
 
 @media (max-width:767px){
-  .jg .card-h{flex-wrap:wrap;padding:12px 14px 4px}
-  .jg .jg-body{padding:4px 14px 14px}
-  .jg .jg-note{padding:4px 14px 14px}
-  .jg .jg-codes{padding:10px 14px 12px}
-  .jg .jg-crit{padding:14px}
+  /* 16px at the sides, as the tables' rows have: a card's heading and its rows start at one x */
+  .jg .card-h{flex-wrap:wrap;padding:12px 16px 4px}
+  .jg .jg-body{padding:4px 16px 14px}
+  .jg .jg-note{padding:4px 16px 14px}
+  .jg .jg-codes{padding:10px 16px 12px}
+  .jg .jg-crit{padding:14px 16px}
   .jg .jg-fnote{padding:0 16px 10px}
 }

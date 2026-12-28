@@ -334,13 +334,13 @@ export function SuitesPage(): ReactElement {
   // (sheet.css), so it takes none of the empty state's centered, muted text.
   const empty: ListEmpty = changer
     ? {
-      icon: 'eval', title: 'No suites yet',
+      icon: 'suite', title: 'No suites yet',
       body: 'A suite says what good means for an operation: the cases it runs and the checks each answer must pass.',
       action: <NewSuiteButton onSaved={suites.reload} />,
       link: HOW,
     }
     : {
-      icon: 'eval', title: 'No suites yet',
+      icon: 'suite', title: 'No suites yet',
       body: 'A person with the change role adds the first suite: the cases an operation runs and the checks each answer must pass.',
       action: <Button href={DOCS} newTab icon="ext">Read about suites</Button>,
     };

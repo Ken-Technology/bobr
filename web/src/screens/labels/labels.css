@@ -9,6 +9,8 @@
 /* the queues: the kit's toolbar, list body and table in a column with a height, so the list scrolls inside it */
 .lb-page{display:flex;flex-direction:column;flex:1;min-height:0}
 .lb-needs{font-size:12.5px}
+/* a tag has its icon's baseline, 1.5px under its text's: it comes down to the words beside it */
+.lb-needs a{vertical-align:-1.5px}
 /* the list's judges, each its tag and what it needs, one after the other */
 .lb-judges{display:inline-flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px}
 .lb-judge{display:inline-flex;align-items:center;gap:6px}

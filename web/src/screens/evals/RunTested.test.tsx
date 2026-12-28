@@ -163,6 +163,8 @@ describe('a run: what was tested', () => {
     expect(screen.getByText(/^Imported from promptfoo \(eval-demo-0001\)/)).toBeTruthy();
     expect(screen.getAllByText('From the answers recorded on each case')).toHaveLength(2);
     expect(screen.getByText('No checks: the run has no suite.')).toBeTruthy();
+    // An import records no cost: the runs list shows its dash, and the strip says nothing, never $0.00.
+    expect([...document.querySelectorAll('.rt-props dt')].map((d) => d.textContent)).toEqual(['Cases', 'Started']);
   });
 
   it('links a prompt whose name has a slash to its own page', async () => {

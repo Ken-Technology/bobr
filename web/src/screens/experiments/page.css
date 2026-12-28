@@ -58,7 +58,10 @@
 .exp-act .exp-warned{margin:0;font-size:13px;line-height:1.5;color:var(--amber);overflow-wrap:anywhere}
 
 @media (max-width:767px){
-  .exp-page .exp-cb,.exp-page .exp-note{padding-left:14px;padding-right:14px}
+  /* the end and the phase's dates start their own line at the edge of the tags over them */
+  .exp-page .exp-ended,.exp-page .exp-ran{margin-left:0}
+  /* a comparison's label names two arms: it wraps in the label's column, not over the value */
+  .exp-page .dtbl-named > .dtbl-lbl{white-space:normal;overflow-wrap:anywhere}
   /* a phone row writes a value and its units on one line */
   .exp-page .exp-val{flex-direction:row;align-items:baseline;gap:6px}
   .exp-page .exp-cmp{min-width:0}

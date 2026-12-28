@@ -743,7 +743,7 @@ describe('a run', () => {
     expect(within(row).getByText('0.939')).toBeTruthy();
     expect(within(row).getByText('between 0.804 and 0.983').getAttribute('title')).toBe('[0.804, 0.983]');
     expect(within(row).getByText('31 of 33 passed')).toBeTruthy();
-    expect(within(row).getByText('code 1.000, between 0.898 and 1.000')).toBeTruthy();
+    expect(within(row).getByText('code 1.000, 0.898 to 1.000')).toBeTruthy();
     expect(within(row).getByText('1 grader error').getAttribute('data-tone')).toBe('warn');
     expect(candidateCell(row, 'Notes').textContent).toBe('1 grader error');
     expect(candidateCell(row, 'Cost').textContent).toBe(money(0.0712));

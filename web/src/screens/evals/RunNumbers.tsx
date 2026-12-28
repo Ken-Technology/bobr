@@ -91,7 +91,7 @@ function candidateColumns(imported: boolean): Column<CandidateSummary>[] {
           <span>{`${count(c.passed)} of ${count(c.scored)} passed`}</span>
           {c.code_scored > 0 && (
             <span className="muted" title={`code ${fmtScore(c.code_score)} ${fmtInterval(c.code_low, c.code_high)}`}>
-              {has(c.code_low) && has(c.code_high) ? `code ${fmtScore(c.code_score)}, ${fmtBetween(c.code_low, c.code_high)}` : `code ${fmtScore(c.code_score)}`}
+              {has(c.code_low) && has(c.code_high) ? `code ${fmtScore(c.code_score)}, ${fmtScore(c.code_low)} to ${fmtScore(c.code_high)}` : `code ${fmtScore(c.code_score)}`}
             </span>
           )}
         </span>
@@ -100,7 +100,7 @@ function candidateColumns(imported: boolean): Column<CandidateSummary>[] {
     { key: 'notes', header: 'Notes', cell: notes },
     { key: 'cost', header: 'Cost', align: 'right', cell: (c) => (recorded(c.cost_usd, imported) ? money(c.cost_usd) : null) },
     {
-      key: 'latency', header: 'Latency', align: 'right',
+      key: 'latency', header: 'Latency', align: 'right', nowrap: true,
       cell: (c) => (recorded(c.latency_p50_ms, imported) || recorded(c.latency_p95_ms, imported)
         ? `p50 ${duration(c.latency_p50_ms)} · p95 ${duration(c.latency_p95_ms)}` : null),
     },

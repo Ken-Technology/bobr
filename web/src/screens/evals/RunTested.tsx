@@ -10,7 +10,7 @@ import { ago, money, NONE } from '../../lib/format';
 import { EntityLink } from '../../ui/EntityLink';
 import { Pill } from '../../ui/kit';
 import { barOf } from '../judges/judges';
-import { type EvalRunDetail, importOf, type RunCheck, type RunSide, type RunTested as Tested } from './evals';
+import { type EvalRunDetail, importOf, recorded, type RunCheck, type RunSide, type RunTested as Tested } from './evals';
 import { RunCost } from './RunState';
 import {
   calibrationPassWords, casesWords, checkWords, NOT_RECORDED, passWords, ROLE_WORDS, type SideCell, type SideNote, sideNote, sideRows,
@@ -192,7 +192,7 @@ export function RunTested({ run, total }: { run: EvalRunDetail; total?: number }
         facts={(
           <>
             <Fact label="Started">{`by ${by}, ${ago(run.created_at)}`}</Fact>
-            <Fact label="Cost"><RunCost run={run} size="sm" />{run.cap_usd > 0 && ` of ${money(run.cap_usd)}`}</Fact>
+            {recorded(run.spent_usd, run.kind === 'import') && <Fact label="Cost"><RunCost run={run} size="sm" />{run.cap_usd > 0 && ` of ${money(run.cap_usd)}`}</Fact>}
           </>
         )}
       />

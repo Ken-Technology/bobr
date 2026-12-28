@@ -34,6 +34,8 @@
 @media (max-width:767px){
   .ev-page .rc-card > .dtbl-wrap > .dtbl{min-width:0}
   .ev-page .rc-check{min-width:0}
+  /* a side's label is its role and its name, wider than the label's column: it wraps there, not over the count */
+  .ev-page .rc-card .dtbl-named > .dtbl-lbl{white-space:normal;overflow-wrap:anywhere}
   /* the bar gives way to the count on a narrow line, and never runs off the card */
   .ev-page .rc-trk{flex:0 1 96px;min-width:24px}
   .ev-page .rc-card .rc-tot{background:var(--well)}
