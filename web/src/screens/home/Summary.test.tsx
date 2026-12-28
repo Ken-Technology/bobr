@@ -156,11 +156,12 @@ describe("Home's summary on the demo", () => {
       expect([2, 3, 4].map((i) => r.children[i].classList.contains('r'))).toEqual([true, true, true]);
       expect([2, 3].map((i) => r.children[i].querySelector('.dtbl-v > .chip') !== null)).toEqual([true, true]);
     }
-    // The name's address is the trace's own page, the one a new tab opens.
+    // The name's address is the trace beside the trace list, where a click anywhere in its row goes too: the link
+    // itself goes there, with no click handler in between. The trace's own page is a link of its card.
     expect(rowsOf(name).map((r) => [markOf(r), nameOf(r), whyOf(r), link(r).getAttribute('href')])).toEqual(traces.map((t) => [
       MARK[summaryStatus(t)], t.name || t.trace_id,
       t.failed_steps.length === 0 ? undefined : t.failed_steps.length === 1 ? t.failed_steps[0] : `${t.failed_steps[0]} +${count(t.failed_steps.length - 1)}`,
-      `#/traces/t/${t.trace_id}`,
+      `#/traces?peek=${t.trace_id}`,
     ]));
     expect(within(screen.getByRole('region', { name: 'Recent traces' })).getByRole('link', { name: 'See all Recent traces' }).getAttribute('href')).toBe('#/traces');
   });
@@ -255,10 +256,10 @@ describe("Home's summary on the demo", () => {
 
     const trace = rowsOf(TABLES[2])[0];
     await user.hover(link(trace));
-    const t = await card(`Trace ${link(trace).getAttribute('href')!.split('/').pop()}`);
+    const t = await card(`Trace ${link(trace).getAttribute('href')!.split('=').pop()}`);
     expect(t.querySelector('.hc-h b')!.textContent).toBe(nameOf(trace));
     expect(within(t).getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
-      ['Open beside the list', link(trace).getAttribute('href')!.replace('#/traces/t/', '#/traces?peek=')], ['Open trace', link(trace).getAttribute('href')],
+      ['Open beside the list', link(trace).getAttribute('href')], ['Open trace', link(trace).getAttribute('href')!.replace('#/traces?peek=', '#/traces/t/')],
     ]);
     // A trace a step of which failed names the step in its card, where a narrow row leaves the pill out.
     if (whyOf(trace)) expect(t.querySelector('.hc-rows')!.textContent).toContain('Failed step');
@@ -270,12 +271,18 @@ describe("Home's summary on the demo", () => {
     expect(b.querySelector('.hc-chips')!.textContent + ', ').toContain(budget.querySelector('.hm-used small')!.textContent!.split(', ')[0]);
   });
 
-  it("opens a trace beside the trace list from its name too, by a plain click", async () => {
+  it("opens a trace beside the trace list from its name too: the name's own address, which a click follows and a new tab opens", async () => {
     const { user } = await renderSettled({ hash: '#/home', routes: demo });
     const a = link(rowsOf(TABLES[2])[0]);
-    const id = a.getAttribute('href')!.split('/').pop();
+    const to = a.getAttribute('href')!;
+    expect(to).toMatch(/^#\/traces\?peek=[0-9a-f]+$/);
+    // Nothing stands between the click and the address: the link is not cancelled, so a held key or the middle
+    // button opens the same place in a new tab.
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true });
+    a.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
     await user.click(a);
-    await waitFor(() => expect(location.hash).toBe(`#/traces?peek=${id}`));
+    await waitFor(() => expect(location.hash).toBe(to));
   });
 
   it('draws every name as a linked name of the kit, in the text font unless it is an id', async () => {
