@@ -202,7 +202,7 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
   // (ModelPreview.tsx), so a card over the list sends nothing more. A model's calls are those under its name and the
   // names it had.
   const day = useQuery(modelDaySpec()).data;
-  const useOf = useMemo(() => {
+  const dayOf = useMemo(() => {
     const known = new Map<string, DayUse>();
     return (o: ApiObject): DayUse => {
       if (!day) return NO_USE;
@@ -245,17 +245,17 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
     // sorts last.
     {
       key: 'calls', header: <span>Calls, {RANGE}</span>, label: `Calls, ${RANGE}`, align: 'right', nowrap: true, phone: 'hide', sortFirst: 'desc',
-      sort: (a, b) => (useOf(a).calls ?? -1) - (useOf(b).calls ?? -1) || byText(a.name, b.name),
+      sort: (a, b) => (dayOf(a).calls ?? -1) - (dayOf(b).calls ?? -1) || byText(a.name, b.name),
       cell: (o) => {
-        const n = useOf(o).calls;
+        const n = dayOf(o).calls;
         return n === undefined ? null : <span className="mb-n">{count(n)}</span>;
       },
     },
     {
       key: 'cost', header: <span>Cost, {RANGE}</span>, label: `Cost, ${RANGE}`, align: 'right', nowrap: true, phone: 'hide', sortFirst: 'desc',
-      sort: (a, b) => (useOf(a).cost ?? -1) - (useOf(b).cost ?? -1) || byText(a.name, b.name),
+      sort: (a, b) => (dayOf(a).cost ?? -1) - (dayOf(b).cost ?? -1) || byText(a.name, b.name),
       cell: (o) => {
-        const usd = useOf(o).cost;
+        const usd = dayOf(o).cost;
         return usd === undefined ? null : <span className="mb-n">{money(usd)}</span>;
       },
     },
@@ -268,7 +268,7 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
         return s ? <UpstreamState s={s} /> : undefined;
       },
     },
-  ], [states, usedBy, useOf]);
+  ], [states, usedBy, dayOf]);
   // A window narrower than the columns leaves the route's tags out, as a phone row does and as the Vendors list
   // leaves out what a vendor's page says: the model's page draws the route. Who uses the model, its calls, their
   // cost and what waits upstream are what the list is read for, so they stay at every width.

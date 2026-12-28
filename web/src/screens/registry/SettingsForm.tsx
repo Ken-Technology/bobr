@@ -281,8 +281,8 @@ const SET_HERE = 'Set here';
 // says so once, at the end of its label's row: "Set here" and, beside it, the small button that clears it and says
 // so, Clear (sf-set); a level that may not clear it has the words alone. The line under the control then says only
 // what more there is to say (what the value stands over), so a plain "Set here" is there for a screen reader alone.
-// quiet keeps that line for a screen reader too: a note over it already says what a person needs. field is its data-field, the full dot path ("settings.model"). The
-// control gets id and aria-describedby.
+// quiet keeps that line for a screen reader too: a note over it already says what a person needs. field is its
+// data-field, the full dot path ("settings.model"). The control gets id and aria-describedby.
 function Line({ k, field, id, group, source, here, error, onClear, children, notes, by, quiet }: {
   k: Drawn;
   field: string;

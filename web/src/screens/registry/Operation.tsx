@@ -164,8 +164,7 @@ function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: ()
 
 // ThinkingCard is the operation's thinking level among its model's levels: a row of segments, one a level, where the
 // level in force alone is filled and named in bold, and the others are quiet. It is a pick of one, not a meter that
-// fills up to it. Once the levels of the model the operation
-// names are read (GET /admin/v1/thinking/levels), it draws only that model's levels, each in the word its route's
+// fills up to it. Once the levels of the model the operation names are read (GET /admin/v1/thinking/levels), it draws only that model's levels, each in the word its route's
 // first vendor is sent, with what each vendor gets, and says when the level set is one the model lacks and what
 // calls send instead, or that no level is sent (a model with only none, asked another: core.MapThinking never
 // turns thinking off). The words and the vendors follow the operation's vendor order in force. A line under the

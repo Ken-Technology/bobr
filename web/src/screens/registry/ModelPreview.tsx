@@ -7,8 +7,9 @@
 // with the clock. The three are short, so the card's line holds them and none wraps alone: the range they are of is
 // said once, beside the model's name, and in each chip's tooltip. The card counts every call that ran on the model,
 // also one under a name the project has no operation for (ingested from an app's own spans): the Operations list's
-// footer says those apart from its rows (Operations.tsx, totals), so the two never disagree. The vendors and the tiers are of the route a live call runs on (effectiveRoute), as the row's
-// Vendors column beside the card is: a vendor that takes batch or flex calls only is no vendor of a live call. The
+// footer says those apart from its rows (Operations.tsx, totals), so the two never disagree. The vendors and the
+// tiers are of the route a live call runs on (effectiveRoute), as the row's Vendors column beside the card is: a
+// vendor that takes batch or flex calls only is no vendor of a live call. The
 // range is the one the Operations list's numbers are of (opsUse.ts), so a card over that list and the row under it
 // count the same calls, those made under a name the model had too; its link to the calls starts at the same hour.
 import { Fragment } from 'react';
