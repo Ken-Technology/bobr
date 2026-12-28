@@ -148,7 +148,7 @@ describe('EntityLink', () => {
     expect(within(card).getByRole('link', { name: 'Open vendor' }).getAttribute('href')).toBe('#/vendors/fake-a');
   });
 
-  it('opens a preview on hover with the facts and the last 7 days, and closes on Escape', async () => {
+  it('opens a preview on hover with the facts and the last 24 hours, and closes on Escape', async () => {
     serve();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<EntityLink kind="operation" name="support.reply" />);
@@ -164,7 +164,10 @@ describe('EntityLink', () => {
     expect(within(card).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
     expect(within(card).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
     expect(within(card).getByText('from group')).toBeTruthy();
-    expect(within(card).getByRole('link', { name: 'Calls, last 7 days' }).getAttribute('href')).toMatch(/^#\/calls\?operation=support\.reply&since=\d{4}-\d{2}-\d{2}$/);
+    // The usage row and the link to the calls behind it count one window: the 24 hours, from the top of an hour.
+    expect([...card.querySelectorAll('.hc-row')].at(-1)!.textContent).toBe('Last 24 hours1,204 calls · $18.50');
+    expect(within(card).getByRole('link', { name: 'Calls, last 24 hours' }).getAttribute('href')).toMatch(/^#\/calls\?operation=support\.reply&since=\d{4}-\d{2}-\d{2}T\d{2}%3A00%3A00\.000Z$/);
+    expect(card.textContent).not.toContain('7 days');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -258,7 +261,7 @@ describe('EntityLink', () => {
     const card = await screen.findByRole('dialog', { name: 'Operation support.reply' });
     await waitFor(() => expect(within(card).getByText('1,204 calls · $18.50')).toBeTruthy());
     const links = within(card).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['support', 'large-1', 'Open operation', 'Calls, last 7 days']);
+    expect(links.map((l) => l.textContent)).toEqual(['support', 'large-1', 'Open operation', 'Calls, last 24 hours']);
     return { a, card, links };
   }
 
@@ -339,7 +342,7 @@ describe('EntityLink', () => {
   });
 });
 
-describe("EntityLink's last 7 days", () => {
+describe("EntityLink's last 24 hours", () => {
   // The report keeps the names that cost the most and sums the rest into its others row.
   const top = { rows: [{ key: 'acme', calls: 900, cost_usd: 40, ...SUMS }, { key: '', others: true, calls: 5000, cost_usd: 12, ...SUMS }], total: { calls: 5900, cost_usd: 52, ...SUMS } };
   const open = async (link: React.ReactElement, label: string) => {
@@ -392,7 +395,7 @@ describe("EntityLink's last 7 days", () => {
     expect(spendOf(calls)).toHaveLength(1);
   });
 
-  it("counts a model's last 24 hours, the range the lists and pages of models count, and every other kind's 7 days", async () => {
+  it("counts the last 24 hours on every kind's card, the range the lists and pages of the registry count", async () => {
     vi.setSystemTime(new Date('2026-12-20T09:41:00Z'));
     const calls = serve(() => ({ rows: [{ key: 'large-1', calls: 48, cost_usd: 1.5, ...SUMS }], total: { calls: 48, cost_usd: 1.5, ...SUMS } }));
     const card = await open(<EntityLink kind="model" name="large-1" />, 'Model large-1');
@@ -405,9 +408,20 @@ describe("EntityLink's last 7 days", () => {
     expect(asked[0]).toMatchObject({ by: 'model', since: '2026-12-19T09:00:00.000Z' });
     expect(within(card).getByRole('link', { name: 'Calls, last 24 hours' }).getAttribute('href')).toBe(callsHref({ model: 'large-1', since: '2026-12-19T09:00:00.000Z' }));
     cleanup();
-    const group = await open(<EntityLink kind="group" name="support" />, 'Group support');
-    await waitFor(() => expect(within(group).getByText('Last 7 days')).toBeTruthy());
-    expect(spendOf(calls).at(-1)).toMatchObject({ by: 'group', since: '2026-12-14T00:00:00Z' });
+    // An operation's, a group's, a vendor's and a tenant's count the same window: the row's words, the report's
+    // start and the link to the calls behind the number.
+    const since = '2026-12-19T09:00:00.000Z';
+    for (const [kind, name, label, by] of [
+      ['operation', 'support.reply', 'Operation support.reply', 'operation'], ['group', 'support', 'Group support', 'group'],
+      ['vendor', 'fake-a', 'Vendor fake-a', 'vendor'], ['tenant', 'acme', 'Tenant acme', 'tenant'],
+    ] as const) {
+      const one = await open(<EntityLink kind={kind} name={name} />, label);
+      await waitFor(() => expect(within(one).getByText('Last 24 hours'), kind).toBeTruthy());
+      expect(one.textContent, kind).not.toContain('7 days');
+      expect(spendOf(calls).at(-1), kind).toMatchObject({ by, since });
+      expect(within(one).getByRole('link', { name: 'Calls, last 24 hours' }).getAttribute('href'), kind).toBe(callsHref({ [by]: name, since }));
+      cleanup();
+    }
   });
 });
 
@@ -879,27 +893,29 @@ describe('EntityLink: the cards of an agent, a trace, a budget, a user and a ses
     // The failure is the link to its call.
     expect(within(card).getByRole('link', { name: 'Rate limit' }).getAttribute('href')).toBe(`#/calls/${FAILED.call_id}`);
     // Nothing a list's row says of an agent is said again: its client, its role, when it was last used, its week.
-    expect(card.textContent).not.toMatch(/Client|Role|Last used|Last 7 days|calls ·/);
+    expect(card.textContent).not.toMatch(/Client|Role|Last used|Last 24 hours|7 days|calls ·/);
     expect(within(card).getByRole('link', { name: 'Open agent' }).getAttribute('href')).toBe('#/agents/key_4c1e9a02');
-    expect(within(card).getByRole('link', { name: 'Calls, last 7 days' }).getAttribute('href')).toMatch(/^#\/calls\?q=caller%3Asupport-bot&since=2026-12-14$/);
+    // Its calls of the 24 hours every card counts, from the top of the hour a day before.
+    const since = new Date(Math.floor(NOW / 3_600_000) * 3_600_000 - 86_400_000).toISOString();
+    expect(within(card).getByRole('link', { name: 'Calls, last 24 hours' }).getAttribute('href')).toBe(`#/calls?${new URLSearchParams({ q: 'caller:support-bot', since }).toString()}`);
     // Four reads, each shared by every card that asks the same: the keys, the quotas, the key's change rows, and
-    // this caller's newest attempts of the last 7 days that did not answer. The spend report is not read: the card
-    // says nothing of the week.
+    // this caller's newest attempts of the last 24 hours that did not answer. The spend report is not read: the
+    // card says nothing of what it spent.
     expect(calls.map((c) => c.path).sort()).toEqual(['/admin/v1/calls', '/admin/v1/changes', '/admin/v1/keys', '/admin/v1/quotas']);
     expect(Object.fromEntries(calls.find((c) => c.path === '/admin/v1/changes')!.query)).toEqual({ kind: 'key', name: 'support-bot', limit: '500' });
     // The term in q is every attempt that did not answer, a refused one too; more than one row, so the read is
     // not taken for the one-row wait for a key's first call.
     const failed = calls.find((c) => c.path === '/admin/v1/calls')!.query;
-    expect(Object.fromEntries(failed)).toEqual({ q: 'caller:support-bot -status:ok', since: '2026-12-14T00:00:00Z', limit: '5' });
+    expect(Object.fromEntries(failed)).toEqual({ q: 'caller:support-bot -status:ok', since, limit: '5' });
   });
 
-  it("leaves an agent's quota out when it has none, and says so when no attempt of it failed in 7 days", async () => {
+  it("leaves an agent's quota out when it has none, and says so when no attempt of it failed in 24 hours", async () => {
     cards({ quotas: [{ ...QUOTA, budget: 'quota.caller.ci-bot', caller: 'ci-bot' }] });
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     render(<EntityLink kind="agent" name="support-bot" />);
     const card = await open('support-bot', 'Agent support-bot');
-    await waitFor(() => expect(within(card).getByText('None in 7 days')).toBeTruthy());
-    expect(rowsOf(card)).toEqual(['Last failed attempt: None in 7 days']);
+    await waitFor(() => expect(within(card).getByText('None in 24 hours')).toBeTruthy());
+    expect(rowsOf(card)).toEqual(['Last failed attempt: None in 24 hours']);
     expect(within(card).queryByRole('meter')).toBeNull();
   });
 

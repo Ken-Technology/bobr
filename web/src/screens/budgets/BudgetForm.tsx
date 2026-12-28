@@ -807,7 +807,10 @@ function Notify({ value, error, onChange }: { value: string[]; error?: string; o
   );
 }
 
-const NAME_HINT = "How the CLI, the API and alerts refer to it. It can't change later. Lowercase letters, digits, dots, dashes and underscores.";
+// The help of a new budget's name. One line stands under the label, short enough for the label's column, and says
+// what a person cannot undo; the rest stands under the field, where a line is as wide as the field.
+const NAME_ROW_HINT = "It can't change later.";
+const NAME_HINT = 'Lowercase letters, digits, dots, dashes and underscores. The CLI, the API and alerts use it.';
 // A new budget starts with nothing set: the limit field empty (so typing 5 gives 5, not 05) and every
 // other field at its default, which the review states.
 const INITIAL = {} as BudgetSpec;
@@ -906,7 +909,7 @@ export function BudgetEditor({ object, name, start: asked, onStart, onClose, onS
   const template = start === 'scratch' ? undefined : start;
   return (
     <ObjectEditor<BudgetSpec> kind="budget" noun="budget" object={stored} wide initial={template?.initial ?? INITIAL} suggestedName={template?.name}
-      sub={template && `From the template ${template.title}`} ready={(draft) => typeof draft.limit === 'number'} nameHint={NAME_HINT}
+      sub={template && `From the template ${template.title}`} ready={(draft) => typeof draft.limit === 'number'} nameHint={NAME_HINT} nameRowHint={NAME_ROW_HINT}
       problem={(draft, _name, before) => budgetProblem(draft, before, undefined, channels)} summary={(draft) => <InWords spec={draft} />}
       notice={notice} extra={extra} onClose={onClose}
       onSaved={(saved) => {

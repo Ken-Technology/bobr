@@ -67,7 +67,7 @@ export function VendorRulesDialog({ vendor, project, onStale, onClose }: {
       aria-busy={busy || undefined}
       actions={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" held={busy} onClick={save}>Save</Button></>}
     >
-      <div className="dlg-text"><p>A rule set here wins over the project's for <span className="mono">{vendor.name}</span>.</p></div>
+      <div className="dlg-text"><p>A rule set here wins over the project's for <span className="nm">{vendor.name}</span>.</p></div>
       {RULE_KINDS.map((k) => {
         if (k.kind === 'price_change') {
           return none ? (

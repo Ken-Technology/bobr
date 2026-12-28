@@ -69,8 +69,9 @@ describe("the demo's first call", () => {
     afterEach(cleanup);
 
     // opened opens the card of a never-used agent's name as the keyboard does, waits for its last failed attempt,
-    // and closes it again. It answers the read the card sent for it. The card is the kit's line in a list's card
-    // and in the kit's own (ui/EntityLink.tsx, LastFailure), so both send this read.
+    // and closes it again. It answers the read the card sent for it. The list's card is the kit's card of an agent
+    // (ui/EntityLink.tsx, AgentCard), whose line is LastFailure; it reads the keys, the quotas and the key's change
+    // rows too, which are no call.
     async function opened(caller: string): Promise<ApiRequest> {
       const sent: ApiRequest[] = [];
       const answer = fixtureTransport(fixtures);
@@ -83,13 +84,14 @@ describe("the demo's first call", () => {
       render(createElement(AgentLink, { row: { id: key.id, name: caller, kind: 'agent', role: key.role, key }, state: stateOf(key, false, now), now }));
       const name = screen.getByRole('link', { name: caller });
       act(() => name.focus());
-      const card = await screen.findByRole('dialog', { name: caller });
+      const card = await screen.findByRole('dialog', { name: `Agent ${caller}` });
       // A caller with no call has no failed attempt, once the read has answered.
-      await within(card).findByText('None in 7 days');
+      await within(card).findByText('None in 24 hours');
       act(() => name.blur());
       cleanup();
-      expect(sent.map((r) => r.path)).toEqual([CALLS]);
-      return sent[0];
+      const reads = sent.filter((r) => r.path === CALLS);
+      expect(reads).toHaveLength(1);
+      return reads[0];
     }
 
     it("makes no call for the read its last failed attempt is: the card's own request, each time it opens", async () => {

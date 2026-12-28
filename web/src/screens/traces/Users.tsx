@@ -9,7 +9,7 @@
 // filter are read off the rows in the browser (useScopeList, Sessions.tsx). A row's status is the worst of the user's
 // traces, as the trace list marks them (scopeStatus.tsx).
 import type { ReactElement } from 'react';
-import { ago, count, money } from '../../lib/format';
+import { ago, costDecimals, count, money } from '../../lib/format';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useColumns, useDensity } from '../../ui/columns';
@@ -42,6 +42,8 @@ const userText = (u: UserSummary) => [u.user_id];
 export function Users({ query }: { query: URLSearchParams }): ReactElement {
   const l = useScopeList<UserSummary>('users', query, { path: '/admin/v1/users', fields: USER_FIELDS, local: USER_FIELDS, text: userText, id: (u) => u.user_id });
   const [density, setDensity] = useDensity('traces-users');
+  // Every cost of the column has one precision: the kit's costDecimals over the users shown.
+  const costDigits = costDecimals(l.rows.map((u) => u.cost_usd));
   const columns: Column<UserSummary>[] = [
     { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
       cell: (u) => <ErrorsMark errors={u.errors} {...l.failing(u)} /> },
@@ -50,7 +52,7 @@ export function Users({ query }: { query: URLSearchParams }): ReactElement {
     { key: 'sessions', header: 'Sessions', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => count(u.sessions) },
     // The errors are a plain number too. The cost is a measure: the kit's chip at the right of its column, as on
     // the sessions list beside this one.
-    { key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => <CostChip usd={u.cost_usd} /> },
+    { key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => <CostChip usd={u.cost_usd} digits={costDigits} /> },
     { key: 'errors', header: 'Errors', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => errorsCell(u.errors) },
     { key: 'seen', header: 'Last seen', phone: 'end', cell: (u) => <span className="tl-muted" title={at(u.last_at)}>{ago(u.last_at, l.now)}</span> },
   ];

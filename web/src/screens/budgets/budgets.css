@@ -109,5 +109,8 @@
   .bud .bud-when{font-size:inherit}
   .bud .bud-when::before{content:"\00b7";margin:0 6px}
   .bud .bud-used{width:640px;max-width:100%}
+  /* the line under the bar keeps the space above it that it has in the table: the kit draws what a card's cell
+     with a meter holds as a block (styles/datatable.css), which drops the column's gap, so the line brings it */
+  .bud .bud-used > .bud-line{margin-top:5px}
   .bud .bud-notes{padding:8px 16px}
 }

@@ -16,9 +16,6 @@
 /* a cell's chips wrap under each other where its column is short of room: a call that failed and also fell back
    has two after its vendor, and a narrow card's table must not scroll sideways for the second */
 .dtbl .calls-cell{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0}
-/* a cost stands in a column of costs at the right of its cell: its figures are as wide as each other, so the
-   points of a column line up */
-.dtbl .calls-cost{font-variant-numeric:tabular-nums}
 /* the chip that shows a call's attempts is a button around the kit's chip, with no box of its own: the chip's
    outline answers the pointer and says that the attempts show, and the focus ring is the button's */
 .dtbl .calls-tg{position:relative;display:inline-flex;flex:none;margin:0;padding:0;border:0;border-radius:5px;background:transparent;font:inherit;color:inherit;cursor:pointer}

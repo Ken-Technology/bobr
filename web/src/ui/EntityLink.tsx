@@ -5,8 +5,8 @@
 // a budget, a tenant, a run and the rest. The name links to that page, in the color of the text around
 // it, or, as a tag beside a row or a step, as one outlined chip with the kind's icon. For the kinds people
 // often need a fact or two about (an operation's group and model, a tenant's spend), a hover or a keyboard
-// focus opens a small card with those facts, the last 7 days of calls and spend (a model's, the last 24 hours), and
-// a link to those calls; a screen that knows more passes its own card. The card is HoverCard's (ui/HoverCard.tsx):
+// focus opens a small card with those facts, the last 24 hours of calls and spend, and a link to those calls;
+// a screen that knows more passes its own card. The card is HoverCard's (ui/HoverCard.tsx):
 // the down arrow moves focus into it, and Escape or tabbing out of it brings focus back to the name. callsHref is
 // the call list for a set of filters, the link a number takes to the calls behind it.
 //
@@ -125,26 +125,12 @@ const KIND_ICON: Record<EntityKind, IconName> = {
   key: 'key', caller: 'terminal', channel: 'send', dashboard: 'chart',
 };
 
-const DAY = 86_400_000;
-const PREVIEW_DAYS = 7;
-
-// sinceDays is 00:00 UTC n-1 days back, so every preview on a page shares one request per kind.
-function sinceDays(n: number): { iso: string; day: string } {
-  const t = Math.floor(Date.now() / DAY) * DAY - (n - 1) * DAY;
-  const iso = new Date(t).toISOString();
-  return { iso: iso.replace(/\.\d+Z$/, 'Z'), day: iso.slice(0, 10) };
-}
-
-// windowOf is the range a kind's card counts, in words, with its start for the spend report and for the call list's
-// link. A model's is the last 24 hours, the range the lists and pages of models count, from the same hour
-// (screens/registry/opsUse.ts); every other kind's is the last 7 days, by whole days.
-function windowOf(kind: EntityKind): { words: string; since: string; from: string } {
-  if (kind === 'model') {
-    const since = dayStart(Date.now());
-    return { words: `last ${RANGE}`, since, from: since };
-  }
-  const { iso, day } = sinceDays(PREVIEW_DAYS);
-  return { words: `last ${PREVIEW_DAYS} days`, since: iso, from: day };
+// cardWindow is the range every card counts, in words, with its start for the spend report, the call list and
+// the link to the calls behind a number: the last 24 hours, the range the lists and pages of the registry count,
+// from the same hour (screens/registry/opsUse.ts). The start is the top of an hour, so every card of a page
+// shares one request per kind.
+function cardWindow(): { words: string; since: string } {
+  return { words: `last ${RANGE}`, since: dayStart(Date.now()) };
 }
 
 type Fact = [label: string, value: ReactNode];
@@ -234,7 +220,7 @@ const SPEND_FILTER: Partial<Record<EntityKind, 'operation' | 'group' | 'tenant'>
 // The most names the spend report keeps a row each for; the rest it sums into its others row.
 const SPEND_ROWS = 1000;
 
-// used writes calls and their cost as the value of the card's usage row ("Last 7 days").
+// used writes calls and their cost as the value of the card's usage row ("Last 24 hours").
 function used(calls: number, cost: number): ReactNode {
   return calls ? `${count(calls)} ${calls === 1 ? 'call' : 'calls'} · ${money(cost)}` : <span className="faint">No calls</span>;
 }
@@ -248,14 +234,14 @@ function OneUsage({ kind, filter, name, since }: { kind: EntityKind; filter: 'op
   return used(spend.data.total.calls, spend.data.total.cost_usd);
 }
 
-// useUsage is the value of the card's usage row: the calls and spend, over the kind's window, of a kind the spend
+// useUsage is the value of the card's usage row: the calls and spend, over the cards' window, of a kind the spend
 // report sums by. Every card of a kind shares one report, which holds a row for each of the 1000 names
 // that cost the most and one others row for the rest. So a name with no row of its own has no calls only
 // when there is no others row. Under an others row it may have calls: it is asked for by name where the
 // report filters by its kind, and where it does not (a model, a vendor) the answer is null and the card
 // leaves the row out, rather than say "No calls" of a name that has some.
 function useUsage(kind: EntityKind | 'caller', name: string): ReactNode | null {
-  const { since } = windowOf(kind);
+  const { since } = cardWindow();
   const spend = useSharedGet<SpendReport>('/admin/v1/spend', { by: kind, since, limit: SPEND_ROWS });
   if (spend.error !== undefined) return <span className="faint">Could not be read</span>;
   if (spend.data === undefined) return <span className="faint">Loading</span>;
@@ -272,11 +258,11 @@ function useUsage(kind: EntityKind | 'caller', name: string): ReactNode | null {
 const MONO: EntityKind[] = ['run', 'trace', 'batch', 'catalog'];
 
 // Preview draws the card of a kind that has one: its facts from the registry, then usage, the value of its usage
-// row ("Last 7 days", a model's "Last 24 hours"), when there is one.
+// row ("Last 24 hours"), when there is one.
 function Preview({ kind, name, usage }: { kind: EntityKind; name: string; usage?: ReactNode }) {
   const { facts, note, missing } = useFacts(kind, name);
   const by = CALLS_BY[kind];
-  const { words, from } = windowOf(kind);
+  const { words, since } = cardWindow();
   const rows: HoverCardRow[] = usage !== undefined && usage !== null ? [...facts, [word(words), usage]] : facts;
   return (
     <HoverCard
@@ -284,7 +270,7 @@ function Preview({ kind, name, usage }: { kind: EntityKind; name: string; usage?
       note={missing ? 'Not in the registry. Calls can still name it.' : note}
       links={[
         { label: kind === 'group' ? 'Its operations' : `Open ${NOUN[kind].toLowerCase()}`, href: entityHref(kind, name) },
-        ...(by ? [{ label: `Calls, ${words}`, href: callsHref({ [by]: name, since: from }) }] : []),
+        ...(by ? [{ label: `Calls, ${words}`, href: callsHref({ [by]: name, since }) }] : []),
       ]}
     />
   );
@@ -331,23 +317,23 @@ const FAILED_ROWS = 5;
 // The most change rows one read of a key's changes answers: the server's largest page.
 const CHANGE_ROWS = 500;
 
-// LastFailure is the value of an agent's "Last failed attempt" row, in the kit's agent card and in the Agents
-// list's: the caller's newest attempt of the last 7 days that did not answer, as what went wrong and on which
-// vendor, a link to its call, and when, which goes to a line of its own whole when the two do not fit one and
-// says its moment on hover. The call list holds a row an attempt, so the row found may be one of a call that
-// failed over to the next vendor and was answered: the words say an attempt, never a failed call, and the link
-// opens the call, where every attempt of it is listed. An attempt the gateway refused did not answer either,
-// and shows. former are the names a renamed key had: a call keeps the name its key had when it was made, so the
-// attempt is looked for under each. It is asked for with a start, so the server stops at the week and never
-// walks the whole ledger for a caller with no failed attempt. now is the moment the time is counted from, for a
-// list that draws every time from one.
+// LastFailure is the value of an agent's "Last failed attempt" row in the kit's agent card, the one the Agents list
+// opens too: the caller's newest attempt of the last 24 hours, the window every card counts, that did not answer,
+// as what went wrong and on which vendor, a link to its call, and when, which goes to a line of its own whole when
+// the two do not fit one and says its moment on hover. The call list holds a row an attempt, so the row found may
+// be one of a call that failed over to the next vendor and was answered: the words say an attempt, never a failed
+// call, and the link opens the call, where every attempt of it is listed. An attempt the gateway refused did not
+// answer either, and shows. former are the names a renamed key had: a call keeps the name its key had when it was
+// made, so the attempt is looked for under each. It is asked for with a start, so the server stops at the day and
+// never walks the whole ledger for a caller with no failed attempt. now is the moment the time is counted from, for
+// a list that draws every time from one.
 export function LastFailure({ caller, former = [], now }: { caller: string; former?: string[]; now?: Date }) {
-  const list = useSharedGet<CallList>('/admin/v1/calls', { q: `${callerTerm(caller, former)} -status:ok`, since: sinceDays(PREVIEW_DAYS).iso, limit: FAILED_ROWS });
+  const list = useSharedGet<CallList>('/admin/v1/calls', { q: `${callerTerm(caller, former)} -status:ok`, since: cardWindow().since, limit: FAILED_ROWS });
   if (list.error !== undefined) return <span className="faint">Could not be read</span>;
   if (list.data === undefined) return <span className="faint">Loading</span>;
   const c = list.data.calls[0];
   const id = c?.call_id ?? c?.id;
-  if (!c?.started_at || !id) return <span className="faint">None in {PREVIEW_DAYS} days</span>;
+  if (!c?.started_at || !id) return <span className="faint">None in {RANGE}</span>;
   const what = c.error_kind ? errorWords(c.error_kind) : c.status === 'refused' ? 'Refused' : 'Failed';
   return (
     <span className="hc-pair">
@@ -382,6 +368,7 @@ export function AgentCard({ name }: { name: string }) {
   // so never by an id the link carries.
   const named = keys.data !== undefined || keys.error !== undefined;
   const q = quotas.data?.quotas.find((x) => x.caller === caller);
+  const day = cardWindow();
   const rows: HoverCardRow[] = [];
   if (q) rows.push([q.window === 'day' ? 'Daily quota' : 'Monthly quota', <QuotaFact q={q} of={caller} />]);
   rows.push(['Last failed attempt', named ? <KeyFailure caller={caller} /> : <span className="faint">Loading</span>]);
@@ -391,7 +378,7 @@ export function AgentCard({ name }: { name: string }) {
       note={k?.revoked_at ? `Revoked ${ago(k.revoked_at)}.` : undefined}
       links={[
         { label: 'Open agent', href: entityHref('agent', name) },
-        { label: 'Calls, last 7 days', href: `${href('calls')}?${new URLSearchParams({ q: `caller:${quoted(caller)}`, since: sinceDays(PREVIEW_DAYS).day }).toString()}` },
+        { label: `Calls, ${day.words}`, href: `${href('calls')}?${new URLSearchParams({ q: `caller:${quoted(caller)}`, since: day.since }).toString()}` },
       ]} />
   );
 }

@@ -79,13 +79,14 @@ describe('the demo is one project on every page', () => {
       expect(sum(ops.rows.map((r) => r.calls)), name).toBe(calls);
       const days = await spend({ by: 'caller', caller: name, interval: 'day', since: twoWeeksStart(now) });
       const thisWeek = days.rows.filter((r) => r.day! >= week.slice(0, 10));
-      expect(costOf(thisWeek), name).toBeCloseTo(valueOf(tiles, tiles.totals.values, 'cost_usd'), 6);
+      // The query writes dollars to the millionth, so its total is within half of one of the days' own sum, and
+      // on some days exactly half: five places hold on every day, where six fail on the half.
+      expect(costOf(thisWeek), name).toBeCloseTo(valueOf(tiles, tiles.totals.values, 'cost_usd'), 5);
       // The tile's link: the caller's calls of the week on the Calls page.
       const range = { since: week, until: new Date(Math.floor(now.getTime() / DAY) * DAY + DAY).toISOString() };
       const rows = await listed({ q: callerTerm(name), ...range });
       expect(callsOf(rows), name).toBe(calls);
-      // The query writes dollars to the millionth, so its total is within half of one of the rows' own sum, and
-      // on some days exactly half: five places hold on every day, where six fail on the half.
+      // The same holds for the rows' own sum.
       expect(costOf(rows), name).toBeCloseTo(valueOf(tiles, tiles.totals.values, 'cost_usd'), 5);
       // Errors by vendor, and the failed attempts its total opens.
       const errors = await query(errorsSpec(name, week));

@@ -87,7 +87,9 @@ describe('sessions', () => {
     // that already says it failed. No errors is the table's dash, not a 0. The cost is a measure, so it is the
     // kit's chip, as a call's and a trace's are, at the right of its column like the numbers beside it.
     const chips = [...table.querySelectorAll('td .chip')];
-    expect(chips.map((c) => c.textContent)).toEqual(['$0.01', '$0.0021', '$0.01']);
+    // One session cost under a cent, so every cost of the column has its four decimals (the kit's costDecimals).
+    expect(chips.map((c) => c.textContent)).toEqual(['$0.0123', '$0.0021', '$0.0123']);
+    expect(chips.map((c) => c.className)).toEqual(['chip nums', 'chip nums', 'chip nums']);
     for (const c of chips) expect(c.closest('td')!.classList.contains('r')).toBe(true);
     expect(table.querySelector('td .chip.fail, td .chip.warn')).toBeNull(); // neutral: no row's state is about its cost
     for (const row of rows) {
@@ -102,7 +104,7 @@ describe('sessions', () => {
     expect(shown[0]).toBe(''); // the status mark
     expect(shown[1]).toBe('user-7');
     expect(shown[2]).toMatch(/^Nov 24, \d\d:\d\d$/);
-    expect(shown.slice(3)).toEqual(['15\u00a0min\u00a0ago', '2', '3', '$0.01', '1']);
+    expect(shown.slice(3)).toEqual(['15\u00a0min\u00a0ago', '2', '3', '$0.0123', '1']);
     expect(cells(rows[2])[1]).toBe(NONE); // a session with no user
     expect(within(rows[0]).getByRole('link', { name: 'sess-42' }).getAttribute('href')).toBe('#/traces/sessions/sess-42');
     expect(within(rows[0]).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
@@ -697,6 +699,19 @@ describe('sessions', () => {
     });
     const rows = within(await screen.findByRole('table', { name: 'Calls outside traces' })).getAllByRole('row').slice(1);
     expect(rows.map((r) => within(r).getAllByRole('cell').at(-1)!.textContent)).toEqual(['Cost$0.0021', `Cost${NONE}`]); // the phone's label, then the value
+  });
+
+  it('the calls outside traces write their costs with one precision', async () => {
+    // One call cost under a cent: every cost of the column has its four decimals (the kit's costDecimals).
+    const cheap: CallRow = { ...CALL, id: '019b7680-0064-7000-8000-0000000000c2', call_id: '019b7680-0064-7000-8000-0000000000c2', cost_usd: 0.0042 };
+    const dear: CallRow = { ...CALL, cost_usd: 0.25 };
+    renderWithApp({
+      routes: [{ method: 'GET', path: /^\/admin\/v1\/sessions\/(.+)$/, reply: () => ({ body: { session: session('sess-99', { traces: 0, calls: 2, errors: 0 }), traces: [], calls: [dear, cheap] } }) }],
+      hash: '#/traces/sessions/sess-99',
+    });
+    const chips = [...(await screen.findByRole('table', { name: 'Calls outside traces' })).querySelectorAll('td.r .chip')];
+    expect(chips.map((c) => c.textContent)).toEqual(['$0.2500', '$0.0042']);
+    expect(chips.map((c) => c.className)).toEqual(['chip nums', 'chip nums']);
   });
 
   it('the Errors tile leads to what it counts: the failed traces, or the failed calls outside any trace', async () => {

@@ -81,7 +81,7 @@ describe('the call columns, for any page that lists calls', () => {
 
   it("styles a call's cells under the table that holds them, not under the calls page", async () => {
     const css = await sheet();
-    for (const cls of ['calls-name', 'calls-lk', 'calls-muted', 'calls-cell', 'calls-who', 'calls-tg', 'calls-cost', 'calls-atts', 'calls-att']) {
+    for (const cls of ['calls-name', 'calls-lk', 'calls-muted', 'calls-cell', 'calls-who', 'calls-tg', 'calls-atts', 'calls-att']) {
       expect(css).toContain(`\n.dtbl .${cls}`);
       expect(css).not.toContain(`.calls-page .${cls}`);
     }
@@ -122,12 +122,16 @@ describe("one call's measures, in a column", () => {
     expect(cells.slice(0, 3).map((td) => td.querySelector('.chip')?.textContent)).toEqual(['1.5\u00a0s', '2.5k tokens', '$0.01']);
   });
 
-  it('writes every cost of the column with the digits the list hands it, and the whole amount in the tooltip', () => {
-    const rows = groupCalls([row({ id: 'r1', call_id: 'c1', cost_usd: 0.000059 }), row({ id: 'r2', call_id: 'c2', cost_usd: 0.68 }), row({ id: 'r3', call_id: 'c3', cost_usd: 0, status: 'error' })]);
+  it("writes every cost of the column with the decimals the list hands it, each the kit's cost chip", () => {
+    const rows = groupCalls([row({ id: 'r1', call_id: 'c1', cost_usd: 0.0042 }), row({ id: 'r2', call_id: 'c2', cost_usd: 0.68 }), row({ id: 'r3', call_id: 'c3', cost_usd: 0, status: 'error' })]);
     render(<DataTable label="Calls" rows={rows} columns={callColumns({ now: NOW, href: () => '', costDigits: 4 })} rowKey={callId} />);
-    const costs = [...screen.getByRole('table', { name: 'Calls' }).querySelectorAll('.calls-cost')];
-    expect(costs.map((c) => c.textContent)).toEqual(['$0.0001', '$0.6800']);   // the failed call has none: the table's dash
-    expect(costs.map((c) => c.getAttribute('title'))).toEqual(['$0.000059', null]);
+    const cells = [...screen.getByRole('table', { name: 'Calls' }).querySelectorAll('tbody tr')].map((tr) => tr.querySelectorAll('td.r')[2]);
+    expect(cells.map((td) => td.querySelector('.chip')?.textContent)).toEqual(['$0.0042', '$0.6800', undefined]);   // the failed call has none: the table's dash
+    // The kit's chip of a column: the cost icon, and digits of one width (chip.css's nums).
+    for (const td of cells.slice(0, 2)) {
+      expect(td.querySelector('.chip')!.className).toBe('chip nums');
+      expect(td.querySelector('.chip svg')).not.toBeNull();
+    }
   });
 
   it('says what a header means with the kit\'s help on the column, not a mark of its own in the header', () => {

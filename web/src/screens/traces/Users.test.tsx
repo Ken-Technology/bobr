@@ -103,6 +103,16 @@ describe('users', () => {
     expect(location.hash).toBe('#/traces/users?range=1h');
   });
 
+  it('writes every cost of the column with one precision', async () => {
+    // One user cost under a cent: every row has that amount's four decimals (the kit's costDecimals).
+    const cheap: UserSummary = { ...U8, user_id: 'user-9', cost_usd: 0.0042 };
+    const list: FixtureRoute = { method: 'GET', path: '/admin/v1/users', reply: () => ({ body: { users: [U7, U8, cheap] } }) };
+    renderWithApp({ routes: [list], hash: '#/traces/users' });
+    const chips = [...(await screen.findByRole('table', { name: 'Users' })).querySelectorAll('td .chip')];
+    expect(chips.map((c) => c.textContent)).toEqual(['$0.0456', '$1.2500', '$0.0042']);
+    expect(chips.map((c) => c.className)).toEqual(['chip nums', 'chip nums', 'chip nums']);
+  });
+
   it('a user\'s status is the worst of their traces: one whose failing traces all went on recovered', async () => {
     // user-7 has three errors: two steps of one trace and one of another, and both traces went on.
     const failing = [
