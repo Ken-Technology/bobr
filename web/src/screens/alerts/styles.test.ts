@@ -106,7 +106,7 @@ describe('alerts stylesheet', () => {
     expect(form.slice(0, form.indexOf('@media (max-width:767px)'))).not.toContain('.al .al-cond > .al-grp');
   });
 
-  it("leaves the Metric switch on a phone to the kit, which keeps it one row that scrolls sideways: no grid of its own", () => {
+  it("leaves the Metric switch on a phone to the kit's segmented control: the form gives it no grid of its own", () => {
     expect(form).not.toMatch(/\.al \.al-metric\{[^}]*display:grid/);
     expect(form).not.toContain('grid-template-columns:repeat(3');
   });

@@ -6,9 +6,10 @@
 // the name, what the budget counts, its window with when it starts again, its bar with the percent beside it and,
 // under it, what it spent and why that matters now ("Blocks ana@example.com"), and the budget's type in words: the
 // list's own cells, under a line of headers as that list has: Budget, Scope, Window, Used with the key to a bar's
-// marks, and Type. A phone's row says each part itself and has no headers. Then a link to that list. It reads GET /admin/v1/budgets once, the read the Budgets list makes,
-// and shares it with the count on the Budgets tab (shell/counts.tsx). It draws nothing while that loads, when it fails, or when every budget is
-// under its first alert mark.
+// marks, and Type. A phone's row says each part itself and has no headers. Then a link to that list. It reads
+// GET /admin/v1/budgets once, the read the Budgets list makes, and shares it with the count on the Budgets tab
+// (shell/counts.tsx). It draws nothing while that loads, when it fails, or when every budget is under its first
+// alert mark.
 import type { ReactElement } from 'react';
 import { count } from '../../lib/format';
 import { useSharedGet } from '../../lib/objects';
