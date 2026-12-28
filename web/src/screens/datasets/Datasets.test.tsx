@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
+import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { suiteObjects } from '../evals/fixtures.data';
@@ -74,8 +75,9 @@ describe('datasets', () => {
     expect(more.textContent).toBe(`+${names.length - 1}`);
     expect(more.getAttribute('href')).toBe('#/suites?dataset=support-gold');
     expect(more.getAttribute('aria-label')).toBe(`${names.length - 1} more ${names.length === 2 ? 'suite' : 'suites'}: ${names.slice(1).join(', ')}. Open Suites`);
-    // A dataset no suite runs on has nothing to name.
+    // A dataset no suite runs on has the table's dash.
     expect(suitesOf('search-gold').querySelector('a')).toBeNull();
+    expect(suitesOf('search-gold').textContent).toBe(NONE);
     expect(calls.filter((c) => c.path === '/admin/v1/objects/suite')).toHaveLength(1);
     expect(within(screen.getByRole('table', { name: 'Datasets' })).getAllByRole('columnheader').map((h) => h.textContent)).toContain('Suites');
   });
