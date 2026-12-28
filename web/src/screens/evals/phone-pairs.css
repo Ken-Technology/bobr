@@ -6,7 +6,10 @@
    per value makes a card five lines tall. A list takes it with the class phone-pairs on its ListBody: the runs, the
    suites, the judges, the label queues, the datasets and the experiments. A long value takes the line and wraps. */
 @media (max-width:767px){
-  .phone-pairs .dtbl:not(.brief) .dtbl-row > .dtbl-named:not(.dtbl-nil){display:inline-flex;flex:0 1 auto;align-self:baseline;align-items:baseline;column-gap:6px;margin-right:6px}
+  .phone-pairs .dtbl:not(.brief) .dtbl-row > .dtbl-named:not(.dtbl-nil){display:inline-flex;flex:0 1 auto;align-items:baseline;column-gap:6px;margin-right:6px}
+  /* a chip with an icon has the icon's baseline, not its text's: its label stands at its middle */
+  .phone-pairs .dtbl:not(.brief) .dtbl-row > .dtbl-named:has(svg){align-items:center}
+  .phone-pairs .dtbl:not(.brief) .dtbl-row > .dtbl-named:has(svg) > .dtbl-v{display:flex;align-items:center}
   .phone-pairs .dtbl:not(.brief) .dtbl-row > .dtbl-named > .dtbl-lbl{flex:none}
   /* a button at the end of the first line does not make that line taller than the name: the checkbox and the status
      mark stand at the height of a line of text */

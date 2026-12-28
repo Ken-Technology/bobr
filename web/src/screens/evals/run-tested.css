@@ -10,6 +10,8 @@
 .rt-props > dl{display:flex;flex-wrap:wrap;gap:6px 26px;margin:0;min-width:0}
 .rt-props > dl > div{display:flex;gap:8px;align-items:baseline;min-width:0}
 .rt-props dt{color:var(--muted)}
+/* a tag has its icon's baseline, 1.5px under its text's: it comes down to the words beside it */
+.rt-props dd > a{vertical-align:-1.5px}
 .rt-props dd{margin:0;font-weight:500}
 .rt-props dd small{font-weight:400;font-size:12.5px;color:var(--muted)}
 .rt-two{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);border-top:1px solid var(--line)}

@@ -10,6 +10,7 @@ import type { components } from '../../api/schema';
 import { count } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -57,6 +58,9 @@ const COLUMNS: Column<Dataset>[] = [
   { key: 'holdout', header: 'Held out', align: 'right', phone: 'line', phoneLabel: true, cell: (d) => count(d.holdout) },
 ];
 
+// On a phone the column's header is the label of its value, one of six in a card: short, so every card breaks after it.
+const PHONE_COLUMNS = COLUMNS.map((c) => (c.key === 'operation' ? { ...c, header: 'Belongs to' } : c));
+
 export function Datasets() {
   const { data, error, loading, reload } = useApi<DatasetList>('/admin/v1/eval/datasets');
   const session = useSession();
@@ -75,7 +79,7 @@ export function Datasets() {
   const sel = useSelection(tools.scope, tools.rows.map((d) => d.name));
   const picked = tools.rows.filter((d) => sel.selected.has(d.name));
   const bulk = useBulk({ noun: 'datasets', actions: datasetActions({ admin: can(session, 'admin') }), picked, onClear: sel.clear, reload, dock: 'foot' });
-  const cols = useColumns('datasets', COLUMNS);
+  const cols = useColumns('datasets', usePhone() ? PHONE_COLUMNS : COLUMNS);
   const [density, setDensity] = useDensity('datasets');
   // One filled button on the page: the header's while the list has rows, the empty state's when it has none.
   const none = list?.length === 0;

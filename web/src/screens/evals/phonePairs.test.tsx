@@ -15,7 +15,7 @@ const LISTS: { hash: string; label: string; routes: FixtureRoute[]; order: strin
   { hash: '#/evals', label: 'Runs', routes: fixtures, order: ['Status', 'Suite', 'Result', 'Cost', 'Duration'] },
   { hash: '#/suites', label: 'Suites', routes: [...fixtures, ...judgeFixtures], order: ['Operation', 'Last result'] },
   { hash: '#/judges', label: 'Judges', routes: judgeFixtures, order: ['Status', 'Runs on', 'Against the bar'] },
-  { hash: '#/datasets', label: 'Datasets', routes: datasetFixtures, order: ['Kind', 'Operation or rubric', 'Cases', 'Dev', 'Held out'] },
+  { hash: '#/datasets', label: 'Datasets', routes: datasetFixtures, order: ['Kind', 'Belongs to', 'Cases', 'Dev', 'Held out'] },
   { hash: '#/experiments', label: 'Experiments', routes: experimentFixtures, order: ['State', 'Operation', 'Phase', 'Split', 'Primary metric', 'Result'] },
 ];
 
