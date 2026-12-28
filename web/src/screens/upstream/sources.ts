@@ -68,25 +68,29 @@ export function switchedText(s: Source, on: boolean): string {
 
 const reason = (e: string | undefined) => (e || 'no reason given').replace(/\.$/, '');
 
+// when is the time of a check with its words held together, so a line never breaks between a number and its unit
+// or inside a date: "2 h ago", "Dec 26".
+const when = (iso: string, now: Date) => ago(iso, now).replace(/ /g, '\u00a0');
+
 export function sourceState(s: Source, now = new Date()): Shown {
   if (!s.enabled || s.skipped === 'disabled') return { text: 'Off', tone: 'none' };
   if (s.skipped === 'offline') return { text: 'Off: this server fetches nothing (offline)', tone: 'none' };
   if (s.skipped) return { text: `Not run: ${s.skipped}`, tone: 'none' };
-  const good = s.state.last_ok_at ? ` Last good check ${ago(s.state.last_ok_at, now)}.` : '';
+  const good = s.state.last_ok_at ? ` Last good check ${when(s.state.last_ok_at, now)}.` : '';
   switch (s.last_status) {
     case '': return { text: 'Never checked', tone: 'none' };
     case 'running': return { text: 'Checking now', tone: 'run' };
     case 'failed': return { text: `Failed: ${reason(errorWords(s.state.last_error, s.kind === 'vendors'))}.${good}`, tone: 'fail' };
     case 'guarded': return { text: `Held back: the data looked wrong, so nothing was written.${good}`, tone: 'warn' };
-    default: return { text: s.state.last_ok_at ? `Checked ${ago(s.state.last_ok_at, now)}` : 'Checked', tone: 'ok' };
+    default: return { text: s.state.last_ok_at ? `Checked ${when(s.state.last_ok_at, now)}` : 'Checked', tone: 'ok' };
   }
 }
 
 export function vendorState(v: VendorList, now = new Date()): Shown {
   if (v.failures > 0) {
-    return { text: `Failed: ${reason(errorWords(v.last_error, true))}.${v.last_ok_at ? ` Last listed ${ago(v.last_ok_at, now)}.` : ''}`, tone: 'fail' };
+    return { text: `Failed: ${reason(errorWords(v.last_error, true))}.${v.last_ok_at ? ` Last listed ${when(v.last_ok_at, now)}.` : ''}`, tone: 'fail' };
   }
-  return v.last_ok_at ? { text: `Checked ${ago(v.last_ok_at, now)}`, tone: 'ok' } : { text: 'Never listed', tone: 'none' };
+  return v.last_ok_at ? { text: `Checked ${when(v.last_ok_at, now)}`, tone: 'ok' } : { text: 'Never listed', tone: 'none' };
 }
 
 // errorWords puts each HTTP answer in an error into words, as the inbox titles do (catErrorWords in

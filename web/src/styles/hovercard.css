@@ -20,6 +20,14 @@
 .hc-row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;min-width:0;font-size:12.5px}
 .hc-row > span:first-child{color:var(--muted)}
 .hc-row > span:last-child{min-width:0;color:var(--text);overflow-wrap:anywhere}
+/* a fact with a bar (an agent's quota: the kit's Meter): the words on the label's line and the bar under them, as
+   wide as the value's column; hc-sub is a line under the bar, muted (what a quota past its limit does) */
+.hc-row .mtr{margin:5px 0 3px}
+.hc-sub{display:block;font-size:12px;color:var(--muted)}
+/* a fact of two parts (what failed, and when): on one line when they fit, the second part muted, and else the
+   second goes to the next line whole, never broken in the middle */
+.hc-pair{display:flex;flex-wrap:wrap;column-gap:6px}
+.hc-pair > span{color:var(--muted);white-space:nowrap}
 /* the foot: the record's page at the left, the calls behind it at the right, quieter */
 .hc-f{display:flex;align-items:center;gap:16px;height:34px;margin:10px -14px -10px;padding:0 14px;border-top:1px solid var(--line);font-size:12.5px;font-weight:500}
 .hc-f a{display:inline-flex;align-items:center;gap:4px;color:var(--text);white-space:nowrap}

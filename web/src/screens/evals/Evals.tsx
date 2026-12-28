@@ -58,7 +58,6 @@ import { ResultMark } from './RunResult';
 import { RunCost, RunState, RunWhy, runHref } from './RunState';
 import { StartRunButton } from './StartRun';
 import { RESULT_WORDS } from './verdicts';
-import './phone-pairs.css';
 import './runs.css';
 
 const RUNS = '/admin/v1/eval/runs';
@@ -214,6 +213,7 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean): Column<RunLis
       header: 'Suite',
       phone: 'line',
       phoneLabel: true,
+      phoneInline: true,
       cell: (r) => {
         const imp = importOf(r);
         if (imp) return imp.source ? <span className="mono muted">{imp.source}</span> : null;
@@ -226,16 +226,16 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean): Column<RunLis
       cell: (r) => (r.operation ? <EntityLink kind="operation" name={r.operation} variant="tag" /> : null),
     },
     { key: 'kind', header: 'Kind', phone: 'hide', cell: (r) => <span className="muted">{kindWords(r)}</span> },
-    { key: 'result', header: 'Result', phone: 'line', phoneLabel: true, cell: resultCell },
+    { key: 'result', header: 'Result', phone: 'line', phoneLabel: true, phoneInline: true, cell: resultCell },
     {
       // phone is said here, not left to the default: a table that places any column with phone leaves one past
       // the sixth off a phone unless it says where it goes (ui/DataTable.tsx, places).
-      key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, sort: byCost(desc), sortFirst: 'desc',
+      key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, sort: byCost(desc), sortFirst: 'desc',
       cell: costCell,
     },
     {
       // How long the run took, from its start to its end: a run that has not ended, and an imported one, has none.
-      key: 'duration', header: 'Duration', align: 'right', phone: 'line', phoneLabel: true,
+      key: 'duration', header: 'Duration', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true,
       cell: (r) => {
         const ms = runMs(r);
         return ms === undefined ? null : <DurationChip ms={ms} />;
@@ -252,7 +252,7 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean): Column<RunLis
 // read the status mark with, and the card's first line has no room for a sentence. A done run's mark and its
 // result say it all, so it has none. It is no column of the wide table and not in the columns menu.
 const WHY: Column<RunListItem> = {
-  key: 'why', header: 'Status', phone: 'line', phoneLabel: true, hideable: false,
+  key: 'why', header: 'Status', phone: 'line', phoneLabel: true, phoneInline: true, hideable: false,
   cell: (r) => (r.status === 'done' && !r.stop_reason ? null : <RunWhy run={r} whole />),
 };
 
@@ -344,7 +344,7 @@ export function Evals(): ReactElement {
     <div className="ev-page">
       <SectionHeader
         tab="evals"
-        actions={<><Button href={href('drift')}>Verdict drift</Button>{!firstUse && <StartRunButton variant="primary" size="md" />}</>}
+        actions={<><Button size="sm" href={href('drift')}>Verdict drift</Button>{!firstUse && <StartRunButton variant="primary" />}</>}
       />
       {!firstUse && (
         <Toolbar label="Runs" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
@@ -356,7 +356,6 @@ export function Evals(): ReactElement {
         </Toolbar>
       )}
       <ListBody
-        className="phone-pairs"
         label="Runs"
         density={density}
         loading={pages.runs === undefined && !pages.first.error}

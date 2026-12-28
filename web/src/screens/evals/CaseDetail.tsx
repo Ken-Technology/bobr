@@ -14,7 +14,7 @@
 // answers and reasons are only ever React text, never markup; a 403 on a held-out case shows only that it is
 // held out. What an answer cost and how long it took are the kit's measure chips, and a judge, where a line
 // names one, is the kit's tag for a judge: the shape it has in a list's cell, a link to its page.
-import type { ReactElement } from 'react';
+import { type ReactElement, useEffect, useRef } from 'react';
 import { ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { NONE } from '../../lib/format';
@@ -287,7 +287,18 @@ function Explain({ run, gate, data, answers, measure }: {
 export function CaseDetail({ run, caseId, gate, answers, measure }: {
   run: EvalRunDetail; caseId: string; gate?: GateDecision; answers?: CaseAnswer[]; measure?: RunCasePage['measure'];
 }): ReactElement {
-  const { data, error, reload } = useApi<CaseExplain>(`/admin/v1/eval/runs/${encodeURIComponent(run.id)}/results/${encodeURIComponent(caseId)}`);
+  const path = `/admin/v1/eval/runs/${encodeURIComponent(run.id)}/results/${encodeURIComponent(caseId)}`;
+  const { data, error, reload } = useApi<CaseExplain>(path);
+  // While a run is going its rows are read again and again, and the head of each side says its row's answer: when
+  // an answer of the row changes, the body is read again too, so the checks under a verdict are the ones it came
+  // from. The body it has stays until the new one comes. Another case is read by its own address, once.
+  const row = JSON.stringify(answers ?? null);
+  const read = useRef({ path, row });
+  useEffect(() => {
+    const was = read.current;
+    read.current = { path, row };
+    if (was.path === path && was.row !== row) reload();
+  }, [path, row, reload]);
   let body = null;
   if (error instanceof ApiError && error.status === 403) {
     body = <p className="ev-held">This is a held-out case. Its detail is for people signed in and admin keys.</p>;

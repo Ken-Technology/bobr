@@ -26,7 +26,6 @@ import { type ListField, useListTools } from '../../ui/listTools';
 import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { SUBJECTS } from '../evals/suite';
-import '../evals/phone-pairs.css';
 import { type Dataset, datasetActions, KIND_WORDS, kindWord } from './DatasetsBulk';
 import { NewDataset } from './NewDataset';
 
@@ -50,12 +49,12 @@ function belongsTo(d: Dataset) {
 const COLUMNS: Column<Dataset>[] = [
   { key: 'name', header: 'Name', cell: (d) => d.name },
   // A kind is plain text in the secondary tone, as every list's Kind is.
-  { key: 'kind', header: 'Kind', phone: 'line', phoneLabel: true, cell: (d) => <span className="muted">{kindWord(d.kind)}</span> },
+  { key: 'kind', header: 'Kind', phone: 'line', phoneLabel: true, phoneInline: true, cell: (d) => <span className="muted">{kindWord(d.kind)}</span> },
   // The column holds an operation or, for a labels dataset, a rubric, and its head says both.
-  { key: 'operation', header: 'Operation or rubric', label: 'Operation or rubric', phone: 'line', phoneLabel: true, cell: belongsTo },
-  { key: 'cases', header: 'Cases', align: 'right', phone: 'line', phoneLabel: true, cell: (d) => count(d.cases) },
-  { key: 'dev', header: 'Dev', align: 'right', phone: 'line', phoneLabel: true, cell: (d) => count(d.dev) },
-  { key: 'holdout', header: 'Held out', align: 'right', phone: 'line', phoneLabel: true, cell: (d) => count(d.holdout) },
+  { key: 'operation', header: 'Operation or rubric', label: 'Operation or rubric', phone: 'line', phoneLabel: true, phoneInline: true, cell: belongsTo },
+  { key: 'cases', header: 'Cases', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, cell: (d) => count(d.cases) },
+  { key: 'dev', header: 'Dev', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, cell: (d) => count(d.dev) },
+  { key: 'holdout', header: 'Held out', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, cell: (d) => count(d.holdout) },
 ];
 
 // On a phone the column's header is the label of its value, one of six in a card: short, so every card breaks after it.
@@ -96,7 +95,7 @@ export function Datasets() {
       )}
       {/* A reload after a write keeps the rows it has until the answer comes. With no dataset at all a filter left
           in the address filters nothing: the page says there is none yet, with its action. */}
-      <ListBody label="Datasets" className="phone-pairs" density={density} loading={loading && !list} error={error} onRetry={reload} {...tools.body}
+      <ListBody label="Datasets" density={density} loading={loading && !list} error={error} onRetry={reload} {...tools.body}
         filtered={tools.filtered && !none}
         empty={{
           icon: 'table', title: 'No datasets yet',

@@ -250,7 +250,7 @@ export function JudgeList() {
       )}
       {changer && bulk.banner}
       {/* A reload after a bulk write keeps the rows it has until the answer comes. */}
-      <ListBody label="Judges" className="phone-pairs" density={density} loading={(!judges && !error) || waiting} error={error} onRetry={reload} {...tools.body}
+      <ListBody label="Judges" density={density} loading={(!judges && !error) || waiting} error={error} onRetry={reload} {...tools.body}
         filtered={tools.body.filtered && !none}
         empty={{
           icon: 'scale', title: 'No judges yet',

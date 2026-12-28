@@ -22,13 +22,17 @@
 //   dashboard   a dashboard's stored name, written as its words ("cost-by-operation" is "Cost by operation")
 import { type AnchorHTMLAttributes, Fragment, type ReactNode } from 'react';
 import type { components } from '../api/schema';
-import type { ApiObject, APIKey, ObjectKind, SpendReport } from '../api/types';
+import type { ApiObject, APIKey, CallList, ModelSpec, ObjectKind, Quota, QuotaList, SpendReport } from '../api/types';
 import { ago, count, money, utcStamp } from '../lib/format';
 import { useObjects, useSharedGet } from '../lib/objects';
+import { errorWords } from '../screens/calls/calls';
+import { included, listPrices, priceText, span, unitRates } from '../screens/registry/price';
+import { effectiveRoute } from '../screens/registry/registry';
 import { href } from '../shell/route';
 import { Chip, CostChip, DurationChip } from './Chip';
 import { HoverCard, type HoverCardRow, useHoverCard } from './HoverCard';
 import { Icon, type IconName } from './Icon';
+import { Meter } from './Meter';
 import { statusOf } from './status';
 import { StatusMark } from './StatusIcon';
 import { viewWords } from './ViewPicker';
@@ -111,8 +115,8 @@ const PREVIEW: EntityKind[] = ['operation', 'group', 'model', 'vendor', 'tenant'
 // KIND_ICON is the icon of each kind: in a tag, and in the tile of its card.
 const KIND_ICON: Record<EntityKind, IconName> = {
   operation: 'ops', group: 'layers', model: 'model', vendor: 'vendor', tenant: 'users', prompt: 'prompt', budget: 'budget',
-  experiment: 'flask', dataset: 'table', run: 'eval', judge: 'scale', label: 'label', trace: 'trace', batch: 'stack', alert: 'bell',
-  agent: 'bot', user: 'user', session: 'timeline', suite: 'check-circle', family: 'graph', catalog: 'book',
+  experiment: 'experiment', dataset: 'table', run: 'eval', judge: 'scale', label: 'label', trace: 'trace', batch: 'stack', alert: 'bell',
+  agent: 'bot', user: 'user', session: 'timeline', suite: 'suite', family: 'graph', catalog: 'book',
   key: 'key', caller: 'terminal', channel: 'send', dashboard: 'chart',
 };
 
@@ -132,8 +136,45 @@ const byName = (list: ApiObject[] | undefined, name: string) => list?.find((o) =
 // word is a type in sentence case, as the lists write it: "chat" is "Chat".
 const word = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// useFacts are the preview's rows for a registry object: what a list beside it most often leaves out.
-function useFacts(kind: EntityKind, name: string): { facts: Fact[]; missing: boolean; loading: boolean } {
+// modelPrice is a model's price in a sentence, as the ledger bills its calls (screens/registry/price.ts, which the
+// Models list reads too): "$3.00 in and $15.00 out per 1M tokens", each a range when its route vendors bill their
+// own prices. A price that is not just the two token rates (a unit price, one a plan includes, none) is said in
+// the list's own words: "$0.006 per second", "Included", "No price".
+function modelPrice(m: ModelSpec): string {
+  const { prices } = listPrices(m);
+  const rated = prices.filter((p) => !included(p));
+  const input = span(rated, (p) => [p.input]);
+  const output = span(rated, (p) => [p.output]);
+  const plain = input && output && rated.length === prices.length && !span(rated, unitRates);
+  return plain ? `${input} in and ${output} out per 1M tokens` : priceText(prices);
+}
+
+// modelNote is the sentence of a model's card: the vendors that serve it, every tier's of the route a live call
+// runs on, each its link, then its price. All of it is in the model's registry object, which the card reads anyway.
+function modelNote(m: ModelSpec): ReactNode {
+  const vendors = [...new Set(effectiveRoute(m).tiers.flatMap((t) => (t.vendors ?? []).map((v) => v.vendor)).filter(Boolean))];
+  return (
+    <>
+      {vendors.length > 0 && (
+        <>
+          Served by{' '}
+          {vendors.map((v, i) => (
+            <Fragment key={v}>
+              {i > 0 && (i === vendors.length - 1 ? ' and ' : ', ')}
+              <EntityLink kind="vendor" name={v} preview={false} />
+            </Fragment>
+          ))}
+          {'. '}
+        </>
+      )}
+      {modelPrice(m)}.
+    </>
+  );
+}
+
+// useFacts are the preview's rows for a registry object: what a list beside it most often leaves out, and for a
+// model also the card's sentence (note).
+function useFacts(kind: EntityKind, name: string): { facts: Fact[]; note?: ReactNode; missing: boolean; loading: boolean } {
   const objKind: ObjectKind | undefined = kind === 'operation' || kind === 'group' || kind === 'model' || kind === 'vendor' || kind === 'prompt' ? kind : undefined;
   const list = useObjects(objKind ?? 'operation');
   const groups = useObjects('group');
@@ -155,13 +196,12 @@ function useFacts(kind: EntityKind, name: string): { facts: Fact[]; missing: boo
     const n = (ops.data ?? []).filter((x) => specOf<{ group?: string }>(x).group === name).length;
     facts.push(['Operations', count(n)]);
   } else if (kind === 'model' && o) {
-    const s = specOf<{ types?: string[]; route?: { vendors?: { vendor?: string }[] }[] }>(o);
+    const s = specOf<ModelSpec>(o);
     if (s.types?.length) facts.push([s.types.length > 1 ? 'Types' : 'Type', s.types.map(word).join(', ')]);
-    const vendors = [...new Set((s.route?.[0]?.vendors ?? []).flatMap((v) => (v.vendor ? [v.vendor] : [])))];
-    if (vendors.length) {
-      facts.push([vendors.length > 1 ? 'Vendors' : 'Vendor', <>{vendors.map((v, i) => <Fragment key={v}>{i > 0 && ', '}<EntityLink kind="vendor" name={v} preview={false} /></Fragment>)}</>]);
-    }
-    if (s.route && s.route.length > 1) facts.push(['Fallback tiers', count(s.route.length - 1)]);
+    // The vendors are in the card's sentence, with the price; how many tiers stand behind the first is a fact.
+    const tiers = effectiveRoute(s).tiers.length;
+    if (tiers > 1) facts.push(['Fallback tiers', count(tiers - 1)]);
+    return { facts, note: modelNote(s), missing: false, loading: false };
   } else if (kind === 'vendor' && o) {
     const a = specOf<{ adapter?: string }>(o).adapter;
     if (a) facts.push(['Adapter', a]);
@@ -217,13 +257,13 @@ const MONO: EntityKind[] = ['run', 'trace', 'batch', 'catalog'];
 // Preview draws the card of a kind that has one: its facts from the registry, then usage, the value of
 // its "Last 7 days" row, when there is one.
 function Preview({ kind, name, usage }: { kind: EntityKind; name: string; usage?: ReactNode }) {
-  const { facts, missing } = useFacts(kind, name);
+  const { facts, note, missing } = useFacts(kind, name);
   const by = CALLS_BY[kind];
   const rows: HoverCardRow[] = usage !== undefined && usage !== null ? [...facts, ['Last 7 days', usage]] : facts;
   return (
     <HoverCard
       title={name} mono={MONO.includes(kind)} icon={KIND_ICON[kind]} rows={rows}
-      note={missing ? 'Not in the registry. Calls can still name it.' : undefined}
+      note={missing ? 'Not in the registry. Calls can still name it.' : note}
       links={[
         { label: kind === 'group' ? 'Its operations' : `Open ${NOUN[kind].toLowerCase()}`, href: entityHref(kind, name) },
         ...(by ? [{ label: 'Calls, last 7 days', href: callsHref({ [by]: name, since: sinceDays(PREVIEW_DAYS).day }) }] : []),
@@ -248,19 +288,59 @@ const enc = encodeURIComponent;
 
 type S = components['schemas'];
 
-// AgentCard is an agent's card, by its key's id or name: its role, the client it was made for and when it last
-// called, from the key list, and its last 7 days from the spend report by caller. The key list is an admin's:
-// for anyone else the card holds the last 7 days and the ways on.
-function AgentCard({ name }: { name: string }) {
+// quotaTone is the color of a quota's bar: amber from its alert on and past its limit, and red only when a
+// quota past its limit blocks the calls. One that only alerts, or moved the calls to a cheaper model, stops nothing.
+const quotaTone = (q: Quota): 'fail' | 'warn' | undefined => (q.share >= 1 && q.at_limit === 'block' ? 'fail' : q.share >= Math.min(1, q.alert_at) ? 'warn' : undefined);
+// What a quota past its limit does to its holder's calls now.
+const overWords = (q: Quota): string => (q.at_limit === 'block' ? 'calls blocked' : q.at_limit === 'alert' ? 'not blocking' : `switched to ${q.switch_to ?? 'a cheaper model'}`);
+
+// QuotaFact is the value of an agent's quota row, whose label says the quota's window ("Monthly quota"): what it
+// has spent of its limit, on one line, under it the kit's bar, and past the limit a line that says what that does
+// to its calls.
+function QuotaFact({ q, of }: { q: Quota; of: string }) {
+  return (
+    <>
+      {money(q.spent_usd)} of {money(q.limit_usd)}
+      <Meter size="sm" value={q.share} tone={quotaTone(q)} label={`${of} quota used`} />
+      {q.share >= 1 && <span className="hc-sub">Over, {overWords(q)}</span>}
+    </>
+  );
+}
+
+// LastFailure is the value of an agent's "Last failure" row: the newest call of the caller that failed in the
+// last 7 days, as what went wrong, a link to that call, and when, which goes to a line of its own whole when the
+// two do not fit one. It is asked for by the caller's name, with a
+// start, so the server stops at the first failed row of the week and never walks the whole ledger for a caller
+// that has none.
+function LastFailure({ caller }: { caller: string }) {
+  const list = useSharedGet<CallList>('/admin/v1/calls', { q: `caller:${quoted(caller)}`, status: 'error', since: sinceDays(PREVIEW_DAYS).iso, limit: 1 });
+  if (list.error !== undefined) return <span className="faint">Could not be read</span>;
+  if (list.data === undefined) return <span className="faint">Loading</span>;
+  const c = list.data.calls[0];
+  const id = c?.call_id ?? c?.id;
+  if (!c?.started_at || !id) return <span className="faint">None in {PREVIEW_DAYS} days</span>;
+  return <span className="hc-pair"><a className="ent" href={href('calls', id)}>{c.error_kind ? errorWords(c.error_kind) : 'Failed'}</a>{' '}<span>{ago(c.started_at)}</span></span>;
+}
+
+// AgentCard is an agent's card, by its key's id or name: what a list's row does not say of it. Its quota, where it
+// has one, as what it spent of its limit with the bar, from the project's quotas; and its last failure with its
+// time, from the call list asked for that caller's newest failed call. Its client, its role, when it was last used
+// and its week are on its row in every list that has them, and on its page: the card does not repeat them. The key
+// list, an admin's, says which key an id is and whether the key is revoked: for anyone else the card is by the
+// name it was given. It is the card of EntityLink kind "agent"; a screen that draws the card itself (the kit
+// page, in place) draws this one.
+export function AgentCard({ name }: { name: string }) {
   const keys = useSharedGet<APIKey[]>('/admin/v1/keys');
+  const quotas = useSharedGet<QuotaList>('/admin/v1/quotas');
   const k = keys.data?.find((x) => x.id === name) ?? keys.data?.find((x) => x.name === name && !x.revoked_at) ?? keys.data?.find((x) => x.name === name);
   const caller = k?.name ?? name;
-  const usage = useUsage('caller', caller);
+  // The calls name their caller by the key's name: the failure is asked for once the key list has answered, so
+  // never by an id the link carries.
+  const named = keys.data !== undefined || keys.error !== undefined;
+  const q = quotas.data?.quotas.find((x) => x.caller === caller);
   const rows: HoverCardRow[] = [];
-  if (k?.client) rows.push(['Client', k.client]);
-  if (k) rows.push(['Role', word(k.role)]);
-  if (k?.last_used_at && !k.revoked_at) rows.push(['Last used', ago(k.last_used_at)]);
-  if (usage !== null) rows.push(['Last 7 days', usage]);
+  if (q) rows.push([q.window === 'day' ? 'Daily quota' : 'Monthly quota', <QuotaFact q={q} of={caller} />]);
+  rows.push(['Last failure', named ? <LastFailure caller={caller} /> : <span className="faint">Loading</span>]);
   return (
     <HoverCard title={caller} icon="bot" rows={rows} label={`Agent ${caller}`}
       aside={k?.revoked_at ? <StatusMark value="revoked" word /> : undefined}

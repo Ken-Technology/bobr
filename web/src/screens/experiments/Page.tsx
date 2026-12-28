@@ -140,7 +140,7 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   const shown = asked ?? (d?.phases ?? []).reduce((n, p) => Math.max(n, p.number), 0);
   const header = (
     <PageHeader
-      icon="flask"
+      icon="experiment"
       crumbs={[{ label: 'Experiments', href: href('experiments') }]}
       title={name}
       status={d && <StatusMark value={state} word label={since} />}
@@ -169,7 +169,7 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
       <div className="scroll">
         <div className="content">
           {draft ? (
-            <EmptyState icon="flask" title="Not started yet"
+            <EmptyState icon="experiment" title="Not started yet"
               action={changer ? <Button variant="primary" onClick={() => setStarting(true)}>Start</Button> : undefined}>
               {changer ? (
                 <>Start sends <EntityLink kind="operation" name={d.spec.operation} />'s live calls to its variants at the shares you pick. Until then nothing changes for users.</>

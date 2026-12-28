@@ -3,10 +3,10 @@
 
 // The two cards that open an experiment's page, above its numbers. The result is the report's own sentence (the one
 // bobr ab report prints first) as one line of the text face, with the numbers it reads under it: what the numbers
-// say already, or what follows the result, is not in the line (headline). What each variant ran
-// groups each arm's calls by the model, thinking level and prompt version they sent, with each group's share of
-// the arm's calls. A report from a server older than the result has no sentence, and one stored before the
-// groups were recorded has none of them: the page then shows what it showed before.
+// say already, or what follows the result, is not in the line (headline). What each variant ran groups each arm's
+// calls by the model, thinking level and prompt version they sent, with each group's share of the arm's calls. A
+// report from a server older than the result has no sentence, and one stored before the groups were recorded has
+// none of them: the page then shows what it showed before.
 import type { ReactElement, ReactNode } from 'react';
 import type { components } from '../../api/schema';
 import { count, delta } from '../../lib/format';
@@ -52,9 +52,9 @@ const ICON: Record<ResultTone, IconName> = { ok: 'check', fail: 'x', warn: 'info
 export type Part = string | { name: string };
 
 // withNames splits a sentence into its words and the names in it, so a hyphen in a name stays a hyphen while a
-// number's becomes the minus sign the numbers have. A name
-// matches only as a whole word: "default" is not found in "defaults", nor "low" in "low-thinking". The longest
-// name is tried first. A name may end a sentence: the full stop after it is not part of it.
+// number's becomes the minus sign the numbers have. A name matches only as a whole word: "default" is not found in
+// "defaults", nor "low" in "low-thinking". The longest name is tried first. A name may end a sentence: the full stop
+// after it is not part of it.
 export function withNames(sentence: string, names: string[]): Part[] {
   const uniq = [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length);
   if (!uniq.length) return [sentence];

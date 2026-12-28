@@ -51,6 +51,9 @@
 .lb-foot .btn .kbd{margin-left:2px}
 
 @media (max-width:767px){
+  /* the queue's button does not make a card's first line taller than the name: the status mark stands at the height
+     of a line of text */
+  .lb-page .dtbl-row > .dtbl-aside{margin-block:-6px}
   .lb-foot .lb-sp{flex-basis:100%;height:0}
 }
 

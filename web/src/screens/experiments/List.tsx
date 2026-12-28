@@ -8,12 +8,12 @@
 // worst thing the row says, once: a broken guardrail or a split that went wrong is the red cross there, and else
 // the mark is the experiment's own state. The split check and the verdict are then plain words (ResultWord, the
 // part the runs and the suites lists draw their results with): no second mark, so a row never opens green and ends
-// red. A cell holds one line per fact, two at most, so the rows share a height. The eight columns need more room than a 1280px
-// window has: under 1340px the table gives up columns in steps instead of scrolling sideways in its box (STEPS).
-// The list asks once, for every experiment, and
-// filters in the browser (useListTools): the state and the operation sit in the address under their keys, the plain
-// words of the search under q. New experiment, for the change role, opens the experiment form (ExperimentForm.tsx)
-// over the list, on the operation the address names; a created draft opens its page.
+// red. A cell holds one line per fact, two at most, so the rows share a height. The eight columns need more room
+// than a 1280px window has: under 1340px the table gives up columns in steps instead of scrolling sideways in its
+// box (STEPS). The list asks once, for every experiment, and filters in the browser (useListTools): the state and
+// the operation sit in the address under their keys, the plain words of the search under q. New experiment, for the
+// change role, opens the experiment form (ExperimentForm.tsx) over the list, on the operation the address names; a
+// created draft opens its page.
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { components } from '../../api/schema';
 import { delta } from '../../lib/format';
@@ -38,7 +38,6 @@ import { Toolbar } from '../../ui/Toolbar';
 import { ResultWord } from '../evals/ResultWord';
 import { ExperimentForm } from './ExperimentForm';
 import { sig4Change } from './units';
-import '../evals/phone-pairs.css';
 import './list.css';
 
 type S = components['schemas'];
@@ -170,7 +169,7 @@ function Verdict({ e, split }: { e: Summary; split?: boolean }) {
 
 // worst is what a row's first mark says: the worst of the row. What overrules the report leads (a guardrail an
 // arm broke, a split check that failed), then a split that is off, and else the experiment's own state. own says
-// the mark is the state's: when it is not, the row says the state in words after the name (StateWord).
+// the mark is the state's: when it is not, the row says the state in words after the name (stateWord).
 function worst(e: Summary): { value: string; of?: 'split'; own: boolean } {
   const over = overruled(e);
   if (over) return { value: over, own: false };
@@ -184,7 +183,7 @@ function Lead({ e }: { e: Summary }) {
   return <StatusMark value={w.value} of={w.of} />;
 }
 
-// StateWord is the experiment's state in plain words after its name, where the row's mark says something worse
+// stateWord is the experiment's state in plain words after its name, where the row's mark says something worse
 // than the state: "Concluded" beside the red cross of a broken guardrail. A row whose mark is the state's own
 // says it there, and draws nothing here.
 function stateWord(e: Summary) {
@@ -203,7 +202,8 @@ const STATE_FIELD: ListField<Summary> = {
 const searched = (e: Summary) => [e.name, e.spec.operation];
 
 // The list's columns. The first mark is the worst the row says (Lead), named by its word. An empty cell
-// answers nothing and the table draws its dash. Each column says where its cell goes in a phone's two lines.
+// answers nothing and the table draws its dash. Each column says where its cell goes in a phone's card:
+// the short values ride in the lines under the name, and the metric and the result have a line each after them.
 const COLUMNS: Column<Summary>[] = [
   {
     key: 'state', header: <span className="sr">State</span>, label: 'State', icon: true, hideable: false,
@@ -211,11 +211,11 @@ const COLUMNS: Column<Summary>[] = [
   },
   { key: 'name', header: 'Experiment', cell: (e) => e.name, after: stateWord },
   {
-    key: 'operation', header: 'Operation', phone: 'line', phoneLabel: true,
+    key: 'operation', header: 'Operation', phone: 'line', phoneLabel: true, phoneInline: true,
     cell: (e) => <EntityLink kind="operation" name={e.spec.operation} variant="tag" />,
   },
   {
-    key: 'phase', header: 'Phase', phone: 'line', phoneLabel: true, nowrap: true,
+    key: 'phase', header: 'Phase', phone: 'line', phoneLabel: true, phoneInline: true, nowrap: true,
     cell: (e) => (e.phase ? (
       <span className="exl-phase">
         <span>{`Phase ${e.phase.number}`}</span>
@@ -227,7 +227,7 @@ const COLUMNS: Column<Summary>[] = [
   },
   { key: 'days', header: 'Running', phone: 'end', align: 'right', nowrap: true, cell: (e) => daysRunning(e, Date.now()) },
   {
-    key: 'split', header: 'Split', phone: 'line', phoneLabel: true, nowrap: true,
+    key: 'split', header: 'Split', phone: 'line', phoneLabel: true, phoneInline: true, nowrap: true,
     cell: (e) => (e.split ? <Split e={e} /> : null),
   },
   {
@@ -243,7 +243,7 @@ const COLUMNS: Column<Summary>[] = [
 // WORD is the state in words: a phone card's values start with it, since a phone has no tooltip to read the
 // status mark with. It is no column of the wide table and not in the columns menu.
 const WORD: Column<Summary> = {
-  key: 'word', header: 'State', phone: 'line', phoneLabel: true, hideable: false,
+  key: 'word', header: 'State', phone: 'line', phoneLabel: true, phoneInline: true, hideable: false,
   cell: (e) => <span className="exl-word">{statusOf(stateOf(e)).word}</span>,
 };
 
@@ -330,10 +330,10 @@ export function List({ query }: { query: URLSearchParams }) {
           <FilterBuilder {...tools.builder} />
         </Toolbar>
       )}
-      <ListBody label="Experiments" className="phone-pairs" density={density} loading={!list.data && !list.error} error={list.error} onRetry={list.reload} {...tools.body}
+      <ListBody label="Experiments" density={density} loading={!list.data && !list.error} error={list.error} onRetry={list.reload} {...tools.body}
         filtered={tools.body.filtered && !none}
         empty={{
-          icon: 'flask', title: 'No experiments yet',
+          icon: 'experiment', title: 'No experiments yet',
           body: `An experiment compares the variants of one operation on live calls.${creator ? '' : ' A person with the change role creates one here.'}`,
           action: creator ? <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>New experiment</Button> : undefined,
         }}>

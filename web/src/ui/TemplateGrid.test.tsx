@@ -135,8 +135,23 @@ describe('TemplateGrid', () => {
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/cards.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    // Violet says picked. The ring stays under the pointer, on a template and on the outlined card alike.
+    // Violet says picked. The ring stays under the pointer, on a template and on the card for an empty form alike.
     expect(css).toContain('.tcard.on,.tcard.on:hover,.tcard.scratch.on,.tcard.scratch.on:hover{box-shadow:0 0 0 1.5px var(--violet)}');
-    expect(css.indexOf('.tcard.on,')).toBeGreaterThan(css.indexOf('.tcard.scratch:hover{'));
+    expect(css.indexOf('.tcard.on,')).toBeGreaterThan(css.indexOf('.tcard.off:hover{'));
+  });
+
+  it('draws the card for an empty form with its neighbours\' border at rest: a ring only when it is picked', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/cards.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // "Just a key", "Empty operation" and "Custom rule" had a ring of --line-strong, four steps darker than the
+    // cards beside them, and read as the picked one. The card's own rules now say where its text sits and how its
+    // icon's tile is drawn, and nothing about its edge, its fill or its hover: those are every card's.
+    const own = [...css.matchAll(/([^{}]*\.tcard\.scratch[^{}]*)\{([^}]*)\}/g)].filter((m) => !m[1].includes('.on'));
+    expect(own.map((m) => `${m[1].trim()}{${m[2]}}`)).toEqual(['.tcard.scratch{align-items:center}', '.tcard.scratch .tcard-kind{background:transparent}']);
+    expect(css).toContain('.tcard{display:flex;align-items:flex-start;gap:12px;min-width:0;min-height:76px;padding:14px;border:0;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card);');
+    expect(css).toContain('.tcard:hover{background:var(--focus-tint);box-shadow:0 0 0 1px var(--line-strong),var(--sh-card)}');
+    // No card of the grid is outlined in the color of an input's outline at rest.
+    expect(/\.tcard[^{}:]*\{[^}]*line-strong/.test(css)).toBe(false);
   });
 });

@@ -39,7 +39,7 @@ export function History({ name }: { name: string }) {
     body = detail.error ? <ErrorState error={detail.error} onRetry={detail.reload} /> : null;
   } else if (!started) {
     body = (
-      <EmptyState icon="flask" title="Not started yet" action={<Button href={href('experiments', name)}>Open the experiment</Button>}>
+      <EmptyState icon="experiment" title="Not started yet" action={<Button href={href('experiments', name)}>Open the experiment</Button>}>
         Its results show here hour by hour once it starts.
       </EmptyState>
     );
@@ -172,7 +172,9 @@ function PointTable({ points, arms, metric, phase }: { points: S['ReportPoint'][
     {
       key: 'interval', header: 'Interval', align: 'right', mono: true, phone: 'line', phoneLabel: true,
       // The interval as its two ends in words, as the experiment's page says one.
-      cell: (r) => (hasInterval(r.c) ? `${change(metric, dp, r.c.low)} to ${change(metric, dp, r.c.high)}` : 'no interval'),
+      cell: (r) => (hasInterval(r.c)
+        ? <span title={`[${change(metric, dp, r.c.low)}, ${change(metric, dp, r.c.high)}]`}>{`${change(metric, dp, r.c.low)} to ${change(metric, dp, r.c.high)}`}</span>
+        : 'no interval'),
     },
   ];
   return <DataTable label={`${metric} by hour, phase ${phase}`} rows={rows} columns={columns} rowKey={(r) => `${r.hour} ${r.arm}`} />;

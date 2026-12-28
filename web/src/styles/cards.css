@@ -60,7 +60,7 @@
 .rcards-pill > .rcard:has(input:focus-visible){outline:2px solid var(--focus);outline-offset:2px}
 .rcards-pill > .rcard-b{flex:1 1 100%;min-width:0;padding:6px 0 0}
 
-/* TemplateGrid: starting points as cards under their heading, two to a row, and "from scratch" as the outlined card
+/* TemplateGrid: starting points as cards under their heading, two to a row, and "from scratch" as one more card
    in a narrower column of its own */
 .tpl{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:32px;align-items:start}
 .tpl.only{grid-template-columns:minmax(0,1fr)}
@@ -79,8 +79,10 @@
 .tcard.off{cursor:default}
 .tcard.off .tcard-kind,.tcard.off .tcard-t b{opacity:.5}
 .tcard.off:hover{background:var(--surface);box-shadow:var(--sh-card)}
-.tcard.scratch{align-items:center;background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong)}
-.tcard.scratch:hover{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line-strong)}
+/* the card for an empty form (scratch) is a card like the ones beside it: the same edge and fill at rest and the
+   same hover. A ring of its own, in the color of an input's outline, read as the picked card. Its one line of text
+   sits beside the middle of its icon, and the icon's tile has no fill. */
+.tcard.scratch{align-items:center}
 /* the picked card (on): the one whose sheet is open over the grid. Violet says picked; the ring stays under the pointer. */
 .tcard.on,.tcard.on:hover,.tcard.scratch.on,.tcard.scratch.on:hover{box-shadow:0 0 0 1.5px var(--violet)}
 .tcard.scratch .tcard-kind{background:transparent}

@@ -54,6 +54,13 @@ export interface Column<R> {
   // shows it and the end cell does not. false is for a cell that says what it is by itself (a duration, tokens or
   // cost chip, a status mark, an entity's tag): then only a screen reader gets the header.
   phoneLabel?: boolean;
+  // On a phone its cell rides in the line of chips under the name, its header before the value ("Vendor fake-a"),
+  // where it would else take a labelled line of its own: for a short value (a name, a count, a time), so a list
+  // can keep its card to two or three lines. It is for a second-line cell that shows its header; on any other
+  // (the end cell, a cell with phoneLabel false, one a phone leaves off) it says nothing. In a table with such a
+  // column the cells that keep a line of their own, a labelled one or a bar, are drawn after that line. Unset,
+  // the card is as it always was.
+  phoneInline?: boolean;
   // A text cell cut to one line with an ellipsis, all of it in its tooltip. Unset, only the title is cut; another
   // column's text wraps unless the column sets maxWidth. false lets the title wrap too.
   cut?: boolean;
@@ -278,7 +285,9 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // on a wide screen, each on a line of two columns, its column's header at the left in the secondary tone and the
 // value in the rest (Column.phone says where a cell goes, phoneLabel false leaves the header to a screen reader
 // and the cell in a line with such cells). A cell that draws a bar (the kit's Meter) has a line as wide as the
-// card, the bar under its label and over its caption. A title that is text is one line, cut with an ellipsis,
+// card, the bar under its label and over its caption. A column that says phoneInline keeps its cell in the line of
+// chips under the name instead, its header before its value, and the lines of their own follow that line, so a
+// list can hold its card to two or three lines. A title that is text is one line, cut with an ellipsis,
 // with all of it in its tooltip; text in another column wraps unless the column sets cut or maxWidth. Over the
 // rows a phone has a bar with the select-all box and a button for each column that sorts, unless the list's
 // toolbar offers the sort in its Filters sheet (ui/Toolbar.tsx): then the bar is the box alone, or is not drawn.
@@ -419,6 +428,10 @@ export function DataTable<R>(p: {
   const keptRun = (g: { columns: Column<R>[] }) => g.columns.some((c) => kept(c) === '');
   const groupRow = !!groups?.some((g) => g.group && keptRun(g));
   const keptGroup = (g: { columns: Column<R>[] }) => (groupRow && keptRun(g) ? '' : undefined);
+  // inline is a column whose cell rides in a phone card's line of chips with its header before it (phoneInline):
+  // a second-line cell that shows its header. Any other cell has no labelled line to give up.
+  const inline = (c: Column<R>, j: number) => !!c.phoneInline && place[j] === 'line' && (c.phoneLabel ?? headed(c.header));
+  const hasInline = columns.some(inline);
   // hrefOf is the row's address; an empty one is none.
   const hrefOf = (row: R) => rowHref?.(row) || undefined;
 
@@ -645,18 +658,15 @@ export function DataTable<R>(p: {
               );
             }
             if (c.icon) return <td key={c.key} data-keep={kept(c)} className={cx('dtbl-ic', cls)}>{c.cell(row)}</td>;
-            // Text with a hyphen in it is a name ("chunk-2"), not a number: it keeps the narrow hyphen, which
-            // the tabular figures of a value cell would widen. A number column, at the right, keeps its figures.
-            const word = text !== undefined && c.align !== 'right' && text.includes('-');
             // A phone shows the header before a second-line value unless the column says no.
             const named = c.phoneLabel ?? (place[j] === 'line' && headed(c.header));
             return (
-              <td key={c.key} data-keep={kept(c)} className={cx(cls, named && 'dtbl-named', nil && 'dtbl-nil') || undefined} style={cut}>
+              <td key={c.key} data-keep={kept(c)} className={cx(cls, named && 'dtbl-named', named && inline(c, j) && 'dtbl-inl', nil && 'dtbl-nil') || undefined} style={cut}>
                 <span className="dtbl-lbl">
                   {c.group && twice.has(c.header) && <span className="dtbl-lg">{c.group} </span>}
                   {c.header}
                 </span>
-                <div className={cx('dtbl-v', isCut && 'dtbl-cut', held && 'dtbl-held', word && 'dtbl-word')} title={isCut ? text : undefined}>{shownCell}</div>
+                <div className={cx('dtbl-v', isCut && 'dtbl-cut', held && 'dtbl-held')} title={isCut ? text : undefined}>{shownCell}</div>
               </td>
             );
           })}
@@ -727,7 +737,7 @@ export function DataTable<R>(p: {
 
   return (
     <div className={cx('dtbl-wrap', !sticky && 'x')}>
-      <table ref={table} className={cx('dtbl', p.brief && 'brief', p.brief && p.twoLine && 'two', sticky && 'sticky', p.density === 'compact' && 'compact', selectable && 'can-sel', (onRowClick || rowHref) && 'click', phoneSort && 'has-sort', !(selectable || phoneSort) && 'nohd')} aria-label={p.label}>
+      <table ref={table} className={cx('dtbl', p.brief && 'brief', p.brief && p.twoLine && 'two', sticky && 'sticky', p.density === 'compact' && 'compact', selectable && 'can-sel', (onRowClick || rowHref) && 'click', phoneSort && 'has-sort', !(selectable || phoneSort) && 'nohd', hasInline && 'has-inl')} aria-label={p.label}>
         {selectable && (
           <colgroup>
             <col className="dtbl-ckcol" data-keep={whole} />

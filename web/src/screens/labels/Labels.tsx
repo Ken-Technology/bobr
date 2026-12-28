@@ -28,7 +28,6 @@ import { SearchField } from '../../ui/SearchField';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { Transcript } from '../../ui/Transcript';
-import '../evals/phone-pairs.css';
 import { TurnCards } from '../calls/CallParts';
 import { parseRequest } from '../calls/capture';
 import { EditRubricLink, RubricEditor } from '../judges/RubricEditor';
@@ -113,10 +112,10 @@ const QUEUE_COLUMNS: Column<Queue>[] = [
   { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
     cell: (q) => <StatusMark value={q.pending > 0 ? 'open' : 'done'} /> },
   { key: 'rubric', header: 'Rubric', hideable: false, cell: (q) => q.rubric },
-  { key: 'done', header: 'Labelled', align: 'right', phone: 'line', phoneLabel: true, nowrap: true, cell: (q) => `${num(q.done)} of ${num(q.done + q.pending)}` },
-  { key: 'pending', header: 'To label', align: 'right', phone: 'line', phoneLabel: true, cell: (q) => num(q.pending) },
+  { key: 'done', header: 'Labelled', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, nowrap: true, cell: (q) => `${num(q.done)} of ${num(q.done + q.pending)}` },
+  { key: 'pending', header: 'To label', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, cell: (q) => num(q.pending) },
   // The judges of the rubric that still need labels, each its tag; a queue whose judges all have enough shows the dash.
-  { key: 'judges', header: 'Judge', phone: 'line', phoneLabel: true, cell: (q) => (q.judges.length ? <QueueJudges judges={q.judges} /> : null) },
+  { key: 'judges', header: 'Judge', phone: 'line', phoneLabel: true, phoneInline: true, cell: (q) => (q.judges.length ? <QueueJudges judges={q.judges} /> : null) },
   { key: 'actions', header: <span className="sr">Actions</span>, label: 'Actions', align: 'right', phone: 'end', phoneLabel: false, hideable: false,
     cell: (q) => (q.pending > 0 ? <Button size="sm" href={href('labels', q.rubric)} aria-label={`Label ${q.rubric}`}>Label</Button> : null) },
 ];
@@ -169,7 +168,7 @@ export function LabelQueues() {
           <FilterBuilder {...tools.builder} />
         </Toolbar>
       )}
-      <ListBody label="Label queues" className="phone-pairs" density={density} loading={(!data && !error) || !!only} error={error} onRetry={reload}
+      <ListBody label="Label queues" density={density} loading={(!data && !error) || !!only} error={error} onRetry={reload}
         {...tools.body} count={idle ? 0 : tools.count} filtered={!idle && tools.filtered} empty={empty}>
         <DataTable label="Label queues" rows={tools.rows} columns={cols.columns} rowKey={(q) => q.rubric} rowHref={(q) => href('labels', q.rubric)}
           stickyHeader density={density} />

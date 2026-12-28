@@ -35,3 +35,6 @@
 @media (max-width:1439px){
   .ev-page .su-ri,.ev-page .su-rm{display:none}
 }
+/* on a phone the menu's button does not make the card's first line taller than the name: the status mark stands at the
+   height of a line of text */
+@media (max-width:767px){.ev-page .su-list .dtbl-row > .dtbl-aside{margin-block:-6px}}
