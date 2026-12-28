@@ -12,10 +12,12 @@
 /* The step's sheet is the kit's wider one, 1040px, the width of a sheet with a preview (styles/sheet.css): the two
    template cards of a row are then 320px each, as the design draws them, so most of their lines are one line. Two
    cards and their 10px gap are 650px; the empty form's card has what is left, and never less than 220px. A phone's
-   sheet covers the screen and stacks the two groups (the kit's rules). */
+   sheet covers the screen and stacks the two groups (the kit's rules). The kit's own classes are not named here
+   (styles/classClash.test.ts): the sheet is the panel that holds the step, and the grid is what follows the
+   question. */
 @media (min-width:768px){
-  .panel.sht.stf-sheet{width:min(1040px,calc(100vw - 96px))}
-  .stf .tpl{grid-template-columns:minmax(0,650px) minmax(220px,1fr)}
+  .panel.stf-sheet:has(.stf){width:min(1040px,calc(100vw - 96px))}
+  .stf > .stf-intro + div{grid-template-columns:minmax(0,650px) minmax(220px,1fr)}
 }
 /* The empty form's card (the kit's scratch card, a button) rests as every card does, with the same surface and edge:
    the kit outlines it in the strong line, which reads as the picked card. Under the pointer and picked it is the

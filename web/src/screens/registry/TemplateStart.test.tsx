@@ -60,7 +60,9 @@ describe('TemplateStart', () => {
     const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/template-start.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
     // 1040px is the kit's wider sheet (styles/sheet.css, a sheet with a preview). Two cards of 320px and their 10px
     // gap are 650px; the empty form's card has what is left, and never less than 220px.
-    expect(css).toContain('@media (min-width:768px){ .panel.sht.stf-sheet{width:min(1040px,calc(100vw - 96px))} .stf .tpl{grid-template-columns:minmax(0,650px) minmax(220px,1fr)} }');
+    expect(css).toContain('@media (min-width:768px){ .panel.stf-sheet:has(.stf){width:min(1040px,calc(100vw - 96px))} .stf > .stf-intro + div{grid-template-columns:minmax(0,650px) minmax(220px,1fr)} }');
+    // The grid is what follows the question: the rule above reaches it without the kit's own class.
+    expect(sheet.querySelector('.stf > .stf-intro + div')!.classList.contains('tpl')).toBe(true);
   });
 
   it('draws a template the project cannot use off, with the reason in place of its hint, and does not pick it', async () => {
