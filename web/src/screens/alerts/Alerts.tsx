@@ -64,7 +64,7 @@ const pathOf = (name?: string) => (name ? `alerts/${encodeURIComponent(name)}` :
 // The switch's parameter in the address. It is no part of the filter, and stays through a change of it.
 const STATUS = 'status';
 const KEEP = [STATUS];
-// with adds one parameter to an address that may hold others.
+// withParam adds one parameter to an address that may hold others.
 const withParam = (at: string, param: string) => `${at}${at.includes('?') ? '&' : '?'}${param}`;
 
 export function Alerts({ openName }: { openName?: string }) {
