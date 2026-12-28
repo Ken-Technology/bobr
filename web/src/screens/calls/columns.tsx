@@ -37,8 +37,11 @@ export function StaleChip({ row }: { row: CallRow }): ReactElement {
   return <Flag icon="clock" tone="warn" label="Stale pick" help={staleTitle(row)} />;
 }
 
-// lockNote is why a call's text is not stored.
-export const lockNote = (r: CallRow): string => (zeroRetention(r) ? 'Text not stored: the call required zero retention' : 'Text not stored: its operation is sensitive');
+// lockNote is why a call's text is not stored. It starts with the lock's own word, "Not stored", as a step's does
+// (traces/StepDetail.tsx).
+export const lockNote = (r: CallRow): string => (zeroRetention(r)
+  ? 'Not stored: the call required zero retention, so bobr keeps no text of it'
+  : 'Not stored: its operation is sensitive, so bobr keeps no text of the call');
 
 export const callId = (g: CallGroup): string => g.latest.call_id || g.latest.id || '';
 // The tier counted from 0, as the ledger, a filter, the CLI and the API count it; the response cache's word, off
@@ -94,16 +97,21 @@ export interface CallColumnsOptions {
   onToggle?(id: string): void;     // with it the chip beside the vendor of a call with more than one loaded row is the button that shows its attempts, and Vendor cannot be hidden
   nowrap?: boolean;                // every column keeps its cells on one line (the kit's Column.nowrap): the call list, which scrolls sideways. Without it a cell's chips wrap, for a table in a narrow card
   costDigits?: number;             // the digits after the point of every cost in the column (digitsOf the rows shown). Without it each cost has its own
-  phone?: boolean;                 // the list is drawn on a phone: a card is two lines, the operation with how the call ended and who called, then the model, the vendor, the duration and the cost, none with a label
+  phone?: boolean;                 // the list is drawn on a phone: a card is two lines, the operation with how the call ended and who called, then the model, the duration, the cost and the vendor, none with a label
   beside?: boolean;                // the window has the room for two more columns beside an open call: Duration and Cost stay there too
+  oneLine?: boolean;               // a table in a narrow card whose rows are one line each: the vendor stands whole and the chips beside it give way, cut with an ellipsis and whole in their tooltips (calls.css's calls-one)
   fit?: boolean;                   // the call list, which has the sidebar beside it: a window under 1280px leaves out Tokens and one under 1152px the Caller too (the kit's Column.from), so the list does not scroll sideways. The call's panel says both
 }
+
+// Cut is a chip's words where the chip can be narrower than they are (calls.css's calls-cut).
+const Cut = ({ text }: { text: string }) => <span className="calls-cut">{text}</span>;
 
 // Ended is how a call ended, in chips: why it did not answer, and that it fell back or tried again. Beside the
 // vendor on a wide screen and after the call's name on a phone's card. With onToggle and more than one loaded row the
 // second chip is a button: it shows the call's attempts in the row under it. A call with rows and no such chip
-// (the latest row is a first attempt) says how many attempts are loaded, so the button is always a word.
-function Ended({ g, open, onToggle }: { g: CallGroup; open?: ReadonlySet<string>; onToggle?(id: string): void }): ReactElement | null {
+// (the latest row is a first attempt) says how many attempts are loaded, so the button is always a word. cut is for a
+// cell of one line (oneLine): a chip's words can be cut there, so its tooltip holds them.
+function Ended({ g, open, onToggle, cut }: { g: CallGroup; open?: ReadonlySet<string>; onToggle?(id: string): void; cut?: boolean }): ReactElement | null {
   const r = g.latest;
   const why = whyOf(r);
   const tries = triesOf(r);
@@ -112,14 +120,15 @@ function Ended({ g, open, onToggle }: { g: CallGroup; open?: ReadonlySet<string>
   const shown = !!open?.has(id);
   const text = tries?.text ?? `${g.rows.length} attempts`;
   if (!why && !tries && !more) return null;
+  const triesTitle = cut && tries ? `${tries.text}: ${tries.title}` : tries?.title;
   return (
     <>
-      {why && <Chip size="sm" tone={why.tone}>{why.text}</Chip>}
+      {why && <Chip size="sm" tone={why.tone} title={cut ? why.text : undefined}>{cut ? <Cut text={why.text} /> : why.text}</Chip>}
       {more ? (
         <button type="button" className="calls-tg" aria-expanded={shown} aria-label={`${text}: ${shown ? 'hide' : 'show'} attempts`} onClick={() => onToggle(id)}>
-          <Chip size="sm" outline icon="fallback" title={tries?.title}>{text}</Chip>
+          <Chip size="sm" outline icon="fallback" title={triesTitle}>{cut ? <Cut text={text} /> : text}</Chip>
         </button>
-      ) : tries && <Chip size="sm" outline icon="fallback" title={tries.title}>{tries.text}</Chip>}
+      ) : tries && <Chip size="sm" outline icon="fallback" title={triesTitle}>{cut ? <Cut text={tries.text} /> : tries.text}</Chip>}
     </>
   );
 }
@@ -127,7 +136,7 @@ function Ended({ g, open, onToggle }: { g: CallGroup; open?: ReadonlySet<string>
 // ended says whether Ended draws anything for a call.
 const ended = (g: CallGroup, onToggle?: unknown): boolean => !!whyOf(g.latest) || !!triesOf(g.latest) || (!!onToggle && g.rows.length > 1);
 
-export function callColumns({ href, days, sortable, open, onToggle, nowrap, costDigits, phone, beside, fit }: CallColumnsOptions): Column<CallGroup>[] {
+export function callColumns({ href, days, sortable, open, onToggle, nowrap, costDigits, phone, beside, oneLine, fit }: CallColumnsOptions): Column<CallGroup>[] {
   const sorts = (key: 'started' | 'duration' | 'cost'): Pick<Column<CallGroup>, 'sort' | 'sortFirst'> => (sortable ? { sort: compareCalls(key), sortFirst: 'desc' } : {});
   // On a phone a card's second line holds every cell without its label; a cell that takes a label there keeps it
   // on every other page that draws these columns.
@@ -182,11 +191,11 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap, cost
       </span>
     ) : null),
   };
-  // The vendor is a plain link, not a tag: the cell holds up to three chips beside it. On another page's phone
-  // row its label shows before it, in the line of chips ("Vendor fake-b", phoneInline), as a name alone does not
-  // say what it is; the call list's card has it after the model's tag, which says it. The chip that shows a call's attempts is here, and not in the title,
-  // which holds a link: so with it the column cannot be hidden. A phone's card has how the call ended after its
-  // name, where the line has the room.
+  // The vendor is a plain link, as the caller is, not a tag: the cell holds up to three chips beside it. On another
+  // page's phone row its label shows before it, in the line of chips ("Vendor fake-b", phoneInline), as a name alone
+  // does not say what it is; the call list's card has it last on its second line, after the chips and not between
+  // two of them. The chip that shows a call's attempts is here, and not in the title, which holds a link: so with it
+  // the column cannot be hidden. A phone's card has how the call ended after its name, where the line has the room.
   const vendor: Column<CallGroup> = {
     key: 'vendor', header: 'Vendor', phone: 'line', phoneInline: true, ...bare, ...(onToggle ? { hideable: false } : {}),
     cell: (g) => {
@@ -194,10 +203,12 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap, cost
       const says = !phone && ended(g, onToggle);
       if (!r.vendor && !says && r.payer !== 'tenant') return null;
       return (
-        <span className="calls-cell">
+        <span className={oneLine ? 'calls-cell calls-one' : 'calls-cell'}>
           {r.vendor && <EntityLink kind="vendor" name={r.vendor} mono={false} />}
-          {says && <Ended g={g} open={open} onToggle={onToggle} />}
-          {r.payer === 'tenant' && <Chip size="sm" outline title="Paid by the tenant's own key">Tenant key</Chip>}
+          {says && <Ended g={g} open={open} onToggle={onToggle} cut={oneLine} />}
+          {r.payer === 'tenant' && (
+            <Chip size="sm" outline title={oneLine ? "Tenant key: Paid by the tenant's own key" : "Paid by the tenant's own key"}>{oneLine ? <Cut text="Tenant key" /> : 'Tenant key'}</Chip>
+          )}
         </span>
       );
     },
@@ -218,10 +229,10 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap, cost
     { key: 'cache', header: 'Cache', phone: 'hide', hidden: true, cell: (g) => cacheOf(g.latest) },
     { key: 'ttft', header: 'TTFT', help: TTFT_NOTE, align: 'right', phone: 'hide', hidden: true, cell: (g) => ttftOf(g.latest) },
   ];
-  // A phone's card reads who called after the name, then what answered and what it took: its second line in
-  // that order.
+  // A phone's card reads who called after the name, then on its second line the chips, the model and what the call
+  // took, and the vendor's plain name after them.
   const columns = phone
-    ? [status, operation, caller, started, model, vendor, duration, tokens, cost, ...rest]
+    ? [status, operation, caller, started, model, duration, tokens, cost, vendor, ...rest]
     : [status, operation, started, duration, tokens, cost, model, vendor, caller, ...rest];
   return nowrap ? columns.map((c) => ({ ...c, nowrap: true })) : columns;
 }

@@ -1459,13 +1459,13 @@ describe('trace list', () => {
   });
 
   it('says a range the server refuses in the list\'s place, with a way to reset it: never the first-run state', async () => {
-    // Date.parse reads a day alone; the server takes RFC 3339 only.
+    // Date.parse reads a time with no zone; the server takes RFC 3339 only.
     const message = 'since must be an RFC 3339 time, like 2026-01-02T15:04:05Z';
     const strict: FixtureRoute = {
       method: 'GET', path: '/admin/v1/traces',
-      reply: (req) => (req.query.get('since') === '2026-11-20' ? { status: 400, body: { error: { code: 'invalid', message } } } : { body: { traces: [T1, T2] } }),
+      reply: (req) => (req.query.get('since') === '2026-11-20T10:00' ? { status: 400, body: { error: { code: 'invalid', message } } } : { body: { traces: [T1, T2] } }),
     };
-    const { calls, user } = renderWithApp({ routes: [strict, viewsRoute([])], hash: '#/traces?since=2026-11-20&order=-cost_usd' });
+    const { calls, user } = renderWithApp({ routes: [strict, viewsRoute([])], hash: '#/traces?since=2026-11-20T10:00&order=-cost_usd' });
     const state = (await screen.findByText('This range was refused')).closest<HTMLElement>('.empty')!;
     expect(state.querySelector('.empty-b')?.textContent).toBe(message);
     expect(screen.queryByText('No traces yet')).toBeNull();

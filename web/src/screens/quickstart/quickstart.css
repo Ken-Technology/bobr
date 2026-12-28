@@ -4,8 +4,8 @@
 /* The quickstart's own parts: the wait for the first call, the arrived call's card and the key step. Every class
    starts with qs-, and no rule names a class of the kit's newer sheets (src/styles/classClash.test.ts). */
 
-/* the wait: a pulse, the words, the hint; arrived, it turns green, or red when the call did not go through. It comes
-   into view with some room under it, off the edge of the sheet. */
+/* the wait: a pulse (a still ring before it begins), the words, the hint; arrived, it turns green, or red when the call
+   did not go through. It comes into view with some room under it, off the edge of the sheet. */
 .qs-first{display:flex;flex-direction:column;gap:10px;min-width:0;scroll-margin-block:20px}
 .qs-wait{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
 .qs-wait-t{display:flex;flex-direction:column;gap:1px;flex:1 1 0;min-width:0;line-height:1.4}
@@ -13,6 +13,7 @@
 .qs-wait-t small{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
 .qs-pulse{position:relative;flex:none;width:8px;height:8px;margin:0 6px;border-radius:99px;background:var(--muted)}
 .qs-pulse::after{content:"";position:absolute;inset:-5px;border-radius:99px;border:1.5px solid var(--faint);animation:qs-pulse 1.6s var(--ease) infinite}
+.qs-still{flex:none;width:12px;height:12px;margin:0 4px;border-radius:99px;box-shadow:inset 0 0 0 1.5px var(--faint)}
 @keyframes qs-pulse{from{transform:scale(.5);opacity:.9}to{transform:scale(1.25);opacity:0}}
 @media (prefers-reduced-motion:reduce){
   .qs-pulse::after{animation:none;transform:scale(1);opacity:.7}

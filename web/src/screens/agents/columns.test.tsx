@@ -147,10 +147,16 @@ describe('RoleCell', () => {
     expect(screen.queryByText(/^\+/)).toBeNull();
   });
 
-  it('counts what else binds the key after the chip: a tenant and each grant', () => {
-    render(<RoleCell k={key({ role: 'call', tenant: 'tenant-a', grants: ['tenant_keys', 'budget-limits:support'] })} />);
-    const more = screen.getByText('+3');
-    expect(more.getAttribute('title')).toBe('Bound to tenant tenant-a, 2 grants');
+  it('is tinted, never ringed: a ring is a button\'s', () => {
+    render(<RoleCell k={key()} />);
+    expect(screen.getByRole('link', { name: 'Change' }).className).toBe('chip sm');
+  });
+
+  it('counts what else binds the key after the chip, a tenant and each grant, and names them in the tooltip', () => {
+    render(<RoleCell k={key({ role: 'call', tenant: 'tenant-a', grants: ['tenant_keys', 'budget-limits:support', 'prompts:support/', 'made_up'] })} />);
+    const more = screen.getByText('+5');
+    const names = 'Tenant tenant-a, sets tenant keys, sets bucket limits of budget support, writes prompts under support/, made_up';
+    expect([more.className, more.getAttribute('title'), more.getAttribute('aria-label')]).toEqual(['chip sm ol', names, `5 more: ${names}`]);
   });
 });
 

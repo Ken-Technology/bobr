@@ -25,6 +25,8 @@ const HINT = 'Checks every 3 seconds. Run the snippet in your terminal.';
 // project that already has calls: the wait is then for "the call", not the first one. Once the call arrived the
 // line says the asking has stopped, then after, what the caller knows comes next ("Home updates when you close
 // this sheet."). After a call that did not go through the asking goes on, and the line says that instead.
+// idle is for a wait that has not begun, when there is no key to wait for yet: the same box with a still mark and "Not
+// waiting yet", over idle, which says what starts it. Without it the box waits.
 // link is the card's own "Open the call": a caller whose bar holds that button says false, so the way to the call
 // is on the screen once.
 // The card is headed "Call" and the call's id: a call always has an id, and not always an operation. It arrived
@@ -33,8 +35,8 @@ const HINT = 'Checks every 3 seconds. Run the snippet in your terminal.';
 // The block comes into view when a call arrives, once: a later call that failed too moves nothing under a person who
 // reads the snippet, and the one that then goes through does. It moves with no animation, so reduced motion asks for
 // nothing else.
-export function FirstCall({ wait, hint = HINT, first = true, after, link = true }: {
-  wait: FirstCallWait; hint?: ReactNode; first?: boolean; after?: ReactNode; link?: boolean;
+export function FirstCall({ wait, hint = HINT, first = true, after, link = true, idle }: {
+  wait: FirstCallWait; hint?: ReactNode; first?: boolean; after?: ReactNode; link?: boolean; idle?: ReactNode;
 }): ReactElement {
   const call = wait.call;
   const id = call ? call.call_id || call.id || '' : '';
@@ -47,10 +49,10 @@ export function FirstCall({ wait, hint = HINT, first = true, after, link = true 
   return (
     <div className="qs-first" ref={block}>
       <div className={end ? `qs-wait ${end.ok ? 'qs-done' : 'qs-fail'}` : 'qs-wait'} role="status">
-        {end ? <StatusIcon tone={end.ok ? 'ok' : 'fail'} label={end.word} size={20} /> : <span className="qs-pulse" aria-hidden="true" />}
+        {end ? <StatusIcon tone={end.ok ? 'ok' : 'fail'} label={end.word} size={20} /> : <span className={idle ? 'qs-still' : 'qs-pulse'} aria-hidden="true" />}
         <span className="qs-wait-t">
-          <b>{end ? `${first ? 'The first call' : 'The call'} ${end.said}` : first ? 'Waiting for the first call...' : 'Waiting for the call...'}</b>
-          {!end && <small>{hint}</small>}
+          <b>{end ? `${first ? 'The first call' : 'The call'} ${end.said}` : idle ? 'Not waiting yet' : first ? 'Waiting for the first call...' : 'Waiting for the call...'}</b>
+          {!end && <small>{idle || hint}</small>}
           {end?.why && <small className="qs-why" title={end.why}>{end.why}</small>}
           {end && !end.ok && (
             <small>

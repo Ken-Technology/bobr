@@ -37,7 +37,9 @@ describe('trace view: timeline', () => {
       expect(p.left + p.width).toBeLessThanOrEqual(root.left + root.width + 1e-9);
     }
     expect(place(rows[5])).toEqual({ left: 39.1892, width: 59.4595 }); // S6: 1450 to 3650 ms of 3700
-    expect(within(rows[5]).getByText('2.2 s')).toBeTruthy(); // the label holds the duration
+    // The label holds the duration, as the small measure chip the step's tree row has.
+    expect(within(rows[5]).getByText('2.2 s').className).toBe('chip sm');
+    expect(rows.map((r) => r.querySelector('.tv-tm-label')!.lastElementChild!.className)).toEqual(rows.map(() => 'chip sm'));
     expect(rows.map((r) => r.classList.contains('failed'))).toEqual([false, false, false, false, true, false]);
     const axis = document.querySelector<HTMLElement>('.tv-tm-axis')!;
     expect([...axis.querySelectorAll('.tv-tm-tick')].map((t) => t.textContent)).toEqual(['0\u00a0ms', '925\u00a0ms', '1.9\u00a0s', '2.8\u00a0s', '3.7\u00a0s']);

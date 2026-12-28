@@ -10,7 +10,8 @@
 //                how many operations it holds, and what the group sets. Group by heads the rows by the first part of
 //                their name, by model or by type instead, or not at all. Thinking and Type start hidden: the columns
 //                menu shows them. A phone row has one shape: the name, its flags and the cost; then the model and
-//                the vendors; then the calls, the p95 and the error rate (operations.css).
+//                the vendors; then the calls, the p95 and the error rate, every number after its label
+//                (operations.css).
 // The filter lives in the address as it always has (group, type, model, q), through useListTools, and beside it the
 // sort (order), as the trace list writes its own, and what the rows are grouped by (by). A group has no
 // page: the list filtered to it is its page, so when the address names one group a line over the list shows what
@@ -200,7 +201,7 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
     // is a time, so it is the measure chip with the clock, amber when it is the row's state (slow: the status mark
     // says it too). The first press on a number's header puts the highest first. The first and the last header name
     // the range; the p95 and the error rate between them are of the same calls. A phone row's last line holds the
-    // three in this order, the calls and the error rate after their label (operations.css) and the chip as it is.
+    // three in this order, each after its label, and the cost ends its first line after its own (operations.css).
     {
       key: 'calls', header: headed('Calls'), label: `Calls, ${RANGE}`, align: 'right', nowrap: true, sort: noSort, sortFirst: 'desc', phone: 'line', phoneLabel: false,
       cell: (v) => {
@@ -213,7 +214,12 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
       cell: (v) => {
         const u = use.of(v.name);
         if (u.p95 === undefined) return noNumber;
-        return <Chip icon="clock" className="rg-p95" tone={slow(u) ? 'warn' : 'neutral'} title={slow(u) ? 'Slow: a p95 of 5 s or more' : undefined}>{duration(u.p95)}</Chip>;
+        // rg-lab: a phone row says the column's name before the chip, as it does before the two numbers beside it.
+        return (
+          <span className="rg-lab" data-label="p95">
+            <Chip icon="clock" className="rg-p95" tone={slow(u) ? 'warn' : 'neutral'} title={slow(u) ? 'Slow: a p95 of 5 s or more' : undefined}>{duration(u.p95)}</Chip>
+          </span>
+        );
       },
     },
     {
@@ -229,7 +235,9 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
       key: 'cost', header: headed('Cost'), label: `Cost, ${RANGE}`, align: 'right', nowrap: true, sort: noSort, sortFirst: 'desc', phone: 'end', phoneLabel: false,
       cell: (v) => {
         const usd = use.of(v.name).cost;
-        return usd === undefined ? null : money(usd);
+        // A plain number, never a chip: a total of money. A phone row says "Cost" before it, at the end of its
+        // first line.
+        return usd === undefined ? null : <span className="rg-lab" data-label="Cost">{money(usd)}</span>;
       },
     },
   ];
@@ -297,13 +305,23 @@ function ordered(rows: OpView[], sort: Sort, use: OpsUse, by: (v: OpView) => str
   });
 }
 
-// totals is the footer's part after the count: how many groups the shown rows are in (withGroups: not when the list
-// shows one, nor when its rows are headed by something else), then their calls and their cost of the last 24 hours. A
-// sum some row's number is not known for is left out, so the footer never says less than there was. The footer has
-// one separator, the list body's dot after the count, between these parts too.
+// The footer is plain sentences, as the design writes it: "8 operations in 5 groups", then the rows' calls and cost
+// of the last 24 hours, then, only when there are any, the calls that came under other names.
+// inGroups is the count's own words when the list shows every operation of the project under its groups: the list
+// body's count then reads "8 operations in 5 groups". A list a filter narrowed counts its rows of the whole ("3 of 4
+// operations"), which those words would be read into, so totals says its groups instead (withGroups).
+function inGroups(rows: OpView[]): [one: string, many: string] {
+  const groups = howMany(new Set(rows.map((v) => v.spec.group)).size, 'group');
+  return [`${NOUN[0]} in ${groups}`, `${NOUN[1]} in ${groups}`];
+}
+
+// totals is the footer's part after the count: how many groups the shown rows are in (withGroups: a narrowed list
+// whose rows its groups head), then their calls and their cost of the last 24 hours, each a sentence. A sum some
+// row's number is not known for is left out, so the footer never says less than there was.
 // every says the rows are every operation of the project. The 24 hours can then hold more than the rows add up to:
 // calls under a name the project has no operation for (ingested from an app's own spans, or made before an operation
-// was deleted). A model's card counts those too, so the footer says them: its numbers and a card's then agree.
+// was deleted). A model's card counts those too, so a short last sentence says how many: the footer's numbers and a
+// card's then agree.
 function totals(rows: OpView[], use: OpsUse, withGroups: boolean, every = false): ReactNode {
   const uses = rows.map((v) => use.of(v.name));
   const sum = (of: (u: OpUse) => number | undefined) => uses.reduce<number | undefined>((n, u) => {
@@ -313,14 +331,12 @@ function totals(rows: OpView[], use: OpsUse, withGroups: boolean, every = false)
   const calls = sum((u) => u.calls);
   const cost = sum((u) => u.cost);
   const used = [calls !== undefined && howMany(calls, 'call'), cost !== undefined && money(cost)].filter(Boolean).join(' and ');
-  const rest = every && use.whole && calls !== undefined && cost !== undefined && use.whole.calls > calls
-    ? { calls: use.whole.calls - calls, cost: Math.max(0, use.whole.cost - cost) } : undefined;
-  const parts = [
-    withGroups && howMany(new Set(rows.map((v) => v.spec.group)).size, 'group'),
-    used && `${used} in the last ${RANGE}`,
-    rest && `${count(rest.calls)} more ${rest.calls === 1 ? 'call' : 'calls'} and ${money(rest.cost)} under names that are no operation here`,
-  ].filter((p): p is string => !!p);
-  return parts.map((p, i) => <Fragment key={p}>{i > 0 && <span className="faint" aria-hidden="true"> · </span>}{p}</Fragment>);
+  const rest = every && use.whole && calls !== undefined && use.whole.calls > calls ? use.whole.calls - calls : 0;
+  return [
+    withGroups && `${howMany(new Set(rows.map((v) => v.spec.group)).size, 'group')}.`,
+    used && `${used} in the last ${RANGE}.`,
+    rest > 0 && `${count(rest)} more ${rest === 1 ? 'call' : 'calls'} came under other names.`,
+  ].filter(Boolean).join(' ');
 }
 
 // GroupRows is the way to one group, under the choices of Group by: every group with how many operations it holds,
@@ -460,6 +476,10 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
   const bands = new Map((by === 'group' ? groupNames : sorted(rows.map(keyBy[by])).concat(rows.some((v) => !keyBy[by](v)) ? [''] : [])).map((g) => [g, bandOf(g)] as const));
   // The line over the list names the one group it shows, so its rows need no group row; and None draws none.
   const banded = by !== 'none' && !(by === 'group' && shown !== undefined);
+  // The footer counts groups only while the rows are headed by them (or by nothing), so no two counts of "groups"
+  // disagree, and not when the list shows one group: its line names it. everyOp: no filter narrowed the list.
+  const countsGroups = shown === undefined && (by === 'group' || by === 'none');
+  const everyOp = rows.length === r.operations.length;
 
   // One selection for the list, scoped by the filter: a new filter starts from nothing, and a row the filter
   // hides or a reload drops leaves it.
@@ -546,7 +566,8 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
           }} />
       )}
       <ListBody label="Operations" density={density} loading={r.loading} error={r.error} onRetry={r.reload}
-        {...tools.body} filtered={tools.filtered && !emptyGroup && !none} empty={empty} footer={totals(rows, use, shown === undefined && (by === 'group' || by === 'none'), rows.length === r.operations.length)}>
+        {...tools.body} noun={everyOp && countsGroups ? inGroups(rows) : tools.body.noun} filtered={tools.filtered && !emptyGroup && !none} empty={empty}
+        footer={totals(rows, use, countsGroups && !everyOp, everyOp)}>
         <DataTable label="Operations" rows={rows} columns={cols.columns} rowKey={nameOf} stickyHeader density={density}
           // Each grouping keeps its own folds. A group with no operation has its row while no filter hides rows.
           groupBy={banded ? (v) => bands.get(keyBy[by](v)) ?? '' : undefined} groupFold={by === 'group' ? 'operations' : `operations-${by}`}

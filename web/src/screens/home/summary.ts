@@ -7,7 +7,7 @@ import type { APIKey, ApiObject, GroupSpec, OperationSpec, SettingsSpec, SpendRe
 import { count, delta, duration, money, NONE, percent } from '../../lib/format';
 import { type KeyStateName, OVER, stateOf } from '../agents/columns';
 import { OTHER, type QueryResult, type QuerySpec, windowFor } from '../analytics/analytics';
-import { blockedCallers, type BudgetList, type BudgetStatus, shownState, usedText } from '../budgets/budgets';
+import { blockedCallers, type BudgetList, type BudgetStatus, shownState } from '../budgets/budgets';
 import { byCaller, weekStart } from '../keys/spenders';
 import { effectiveSettings } from '../registry/registry';
 import { DASHBOARDS } from './links';
@@ -49,16 +49,16 @@ export function callsOf(r: QueryResult | undefined): number {
 
 export interface Tile { key: string; label: string; value: string; delta?: { text: string; tone: 'ok' | 'fail' | 'neutral' }; hint?: string; href?: string }
 
-// tilesOf writes the tiles. No answer yet, or a window with no call, is four blank tiles: a dash each, and no
-// sentence, which the block's heading says once for the four (Today). A tile shows its value alone when the window
-// before had no call, and spend or calls also when there was none of it to take a share of.
-export function tilesOf(r: QueryResult | undefined): Tile[] {
+// tilesOf writes the tiles. No answer yet is four blank tiles: a dash each. A window with no call is four too, and
+// each says so under its dash (none: "No calls yet" for a project that never had one). A tile shows its value alone
+// when the window before had no call, and spend or calls also when there was none of it to take a share of.
+export function tilesOf(r: QueryResult | undefined, none = 'No calls'): Tile[] {
   const at = measuresOf(r);
   const calls = at(r?.totals.values, 'calls') ?? 0;
   const callsBefore = at(r?.totals.previous, 'calls') ?? 0;
   return TILES.map((t) => {
     const v = at(r?.totals.values, t.measure);
-    if (!r || calls === 0 || v === undefined) return { key: t.measure, label: t.label, value: NONE };
+    if (!r || calls === 0 || v === undefined) return { key: t.measure, label: t.label, value: NONE, hint: r && calls === 0 ? none : undefined };
     const tile: Tile = { key: t.measure, label: t.label, value: t.write(v), href: DASHBOARDS[t.measure] };
     const before = at(r.totals.previous, t.measure);
     const d = at(r.totals.delta, t.measure);
@@ -150,7 +150,7 @@ export function budgetRows(list: BudgetList | undefined): BudgetStatus[] {
   return [...(list?.budgets ?? [])].sort((a, b) => b.used - a.used || (a.name < b.name ? -1 : 1)).slice(0, ROWS);
 }
 
-// UsedLine is the line under a budget's bar, after its percent: the amounts, and for a budget past its limit what
+// UsedLine is the line under a budget's bar, after its percent: the limit it is of, and for a budget past it what
 // that does to the calls it counts, in a word and its color.
 export interface UsedLine { text: string; over?: { word: string; tone: 'fail' | 'warn' } }
 
@@ -161,14 +161,15 @@ function limitWords(b: BudgetStatus): string {
   return m === 'tokens' ? `${count(b.limit)} tokens` : money(b.limit);
 }
 
-// usedLine is that line. Under its limit a budget says what it spent of it: "$4.10 of $5.00". Past it, the line is
-// the Agents list's for a quota (agents/columns QuotaLine), in its words (OVER): "103% of $50.00, blocked" in red for
-// a budget that blocks its calls, "130% of $50.00, still calling" in amber for one that lets them through, and
-// "switched" for one that runs them on its other model. A split budget has no one limit to be a share of, so it
-// keeps its amounts before the word.
+// usedLine is that line, short enough for one: "81% of $5,000.00". What was spent is in the cell's tooltip and the
+// budget's card. Past its limit a budget ends with the Agents list's word for a quota (agents/columns QuotaLine,
+// OVER): "103% of $50.00, blocked" in red for one that blocks its calls, "130% of $50.00, still calling" in amber
+// for one that lets them through, and "switched" for one that runs them on its other model. A split budget's percent
+// is its fullest tenant's (or bucket's) and its limit is each one's: "85% of $3.00 each".
 export function usedLine(b: BudgetStatus): UsedLine {
+  const text = `of ${limitWords(b)}${b.spec.split_by?.length ? ' each' : ''}`;
   const state = shownState(b.spec, b.state);
-  if (state !== 'blocking' && state !== 'over') return { text: usedText(b) };
+  if (state !== 'blocking' && state !== 'over') return { text };
   const word = OVER[state === 'blocking' ? 'block' : b.spec.switch_to ? 'switch' : 'alert'];
-  return { text: b.spec.split_by?.length ? usedText(b) : `of ${limitWords(b)}`, over: { word, tone: state === 'blocking' ? 'fail' : 'warn' } };
+  return { text, over: { word, tone: state === 'blocking' ? 'fail' : 'warn' } };
 }

@@ -170,7 +170,7 @@ async function copySnippet(code: string): Promise<void> {
 
 // QuickstartSheet is the sheet. Its bar's button copies the snippet until a call arrived, then opens the call. It
 // is the sheet's filled button once the steps before it are done (Fill): until then it is an outline that copies
-// all the same, and the filled button is "Add a model" or "Create a key", the step still missing.
+// all the same, and the filled button is "Add a model" or "Create key", the step still missing.
 // home says the sheet was opened from Home, for the line that says Home updates when it closes.
 // The outline button reads "Close", as on every sheet that saves nothing; the sheet's chevron is named Close too.
 // On a phone the title stays on the bar's one line: "Copy snippet" gives its second word for the room (SheetExtra)

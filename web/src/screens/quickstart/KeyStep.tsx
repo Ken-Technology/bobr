@@ -36,7 +36,7 @@ export interface MadeKey { name: string; secret: string; role?: Role4Key }
 export interface KeyStepState { busy: boolean; named: boolean }
 
 // CREATE_A_KEY is the one label of the button that makes a key.
-const CREATE_A_KEY = 'Create a key';
+const CREATE_A_KEY = 'Create key';
 
 // The words of the name's rule are the app's (Add model says the same of a model's name).
 const NAME_RULE = 'Use 1 to 128 lowercase letters, digits, dots, dashes or underscores, starting with a letter or digit.';

@@ -196,7 +196,8 @@ describe('the operations list', () => {
     }
     expect(bands()).toEqual(['search 1 operation', 'spare 0 operations', 'support 3 operations']);
     expect(names()).toEqual(['search.embed', 'support.classify', 'support.draft', 'support.reply']);
-    expect(footer()).toBe('4 operations');
+    // The count says how many groups the rows are in: a group with no operation has a row and is not one of them.
+    expect(footer()).toBe('4 operations in 2 groups');
     expect(table().classList.contains('sticky')).toBe(true);
     // The section's tab says how many operations the project has.
     expect(within(screen.getByRole('navigation', { name: 'Operations' })).getByRole('link', { name: 'Operations 4' })).toBeTruthy();
@@ -271,7 +272,7 @@ describe('the operations list', () => {
     expect(bands()).toEqual(['search 1 operation', 'support 3 operations', 'No prefix 1 operation']);
     expect(names()).toEqual(['search.embed', 'support.reply', 'support.classify', 'support.draft', 'translate']);
     // The footer counts groups only while the rows are headed by them, so no two counts of "groups" disagree.
-    expect(totals()).toBe('1,683 calls and $196.73 in the last 24 hours');
+    expect([footer(), totals()]).toEqual(['5 operations', '1,683 calls and $196.73 in the last 24 hours.']);
     await pick('Prefix', 'Model');
     // support.classify takes its group's model; a model the registry has is a link in its row, as it is everywhere.
     await waitFor(() => expect(bands()).toEqual(['gone-1 1 operation', 'large-1 1 operation', 'small-1 2 operations', 'swift 1 operation']));
@@ -293,12 +294,17 @@ describe('the operations list', () => {
   it('sums the shown rows in the footer: their groups, and their calls and cost of the last 24 hours', async () => {
     renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
-    // One separator, the dot the list body puts after its count: no comma joins two parts.
-    await waitFor(() => expect(totals()).toBe('2 groups · 1,683 calls and $196.73 in the last 24 hours'));
+    // Plain sentences: the count with its groups, then the calls and the cost.
+    await waitFor(() => expect(totals()).toBe('1,683 calls and $196.73 in the last 24 hours.'));
+    expect(footer()).toBe('4 operations in 2 groups');
     // One group: its line names it, so the footer does not count groups.
     window.location.hash = '#/operations?group=support';
-    await waitFor(() => expect(totals()).toBe('1,228 calls and $178.86 in the last 24 hours'));
+    await waitFor(() => expect(totals()).toBe('1,228 calls and $178.86 in the last 24 hours.'));
     expect(footer()).toBe('3 of 4 operations');
+    // A list another filter narrowed counts its rows of the whole, and says their groups in a sentence of its own.
+    window.location.hash = '#/operations?q=support';
+    await waitFor(() => expect(footer()).toBe('3 of 4 operations'));
+    expect(totals()).toBe('1 group. 1,228 calls and $178.86 in the last 24 hours.');
   });
 
   it('says in the footer what the 24 hours hold beside the operations listed, so a model\'s calls are never more than the footer says', async () => {
@@ -321,17 +327,21 @@ describe('the operations list', () => {
     };
     renderWithApp({ routes: [more, ...serve(objects())], hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
-    await waitFor(() => expect(totals()).toBe('2 groups · 1,683 calls and $196.73 in the last 24 hours · 52 more calls and $1.25 under names that are no operation here'));
+    // A short second sentence, only when there are such calls.
+    await waitFor(() => expect(totals()).toBe('1,683 calls and $196.73 in the last 24 hours. 52 more calls came under other names.'));
+    expect(footer()).toBe('4 operations in 2 groups');
     // A filtered list sums its rows alone: what it leaves out is no news.
     window.location.hash = '#/operations?group=support';
-    await waitFor(() => expect(totals()).toBe('1,228 calls and $178.86 in the last 24 hours'));
+    await waitFor(() => expect(totals()).toBe('1,228 calls and $178.86 in the last 24 hours.'));
   });
 
   it('leaves the calls and the cost out of the footer when the last 24 hours cannot be read', async () => {
     const broken: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no' } } }) };
     renderWithApp({ routes: [broken, ...serve(objects())], hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
-    await waitFor(() => expect(totals()).toBe('2 groups'));
+    // The count keeps its groups, and no sentence follows it.
+    await waitFor(() => expect(footer()).toBe('4 operations in 2 groups'));
+    expect(totals()).toBeUndefined();
   });
 
   it("marks each operation by its last 24 hours and says its calls, p95, error rate and cost of the same range", async () => {
@@ -531,11 +541,18 @@ describe('the operations list', () => {
     expect(row('support.reply').querySelector('.rg-flags')?.textContent).toBe('A/B');
     expect(row('support.reply').querySelector('.rg-flags')?.closest('td')?.classList.contains('hide-phone')).toBe(false);
     expect(row('support.reply').querySelector('td.dtbl-aside .dtbl-v')?.textContent).toBe('$142.33');
-    // No cell is a line of its own with the table's label: the calls and the error rate carry theirs for the card's
-    // last line (operations.css), and the p95 between them is the chip, which the clock names.
+    // No cell is a line of its own with the table's label: every number carries its own for the card (operations.css):
+    // the calls, the p95's chip and the error rate on its last line, and the cost at the end of its first.
     expect(row('support.reply').querySelectorAll('td.dtbl-named:not(.hide-phone)')).toHaveLength(0);
-    expect([...row('support.reply').querySelectorAll('.rg-n, .rg-p95')].map((n) => n.getAttribute('data-label') ?? n.className))
-      .toEqual(['Calls, 24 hours', 'chip rg-p95', 'Errors']);
+    expect([...row('support.reply').querySelectorAll('.rg-n, .rg-lab')].map((n) => [n.getAttribute('data-label'), n.textContent]))
+      .toEqual([['Calls, 24 hours', '1,204'], ['p95', '4.1\u00a0s'], ['Errors', '4.8%'], ['Cost', '$142.33']]);
+    expect(row('support.reply').querySelector('.rg-lab[data-label="p95"] > .chip')?.className).toBe('chip rg-p95');
+    // The cost is a plain number, a total of money: no chip.
+    expect(row('support.reply').querySelector('td.dtbl-aside .chip')).toBeNull();
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const phone = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/operations.css`, 'utf8').split('@media (max-width:767px)')[1];
+    expect(phone).toContain('.rg :is(.rg-n,.rg-lab)::before{content:attr(data-label) " ";');
   });
 
   it('hides a column from the columns menu and sets the row height, and keeps both for the list', async () => {

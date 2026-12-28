@@ -7,7 +7,7 @@ import type { CallRow } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { duration, NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
-import { summary } from './fixtures_list';
+import { listFixtures, summary } from './fixtures_list';
 import type { SessionDetail, SessionSummary } from './list';
 
 const NOW = new Date('2026-11-24T10:20:00Z');
@@ -482,13 +482,13 @@ describe('sessions', () => {
   });
 
   it('says a range the server refuses in the list\'s place, with a way to reset it: the server\'s sentence, not a filter\'s', async () => {
-    // Date.parse reads a day alone; the server takes RFC 3339 only.
+    // Date.parse reads a time with no zone; the server takes RFC 3339 only.
     const message = 'since must be an RFC 3339 time, like 2026-01-02T15:04:05Z';
     const strict: FixtureRoute = {
       method: 'GET', path: '/admin/v1/sessions',
-      reply: (req) => (req.query.get('since') === '2026-11-20' ? { status: 400, body: { error: { code: 'invalid', message } } } : { body: { sessions: [S42] } }),
+      reply: (req) => (req.query.get('since') === '2026-11-20T10:00' ? { status: 400, body: { error: { code: 'invalid', message } } } : { body: { sessions: [S42] } }),
     };
-    const { user } = renderWithApp({ routes: [strict, detail], hash: '#/traces/sessions?since=2026-11-20' });
+    const { user } = renderWithApp({ routes: [strict, detail], hash: '#/traces/sessions?since=2026-11-20T10:00' });
     const state = (await screen.findByText('This range was refused')).closest<HTMLElement>('.empty')!;
     expect(state.querySelector('.empty-b')?.textContent).toBe(message);
     // Said once, as a state of the list: not the load error with "Try again", and not a filter's refusal.
@@ -503,13 +503,21 @@ describe('sessions', () => {
     expect(screen.queryByText('This range was refused')).toBeNull();
   });
 
+  it.each([['traces', '#/traces', 'Traces'], ['sessions', '#/traces/sessions', 'Sessions'], ['users', '#/traces/users', 'Users']])('lists the %s since a date with no time', async (path, at, name) => {
+    // The demo's routes refuse a day alone, as the server does.
+    const { calls } = renderWithApp({ routes: listFixtures, hash: `${at}?since=2025-03-01` });
+    expect(await screen.findByRole('table', { name })).toBeTruthy();
+    expect(screen.queryByText('This range was refused')).toBeNull();
+    expect(calls.filter((c) => c.path === `/admin/v1/${path}`).map((c) => c.query.get('since'))).toContain('2025-03-01T00:00:00Z');
+  });
+
   it('a refused range beside a filter says the list was refused, and the reset keeps the filter', async () => {
     const message = 'until must be an RFC 3339 time, like 2026-01-02T15:04:05Z';
     const strict: FixtureRoute = {
       method: 'GET', path: '/admin/v1/sessions',
-      reply: (req) => (req.query.get('until') === '2026-11-25' ? { status: 400, body: { error: { code: 'invalid', message } } } : { body: { sessions: [S42] } }),
+      reply: (req) => (req.query.get('until') === '2026-11-25T10:00' ? { status: 400, body: { error: { code: 'invalid', message } } } : { body: { sessions: [S42] } }),
     };
-    renderWithApp({ routes: [strict, detail], hash: '#/traces/sessions?until=2026-11-25&q=user%3Auser-7' });
+    renderWithApp({ routes: [strict, detail], hash: '#/traces/sessions?until=2026-11-25T10:00&q=user%3Auser-7' });
     const state = (await screen.findByText('This list was refused')).closest<HTMLElement>('.empty')!;
     expect(state.querySelector('.empty-b')?.textContent).toBe(message);
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
@@ -824,7 +832,7 @@ describe('sessions: eval actions', () => {
     // not drawn, and no banner stands over the tiles.
     const chip = await within(header).findByText('Sensitive', { selector: '.chip' });
     expect(document.getElementById(chip.closest('[tabindex="0"]')!.getAttribute('aria-describedby')!)!.textContent)
-      .toBe('This session is sensitive, so no dataset or label keeps its text.');
+      .toBe('A trace of this session is sensitive, so no dataset or label takes the session.');
     expect(document.querySelector('.note')).toBeNull();
     expect(within(header).queryByRole('button')).toBeNull();
   });

@@ -125,7 +125,7 @@ export function StepFrame(props: {
         <div className="sd-top">
           {header && (
             <div className="sd-h">
-              <span className="sd-kind" title={kind}><Icon name={icon} /></span>
+              <span className="sd-kind" {...(kind ? { role: 'img', 'aria-label': kind, title: kind } : {})}><Icon name={icon} /></span>
               <h2 title={typeof title === 'string' ? title : undefined}>{title}</h2>
               {idChip && <IdChip value={idChip} label={idLabel} />}
               <span className="sd-sp" />
@@ -300,6 +300,22 @@ function Value({ value, tool }: { value: unknown; tool?: string }): ReactElement
   return <KeyValues plain className="sd-rows" rows={worded(value).map(([k, v]) => [k, <ValueRows value={v} />])} />;
 }
 
+// unsaid is a failed step's output without the rows that only say its error again (said): the status message and
+// an exception's message, where it is that same sentence. An exception keeps its type, its time and its trace.
+// undefined when nothing else is left.
+function unsaid(value: unknown, said?: string): unknown {
+  if (!said || !isObj(value)) return value;
+  const left: Obj = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k === 'status_message' && v === said) continue;
+    if (k !== 'exceptions' || !Array.isArray(v)) { left[k] = v; continue; }
+    const list = v.map((e: unknown) => (isObj(e) && e.message === said ? Object.fromEntries(Object.entries(e).filter(([f]) => f !== 'message')) : e))
+      .filter((e) => !isObj(e) || Object.keys(e).length > 0);
+    if (list.length) left[k] = list;
+  }
+  return Object.keys(left).length ? left : undefined;
+}
+
 // CopyAll copies a whole section: the JSON it holds, on one line as a call sends it, or the text when the
 // section is text. Its icon and its name say "Copied" for a moment, to a screen reader too; it is left out
 // where the browser gives the page no clipboard.
@@ -335,7 +351,9 @@ const FORMATS: { value: Format; label: string }[] = [{ value: 'rendered', label:
 // to show ("No input text." by default; a caller whose read failed says that instead, once, and passes
 // what is true here: a word, or the note itself). The format switch shows when there are messages or an object to
 // switch; the copy button beside it copies the whole section. The section counts its messages for its tab.
-export function TextSection({ tab, parsed, sent, value, tool, wait, note, empty }: {
+// said is the error the step already says over its tabs: the rendered rows of value leave it out (unsaid), and
+// the JSON side and the copy hold the whole of value.
+export function TextSection({ tab, parsed, sent, value, tool, wait, note, empty, said }: {
   tab: 'input' | 'output';
   parsed?: Parsed;
   sent?: string;
@@ -344,6 +362,7 @@ export function TextSection({ tab, parsed, sent, value, tool, wait, note, empty 
   wait?: boolean;
   note?: ReactNode;
   empty?: ReactNode;
+  said?: string;
 }): ReactElement {
   const [format, setFormat] = useState<Format>('rendered');
   const title = tab === 'input' ? 'Input' : 'Output';
@@ -354,6 +373,7 @@ export function TextSection({ tab, parsed, sent, value, tool, wait, note, empty 
   const whole = useMemo(() => (turns && sent ? jsonOf(sent) : undefined), [turns, sent]);
   const json = format === 'json';
   const cards = (turns ?? found?.turns)?.filter((t) => t.kind !== 'thinking').length;
+  const nothing = empty !== undefined && typeof empty !== 'string' ? empty : <p className="sd-empty">{empty ?? `No ${tab} text.`}</p>;
   let body: ReactNode;
   let copy: string | undefined;
   if (wait) body = <div className="sd-wait" aria-busy="true" aria-label="Loading" />;
@@ -374,14 +394,16 @@ export function TextSection({ tab, parsed, sent, value, tool, wait, note, empty 
     copy = typeof value === 'string' ? value : JSON.stringify(value);
     if (json) body = <MessageCard role={tab} text={null} raw={value} format="json" />;
     else {
+      const rows = unsaid(found ? found.rest : value, said);
       body = (
         <>
           {found && <TurnCards turns={found.turns} />}
-          {(!found || found.rest) && <Value value={found ? found.rest : value} tool={tool} />}
+          {rows !== undefined && <Value value={rows} tool={tool} />}
+          {!found && rows === undefined && nothing}
         </>
       );
     }
-  } else body = empty !== undefined && typeof empty !== 'string' ? empty : <p className="sd-empty">{empty ?? `No ${tab} text.`}</p>;
+  } else body = nothing;
   // JSON is offered for messages and for an object or a list: text and a bare number read the same both ways.
   const switchable = !wait && (turns ? turns.length > 0 : !parsed && has && typeof value === 'object');
   return (

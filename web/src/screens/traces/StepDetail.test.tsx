@@ -42,13 +42,10 @@ describe('step detail: a span', () => {
     // that ended reads Success, in the header and among its facts, and its kind is said in words.
     expect(within(meta).getByText('Success').getAttribute('data-tone')).toBe('ok');
     expect(within(meta).getByText('800 ms')).toBeTruthy(); // the row's own time
-    // What kind of step it is sits with the tags, so the measures keep the first line to themselves.
-    expect(within(meta).queryByText('Model call')).toBeNull();
-    const kind = within(s2.querySelector<HTMLElement>('.sd-tags')!).getByText('Model call');
-    // It is a chip of the tags' own line, which wraps: none is cut at the edge of a narrow column.
-    expect([kind.classList.contains('chip'), kind.parentElement!.className]).toEqual([true, 'sd-tags']);
-    // The header's icon says the same in its tooltip.
-    expect(s2.querySelector('.sd-h .sd-kind')!.getAttribute('title')).toBe('Model call');
+    // What kind of step it is is the icon before its name, named as the tree row's is, and no chip among the measures.
+    const kind = within(s2.querySelector<HTMLElement>('.sd-h')!).getByRole('img', { name: 'Model call' });
+    expect([kind.className, kind.getAttribute('title')]).toEqual(['sd-kind', 'Model call']);
+    expect([...s2.querySelectorAll('.sd-top .chip')].map((c) => c.textContent)).not.toContain('Model call');
     await within(s2).findByText('Where is order 1234?');
     expect(s2.textContent).not.toContain('No status');
     expect(s2.textContent).not.toContain('unset');
@@ -328,7 +325,7 @@ describe('step detail: the vendor of a step the app made itself', () => {
 });
 
 describe('step detail: a step that ran for no record', () => {
-  it('says its kind after its measures, and draws no tags line for it alone', async () => {
+  it('has its state and its measures over the tabs, and draws no tags line', async () => {
     // The trace names no agent, and a tool step names no operation and no model: nothing to link.
     const [root, ...rest] = AGENT_SPANS;
     const bare: FixtureRoute = {
@@ -339,7 +336,7 @@ describe('step detail: a step that ran for no record', () => {
     const s3 = await open(user, 2, 'execute_tool lookup_order');
     expect(s3.querySelector('.sd-tags')).toBeNull();
     const meta = s3.querySelector<HTMLElement>('.sd-meta')!;
-    expect([meta.firstElementChild!.textContent, ...[...meta.querySelectorAll('.chip')].map((c) => c.textContent)]).toEqual(['Success', '150\u00a0ms', 'Tool']);
+    expect([meta.firstElementChild!.textContent, ...[...meta.querySelectorAll('.chip')].map((c) => c.textContent)]).toEqual(['Success', '150\u00a0ms']);
   });
 });
 
@@ -374,11 +371,10 @@ describe('step detail: a step that went through bobr', () => {
       ['fake-a', '#/vendors/fake-a', 'chip ol'], ['fake-b', '#/vendors/fake-b', 'chip ol'],
     ]);
     // The first line is the status and the measures alone, which go to the next line together when they do not
-    // fit beside it. That it went through bobr, and what kind of step it is, follow the linked tags on the line
-    // under it, as plain chips of that line.
+    // fit beside it. That it went through bobr follows the linked tags on the line under it, as a plain chip of it.
     expect([...meta.children].map((c) => c.className.split(' ').at(-1))).toEqual(['sd-st', 'chips']);
     expect([...meta.lastElementChild!.children].map((c) => c.textContent)).toEqual(['2.2\u00a0s', 'fell back', '4.8k tokens', '$0.0258']);
-    expect([...tags.children].slice(-2).map((c) => [c.textContent, c.className])).toEqual([['through bobr', 'chip'], ['Model call', 'chip']]);
+    expect([...tags.children].slice(-2).map((c) => [c.textContent, c.className])).toEqual([['fake-afake-b', 'tv-fell'], ['through bobr', 'chip']]);
     expect(panel.querySelector('.sd-h .sd-kind')!.getAttribute('title')).toBe('Model call, through bobr');
     expect(within(tags).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('#/vendors/fake-b');
   });

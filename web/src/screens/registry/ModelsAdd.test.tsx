@@ -19,7 +19,7 @@ const header = () => document.querySelector('header.hdr') as HTMLElement;
 describe('adding a model from the Models list', () => {
   it('has one filled button, last in the header, that goes where a model is added: the Catalog', async () => {
     await renderSettled({ routes: [signedInAs('change'), ...registry, ...spend], hash: '#/models' });
-    const add = within(header()).getByRole('link', { name: 'Add a model' });
+    const add = within(header()).getByRole('link', { name: 'New model' });
     expect([add.getAttribute('href'), add.className]).toEqual(['#/catalog', 'btn pri sm']);
     // A plus before its words, as every create button of the app has.
     expect(add.firstElementChild?.tagName.toLowerCase()).toBe('svg');
@@ -35,10 +35,10 @@ describe('adding a model from the Models list', () => {
     expect(empty.querySelector('.empty-b')?.textContent).toBe('Open a model in the Catalog and pick Add to project.');
     // As the Traces list does it: the empty state holds the filled button, with its plus, and the header does not
     // repeat it. It comes back to the header with the first model.
-    const add = within(empty).getByRole('link', { name: 'Add a model' });
+    const add = within(empty).getByRole('link', { name: 'New model' });
     expect([add.getAttribute('href'), add.className]).toEqual(['#/catalog', 'btn pri']);
     expect(add.firstElementChild?.tagName.toLowerCase()).toBe('svg');
-    expect(within(header()).queryByRole('link', { name: 'Add a model' })).toBeNull();
+    expect(within(header()).queryByRole('link', { name: 'New model' })).toBeNull();
     expect([...document.querySelectorAll('.rg .btn.pri')]).toEqual([add]);
     // The toolbar stays over an empty project: the list is the same list.
     const tb = screen.getByRole('toolbar', { name: 'Models' });
@@ -51,14 +51,14 @@ describe('adding a model from the Models list', () => {
     await renderSettled({ routes: [signedInAs('change'), noModels, ...registry, ...spend], hash: '#/models?type=chat' });
     expect(screen.getByText('No models yet')).toBeTruthy();
     expect(screen.queryByText('No models match')).toBeNull();
-    expect(within(screen.getByText('No models yet').closest('.empty') as HTMLElement).getByRole('link', { name: 'Add a model' }).className).toBe('btn pri');
-    expect(within(header()).queryByRole('link', { name: 'Add a model' })).toBeNull();
+    expect(within(screen.getByText('No models yet').closest('.empty') as HTMLElement).getByRole('link', { name: 'New model' }).className).toBe('btn pri');
+    expect(within(header()).queryByRole('link', { name: 'New model' })).toBeNull();
   });
 
-  it('keeps Add a model in the header while a filter matches none of the models there are', async () => {
+  it('keeps New model in the header while a filter matches none of the models there are', async () => {
     await renderSettled({ routes: [signedInAs('change'), ...registry, ...spend], hash: '#/models?q=nothing-like-it' });
     expect(screen.getByText('No models match')).toBeTruthy();
-    expect(within(header()).getByRole('link', { name: 'Add a model' }).className).toBe('btn pri sm');
+    expect(within(header()).getByRole('link', { name: 'New model' }).className).toBe('btn pri sm');
   });
 
   it('tells the read role who may add, and offers it no button', async () => {
@@ -66,7 +66,7 @@ describe('adding a model from the Models list', () => {
     const empty = screen.getByText('No models yet').closest('.empty') as HTMLElement;
     expect(empty.querySelector('.empty-b')?.textContent).toBe('A person with the change role adds models from the Catalog.');
     expect(screen.queryByText('Open a model in the Catalog and pick Add to project.')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Add a model' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'New model' })).toBeNull();
     expect(empty.querySelector('.empty-a')).toBeNull();
   });
 });

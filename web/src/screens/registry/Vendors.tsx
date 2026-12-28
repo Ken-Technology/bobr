@@ -147,16 +147,16 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
       },
     },
     {
-      // The row's title: plain text, which the table makes the row's link (rowHref). A mark that is not green says
-      // why after the name, the row's state said once: plain text in the secondary tone, which opens the vendor's
-      // page, where the rest is, or the inbox for a change that waits there. The mark carries the color, so the
-      // reason is no pill.
+      // The row's title: plain text, which the table makes the row's link (rowHref). A mark that is not green for a
+      // state of the vendor itself (a key with no money, a failing list check) says why after the name: a second
+      // thing of the line, so it stands a gap away, muted and a size down, and opens the vendor's page, where the
+      // rest is. The mark carries the color, so the reason is no pill. A change that waits for a person is not said
+      // here: Last change says it, with its mark, on every row that has one.
       key: 'name', header: 'Vendor', hideable: false, phone: 'title', cell: (o) => o.name, sort: byName,
       after: (o) => {
         const st = statusOf(o.name);
-        if (!st.why) return null;
-        const kind = seen.get(o.name)?.last_change_kind ?? '';
-        return <a className="ent vb-why" href={st.inbox ? inboxHref({ group: KIND_GROUP[kind], kind }) : href('vendors', o.name)} title={st.label}>{st.why}</a>;
+        if (!st.why || st.inbox) return null;
+        return <a className="ent vb-why" href={href('vendors', o.name)} title={st.label}>{st.why}</a>;
       },
     },
     {
@@ -212,12 +212,10 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
       },
     },
     {
-      // The last change and, on its line, what became of one that is decided. One that waits on a person is the
-      // row's state, which its mark and the words after its name say: here the change itself is the way to the
-      // inbox, with no "Needs you" run into its time. A row whose reason is another (a refused key, a failing list
-      // check) says the wait here, as the change's state: nothing else a sighted person reads in the row would. It
-      // is the kit's amber state, its mark and "Needs you", first in the cell: what asks for a person is never the
-      // quietest thing of its row.
+      // The last change and, on its line, what became of one that is decided. One that waits on a person says so
+      // here on every row, by one rule read from the change's own state: the kit's amber state, its mark and "Needs
+      // you", first in the cell, then the change itself, the way to the inbox. What asks for a person is never the
+      // quietest thing of its row, and no row says it in other words elsewhere.
       // Newest first on the first press; a vendor bobr saw nothing at comes last.
       key: 'seen', header: 'Last change', width: TIGHT, phone: 'line', phoneLabel: false, sortFirst: 'desc',
       sort: (a, b) => (seen.get(a.name)?.last_change_at ?? '').localeCompare(seen.get(b.name)?.last_change_at ?? '') || tie(a, b),
@@ -227,12 +225,10 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
         const open = seen.get(o.name)?.last_change_state === 'open';
         if (!w) return <span className="muted vb-nw">Nothing seen yet</span>;
         const kind = seen.get(o.name)?.last_change_kind ?? '';
-        // said: the words after the vendor's name already say this change waits.
-        const said = open && statusOf(o.name).inbox;
         return (
           <span className="vb-one" title={w.title || undefined}>
             {/* The link's name says the state of a change that waits, so a screen reader is not told it twice. */}
-            {open && !said && <StatusMark tone="warn" word={w.state} size={14} aria-hidden="true" />}
+            {open && <StatusMark tone="warn" word={w.state} size={14} aria-hidden="true" />}
             {open
               ? <a className="ent" href={inboxHref({ group: KIND_GROUP[kind], kind })} aria-label={`${w.text}: ${w.state}, open it in the inbox`}>{w.text}</a>
               : <span>{w.text}</span>}

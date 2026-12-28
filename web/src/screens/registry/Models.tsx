@@ -130,9 +130,11 @@ const byRate = (rate: (p: Price) => (number | undefined)[]) => (a: ApiObject, b:
   return x - y || byText(a.name, b.name);
 };
 
-// The columns between the status mark and the upstream state. phone says where a cell goes in a phone row, which is
-// two lines: the upstream state ends the first, and the types and the price (both rates in one sentence) make the
-// second. The Out column and the route's tags would take a third line, so a phone leaves them to the model's page.
+// The columns between the status mark and the upstream state. phone says where a cell goes in a phone row: the
+// upstream state ends the first line, and the types and the price (both rates in one sentence) make the second. The
+// Out column and the route's tags would take another, so a phone leaves them to the model's page. What the list is
+// read for comes under them, each on a line with its label (the kit's phone row): who uses the model, its calls
+// and their cost.
 // A price copied from another model and not confirmed is a warning: an amber pill after the name, on its line.
 // The types and the two prices ask for the width of their longest line and no more, so a 1280px window has the room
 // for the upstream state on one line beside who uses the model and its numbers. A narrower window leaves out what
@@ -227,7 +229,7 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
     // The operations that run the model: the first as its tag, then the kit's count of the rest, a link to the
     // Operations list filtered to the model, which lists them all. One line, as the Prompts list's Used by.
     {
-      key: 'used', header: 'Used by', nowrap: true, phone: 'hide',
+      key: 'used', header: 'Used by', nowrap: true, phone: 'line',
       cell: (o) => {
         const ops = usedBy.get(o.name) ?? [];
         if (!ops.length) return undefined;
@@ -241,9 +243,9 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
     },
     // The model's calls of the last 24 hours and what they cost: plain numbers at the right, as the Operations list
     // writes its own, the highest first on the first press. A number that is not known leaves its cell empty and
-    // sorts last.
+    // sorts last. A phone row has each on a line under its label.
     {
-      key: 'calls', header: <span>Calls, {RANGE}</span>, label: `Calls, ${RANGE}`, align: 'right', nowrap: true, phone: 'hide', sortFirst: 'desc',
+      key: 'calls', header: <span>Calls, {RANGE}</span>, label: `Calls, ${RANGE}`, align: 'right', nowrap: true, phone: 'line', sortFirst: 'desc',
       sort: (a, b) => (dayOf(a).calls ?? -1) - (dayOf(b).calls ?? -1) || byText(a.name, b.name),
       cell: (o) => {
         const n = dayOf(o).calls;
@@ -251,7 +253,7 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
       },
     },
     {
-      key: 'cost', header: <span>Cost, {RANGE}</span>, label: `Cost, ${RANGE}`, align: 'right', nowrap: true, phone: 'hide', sortFirst: 'desc',
+      key: 'cost', header: <span>Cost, {RANGE}</span>, label: `Cost, ${RANGE}`, align: 'right', nowrap: true, phone: 'line', sortFirst: 'desc',
       sort: (a, b) => (dayOf(a).cost ?? -1) - (dayOf(b).cost ?? -1) || byText(a.name, b.name),
       cell: (o) => {
         const usd = dayOf(o).cost;
@@ -305,12 +307,13 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
     [t ? termOf({ key: 'type', op: 'eq', values: [t] }) : '', ...terms.filter((term) => parseTerm(term)?.key !== 'type')].filter(Boolean).join(' '),
   );
   // A model is added from its catalog page (Add to project), so the page's one filled button goes there, with the
-  // plus every create button has. A project with no model has it in the empty state, so the header does not offer
-  // it a second time: it comes to the header with the first model, as on the Traces list.
+  // plus every create button has and the words every list's has: New model. A project with no model has it in the
+  // empty state, so the header does not offer it a second time: it comes to the header with the first model, as on
+  // the Traces list.
   return (
     <>
       <SectionHeader tab="models" counts={{ models: read ? r.models.length : undefined, vendors: read ? r.vendors.length : undefined }}
-        actions={canEdit && !none ? <Button variant="primary" size="sm" icon="plus" href={href('catalog')}>Add a model</Button> : undefined} />
+        actions={canEdit && !none ? <Button variant="primary" size="sm" icon="plus" href={href('catalog')}>New model</Button> : undefined} />
       {bulk.banner}
       <Toolbar label="Models" filters={types.includes(type) ? 1 : 0} onClear={tools.clear} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         {/* A switch with All alone picks nothing: a project with no model has none. */}
@@ -334,7 +337,7 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
         empty={{
           icon: 'model', title: 'No models yet',
           body: canEdit ? 'Open a model in the Catalog and pick Add to project.' : 'A person with the change role adds models from the Catalog.',
-          action: canEdit ? <Button variant="primary" icon="plus" href={href('catalog')}>Add a model</Button> : undefined,
+          action: canEdit ? <Button variant="primary" icon="plus" href={href('catalog')}>New model</Button> : undefined,
         }}>
         <DataTable label="Models" rows={rows} columns={cols.columns} rowKey={(o) => o.name} stickyHeader density={density}
           sort={sort} onSort={setSort} rowHref={(o) => href('models', o.name)}

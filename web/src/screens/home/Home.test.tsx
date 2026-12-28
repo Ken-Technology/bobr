@@ -77,16 +77,18 @@ describe('Home', () => {
     expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
   });
 
-  it('names one next step on a project with nothing to list: the block under the row offers the step the row fills, as an outline', async () => {
-    const offered = () => screen.getByText('Nothing to list yet').closest('.empty')!.querySelector<HTMLAnchorElement>('a.btn')!;
-    const filled = () => started()!.querySelector<HTMLAnchorElement>('a.stepc.next')!;
+  it('names one next step on a project with nothing to list, the one the row fills: the block under the row has no button', async () => {
     const seen: (string | null)[][] = [];
     for (const has of [{}, { vendors: [VENDOR] }, { vendors: [VENDOR], models: [MODEL] }]) {
       await renderSettled({ hash: '#/home', routes: [NO_INBOX, ...project(has)] });
-      // The same words and the same address as the filled step, and only the step is filled.
-      expect([offered().textContent, offered().getAttribute('href'), offered().className]).toEqual([filled().querySelector('b')!.textContent, filled().getAttribute('href'), 'btn out sm']);
+      const block = screen.getByText('Nothing to list yet').closest('.empty')!;
+      expect([...block.querySelectorAll('a,button')].map((a) => [a.textContent, a.className])).toEqual([['Read the quickstart', 'qlink']]);
       expect(document.querySelector('main .btn.pri')).toBeNull();
-      seen.push([offered().textContent, offered().getAttribute('href')]);
+      const filled = started()!.querySelectorAll<HTMLAnchorElement>('a.stepc.next');
+      expect(filled).toHaveLength(1);
+      // The page leads to the step's address once: from the step.
+      expect(document.querySelectorAll(`main a[href="${filled[0].getAttribute('href')}"]`)).toHaveLength(1);
+      seen.push([filled[0].querySelector('b')!.textContent, filled[0].getAttribute('href')]);
       cleanup();
     }
     expect(seen).toEqual([['Add a vendor key', '#/vendors'], ['Add a model', '#/models'], ['Send your first call', '#/quickstart']]);
@@ -133,7 +135,7 @@ describe('Home', () => {
     expect(started()!.className).toBe('cl');
     expect(asks(none.calls)).toEqual([[null, '1'], ['ok', '1']]);
     // The ledger holds a call, so the day's tiles do not say the project never had one.
-    expect(within(screen.getByRole('region', { name: 'Last 24 hours' })).getByText('No calls')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Last 24 hours' })).getAllByText('No calls')).toHaveLength(4);
     cleanup();
 
     // One went through before it: the step is done, and so is the vendor that took it with no key.
@@ -156,8 +158,14 @@ describe('Home', () => {
       vi.unstubAllGlobals();
     });
     const send = () => within(screen.getByRole('region', { name: 'Last 24 hours' })).queryByRole('link', { name: /^Send / });
-    // slot is what stands at the right of the day's heading, where a block has the link to its whole list.
-    const slot = () => screen.getByRole('region', { name: 'Last 24 hours' }).querySelectorAll<HTMLAnchorElement>('.blk-h > a');
+    // slot is the links at the right of the day's heading, in their order.
+    const slot = () => screen.getByRole('region', { name: 'Last 24 hours' }).querySelectorAll<HTMLAnchorElement>('.blk-h a');
+    // said is what the four tiles say under their dash, and the heading's own muted line.
+    const said = () => {
+      const block = screen.getByRole('region', { name: 'Last 24 hours' });
+      return [[...block.querySelectorAll('.tile .tile-d')].map((d) => d.textContent), block.querySelector('.blk-h .blk-sub')?.textContent];
+    };
+    const four = (words: string) => [[words, words, words, words], undefined];
     const CALLS = { columns: [{ name: 'calls', kind: 'measure' }], rows: [], totals: { keys: [], values: [3] } };
     const answering = (body: unknown): FixtureRoute => ({ method: 'POST', path: '/admin/v1/query', reply: () => ({ body }) });
     const hiddenRow: FixtureRoute = {
@@ -174,12 +182,14 @@ describe('Home', () => {
       expect(send()).toBeNull();
     });
 
-    it('is a quiet "Send another call" under the day\'s numbers once the card leads to the calls, and the heading\'s link is "All calls"', async () => {
+    it('is a quiet "Send another call" in the day\'s heading once the card leads to the calls, before "All calls"', async () => {
       await renderSettled({ hash: '#/home', routes: [NO_INBOX, ...project({ vendors: [VENDOR], models: [MODEL], calls: [CALL] })] });
       expect(cards()[2].getAttribute('href')).toBe('#/calls');
-      expect([send()!.textContent, send()!.getAttribute('href'), send()!.className, send()!.parentElement!.className]).toEqual(['Send another call', '#/quickstart', 'qlink', 'hm-send']);
-      // Where every block has the link to its whole list, the day's has the calls, and nothing else stands there.
-      expect([...slot()].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['All calls', '#/calls']]);
+      expect([send()!.className, send()!.parentElement!.className]).toEqual(['qlink', 'blk-end']);
+      // The last link is the one every block has there, to its whole list: the calls.
+      expect([...slot()].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Send another call', '#/quickstart'], ['All calls', '#/calls']]);
+      // Nothing stands under the tiles.
+      expect(screen.getByRole('region', { name: 'Last 24 hours' }).lastElementChild!.className).toBe('tiles');
       // Still no filled button of Home's own: the one fill is the next step.
       expect(document.querySelector('main .btn.pri')).toBeNull();
     });
@@ -211,7 +221,7 @@ describe('Home', () => {
       cleanup();
       vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: () => undefined, removeEventListener: () => undefined })));
       await renderSettled({ hash: '#/home', routes });
-      expect([send()!.textContent, [...slot()].map((a) => a.textContent)]).toEqual(['Send another call', ['All calls']]);
+      expect([...slot()].map((a) => a.textContent)).toEqual(['Send another call', 'All calls']);
       expect(within(block()).queryByText('against the 24 hours before')).toBeNull();
     });
 
@@ -220,19 +230,17 @@ describe('Home', () => {
       await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(day), ...project({ budgets: [QUOTA] })] });
       expect(started()).toBeNull();
       expect([send()!.textContent, send()!.getAttribute('href')]).toEqual(['Send your first call', '#/quickstart']);
-      // With the row hidden the ledger is not read, so the heading says only what the day's query says: no calls.
-      // The line is short: a phone keeps it beside the link.
-      const sub = () => screen.getByRole('region', { name: 'Last 24 hours' }).querySelector('.blk-h .blk-sub')?.textContent;
-      expect(sub()).toBe('No calls');
+      // With the row hidden the ledger is not read, so the tiles say only what the day's query says: no calls.
+      expect(said()).toEqual(four('No calls'));
       cleanup();
       vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: () => undefined, removeEventListener: () => undefined })));
       await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(day), ...project({ budgets: [QUOTA] })] });
-      expect([send()!.textContent, sub()]).toEqual(['Send your first call', 'No calls']);
+      expect([send()!.textContent, said()]).toEqual(['Send your first call', four('No calls')]);
       vi.unstubAllGlobals();
       cleanup();
       // A call went through, on a day before this one: the day has none, and the next call is another.
       await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(day), ...project({ budgets: [QUOTA], calls: [CALL] })] });
-      expect([send()!.textContent, sub()]).toEqual(['Send another call', 'No calls']);
+      expect([send()!.textContent, said()]).toEqual(['Send another call', four('No calls')]);
     });
 
     it('is left out where the row is hidden and nothing is listed: the block below holds the page\'s one way to the sheet, filled', async () => {
@@ -241,7 +249,7 @@ describe('Home', () => {
       expect(send()).toBeNull();
       const ways = [...document.querySelectorAll<HTMLAnchorElement>(`main a[href="${QUICKSTART}"]`)];
       expect(ways.map((a) => [a.textContent, a.className])).toEqual([['Send your first call', 'btn pri sm']]);
-      expect(screen.getByRole('region', { name: 'Last 24 hours' }).querySelector('.blk-h .blk-sub')?.textContent).toBe('No calls');
+      expect(said()).toEqual(four('No calls'));
     });
   });
 
@@ -602,6 +610,41 @@ describe('Home', () => {
       expect(phone).toContain('.hm-it-x{width:32px;height:32px;');
       expect(phone).toContain('.hm-it-a{order:1;');
       expect(css.slice(0, css.lastIndexOf('@media (max-width:767px)'))).not.toContain('.hm-it-x');
+    });
+
+    it('lists the two most urgent on a phone, with how many more the Inbox holds as the way to them', async () => {
+      const phone = () => vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: () => undefined, removeEventListener: () => undefined })));
+      const links = () => [...block().querySelectorAll<HTMLAnchorElement>('a.qlink')].map((a) => [a.textContent, a.getAttribute('href'), a.closest('.blk-h') !== null]);
+      phone();
+      try {
+        // behind(1) is five open items: three stay behind the two.
+        const { user } = await renderSettled({ hash: '#/home', routes: [...inboxRoutes(behind(1)), ...project()] });
+        expect(rows().map(said)).toEqual(['The alert old-1 is firing.', 'fake-a lists nimbus-1.']);
+        expect(within(block()).getByText('2 of 5')).toBeTruthy();
+        // The count leads there, once: the heading has no second link to the Inbox.
+        expect(links()).toEqual([['3 more in the Inbox', '#/inbox', false]]);
+        // One is dismissed: the next one comes up, and the count is one less.
+        await user.click(within(rows()[0]).getByRole('button', { name: 'Dismiss' }));
+        await waitFor(() => expect(rows().map(said)).toEqual(['fake-a lists nimbus-1.', 'fake-a lists nimbus-2.']));
+        expect(links()).toEqual([['2 more in the Inbox', '#/inbox', false]]);
+        cleanup();
+        // Two open items are all there are: nothing more to count, so the heading keeps its link.
+        await renderSettled({ hash: '#/home', routes: [...inboxRoutes(behind(0).slice(0, 2)), ...project()] });
+        expect(rows()).toHaveLength(2);
+        expect(links()).toEqual([['See all', '#/inbox', true]]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      cleanup();
+      // A wide screen lists three, and its heading leads to the rest.
+      await renderSettled({ hash: '#/home', routes: [...inboxRoutes(behind(1)), ...project()] });
+      expect([rows().length, links()]).toEqual([3, [['See all', '#/inbox', true]]]);
+    });
+
+    it('writes every name of an item in the face of its sentence, a vendor\'s id for a model too', async () => {
+      const fs = await import(/* @vite-ignore */ 'node:fs' as string) as { readFileSync(path: string, encoding: 'utf8'): string };
+      const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/home.css`, 'utf8');
+      expect(css).toContain('.hm-it-s .mono{font:inherit;letter-spacing:inherit}');
     });
 
     it('shows a person with the read role no Dismiss, on a phone either', async () => {
