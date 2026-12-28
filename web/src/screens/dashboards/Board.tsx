@@ -152,7 +152,8 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
     return { m, c, res, t: res?.data && totalOf(res.data, m) };
   });
   // Every tile of the row has the same lines: the value before is said beside the change only when each tile has a
-  // window before to name there, and the change then says no "vs" of its own. What the error rate's link lists is said either way (DashTile).
+  // window before to name there, and the change then says no "vs" of its own. What the error rate's link lists is
+  // said either way (DashTile).
   const noted = tiles.every((x) => x.t && x.t.value !== null && x.t.previous !== undefined);
   const against = a.since && a.until ? 'the window before' : (EARLIER[a.range] ?? 'the window before');
   const words = a.since && a.until ? undefined : WORDS[a.range];
