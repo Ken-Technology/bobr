@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
+import { windowOf } from '../../test/window';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money, oneCost, utcStamp, utcTime, utcWhen } from '../../lib/format';
 import { PHONE } from '../../lib/usePhone';
@@ -42,6 +43,21 @@ describe('batch jobs', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('leaves out what the job\'s page says where the window has no room: the hedge tax and the ETA under 1280px, the lanes under 1152px', async () => {
+    const w = windowOf(1280);
+    renderWithApp({ routes: batchRoutes(data()), hash: '#/batch' });
+    await screen.findByText('38 of 100');
+    const has = (name: RegExp) => screen.queryByRole('columnheader', { name }) !== null;
+    const shown = () => [/^Lanes/, /^Hedge tax/, /^ETA/].map(has);
+    expect(shown()).toEqual([true, true, true]);
+    w.resize(1279);
+    expect(shown()).toEqual([true, false, false]);
+    w.resize(1151);
+    expect(shown()).toEqual([false, false, false]);
+    // What the job cost, what it saved and when it is due stay at every width.
+    expect([/^Cost/, /^Savings/, /^Deadline/].map(has)).toEqual([true, true, true]);
   });
 
   it('writes each column of amounts with one precision: the cost, the savings and the hedge tax', async () => {

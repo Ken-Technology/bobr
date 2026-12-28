@@ -7,6 +7,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { recent } from '../../shell/recent';
 import { renderWithApp } from '../../test/render';
+import { windowOf } from '../../test/window';
 import { dayText } from './catalog';
 import { fixtures as registry } from '../registry/fixtures';
 import { diffAnswer, fixtures, identityAnswer, modelsAnswer } from './fixtures';
@@ -31,6 +32,25 @@ const rowOf = (id: string) => within(screen.getByRole('table', { name: 'Identiti
 const loaded = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
 
 describe('catalog list', () => {
+  it('leaves out what the identity\'s page says where the window has no room: the release day and the context under 1280px, the family under 1152px', async () => {
+    const w = windowOf(1280);
+    try {
+      renderWithApp({ routes: [...fixtures, ...registry], hash: '#/catalog' });
+      await screen.findByRole('table', { name: 'Identities' });
+      const has = (name: RegExp) => within(screen.getByRole('table', { name: 'Identities' })).queryByRole('columnheader', { name }) !== null;
+      const shown = () => [/^Family/, /^Released/, /^Context/].map(has);
+      expect(shown()).toEqual([true, true, true]);
+      w.resize(1279);
+      expect(shown()).toEqual([true, false, false]);
+      w.resize(1151);
+      expect(shown()).toEqual([false, false, false]);
+      // The identity, who lists it, the project's model of it and its price stay at every width.
+      expect([/^Identity/, /^Vendors/, /^Your model/, /^In, per 1M/].map(has)).toEqual([true, true, true, true]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('opens as Models > Catalog > Identities', async () => {
     renderWithApp({ routes: fixtures, hash: '#/catalog' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });

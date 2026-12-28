@@ -143,13 +143,15 @@ const COLUMNS: Column<CatalogModel>[] = [
   { key: 'id', header: 'Identity', hideable: false, mono: true, cell: (m) => m.id,
     // ct-word: the status is a word, so it leaves the column's code font.
     after: (m) => (m.status && m.status !== 'ga' ? <Chip size="sm" className="ct-word">{statusOf(m.status).word}</Chip> : null) },
-  { key: 'family', header: 'Family', phone: 'line', phoneLabel: false,
+  // Under 1280px the identity's page says when it was released and its context, and under 1152px its family too
+  // (the identity's own name starts with it), so the list does not scroll sideways (Column.from).
+  { key: 'family', header: 'Family', phone: 'line', phoneLabel: false, from: 1152,
     cell: (m) => (m.family
       ? <Chip outline mono size="sm" icon="book" href={filterHref('catalog', { family: m.family })} aria-label={`Catalog family ${m.family}`}>{m.family}</Chip>
       : null) },
-  { key: 'released', header: 'Released', phone: 'end',
+  { key: 'released', header: 'Released', phone: 'end', from: 1280,
     cell: (m) => (m.release_date ? <span className="ct-day" title={m.release_date}>{dayText(m.release_date)}</span> : null) },
-  { key: 'context', header: 'Context', align: 'right', phone: 'line', phoneLabel: true,
+  { key: 'context', header: 'Context', align: 'right', phone: 'line', phoneLabel: true, from: 1280,
     cell: (m) => (m.context_window ? tokens(m.context_window) : null) },
 ];
 
