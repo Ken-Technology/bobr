@@ -1149,6 +1149,17 @@ describe("the project's own dashboards", () => {
     expect(filled()).toEqual([]);
   });
 
+  it("say in the Add chart sheet over the project's dashboard that everyone sees the chart, and not over the person's own", async () => {
+    const WHO = 'Everyone in the project sees this chart.';
+    const { user } = await renderSettled({ routes: withViews(shared('team', [calls1])), hash: '#/dashboards/team' });
+    await user.click(screen.getByRole('button', { name: 'Add chart' }));
+    expect(within(await screen.findByRole('dialog', { name: 'Add a chart to Team' })).getByText(WHO)).toBeTruthy();
+    cleanup();
+    await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs?add' });
+    expect(screen.getByRole('dialog', { name: 'Add a chart to Support costs' })).toBeTruthy();
+    expect(screen.queryByText(WHO)).toBeNull();
+  });
+
   it('ask before deleting a dashboard everyone sees, and hold Add chart at 24 charts', async () => {
     const many = Array.from({ length: 24 }, (_, i): DashboardChart => ({ ...calls1, title: `Calls ${i + 1}` }));
     const { user } = await renderSettled({ routes: withViews(shared('team', many)), hash: '#/dashboards/team' });

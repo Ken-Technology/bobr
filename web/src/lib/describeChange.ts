@@ -8,6 +8,7 @@
 // its place instead of its number: tier 0 is "the first tier".
 import { type AlertSpec, OVER, valueText, windowWords } from '../screens/alerts/alerts';
 import { RULE_KINDS, RULE_WORDS } from '../screens/upstream/rules';
+import type { EntityKind } from '../ui/EntityLink';
 import { count, dateShort, duration, money, percent, timeOfDay } from './format';
 import { lookup } from './lookup';
 import { priceUsd, specKey } from './objects';
@@ -21,35 +22,60 @@ const unset = (v: unknown) => v === undefined || v === null || v === '';
 // code is s as a name in a sentence: in backticks, with any backtick in it made a quote so ChangeLine can split it.
 export const code = (s: string): string => '`' + s.replace(/`/g, "'") + '`';
 
-// NAME_KEYS are the spec keys whose string value names a vendor or a model of the project.
-const NAME_KEYS: Record<string, 'vendor' | 'model'> = { vendor: 'vendor', model: 'model', budget_model: 'model', switch_to: 'model' };
+// NAME_KEYS are the spec keys whose value names objects of the project, and of what kind: a string, or a list of
+// them (what a budget counts, the channels an alert notifies). A prompt is named by a string or by its settings
+// block ({ name, label, version }), whose label and version are no name.
+const NAME_KEYS: Record<string, EntityKind> = {
+  vendor: 'vendor', vendors: 'vendor',
+  model: 'model', models: 'model', budget_model: 'model', switch_to: 'model', current: 'model', panel: 'model',
+  group: 'group', groups: 'group', operation: 'operation', operations: 'operation', tenant: 'tenant', caller: 'caller',
+  prompt: 'prompt', dataset: 'dataset', judge: 'judge', rubric: 'label', suite: 'suite', family: 'family',
+  notify: 'channel', cache_notify: 'channel',
+};
+
+// OWN_NAME are the kinds of change whose spec may hold the object's own name (a key's), which is then a name of
+// that kind: every kind of change that is an object with a page of its own.
+const OWN_NAME: Record<string, EntityKind> = {
+  operation: 'operation', group: 'group', model: 'model', vendor: 'vendor', prompt: 'prompt', budget: 'budget', dataset: 'dataset',
+  judge: 'judge', alert: 'alert', suite: 'suite', family: 'family', key: 'key', channel: 'channel', experiment: 'experiment',
+};
 
 // FREE_MAPS are the spec keys whose own keys a person or a vendor picks (a vendor's query parameters and headers, its
 // id map, mappings and samples, a project's members, a prompt's labels, a budget's buckets and former names): a key
 // in them named model or vendor is no name of the project.
 const FREE_MAPS = new Set(['query', 'headers', 'map', 'mapping', 'samples', 'members', 'labels', 'bucket_limits', 'former_names']);
 
-// namesIn is each vendor and model a change's specs name, by the keys that hold them: a route entry's vendor, an
-// operation's model, the models a caller may pick, a vendor order. The history links the ones its sentences write in
-// backticks. A catalog identity (acme/swift-4) and a vendor's own id (vendor_model) are no object of the project.
-export function namesIn(before: unknown, after: unknown): Map<string, 'vendor' | 'model'> {
-  const names = new Map<string, 'vendor' | 'model'>();
-  const put = (v: unknown, kind: 'vendor' | 'model') => {
-    if (typeof v === 'string' && v && !v.includes('/') && !names.has(v)) names.set(v, kind);
+// namesIn is each object of the project a change's specs name, by the keys that hold them: a route entry's vendor,
+// an operation's group, model and prompt, the models a caller may pick, a vendor order, an override's tenant, a
+// suite's dataset, a judge's rubric, what a budget counts and the channels it notifies. kind is the kind of the
+// changed object, when the caller knows it: its own name in the spec (a key's) is then a name too. A sentence of
+// the change writes such a name in backticks, and ChangeLine sets the ones this holds in the text face, as links
+// where the line links. A catalog identity (acme/swift-4), a pattern (support.*), a vendor's own id
+// (vendor_model), an address and a secret's reference are no object of the project: they stay in the code font.
+export function namesIn(before: unknown, after: unknown, kind?: string): Map<string, EntityKind> {
+  const names = new Map<string, EntityKind>();
+  const put = (v: unknown, as: EntityKind) => {
+    if (typeof v === 'string' && v && !/[/*]/.test(v) && !names.has(v)) names.set(v, as);
   };
   const walk = (v: unknown): void => {
     if (Array.isArray(v)) return v.forEach(walk);
     if (!isObj(v)) return;
     for (const [k, x] of Object.entries(v)) {
       if (FREE_MAPS.has(k)) continue;
-      const kind = lookup(NAME_KEYS, k);
-      if (kind) put(x, kind);
-      else if (k === 'vendors' && Array.isArray(x) && x.every((e) => typeof e === 'string')) x.forEach((e) => put(e, 'vendor'));
-      else walk(x);
+      const as = lookup(NAME_KEYS, k);
+      if (!as) walk(x);
+      else if (as === 'prompt' && isObj(x)) put(x.name, as);
+      // A list under such a key is the names themselves, or objects that hold them (the models a caller may pick).
+      else if (Array.isArray(x)) x.forEach((e) => (typeof e === 'string' ? put(e, as) : walk(e)));
+      else if (isObj(x)) walk(x);
+      else put(x, as);
     }
   };
-  walk(before);
-  walk(after);
+  const own = kind === undefined ? undefined : lookup(OWN_NAME, kind);
+  for (const side of [before, after]) {
+    if (own && isObj(side)) put(side.name, own);
+    walk(side);
+  }
   return names;
 }
 
@@ -122,12 +148,16 @@ const words = (table: Record<string, string>): Say => (v, s) => {
   return typeof v === 'string' && Object.hasOwn(table, v) ? table[v] : plain(v, s);
 };
 const num = (f: (n: number) => string): Say => (v) => (typeof v === 'number' ? f(v) : undefined);
-// timeSpan is a time in its largest whole unit: "1.5 s", "30 s", "2 min", "1 h", "7 days".
+// NB is the no-break space lib/format.ts writes between a number and its unit, so the two never part at the end
+// of a line.
+const NB = '\u00a0';
+// timeSpan is a time in its largest whole unit: "1.5 s", "30 s", "2 min", "1 h", "7 days". A number and its unit
+// have that space between them, as duration's have.
 export function timeSpan(ms: number): string {
   const day = 86_400_000;
   if (ms >= day && ms % day === 0) return `${count(ms / day)} ${ms === day ? 'day' : 'days'}`;
-  if (ms >= 3_600_000 && ms % 3_600_000 === 0) return `${count(ms / 3_600_000)} h`;
-  if (ms >= 60_000 && ms % 60_000 === 0) return `${count(ms / 60_000)} min`;
+  if (ms >= 3_600_000 && ms % 3_600_000 === 0) return `${count(ms / 3_600_000)}${NB}h`;
+  if (ms >= 60_000 && ms % 60_000 === 0) return `${count(ms / 60_000)}${NB}min`;
   return duration(ms);
 }
 const ms = num(timeSpan);

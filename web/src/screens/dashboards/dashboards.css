@@ -21,6 +21,8 @@
 .dash-form{display:flex;flex-direction:column;gap:16px;min-width:0}
 .dash-only{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
 .dash-err{color:var(--red);font-size:13px;overflow-wrap:anywhere}
+/* who gets a chart added to the project's dashboard: one quiet line in the sheet's foot */
+.dash-who{font-size:13px}
 .dash-wait{min-height:120px}
 
 /* the body: the tiles and the grid scroll under the bar, and what stands in for them (nothing to show, a filter

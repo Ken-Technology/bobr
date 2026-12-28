@@ -78,7 +78,7 @@ describe('describeChange', () => {
       'Cleared the temperature (was 0.7).',
       'Set the prompt to `support-reply` at label `production`.',
       'Turned on the response cache.',
-      'Set the time a cached response is kept to 1 h.',
+      'Set the time a cached response is kept to 1\u00a0h.',
       'Turned on the capture of request and response text.',
       'Set the eval gate to required.',
     ]);
@@ -333,8 +333,11 @@ describe('the words describeChange shares', () => {
 
   it('says a time in its largest whole unit', () => {
     expect([500, 1500, 30000, 90000, 120000, 3600000, 86400000, 172800000].map(timeSpan)).toEqual(
-      ['500\u00a0ms', '1.5\u00a0s', '30\u00a0s', '1\u00a0min 30\u00a0s', '2 min', '1 h', '1 day', '2 days'],
+      ['500\u00a0ms', '1.5\u00a0s', '30\u00a0s', '1\u00a0min 30\u00a0s', '2\u00a0min', '1\u00a0h', '1 day', '2 days'],
     );
+    // A number never parts from its unit at the end of a line: the no-break space format.ts writes, also for the
+    // minutes and hours duration would write another way ("90 min", not "1 h 30 min").
+    expect([300_000, 5_400_000, 7_200_000, 3_600_000_000].map(timeSpan)).toEqual(['5\u00a0min', '90\u00a0min', '2\u00a0h', '1,000\u00a0h']);
   });
 });
 
@@ -531,6 +534,68 @@ describe('namesIn', () => {
     expect([...namesIn(before, after)]).toEqual([]);
     const members = { members: { vendor: 'admin' }, labels: { model: 3 } };
     expect([...namesIn(members, members)]).toEqual([]);
+  });
+});
+
+describe('namesIn: every kind a sentence can name', () => {
+  // kindsOf is the kind of each part a change's sentences write in backticks: undefined is a part namesIn does
+  // not hold, which ChangeLine sets in the code font.
+  const kindsOf = (kind: string, before: unknown, after: unknown) => {
+    const names = namesIn(before, after);
+    const parts = describeChange(kind, before, after).flatMap((l) => l.split('`').filter((_, i) => i % 2 === 1));
+    return Object.fromEntries(parts.map((p) => [p, names.get(p)]));
+  };
+
+  it("an operation's group, model, prompt and vendors, and the model it switches to", () => {
+    const after = { group: 'support', type: 'chat', budget_model: 'small-1', settings: { model: 'large-1', vendors: ['fake-a', 'fake-b'], prompt: { name: 'reply', label: 'production' } } };
+    expect(kindsOf('operation', null, after)).toEqual({
+      support: 'group', 'large-1': 'model', 'fake-a': 'vendor', 'fake-b': 'vendor', reply: 'prompt', 'small-1': 'model',
+      production: undefined,     // a prompt's label is no object of the project
+    });
+  });
+
+  it("an override's tenant, operation and group; its entity is an id", () => {
+    expect(kindsOf('override', null, { tenant: 'tenant-a', entity: 'ticket-7', operation: 'support.reply' })).toEqual({ 'tenant-a': 'tenant', 'ticket-7': undefined, 'support.reply': 'operation' });
+    expect(kindsOf('override', null, { group: 'support' })).toEqual({ support: 'group' });
+  });
+
+  it("a suite's operation and dataset, a judge's rubric and models, a family's model, a model's family", () => {
+    expect(kindsOf('suite', null, { operation: 'support.reply', dataset: 'refunds' })).toEqual({ 'support.reply': 'operation', refunds: 'dataset' });
+    expect(kindsOf('judge', null, { rubric: 'helpful', model: 'large-1', panel: ['small-1', 'large-1'] })).toEqual({ helpful: 'label', 'large-1': 'model', 'small-1': 'model' });
+    expect(kindsOf('family', { current: 'small-1' }, { current: 'large-1' })).toEqual({ 'large-1': 'model', 'small-1': 'model' });
+    expect(kindsOf('model', { family: 'swift' }, { family: 'brisk' })).toEqual({ brisk: 'family', swift: 'family' });
+    expect([...namesIn(null, { scorers: [{ name: 'tone', type: 'judge', judge: 'tone-judge' }], suite: 'nightly' })]).toEqual([['tone-judge', 'judge'], ['nightly', 'suite']]);
+  });
+
+  it("what a budget, a rate limit and an alert count, leave out and notify", () => {
+    const budget = {
+      match: { operation: ['support.reply'], group: ['support'], model: ['large-1'], vendor: ['fake-a'], tenant: ['tenant-a'], caller: ['support-bot'], payer: ['operator'] },
+      exclude: { operation: ['support.tag'] }, notify: ['ops-slack'], switch_to: 'small-1', exempt: [{ models: ['large-1'], until: '2027-01-01' }],
+    };
+    expect(kindsOf('budget', null, budget)).toEqual({
+      'support.reply': 'operation', support: 'group', 'large-1': 'model', 'fake-a': 'vendor', 'tenant-a': 'tenant', 'support-bot': 'caller',
+      operator: undefined,     // who paid is a word of the ledger, not a name
+      'support.tag': 'operation', 'ops-slack': 'channel', 'small-1': 'model', '2027-01-01': undefined,
+    });
+    expect(kindsOf('rate_limit', null, { match: { group: ['support'] }, rpm: 60 })).toEqual({ support: 'group' });
+    expect(kindsOf('alert', null, { measure: 'cost_usd', notify: ['ops-slack'] })).toEqual({ cost_usd: undefined, 'ops-slack': 'channel' });
+    expect(kindsOf('settings', {}, { cache_notify: ['ops-slack'], ab: { notify: ['ab-room'] } })).toEqual({ 'ops-slack': 'channel', 'ab-room': 'channel' });
+  });
+
+  it("the object's own name, when the caller says its kind: a key, a budget, an alert, a judge, a suite", () => {
+    for (const kind of ['key', 'budget', 'alert', 'judge', 'suite', 'dataset', 'prompt', 'group', 'operation'] as const) {
+      expect([...namesIn({ name: 'old-name' }, { name: 'new-name' }, kind)], kind).toEqual([['old-name', kind], ['new-name', kind]]);
+    }
+    expect(describeChange('key', { name: 'helper-old', role: 'change' }, { name: 'support-bot', role: 'change' })).toEqual(['Changed the name to `support-bot` (was `helper-old`).']);
+    // With no kind, or one that is no object with a page (the project's settings), a name field names nothing.
+    expect([...namesIn({ name: 'old-name' }, { name: 'new-name' })]).toEqual([]);
+    expect([...namesIn({ name: 'old-name' }, { name: 'new-name' }, 'settings')]).toEqual([]);
+    // Only the object's own: a variant's name, a scorer's name and a prompt's label are not.
+    expect([...namesIn(null, { variants: [{ name: 'b' }], scorers: [{ name: 'tone' }] }, 'operation')]).toEqual([]);
+  });
+
+  it('leaves a path, an id, a pattern and a catalog identity in the code font', () => {
+    expect([...namesIn(null, { operation: 'support.*', model: 'acme/swift-4', vendor_model: 'b-large', base_url: 'https://example.com/v1', key_ref: 'env:FAKE_KEY' })]).toEqual([]);
   });
 });
 

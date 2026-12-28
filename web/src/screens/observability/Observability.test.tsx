@@ -338,6 +338,11 @@ describe('observability', () => {
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
     await pick(user, 'exporter', 'tempo', 'Delete');
     const form = panel('Delete exporter tempo');
+    // What goes is a name: in the text face, not the code font.
+    const said = within(form).getByText(/^This removes the exporter/);
+    expect(said.textContent).toBe('This removes the exporter tempo from the settings. A revert of the change brings it back.');
+    expect(said.querySelector('.nm')!.textContent).toBe('tempo');
+    expect(said.querySelector('.mono')).toBeNull();
     // The kit's confirm, its button in the failing red.
     expect(within(form).getByRole('button', { name: 'Delete' }).className).toBe('btn pri danger');
     await user.type(within(form).getByLabelText('Note (optional)'), 'tempo is gone');
