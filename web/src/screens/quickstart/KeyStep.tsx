@@ -81,8 +81,10 @@ const OWN_KEY = 'A key you already have works too: the snippet reads it from $BO
 // call key to that tenant. form makes the step a form of that id with no button of its own: the sheet that holds
 // it draws CreateKeyButton in its bar, and hears through onState what that button needs to know. keyField false
 // leaves the field of the made key out, for a sheet that shows the key in a place of its own (Connect an agent, in
-// the command to copy): the done card still copies it, and the warning stays.
-export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call', client, ownKeyLine = OWN_KEY, onCreated, note: noted = false, tenant, form, onState, keyField = true }: {
+// the command to copy): the done card still copies it, and the warning stays. primary fills
+// the step's own button, where making the key is the next thing to do on the surface that holds the step and that
+// surface has no other filled button meanwhile.
+export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call', client, ownKeyLine = OWN_KEY, onCreated, note: noted = false, tenant, form, onState, keyField = true, primary = false }: {
   made?: MadeKey;
   onMade(key: MadeKey): void;
   defaultName?: string;
@@ -95,6 +97,7 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
   form?: string;
   onState?(state: KeyStepState): void;
   keyField?: boolean;
+  primary?: boolean;
 }): ReactElement {
   const session = useSession();
   const [name, setName] = useState(defaultName);
@@ -217,7 +220,7 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
   return (
     <div className="qs-key">
       {fields}
-      <Button icon="key" held={busy} onClick={() => void create()}>{CREATE_A_KEY}</Button>
+      <Button icon="key" variant={primary ? 'primary' : 'outline'} held={busy} onClick={() => void create()}>{CREATE_A_KEY}</Button>
       {ownKey}
     </div>
   );

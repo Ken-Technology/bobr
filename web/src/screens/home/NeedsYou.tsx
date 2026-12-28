@@ -4,14 +4,16 @@
 // Needs you: the three most urgent open inbox items with the mark and the actions the Inbox gives them, by how bad
 // they are (byUrgency): what fails now leads what only waits. useNeedsYou picks them, from the sidebar's read and,
 // when that leaves out something that fails, one more. What an action says goes to a toast, the Inbox's own
-// (notifyToast): its words, its Undo, and one toast at a time.
+// (notifyToast): its words, its Undo, and one toast at a time. On a phone an item's Dismiss is the x at its top
+// right (DismissX), so the words do not take a line of their own under the item's other buttons.
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { ago, count } from '../../lib/format';
+import { usePhone } from '../../lib/usePhone';
 import { href } from '../../shell/route';
-import { Card } from '../../ui/kit';
+import { Card, IconButton } from '../../ui/kit';
 import { StatusIcon } from '../../ui/StatusIcon';
-import { ItemActions, notifyToast } from '../inbox/actions';
+import { type ActionProps, dismissedText, dismissItems, ItemActions, notDone, notifyToast } from '../inbox/actions';
 import { INBOX, useInboxFirst } from '../inbox/count';
 import { FAILING_KINDS, itemStatus } from '../inbox/ItemDetails';
 import { Sentence } from '../inbox/Sentence';
@@ -65,9 +67,42 @@ export function useNeedsYou(): { items: InboxItem[]; open: number; reload(): voi
   return { ...shown.current, reload };
 }
 
+// DismissX is an item's Dismiss on a phone: the kit's icon button with the x, named "Dismiss". It does what the
+// Inbox's Dismiss does (inbox/actions): the same request, the same toast with its Undo, the same sentence for a
+// refusal, and it is held while its request runs, so a second press sends nothing.
+function DismissX({ item, notify, done }: Pick<ActionProps, 'item' | 'notify' | 'done'>): ReactElement {
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      await dismissItems([item.id]);
+    } catch (e) {
+      notify(notDone('The item was not dismissed', e), undefined, undefined, 'fail');
+      return;
+    } finally {
+      setBusy(false);
+    }
+    notify(dismissedText(1), () => dismissItems([item.id], true).then(() => undefined));
+    done();
+  };
+  return <IconButton className="hm-it-x" icon="x" label="Dismiss" disabled={busy} onClick={() => void run()} />;
+}
+
+// withoutDismiss is an item whose actions leave out Dismiss, for the box of its other actions on a phone: the same
+// object for the same item at every draw.
+const others = new WeakMap<InboxItem, InboxItem>();
+function withoutDismiss(it: InboxItem): InboxItem {
+  const kept = others.get(it) ?? { ...it, actions: it.actions.filter((a) => a !== 'dismiss') };
+  others.set(it, kept);
+  return kept;
+}
+
 export function NeedsYou({ items, open, canChange, reload }: { items: InboxItem[]; open: number; canChange: boolean; reload(): void }): ReactElement {
   const now = new Date();
   const notify = useMemo(() => notifyToast(reload), [reload]);
+  const phone = usePhone();
+  // Only a person who may dismiss, and only an item that can be: the Inbox draws Dismiss by the same rule.
+  const x = (it: InboxItem) => phone && canChange && it.actions.includes('dismiss');
   return (
     <Block id="hm-needs" icon="inbox" title="Needs you" sub={`${count(items.length)} of ${count(open)}`}
       all={{ label: SEE_ALL, href: href('inbox') }}>
@@ -83,7 +118,9 @@ export function NeedsYou({ items, open, canChange, reload }: { items: InboxItem[
                 <small>{`${GROUP_LABEL[it.group]} · ${ago(it.created_at, now)}`}</small>
               </div>
               {/* Home's one filled button is the next step of Get started: an item's actions are outlines. */}
-              <div className="hm-it-a"><ItemActions item={it} canChange={canChange} notify={notify} done={reload} outline /></div>
+              <div className="hm-it-a"><ItemActions item={x(it) ? withoutDismiss(it) : it} canChange={canChange} notify={notify} done={reload} outline /></div>
+              {/* Last, as Dismiss is in the box: a phone draws it in the item's first line (home.css). */}
+              {x(it) && <DismissX item={it} notify={notify} done={reload} />}
             </li>
           ))}
         </ul>

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Home: what needs a decision, what a new project still has to set up, the last 24 hours in four tiles, and
-// four short tables (agents, operations, traces, budgets), each with a link to its whole list. The row's
+// four short tables (agents, operations, traces, budgets), each block with a link to its whole list. The row's
 // requests are sent first, then the tiles' and the tables'; the inbox items are the sidebar's read, and one more
 // when something that fails now is not among them (NeedsYou.tsx). The page is the kit's 1064px column.
 import { type ReactElement, useEffect, useRef } from 'react';
@@ -12,12 +12,11 @@ import { useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Checklist } from '../../ui/Checklist';
 import { toast } from '../../ui/Toast';
-import { QUICKSTART } from './links';
+import { CALLS, QUICKSTART } from './links';
 import { NeedsYou, useNeedsYou } from './NeedsYou';
 import { useStartReads } from './Start';
-import { stepsOf } from './steps';
+import { passedCall, stepsOf } from './steps';
 import { nothingToList, Summary, type SummaryReads, useSummaryReads } from './Summary';
-import { callsOf } from './summary';
 import { Today } from './Today';
 
 // The server lists a trace once it has written its summary, which a job does every 5 seconds: a read made right
@@ -94,21 +93,33 @@ export function Home(): ReactElement {
   // A project whose calls go through is past its first steps: the block folds to one row.
   const folded = steps.some((x) => x.key === 'call' && x.done);
 
+  // The sheet that sends a call has one name everywhere it is offered: "Send your first call" until a call went
+  // through, as the row's step and the sheet's own title say, and "Send another call" after.
+  const way = { label: passedCall(start.reads) ? 'Send another call' : 'Send your first call', href: QUICKSTART };
   // The card "Send your first call" opens the sheet until the first call; after it the card leads to the calls,
-  // and this link beside the day's numbers is Home's way to the sheet. It is also the way once the row is hidden.
-  // It waits for what tells it whether a call was sent (the row, or the tiles when the row is hidden), so it is
-  // drawn once, with its words. With the row hidden and nothing to list, the block of a new project holds the page's
-  // filled "Send your first call": the link would open the same sheet, so it is left out, and with no call in the
-  // tiles it waits for the lists to say which it is.
+  // and a quiet link under the day's numbers is Home's way to the sheet. It is also the way once the row is hidden.
+  // It waits for the reads that tell it whether a call went through, so it is drawn once, with its words. With the
+  // row hidden and nothing to list, the block of a new project holds the page's filled button to the same sheet, so
+  // the link is left out, and before a first call it waits for the lists to say which it is.
   const inRow = !hidden && (!start.settled || steps.some((x) => x.key === 'call' && !x.done));
-  const sent = folded || callsOf(sum.tiles.data) > 0;
   const lists: SummaryReads = { admin, now, keys: start.keys, budgets: start.budgets, callers: sum.callers, operations: sum.operations, traces: sum.traces };
   const nothing = nothingToList(lists);
-  const inBlock = hidden && (nothing ?? !sent);
-  const send = inRow || inBlock || (!folded && sum.tiles.loading && !sum.tiles.data) ? undefined : { label: sent ? 'Send another call' : 'Send a call', href: QUICKSTART };
+  const inBlock = hidden && (nothing ?? !passedCall(start.reads));
+  const send = inRow || inBlock || !start.settled ? undefined : way;
 
   // The ledger the row read holds no call: the day's tiles then say "No calls yet", not only that the day had none.
   const noCall = steps.length > 0 && start.reads.calls?.calls.length === 0;
+  // The link at the right of the day's heading is the one every block has there, to its whole list: the calls. A
+  // project the row knows has no call has none to list, and while the row still reads the link waits, so it never
+  // shows and goes.
+  const allCalls = (!hidden && !start.settled) || noCall ? undefined : { label: 'All calls', href: CALLS };
+
+  // What the block of a project with nothing to list offers. Under the row it is the row's next step, in the
+  // step's own words and to the step's own address, so the page names one next step; with the row hidden it is the
+  // sheet that sends a call.
+  const nextStep = steps.find((x) => !x.done);
+  const started = !hidden && !allDone;
+  const next = started ? (nextStep?.href !== undefined ? { label: nextStep.title, href: nextStep.href } : undefined) : start.settled ? way : undefined;
 
   const dismiss = () => {
     setHidden(true);
@@ -122,8 +133,8 @@ export function Home(): ReactElement {
         <div className="content">
           {needs.items.length > 0 && <NeedsYou {...needs} canChange={can(s, 'change')} />}
           {steps.length > 0 && !allDone && <Checklist title="Get started" steps={steps} onDismiss={dismiss} folded={folded} />}
-          <Today q={sum.tiles} send={send} never={noCall} />
-          <Summary {...lists} started={!hidden && !allDone} />
+          <Today q={sum.tiles} send={send} never={noCall} all={allCalls} />
+          <Summary {...lists} started={started} next={next} />
         </div>
       </div>
     </div>

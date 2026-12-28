@@ -18,6 +18,9 @@
 .hm-it-a{flex:none}
 .hm-it-a > div{display:flex;align-items:center;gap:6px;white-space:nowrap}
 
+/* the way to the sheet that sends a call: a quiet link on a line of its own under the day's tiles */
+.hm-send{margin:0}
+
 /* The summary tables, two across where two fit beside the sidebar. */
 .hm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 16px}
 /* why a row is not green. The pill keeps its words (a failed step's name), and so does the name: the two share a
@@ -41,15 +44,24 @@
   .hm-grid .dtbl td{white-space:nowrap}
   .hm-grid .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:120px;max-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
+/* A budget's name is the one name that is never cut: a quota's holds its caller's, and no tooltip says it on a
+   phone. It goes on to a second line where its cell ends, after a dot or a hyphen as on the Budgets list
+   (ui/ChangeLine nameBreaks), and inside a part only when that part alone is wider than the cell. It is a box of
+   its own with lines of 17px, so two of them fit the height every row of these tables has. */
+.hm-grid .dtbl .hm-long{display:inline-block;max-width:100%;line-height:17px;vertical-align:middle;white-space:normal;overflow-wrap:anywhere}
 
-/* A budget's use: the bar across the cell, and under it one line: the percent, then the amounts. A budget's row is
-   as tall as every other row of these tables, so the line never wraps: amounts too long for the cell end in an
-   ellipsis, and the cell's tooltip holds them whole, with the state. The bar is the kit's meter
-   (styles/meter.css), which is as wide as its box. */
+/* A budget's use: the bar across the cell, and under it the percent, then the amounts, and past the limit what
+   that does to the calls. Amounts too long for one line go on to a second, never cut; the cell's tooltip holds
+   them in one sentence, with the state. The bar is the kit's meter (styles/meter.css), which is as wide as its
+   box. */
 .hm-used{display:flex;flex-direction:column;gap:3px;width:216px}
-.hm-used-t{display:block;font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.hm-used-t{display:block;font-size:12px;line-height:16px;white-space:normal;color:var(--muted)}
 .hm-used b{font-size:12.5px;font-weight:500;color:var(--text)}
 .hm-used small{font-size:inherit}
+/* what a budget past its limit does to its calls, in the bar's color and never broken: red when it blocks them,
+   amber when it lets them through, as a quota's line on the Agents list (keys/quota.css, qt-over) */
+.hm-over{font-weight:500;color:var(--red);white-space:nowrap}
+.hm-over.hm-through{color:var(--amber)}
 .hm-mtr{flex:none;width:100%}
 /* one table across: the cell has the room for the longest amounts */
 @media (min-width:768px) and (max-width:1151px){
@@ -61,13 +73,16 @@
   .hm-used{flex-direction:row;align-items:center;gap:8px;width:auto}
   .hm-used small{display:none}
   .hm-mtr{width:44px}
-  /* a phone has no tooltip for a cut name, so a long budget name wraps where the row ends and is whole */
-  .hm-grid .dtbl .hm-long{white-space:normal;overflow-wrap:anywhere}
   /* The kit's one-line row drops its middle cells when a pill follows the name, to give the pill their room. Here
      the name's line already leaves out a pill it has no room for, so such a row showed neither: a trace with a
      failed step had no duration, alone in its list. The cells stay, and the pill shows where it still fits. */
   .hm-grid .dtbl.brief .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil):not(.hide-phone){display:inline-flex}
   .hm-it{flex-wrap:wrap}
-  .hm-it-a{flex-basis:100%;padding-left:28px}
+  .hm-it-a{order:1;flex-basis:100%;padding-left:28px}
   .hm-it-a > div{flex-wrap:wrap}
+  /* an item with no button but its Dismiss has no line under its sentence */
+  .hm-it-a:has(> div:empty){display:none}
+  /* Dismiss is the x at the item's top right, 32px square, level with the sentence's first line: it comes last in
+     the item and is drawn before the box of the other actions, which has the next line whole */
+  .hm-it-x{width:32px;height:32px;margin:-5px -4px -5px 0}
 }
