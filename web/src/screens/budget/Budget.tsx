@@ -39,6 +39,13 @@ import { BurnChart } from './BurnChart';
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 const missing = (e: unknown) => e instanceof ApiError && e.status === 404 && e.code === 'not_found' && !isNotBuilt(e);
 
+// PageName is one name the budget counts or splits by, as its link on this page: the list's own (ScopeName), and a
+// caller as the kit's caller link, which opens its calls over all time (range=all) as wherever else a caller with
+// calls of its own is named. The list's goes to the month's calls, beside a month's amounts.
+function PageName({ field, name }: { field?: string; name: string }) {
+  return field === 'caller' ? <EntityLink kind="caller" name={name} /> : <ScopeName field={field} name={name} />;
+}
+
 // BucketName is a bucket in words: tenant t-new, or "no tenant" for an empty value (bucketText); the name as the API
 // writes it, tenant=t-new, is on hover. The kind is quieter than the name, as in a scope of the list. With link, a
 // value that has a page or calls of its own (a tenant, an operation, a caller) is the link to them, as the Budgets
@@ -49,7 +56,7 @@ function BucketName({ bucket, link }: { bucket: string; link?: boolean }) {
       {bucketParts(bucket).map(([d, v], i) => (
         <Fragment key={i}>
           {i > 0 && ', '}
-          {!d ? v : v ? <><span className="bud-k">{d}</span> {link && named(d) ? <ScopeName field={d} name={v} /> : v}</> : `no ${d}`}
+          {!d ? v : v ? <><span className="bud-k">{d}</span> {link && named(d) ? <PageName field={d} name={v} /> : v}</> : `no ${d}`}
         </Fragment>
       ))}
     </span>
@@ -73,7 +80,7 @@ function Linked({ text, spec }: { text: string; spec: BudgetSpec }) {
       {runs.map((r, i) => (
         <Fragment key={r.start}>
           {text.slice(runs[i - 1]?.end ?? 0, r.start)}
-          {r.names.map((n, j) => <Fragment key={n}>{j > 0 && ' or '}<ScopeName field={r.field} name={n} /></Fragment>)}
+          {r.names.map((n, j) => <Fragment key={n}>{j > 0 && ' or '}<PageName field={r.field} name={n} /></Fragment>)}
         </Fragment>
       ))}
       {text.slice(runs[runs.length - 1]?.end ?? 0)}

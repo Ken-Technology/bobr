@@ -156,6 +156,10 @@ describe('budget detail screen', () => {
     await waitFor(() => expect(document.querySelector('.bdt-sentence')?.textContent).toBe(words));
     const links = [...document.querySelectorAll('.bdt-sentence a')].map((l) => [l.textContent, l.getAttribute('href')!.split('&')[0]]);
     expect(links).toEqual([['calls', '#/operations?group=calls'], ['calls', '#/operations/calls'], ['month', '#/operations/month'], ['ci-bot', '#/calls?q=caller%3Aci-bot']]);
+    // The caller is the kit's caller link, as wherever a caller with calls of its own is named: its calls over all
+    // time (range=all), not a link built here with a range of its own.
+    const caller = [...document.querySelectorAll<HTMLAnchorElement>('.bdt-sentence a')].at(-1)!;
+    expect([caller.getAttribute('href'), caller.classList.contains('ent')]).toEqual(['#/calls?q=caller%3Aci-bot&range=all', true]);
   });
 
   it('says the state the list says: a spent budget that switches to a cheaper model is over, not blocking', async () => {
