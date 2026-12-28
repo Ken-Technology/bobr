@@ -35,9 +35,10 @@ export function Chip({ icon, tone = 'neutral', mono, size = 'md', outline, href,
 }
 
 // DurationChip is how long something took. It is red when fail says the time is the row's problem (the step
-// failed), or with slowMs from that many milliseconds up.
-export function DurationChip({ ms, slowMs, fail, size }: { ms: number; slowMs?: number; fail?: boolean; size?: Size }) {
-  return <Chip icon="clock" size={size} tone={fail || (slowMs !== undefined && ms >= slowMs) ? 'fail' : 'neutral'}>{duration(ms)}</Chip>;
+// failed), or with slowMs from that many milliseconds up, and amber when warn says the time only warns (an alert
+// on it is pending). Red wins over amber.
+export function DurationChip({ ms, slowMs, fail, warn, size }: { ms: number; slowMs?: number; fail?: boolean; warn?: boolean; size?: Size }) {
+  return <Chip icon="clock" size={size} tone={fail || (slowMs !== undefined && ms >= slowMs) ? 'fail' : warn ? 'warn' : 'neutral'}>{duration(ms)}</Chip>;
 }
 
 // TokensChip is a token count, short ("1.2k"); its tooltip and a screen reader get the whole count and the unit.
@@ -53,7 +54,8 @@ export function TokensChip({ n, size, dir }: { n: number; size?: Size; dir?: 'in
   );
 }
 
-// CostChip is an amount in dollars, red when the cost is the row's problem.
-export function CostChip({ usd, fail, size }: { usd: number; fail?: boolean; size?: Size }) {
-  return <Chip size={size} tone={fail ? 'fail' : 'neutral'}>{money(usd)}</Chip>;
+// CostChip is an amount in dollars, red when the cost is the row's problem and amber when warn says it only
+// warns (a budget near its limit). Red wins over amber.
+export function CostChip({ usd, fail, warn, size }: { usd: number; fail?: boolean; warn?: boolean; size?: Size }) {
+  return <Chip size={size} tone={fail ? 'fail' : warn ? 'warn' : 'neutral'}>{money(usd)}</Chip>;
 }

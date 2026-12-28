@@ -133,4 +133,16 @@ describe('the measure chips', () => {
     rerender(<CostChip usd={18.5} fail />);
     expect(screen.getByText('$18.50').className).toBe('chip fail');
   });
+
+  it('takes a warn tone on a duration and a cost as it takes the failing one, and failing wins', () => {
+    const { rerender } = render(<><DurationChip ms={4200} warn /><CostChip usd={18.5} warn /></>);
+    expect(screen.getByText('4.2 s').className).toBe('chip warn');
+    expect(screen.getByText('$18.50').className).toBe('chip warn');
+    rerender(<><DurationChip ms={4200} warn fail /><CostChip usd={18.5} warn fail /></>);
+    expect(screen.getByText('4.2 s').className).toBe('chip fail');
+    expect(screen.getByText('$18.50').className).toBe('chip fail');
+    // the slow mark is failing too: a warning does not soften it
+    rerender(<DurationChip ms={5500} slowMs={5000} warn />);
+    expect(screen.getByText('5.5 s').className).toBe('chip fail');
+  });
 });
