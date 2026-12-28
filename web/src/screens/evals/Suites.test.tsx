@@ -331,7 +331,8 @@ describe('suites tab', () => {
     const many = Array.from({ length: 205 }, (_, i) => suite(`suite-${String(i).padStart(3, '0')}`, []));
     const { calls } = at('#/suites', [answer('GET', '/admin/v1/objects/suite', many), answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
     await findSuite('suite-199');
-    const runReads = () => calls.filter((c) => c.path === '/admin/v1/eval/runs').map((c) => c.query.get('suite'));
+    // A row reads the runs of its suite; the read with no suite is the shell's, for the Runs tab's count.
+    const runReads = () => calls.filter((c) => c.path === '/admin/v1/eval/runs' && c.query.has('suite')).map((c) => c.query.get('suite'));
     expect(names()).toHaveLength(200);
     expect(screen.queryByRole('link', { name: 'suite-200' })).toBeNull();
     await waitFor(() => expect(runReads()).toHaveLength(200));

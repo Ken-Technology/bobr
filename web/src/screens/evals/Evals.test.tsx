@@ -279,6 +279,16 @@ describe('evals list', () => {
     expect((await result('run-imp-1')).textContent).toBe('Undecided0.600');
   });
 
+  // A run with a precision to stop at ends as done, with that as its stop reason: it ended and has an outcome.
+  it('says the outcome of a run that ended early at its precision, then why it ended', async () => {
+    const side = runs['run-q1'].summary!.candidates[0];
+    const early = { ...runs['run-q1'], id: 'run-e', stop_reason: 'precision', summary: { candidates: [{ ...side, scored: 20, passed: 20 }] }, verdict: verdict('passed', { score: 0.95 }) };
+    at('#/evals', [answer('GET', RUNS, { runs: [early] })]);
+    const result = cell(await runRow('run-e'), 'Result');
+    expect(result.querySelector('.resw')!.textContent).toBe('Passed0.950');
+    expect(result.querySelector('.rl-why')!.textContent).toBe('Done: precision');
+  });
+
   it('shows how far a running run is, its cases with a result of the cases it reads, and nothing where that is not known', async () => {
     const counts = answer('GET', '/admin/v1/eval/datasets/support-gold', { dev: 34, holdout: 6 });
     const { calls } = at('#/evals', [counts]);

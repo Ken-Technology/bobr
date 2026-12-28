@@ -21,7 +21,7 @@
 // while it runs). Nothing follows a run's id on its line. Result answers "did it pass" in plain words, the part
 // the suites and the experiments lists draw too (ResultWord): a finished run's outcome with the score its verdict
 // read and how many cases failed ("Passed 1.000", "Failed 0.412 · 3 cases failed"), and Undecided in the secondary
-// tone, still with its score, for a run that ended with nothing deciding it. A run that has not ended is none of
+// tone, still with its score, for a run that ended with nothing deciding it. A run that is not done is none of
 // the three: a running one says how far it is ("12 of 40", useRunProgress), and one that stopped, failed or waits
 // says so with why; on a phone those words are the card's Status. The mark holds the color. What a run cost and
 // how long it took are the kit's measure chips, at the right of their columns, neutral unless the run stopped on
@@ -189,35 +189,35 @@ function costCell(run: RunListItem, digits: number): ReactElement | null {
   return usd === undefined ? null : <RunCost run={run} usd={usd} digits={digits} />;
 }
 
-// ended says a run is done with nothing that stopped it: only such a run has an outcome to say.
-const ended = (run: RunListItem): boolean => run.status === 'done' && !run.stop_reason;
-
 // resultCell answers "did it pass". A run that ended says its verdict in words, as a suite's last result does:
 // Passed or Failed, the score the verdict read, then how many of its cases failed where the run counts them (its
 // answers, for a run with repeats: failedWords). Undecided, in the secondary tone, is for a run that ended with
 // nothing deciding it (no bar, an interval that leaves it open): it still shows its score, and counts no failed
-// case. The verdict's sentence is the title. A run that has not ended has no outcome, though the server lists an
+// case. The verdict's sentence is the title. A done run that ended early (at the precision it was to stop at) has
+// its outcome too, then why it ended. A run that is not done has no outcome, though the server lists an
 // undecided verdict for it: a running one says how far it is, its cases with a result of the cases it reads
 // (progress, where that is known), and any other says its status with why it stopped (RunWhy). On a phone the
-// card's Status says those words, so the cell then holds the progress alone. A cell with nothing to say answers
-// nothing, and the table draws its dash.
+// card's Status says those words, so the cell then holds the outcome or the progress alone. A cell with nothing
+// to say answers nothing, and the table draws its dash.
 function resultCell(run: RunListItem, progress: RunProgress | undefined, phone: boolean): ReactElement | null {
-  if (!ended(run)) {
+  if (run.status !== 'done') {
     if (run.status !== 'running') return phone ? null : <RunWhy run={run} />;
     if (!progress) return null;
     const said = `${count(progress.done)} of ${count(progress.total)}`;
     return <span className="rl-prog" title={`${said} cases have a result`}>{said}</span>;
   }
+  const why = !phone && run.stop_reason ? <RunWhy run={run} /> : null;
   const v = run.verdict;
-  if (!v) return null;
+  if (!v) return why;
   // The count goes with a result that is decided.
   const failed = v.result !== 'undecided' && failedWords(run);
-  return (
+  const outcome = (
     <ResultWord word={RESULT_WORDS[v.result]} quiet={v.result === 'undecided'} title={v.sentence}>
       {v.score !== null && <b>{fmtScore(v.score)}</b>}
       {failed && (v.score !== null ? ` · ${failed}` : failed)}
     </ResultWord>
   );
+  return why ? <span className="rl-res">{outcome}{why}</span> : outcome;
 }
 
 // columnsOf are the table's columns. A run's id stands alone on its line: what a run that is not done has to say
@@ -280,7 +280,7 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean, digits: number
 // result say it all, so it has none. It is no column of the wide table and not in the columns menu.
 const WHY: Column<RunListItem> = {
   key: 'why', header: 'Status', phone: 'line', phoneLabel: true, phoneInline: true, hideable: false,
-  cell: (r) => (ended(r) ? null : <RunWhy run={r} whole />),
+  cell: (r) => (r.status === 'done' && !r.stop_reason ? null : <RunWhy run={r} whole />),
 };
 
 export function Evals(): ReactElement {
