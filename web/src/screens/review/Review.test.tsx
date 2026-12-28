@@ -813,6 +813,9 @@ describe('review screen', () => {
     expect(linkIn(swift, 'support.classify')).toBe('#/operations/support.classify');
     expect(within(swift).getByText('5')).toBeTruthy();
     expect(within(swift).getByText('$0.0012')).toBeTruthy();
+    // Spend has one precision down its column: a model with no spend has the decimals of the one under a cent.
+    const spend = (r: HTMLElement) => [...r.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === 'Spend, 30 days')!.querySelector('.dtbl-v')!.textContent;
+    expect([spend(rowOf('tiny-1')), spend(swift)]).toEqual(['$0.0000', '$0.0012']);
     expect(linkIn(swift, 'acme/swift-3')).toBe('#/catalog/acme/swift-3');
     expect(within(swift).getByText('+$0.0042 a month')).toBeTruthy();
     // The row's mark says in words what the chip's color says.
