@@ -22,9 +22,10 @@
 //   dashboard   a dashboard's stored name, written as its words ("cost-by-operation" is "Cost by operation")
 import { type AnchorHTMLAttributes, Fragment, type ReactNode } from 'react';
 import type { components } from '../api/schema';
-import type { ApiObject, APIKey, CallList, ModelSpec, ObjectKind, Quota, QuotaList, SpendReport } from '../api/types';
+import type { ApiObject, APIKey, CallList, ChangeList, ModelSpec, ObjectKind, Quota, QuotaList, SpendReport } from '../api/types';
 import { ago, count, money, utcStamp } from '../lib/format';
 import { useObjects, useSharedGet } from '../lib/objects';
+import { callerTerm, formerNames } from '../screens/agents/agent';
 import { errorWords } from '../screens/calls/calls';
 import { included, listPrices, priceText, span, unitRates } from '../screens/registry/price';
 import { dayStart, RANGE } from '../screens/registry/opsUse';
@@ -324,24 +325,50 @@ function QuotaFact({ q, of }: { q: Quota; of: string }) {
   );
 }
 
-// LastFailure is the value of an agent's "Last failure" row: the newest call of the caller that failed in the
-// last 7 days, as what went wrong, a link to that call, and when, which goes to a line of its own whole when the
-// two do not fit one. It is asked for by the caller's name, with a
-// start, so the server stops at the first failed row of the week and never walks the whole ledger for a caller
-// that has none.
-function LastFailure({ caller }: { caller: string }) {
-  const list = useSharedGet<CallList>('/admin/v1/calls', { q: `caller:${quoted(caller)}`, status: 'error', since: sinceDays(PREVIEW_DAYS).iso, limit: 1 });
+// How many of a caller's newest failed attempts the card asks for: it shows the first. More than one, so the read
+// is a list's and not the one-row poll a first call is waited for with.
+const FAILED_ROWS = 5;
+// The most change rows one read of a key's changes answers: the server's largest page.
+const CHANGE_ROWS = 500;
+
+// LastFailure is the value of an agent's "Last failed attempt" row, in the kit's agent card and in the Agents
+// list's: the caller's newest attempt of the last 7 days that did not answer, as what went wrong and on which
+// vendor, a link to its call, and when, which goes to a line of its own whole when the two do not fit one and
+// says its moment on hover. The call list holds a row an attempt, so the row found may be one of a call that
+// failed over to the next vendor and was answered: the words say an attempt, never a failed call, and the link
+// opens the call, where every attempt of it is listed. An attempt the gateway refused did not answer either,
+// and shows. former are the names a renamed key had: a call keeps the name its key
+// had when it was made, so the attempt is looked for under each. It is asked for with a start, so the server
+// stops at the week and never walks the whole ledger for a caller with no failed attempt. now is the moment the
+// time is counted from, for a list that draws every time from one.
+export function LastFailure({ caller, former = [], now }: { caller: string; former?: string[]; now?: Date }) {
+  const list = useSharedGet<CallList>('/admin/v1/calls', { q: `${callerTerm(caller, former)} -status:ok`, since: sinceDays(PREVIEW_DAYS).iso, limit: FAILED_ROWS });
   if (list.error !== undefined) return <span className="faint">Could not be read</span>;
   if (list.data === undefined) return <span className="faint">Loading</span>;
   const c = list.data.calls[0];
   const id = c?.call_id ?? c?.id;
   if (!c?.started_at || !id) return <span className="faint">None in {PREVIEW_DAYS} days</span>;
-  return <span className="hc-pair"><a className="ent" href={href('calls', id)}>{c.error_kind ? errorWords(c.error_kind) : 'Failed'}</a>{' '}<span>{ago(c.started_at)}</span></span>;
+  const what = c.error_kind ? errorWords(c.error_kind) : c.status === 'refused' ? 'Refused' : 'Failed';
+  return (
+    <span className="hc-pair">
+      <a className="ent" href={href('calls', id)}>{what}{c.vendor ? ` on ${c.vendor}` : ''}</a>{' '}
+      <span><time dateTime={c.started_at} title={when(c.started_at)}>{ago(c.started_at, now)}</time></span>
+    </span>
+  );
+}
+
+// KeyFailure is LastFailure for a key the card knows by its name alone: it reads the key's change rows first,
+// for the names the key had before a rename, and asks for the attempt once, under all of them. A reader the
+// changes refuse gets the attempt by the name the key has now.
+function KeyFailure({ caller }: { caller: string }) {
+  const changes = useSharedGet<ChangeList>('/admin/v1/changes', { kind: 'key', name: caller, limit: CHANGE_ROWS });
+  if (changes.data === undefined && changes.error === undefined) return <span className="faint">Loading</span>;
+  return <LastFailure caller={caller} former={formerNames(changes.data?.changes ?? [], caller)} />;
 }
 
 // AgentCard is an agent's card, by its key's id or name: what a list's row does not say of it. Its quota, where it
-// has one, as what it spent of its limit with the bar, from the project's quotas; and its last failure with its
-// time, from the call list asked for that caller's newest failed call. Its client, its role, when it was last used
+// has one, as what it spent of its limit with the bar, from the project's quotas; and its last failed attempt with
+// its time, from the call list asked for that caller's newest attempts that did not answer. Its client, its role, when it was last used
 // and its week are on its row in every list that has them, and on its page: the card does not repeat them. The key
 // list, an admin's, says which key an id is and whether the key is revoked: for anyone else the card is by the
 // name it was given. It is the card of EntityLink kind "agent"; a screen that draws the card itself (the kit
@@ -351,13 +378,13 @@ export function AgentCard({ name }: { name: string }) {
   const quotas = useSharedGet<QuotaList>('/admin/v1/quotas');
   const k = keys.data?.find((x) => x.id === name) ?? keys.data?.find((x) => x.name === name && !x.revoked_at) ?? keys.data?.find((x) => x.name === name);
   const caller = k?.name ?? name;
-  // The calls name their caller by the key's name: the failure is asked for once the key list has answered, so
-  // never by an id the link carries.
+  // The calls name their caller by the key's name: the failed attempt is asked for once the key list has answered,
+  // so never by an id the link carries.
   const named = keys.data !== undefined || keys.error !== undefined;
   const q = quotas.data?.quotas.find((x) => x.caller === caller);
   const rows: HoverCardRow[] = [];
   if (q) rows.push([q.window === 'day' ? 'Daily quota' : 'Monthly quota', <QuotaFact q={q} of={caller} />]);
-  rows.push(['Last failure', named ? <LastFailure caller={caller} /> : <span className="faint">Loading</span>]);
+  rows.push(['Last failed attempt', named ? <KeyFailure caller={caller} /> : <span className="faint">Loading</span>]);
   return (
     <HoverCard title={caller} icon="bot" rows={rows} label={`Agent ${caller}`}
       aside={k?.revoked_at ? <StatusMark value="revoked" word /> : undefined}

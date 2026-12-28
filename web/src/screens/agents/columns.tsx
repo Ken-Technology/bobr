@@ -4,21 +4,19 @@
 // What the Agents, API keys and People tabs add to the keys table: a key's state for its status icon, each
 // caller's error rate over the last 7 days, and the role and the quota as cells of one line.
 import type { ReactElement } from 'react';
-import type { APIKey, CallRow, Change } from '../../api/types';
-import { ago, count, dateTime, money, percent } from '../../lib/format';
-import { useApi } from '../../lib/useApi';
+import type { APIKey, Change } from '../../api/types';
+import { ago, count, money, percent } from '../../lib/format';
 import { href } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
-import { EntityLink, entityHref } from '../../ui/EntityLink';
+import { EntityLink, entityHref, LastFailure } from '../../ui/EntityLink';
 import { HoverCard, type HoverCardRow } from '../../ui/HoverCard';
 import { statusOf, type StatusTone } from '../../ui/status';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
 import { grantWords } from '../keys/grants';
 import { ROLES, roleLabel } from '../keys/NewKey';
-import { errorWords } from '../calls/calls';
 import { atLimitWords, limitText, perWindow, type Quota, QuotaBar, quotaClass } from '../keys/quota';
 import type { Spender } from '../keys/spenders';
-import { callerTerm, callsHref, formerByKey } from './agent';
+import { callsHref, formerByKey } from './agent';
 
 export type KeyStateName = 'active' | 'idle' | 'stale' | 'blocked' | 'unused' | 'revoked';
 export interface KeyState { state: KeyStateName; tone: StatusTone; label: string }
@@ -162,32 +160,13 @@ export function QuotaLine({ q }: { q: Quota }): ReactElement {
   );
 }
 
-// How many of a caller's newest failed attempts the card asks for: it shows the first. More than one, so the read
-// is a list's and not the one-row poll a first call is waited for with.
-const FAILED_ROWS = 5;
-
-// LastFailure is the caller's newest failed attempt, for its card: what failed and on which vendor, and when. It is
-// read when the card opens and not before, since it is drawn only then. A caller with no failed attempt the ledger
-// keeps says so.
-function LastFailure({ name, former, now }: { name: string; former: string[]; now: Date }): ReactElement {
-  const failed = useApi<{ calls: CallRow[] }>('/admin/v1/calls', { q: `${callerTerm(name, former)} -status:ok`, limit: FAILED_ROWS });
-  if (!failed.data) return <span className="muted">{failed.error !== undefined ? 'Could not be read' : 'Loading'}</span>;
-  const last = failed.data.calls[0];
-  if (!last) return <>None kept</>;
-  const what = last.error_kind ? errorWords(last.error_kind) : last.status === 'refused' ? 'Refused' : 'Failed';
-  return (
-    <>
-      {what}{last.vendor ? ` on ${last.vendor}` : ''}
-      {last.started_at && <>, <time className="ky-ct" dateTime={last.started_at} title={dateTime(last.started_at)}>{ago(last.started_at, now)}</time></>}
-    </>
-  );
-}
-
 // AgentLink is a key's name in a list: the link to its page, and on hover or keyboard focus a card with what the
 // row does not say: its state in words (the row has the icon), its quota with the bar and the amounts behind the
-// row's percent, what the quota does at its limit, and its last failure with its time. What the row's own cells
-// say (the client, the role, the calls, the spend, the error rate) is not said again. Then the ways on. former are
-// the names a renamed key had: its calls open under them too, and its last failure is looked for under them.
+// row's percent, what the quota does at its limit, and its last failed attempt with its time, the kit's
+// LastFailure, as the kit's own agent card draws it: read when the card opens and not before. What the row's own
+// cells say (the client, the role, the calls, the spend, the error rate) is not said again. Then the ways on.
+// former are the names a renamed key had: its calls open under them too, and its last failed attempt is looked
+// for under them.
 // quota is the caller's quota, when the list read one for it. rate is no longer drawn: the row's cell has it.
 export function AgentLink({ row, state, now, former = [], quota }: { row: Spender; state: KeyState; rate?: ErrorRate; now: Date; former?: string[]; quota?: Quota }): ReactElement {
   const to = href('agents', row.name);
@@ -198,7 +177,7 @@ export function AgentLink({ row, state, now, former = [], quota }: { row: Spende
       ? <span className="ky-cq"><QuotaBar q={quota} /><span>{money(quota.spent_usd)} of {limitText(quota.limit_usd)}</span></span>
       : k?.revoked_at ? 'None' : 'None: it may spend without a limit of its own'],
     ...(quota ? [['At the limit', `${atLimitWords(quota)[0].toUpperCase()}${atLimitWords(quota).slice(1)}`] as HoverCardRow] : []),
-    ['Last failure', <LastFailure name={row.name} former={former} now={now} />],
+    ['Last failed attempt', <LastFailure caller={row.name} former={former} now={now} />],
   ];
   return (
     <HoverCard title={row.name} icon="bot" note={state.label} rows={rows}
