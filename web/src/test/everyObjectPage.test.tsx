@@ -8,7 +8,7 @@
 // a person can take: it has a line in TIME_FILLED that says why, and its sentence says when a line will show.
 //
 // A plain sentence does not stand in for one: a card, a section or a chart whose whole body is one sentence that
-// starts "No " or "Nothing " ("No overrides.") fails. A value beside its label ("No limits") and a line among a
+// starts "No ", "None " or "Nothing " ("No overrides.") fails. A value beside its label ("No limits") and a line among a
 // card's other facts are not lists, and neither is a line of FACT_LINES, which says why.
 //
 // A new kind of page adds its address to OBJECTS. A tab of such a page that is missing there fails a test of its own.
@@ -58,8 +58,9 @@ export const FACT_LINES: [line: RegExp, why: string][] = [
   [/^No call bypassed the cache in this range\.$/, "a cached operation's bypass reasons: a count's answer, and the good one"],
 ];
 
-// One sentence that starts as a bare empty line does: "No overrides.", "No results yet.", "Nothing here".
-const BARE_LINE = /^(No|Nothing)\s[^.]*\.?$/;
+// One sentence that starts as a bare empty line does: "No overrides.", "No results yet.", "Nothing here",
+// "None of this project's models is this identity.".
+const BARE_LINE = /^(No|None|Nothing)\s[^.]*\.?$/;
 // What heads a card, a section or a chart, beside its body.
 const HEADING = 'h1, h2, h3, h4, h5, h6, .card-h, .cc-h, .fsec-h';
 
