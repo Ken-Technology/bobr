@@ -271,6 +271,17 @@ describe('a chart opened large', () => {
     expect(wide).toMatch(/\.dash-pk-calls td:last-child \.calls-cell\{flex-wrap:wrap[;}]/);
   });
 
+  it('gives a phone\'s series card a label column as wide as its longest label, which never runs under its value', async () => {
+    await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
+    // The comparison's header is a phrase, and a phone row shows it before the value.
+    expect(heads(series()).at(-1)).toBe('Against the 7 days before');
+    expect(lines()[0].querySelector('.dtbl-named .dtbl-lbl')).toBeTruthy();
+    // jsdom lays nothing out: the stylesheet gives the label more than a table's 124px, and lets a longer one wrap.
+    const phone = (await sheet()).split('@media (max-width:767px){')[2];
+    expect(phone).toContain('.dash-pk-body .dash-pk-sec .dtbl .dtbl-row > .dtbl-named:not(.dtbl-nil){grid-template-columns:minmax(0,172px) minmax(0,1fr)}');
+    expect(phone).toContain('.dash-pk-body .dash-pk-sec .dtbl .dtbl-named > .dtbl-lbl{white-space:normal}');
+  });
+
   it('opens nothing for a chart the dashboard does not have', async () => {
     await renderSettled({ routes: routes(), hash: '#/dashboards/errors?chart=nope' });
     expect(screen.queryByRole('complementary', { name: /./ })).toBeNull();

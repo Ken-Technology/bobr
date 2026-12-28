@@ -68,6 +68,11 @@
 }
 @media (max-width:767px){
   .dash-pk-ctl{flex:1 1 100%}
+  /* a line of a series' card: its label is a phrase ("Against the 7 days before"), longer than the 124px a table's
+     label has. Here the label's column is as wide as the phrase and wraps a longer one, so it never runs under
+     its value. */
+  .dash-pk-body .dash-pk-sec .dtbl .dtbl-row > .dtbl-named:not(.dtbl-nil){grid-template-columns:minmax(0,172px) minmax(0,1fr)}
+  .dash-pk-body .dash-pk-sec .dtbl .dtbl-named > .dtbl-lbl{white-space:normal}
 }
 
 /* a chart the address describes: its own toolbar over the plot (the saved views, the metric, the grouping, the
