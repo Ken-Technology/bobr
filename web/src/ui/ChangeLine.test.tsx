@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { describeChange, namesIn } from '../lib/describeChange';
 import { ChangeLine } from './ChangeLine';
 
 describe('ChangeLine', () => {
@@ -47,6 +48,27 @@ describe('ChangeLine', () => {
     expect([...container.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['small-1-1214', '#/models/small-1-1214']]);
     expect(container.querySelector('.nm')!.textContent).toBe('small-1');
     expect(container.querySelector('.mono')).toBeNull();
+  });
+
+  it("sets a name of every kind a change's specs hold in the text face, the changed object's own too when its kind is said", () => {
+    // What an editor's review, the project settings' review and an object's History card hand the line: the names
+    // namesIn finds in the two specs, told the kind of the changed object.
+    const before = { name: 'nightly', operation: 'support.reply', dataset: 'refunds' };
+    const after = { name: 'nightly-refunds', operation: 'support.reply', dataset: 'refunds-2', scorers: [{ name: 'tone', type: 'judge', judge: 'tone-judge' }] };
+    const lines = describeChange('suite', before, after);
+    const draw = (names: ReturnType<typeof namesIn>) => {
+      const { container, unmount } = render(<>{lines.map((l, i) => <p key={i}><ChangeLine text={l} names={names} links={false} /></p>)}</>);
+      const faces = [[...container.querySelectorAll('.nm')].map((n) => n.textContent), [...container.querySelectorAll('.mono')].map((n) => n.textContent)];
+      unmount();
+      return faces;
+    };
+    const [named, coded] = draw(namesIn(before, after, 'suite'));
+    expect(named).toEqual(expect.arrayContaining(['nightly-refunds', 'nightly', 'refunds-2', 'refunds']));
+    // A scorer's name is a part of the suite, no object of the project: the code font.
+    expect(named).not.toContain('tone');
+    expect(coded).not.toEqual(expect.arrayContaining(['nightly-refunds']));
+    // Not told the kind, the line cannot know whose name the spec's own name is.
+    expect(draw(namesIn(before, after))[1]).toEqual(expect.arrayContaining(['nightly-refunds', 'nightly']));
   });
 
   it('draws a line with no name as plain text', () => {

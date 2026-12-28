@@ -261,11 +261,15 @@ describe("Home's summary on the demo", () => {
     const agent = rowsOf(TABLES[0])[0];
     await user.hover(link(agent));
     const a = await card(`Agent ${nameOf(agent)}`);
-    expect(within(a).getAllByRole('link').map((l) => l.textContent)).toEqual(['Open agent', 'Open its calls']);
+    // The kit's card of an agent, the one the Agents list and every other name of an agent opens: what the row
+    // does not say (its quota where it has one, its last failed attempt) and the two ways on. The row's own client,
+    // calls and spend are not said again.
+    await waitFor(() => expect(a.querySelector('.hc-rows')!.textContent).toMatch(/Last failed attempt(?!Loading)/));
+    expect(within(a).getAllByRole('link').map((l) => l.textContent).filter((l) => /^(Open|Calls)/.test(l ?? ''))).toEqual(['Open agent', 'Calls, last 24 hours']);
     expect(within(a).getByRole('link', { name: 'Open agent' }).getAttribute('href')).toBe(`#/agents/${nameOf(agent)}`);
-    expect(a.querySelector('.hc-chips')!.textContent).toBe(`${valueOf(agent, 3)} ${valueOf(agent, 3) === '1' ? 'call' : 'calls'} this week${valueOf(agent, 4)} this week`);
-    // The card says the state the row's mark names.
-    expect(a.querySelector('.hc-l')!.textContent).toBe(markOf(agent));
+    expect(within(a).getByRole('link', { name: 'Calls, last 24 hours' }).getAttribute('href')).toMatch(new RegExp(`^#/calls\\?q=caller%3A${nameOf(agent)}(%2C[\\w-]+)*&since=`));
+    expect(a.querySelector('.hc-chips')).toBeNull();
+    expect(a.textContent).not.toMatch(/this week|Client/);
 
     const op = rowsOf(TABLES[1])[0];
     await user.hover(link(op));

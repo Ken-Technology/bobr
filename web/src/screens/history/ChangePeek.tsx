@@ -11,7 +11,6 @@ import type { ReactElement, ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import type { Change, ChangeSet, ChangeSetDetail } from '../../api/types';
 import { howMany, setUndoable, undoable } from '../../lib/changeSets';
-import { namesIn } from '../../lib/describeChange';
 import { ago, count, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
@@ -25,7 +24,7 @@ import { Button, EmptyState, ErrorState, Icon } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
 import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues, ValueRows } from '../../ui/ValueRows';
-import { Actor, Avatar, changeWords, entryWords } from '../registry/Changes';
+import { Actor, Avatar, changeWords, entryNames, entryWords, formerName } from '../registry/Changes';
 
 // kindWords is a kind as a person reads it: "prompt labels".
 export const kindWords = (kind: string) => kind.replace(/_/g, ' ');
@@ -109,7 +108,8 @@ function Fields({ c }: { c: Change }): ReactElement {
 }
 
 export function ChangePeek({ c, onRevert, ...moves }: { c: Change; onRevert?(): void } & Moves): ReactElement {
-  const names = namesIn(c.before, c.after);
+  // The names the sentences hold, of every kind: each is the link to its record, but the name a rename left behind.
+  const names = entryNames(c);
   const facts: [string, ReactNode][] = [
     ['Object', <ObjectName kind={c.kind} name={c.name} breaks />],
     ['Made by', <By c={c} />],
@@ -124,7 +124,7 @@ export function ChangePeek({ c, onRevert, ...moves }: { c: Change; onRevert?(): 
       <KeyValues plain rows={facts} aria-label="About this change" />
       <Section title="What changed">
         <ul className="hs-lines" aria-label="What changed">
-          {linesOf(c).map((l, i) => <li key={i}><ChangeLine text={l} names={names} breaks /></li>)}
+          {linesOf(c).map((l, i) => <li key={i}><ChangeLine text={l} names={names} links={(n) => !formerName(c, n)} breaks /></li>)}
         </ul>
       </Section>
       <Fields c={c} />

@@ -72,7 +72,8 @@ interface Note { tone: 'err' | 'muted'; text: string; more?: string[] }
 // shown: the part draws the line under itself, so the field is not marked with it again.
 interface FieldError { field: string; message: string; shown?: boolean }
 // A review is the dry run's answer for one draft: what a save of it changes, in sentences.
-// names are the vendors and models the save names: only those parts of a line are names, in the text face.
+// names are the objects of the project the save names (namesIn: a model, the channels it notifies): only those
+// parts of a line are names, in the text face.
 interface Review { draft: SettingsSpec; lines: string[]; names: ReturnType<typeof namesIn>; warnings: ApiCheck[] }
 
 const messageOf = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong. Nothing changed.');
@@ -300,7 +301,7 @@ function GeneralForm({ object, admin, me, reload, unread }: { object?: ApiObject
       }
       const after = res.change ? res.change.after : res.object.spec;
       setSaveError(undefined);
-      setReview({ draft: at, lines: attempt(() => asReview(describeChange('settings', stored ?? null, after)), [] as string[]), names: attempt(() => namesIn(stored ?? null, after), new Map()), warnings: res.warnings ?? [] });
+      setReview({ draft: at, lines: attempt(() => asReview(describeChange('settings', stored ?? null, after)), [] as string[]), names: attempt(() => namesIn(stored ?? null, after, 'settings'), new Map()), warnings: res.warnings ?? [] });
     } catch (err) {
       if (isConflict(err)) {
         setNote({ tone: 'err', text: CONFLICT });

@@ -539,6 +539,27 @@ describe('Settings > History: badges, names and rows', () => {
     expect(within(said).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
   });
 
+  it("sets a name of any kind in the text face: a group, a key's own name and the name a rename left behind, which is no link", async () => {
+    const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [
+      change(173, 'key', 'support-bot', { name: 'helper-old', role: 'change' }, { name: 'support-bot', role: 'change' }, { renamed_from: 'helper-old' }),
+      change(172, 'operation', 'support.answer', { group: 'support' }, { group: 'support' }, { renamed_from: 'support.reply' }),
+      change(171, 'operation', 'agents.plan', { group: 'agents' }, { group: 'search' }),
+    ], next_cursor: '' } }) };
+    await renderSettled({ routes: [page, ...routes()], hash: '#/history?change=173' });
+    const line = (name: string) => rowOf(name).querySelector<HTMLElement>('.hs-line')!;
+    const faces = (el: HTMLElement) => [[...el.querySelectorAll('.nm')].map((n) => n.textContent), [...el.querySelectorAll('.mono')].map((n) => n.textContent)];
+    expect([line('agents.plan').textContent, ...faces(line('agents.plan'))]).toEqual(['Changed the group to search (was agents).', ['search', 'agents'], []]);
+    // A rename's sentence holds the name the object had: a name of the object's kind, by the change's own kind.
+    expect([line('support.answer').textContent, ...faces(line('support.answer'))]).toEqual(['Renamed from support.reply.', ['support.reply'], []]);
+    expect([line('support-bot').textContent, ...faces(line('support-bot'))]).toEqual(['Renamed from helper-old.', ['helper-old'], []]);
+    // In the peek the key's name now is the link to it; the name it had is no record to open.
+    const said = within(await peek('key support-bot')).getByRole('list', { name: 'What changed' });
+    expect(said.textContent).toBe('Renamed from helper-old.Changed the name to support-bot (was helper-old).');
+    expect(within(said).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['support-bot', '#/agents/support-bot']]);
+    expect([...said.querySelectorAll('.nm')].map((n) => n.textContent)).toEqual(['helper-old', 'helper-old']);
+    expect(said.querySelector('.mono')).toBeNull();
+  });
+
   // The old page drew changes made alone by one actor, on one behalf, with one note, in one minute as one block
   // that said who and the note once. A table has a row a change: each says who made it and its note, has its own
   // Revert and opens by itself, so there is no block to draw.

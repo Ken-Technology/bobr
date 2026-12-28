@@ -60,7 +60,12 @@ export function TokensChip({ n, size, dir }: { n: number; size?: Size; dir?: 'in
 // one precision: the decimals every chip of the column has (costDecimals in lib/format.ts, over the column's
 // amounts), "$0.0300" over "$0.0042". Without it the amount is written as money writes one. In a column the chip
 // stands at the right, as a number does: the column says align right. A chip of a column has digits of one
-// width (chip.css's nums), so the decimal points of the column are under one another.
-export function CostChip({ usd, fail, warn, size, digits }: { usd: number; fail?: boolean; warn?: boolean; size?: Size; digits?: number }) {
-  return <Chip icon="coin" size={size} tone={fail ? 'fail' : warn ? 'warn' : 'neutral'} className={digits === undefined ? undefined : 'nums'}>{money(usd, digits)}</Chip>;
+// width (chip.css's nums), so the decimal points of the column are under one another. title is the chip's
+// tooltip: the whole amount of one the column's decimals cut.
+export function CostChip({ usd, fail, warn, size, digits, title }: { usd: number; fail?: boolean; warn?: boolean; size?: Size; digits?: number; title?: string }) {
+  return (
+    <Chip icon="coin" size={size} tone={fail ? 'fail' : warn ? 'warn' : 'neutral'} className={digits === undefined ? undefined : 'nums'} title={title}>
+      {money(usd, digits)}
+    </Chip>
+  );
 }

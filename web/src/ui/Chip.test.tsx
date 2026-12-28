@@ -161,6 +161,15 @@ describe('the measure chips', () => {
     expect([...document.querySelectorAll('.chip')].map((c) => c.className)).toEqual(['chip nums', 'chip nums', 'chip nums', 'chip']);
   });
 
+  it("takes a tooltip for a cost: the whole amount of one the column's decimals cut", () => {
+    const { container } = render(<><CostChip usd={0.000059} digits={4} title="$0.000059" /><CostChip usd={0.01} digits={4} /></>);
+    const [cut, whole] = [...container.querySelectorAll('.chip')];
+    expect(cut.getAttribute('title')).toBe('$0.000059');
+    // The chip itself has it: nothing wraps the chip, so it stands in a row of chips as any other.
+    expect(cut.parentElement).toBe(container);
+    expect(whole.hasAttribute('title')).toBe(false);
+  });
+
   it('takes a warn tone on a duration and a cost as it takes the failing one, and failing wins', () => {
     const { rerender } = render(<><DurationChip ms={4200} warn /><CostChip usd={18.5} warn /></>);
     expect(screen.getByText('4.2 s').className).toBe('chip warn');

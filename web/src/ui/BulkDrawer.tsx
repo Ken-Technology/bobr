@@ -73,8 +73,10 @@ function refusal(e: unknown): Refusal {
 // checkText is a check's message, else its name in words.
 const checkText = (c: ApiCheck) => c.message || c.name.replace(/_/g, ' ');
 
-// names are the vendors and models the change names: its sentences mix them with ids, values and fields, so ChangeLine
-// sets only these in the text face. renamed: the first line is the rename's, which holds a name and nothing else.
+// names are the objects of the project the change names, of every kind (namesIn, told the kind of the changed
+// object, so a name its spec holds of itself, a key's, is one too): its sentences mix them with ids, values and
+// fields, so ChangeLine sets only these in the text face. renamed: the first line is the rename's, which holds a
+// name and nothing else.
 export interface ReviewItem { key: string; kind: string; name: string; lines: string[]; names?: ReadonlyMap<string, EntityKind>; renamed?: boolean }
 
 // reviewItems is each changed object with what changed, in sentences: describe's for a kind it knows (a key,
@@ -86,7 +88,7 @@ export function reviewItems(r: BulkResult, describe?: (c: Change) => string[] | 
     const renamed = renameLine(c);
     if (renamed) lines = [renamed, ...lines];
     if (lines.length === 0) lines = [c.after === null || c.after === undefined ? 'Deleted.' : c.before === null || c.before === undefined ? 'Created.' : 'Changed.'];
-    return { key: `${c.kind}/${c.name}/${i}`, kind: c.kind, name: c.name, lines: done ? lines : asReview(lines), names: namesIn(c.before, c.after), renamed: renamed !== undefined };
+    return { key: `${c.kind}/${c.name}/${i}`, kind: c.kind, name: c.name, lines: done ? lines : asReview(lines), names: namesIn(c.before, c.after, c.kind), renamed: renamed !== undefined };
   });
 }
 

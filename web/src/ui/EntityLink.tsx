@@ -20,7 +20,7 @@
 //   channel     a notification channel's name: its sheet over the list
 //   user, session   the ids the traces carry
 //   dashboard   a dashboard's stored name, written as its words ("cost-by-operation" is "Cost by operation")
-import { type AnchorHTMLAttributes, Fragment, type ReactNode } from 'react';
+import { type AnchorHTMLAttributes, Fragment, type ReactElement, type ReactNode } from 'react';
 import type { components } from '../api/schema';
 import type { ApiObject, APIKey, CallList, ChangeList, ModelSpec, ObjectKind, Quota, QuotaList, SpendReport } from '../api/types';
 import { ago, count, money, utcStamp } from '../lib/format';
@@ -343,44 +343,48 @@ export function LastFailure({ caller, former = [], now }: { caller: string; form
   );
 }
 
-// KeyFailure is LastFailure for a key the card knows by its name alone: it reads the key's change rows first,
-// for the names the key had before a rename, and asks for the attempt once, under all of them. A reader the
-// changes refuse gets the attempt by the name the key has now.
-function KeyFailure({ caller }: { caller: string }) {
+// Former reads the change rows of the key called caller for the names it had before a rename (formerNames), once
+// for the whole card: its failed attempt and its calls are looked for under each. Until the rows answer it gives
+// undefined; a reader the changes refuse gets none, so the card goes by the name the key has now.
+function Former({ caller, children }: { caller: string; children(former: string[] | undefined): ReactElement }) {
   const changes = useSharedGet<ChangeList>('/admin/v1/changes', { kind: 'key', name: caller, limit: CHANGE_ROWS });
-  if (changes.data === undefined && changes.error === undefined) return <span className="faint">Loading</span>;
-  return <LastFailure caller={caller} former={formerNames(changes.data?.changes ?? [], caller)} />;
+  return children(changes.data === undefined && changes.error === undefined ? undefined : formerNames(changes.data?.changes ?? [], caller));
 }
 
 // AgentCard is an agent's card, by its key's id or name: what a list's row does not say of it. Its quota, where it
 // has one, as what it spent of its limit with the bar, from the project's quotas; and its last failed attempt with
 // its time, from the call list asked for that caller's newest attempts that did not answer, under the names the
-// key's change rows say it had. Its client, its role, when it was last used and its week are on its row in every
-// list that has them, and on its page: the card does not repeat them. The key list, an admin's, says which key an
-// id is and whether the key is revoked: for anyone else the card is by the name it was given. It is the card of
-// EntityLink kind "agent"; a screen that draws the card itself (the kit page, in place) draws this one.
+// key's change rows say it had. Its link to its calls names those too, so the list it opens holds that attempt.
+// Its client, its role, when it was last used and its week are on its row in every list that has them, and on its
+// page: the card does not repeat them. The key list, an admin's, says which key an id is and whether the key is
+// revoked: for anyone else the card is by the name it was given. It is the card of EntityLink kind "agent"; a
+// screen that draws the card itself (the kit page, in place) draws this one.
 export function AgentCard({ name }: { name: string }) {
   const keys = useSharedGet<APIKey[]>('/admin/v1/keys');
   const quotas = useSharedGet<QuotaList>('/admin/v1/quotas');
   const k = keys.data?.find((x) => x.id === name) ?? keys.data?.find((x) => x.name === name && !x.revoked_at) ?? keys.data?.find((x) => x.name === name);
   const caller = k?.name ?? name;
-  // The calls name their caller by the key's name: the failed attempt is asked for once the key list has answered,
-  // so never by an id the link carries.
+  // The calls name their caller by the key's name: the key's change rows and the failed attempt are asked for once
+  // the key list has answered, so never by an id the link carries.
   const named = keys.data !== undefined || keys.error !== undefined;
   const q = quotas.data?.quotas.find((x) => x.caller === caller);
   const day = cardWindow();
-  const rows: HoverCardRow[] = [];
-  if (q) rows.push([q.window === 'day' ? 'Daily quota' : 'Monthly quota', <QuotaFact q={q} of={caller} />]);
-  rows.push(['Last failed attempt', named ? <KeyFailure caller={caller} /> : <span className="faint">Loading</span>]);
-  return (
-    <HoverCard title={caller} icon="bot" rows={rows} label={`Agent ${caller}`}
-      aside={k?.revoked_at ? <StatusMark value="revoked" word /> : undefined}
-      note={k?.revoked_at ? `Revoked ${ago(k.revoked_at)}.` : undefined}
-      links={[
-        { label: 'Open agent', href: entityHref('agent', name) },
-        { label: `Calls, ${day.words}`, href: `${href('calls')}?${new URLSearchParams({ q: `caller:${quoted(caller)}`, since: day.since }).toString()}` },
-      ]} />
-  );
+  // former are the names the key had, undefined until they are read: the attempt is asked for once, under all of them.
+  const card = (former?: string[]) => {
+    const rows: HoverCardRow[] = [];
+    if (q) rows.push([q.window === 'day' ? 'Daily quota' : 'Monthly quota', <QuotaFact q={q} of={caller} />]);
+    rows.push(['Last failed attempt', former ? <LastFailure caller={caller} former={former} /> : <span className="faint">Loading</span>]);
+    return (
+      <HoverCard title={caller} icon="bot" rows={rows} label={`Agent ${caller}`}
+        aside={k?.revoked_at ? <StatusMark value="revoked" word /> : undefined}
+        note={k?.revoked_at ? `Revoked ${ago(k.revoked_at)}.` : undefined}
+        links={[
+          { label: 'Open agent', href: entityHref('agent', name) },
+          { label: `Calls, ${day.words}`, href: `${href('calls')}?${new URLSearchParams({ q: callerTerm(caller, former), since: day.since }).toString()}` },
+        ]} />
+    );
+  };
+  return named ? <Former caller={caller}>{card}</Former> : card();
 }
 
 // TraceCard is a trace's card, by its id: its name, how it ended, how long it took, what it cost and its steps,
