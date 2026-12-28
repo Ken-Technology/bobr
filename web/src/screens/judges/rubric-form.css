@@ -2,6 +2,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The rubric form in its drawer. Every rule sits under .rb-form, so nothing reaches the rest of the screen. */
+/* what Review and create waits for, over the form: no rule between it and the first section for it to sit on */
+.rb-form > [role="status"]:first-child + .fsec{border-top:0}
 /* the form */
 .rb-form .rb-l{font-size:13px;font-weight:500;color:var(--text-2)}
 .rb-form .rb-seg{align-self:flex-start}

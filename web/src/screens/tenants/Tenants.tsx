@@ -5,12 +5,13 @@
 // stored pick or a quota, with its spend split by who paid, its quota, its keys and its picks. It is built the way
 // a list page is built: the section header, a Toolbar (the search, Add filter, then columns and row height), a
 // ListBody for the loading, failed, empty and filtered states and the count, and the shared table with the
-// tenant's state as a status mark first. The search and the filters live in the address (useListTools), so a link
-// keeps them. An admin ticks tenants and sets or removes one quota on all of them, from the bar docked under the
+// tenant's state as a status mark first, and why a mark is red or amber in words beside the name. The search and
+// the filters live in the address (useListTools), so a link keeps them. An admin ticks tenants and sets or removes one quota on all of them, from the bar docked under the
 // list; a tenant takes no other action, having no object behind it.
-import { type ReactNode, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { ApiObject, SpendReport } from '../../api/types';
 import { count, money } from '../../lib/format';
+import { howMany } from '../../lib/changeSets';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
@@ -44,11 +45,29 @@ const num = (n?: number) => n ?? -1;
 const tenantOf = (r: TenantRow) => r.tenant;
 const NOUN = ['tenant', 'tenants'] as const;
 
-// counted is a count, with how many of it have something wrong before it in quiet words: "1 failing of 3", "1 stale
-// of 2". The row's mark has the color, so these have none, and the count ends the cell, so a column's numbers line up.
-function counted(n: number, flagged: number, word: string, title: string): ReactNode {
-  if (!flagged) return count(n);
-  return <span className="tn-cnt"><span className="tn-flag" title={title}>{count(flagged)} {word} of</span> {count(n)}</span>;
+// WHY is what a red or an amber mark is about, as its tooltip beside the name says it.
+const WHY: Partial<Record<TenantState['state'], string>> = {
+  blocked: 'Its quota is used up and blocks its calls',
+  failing: 'Its last call on the key failed',
+  over: 'Its quota is used up; its calls still go through',
+  stale: "The operation no longer allows the pick's model",
+};
+// PICKS_HELP is what the Picks column counts, for the help mark after its header.
+const PICKS_HELP = "Stored picks: the models chosen for this tenant on an operation or a group, in place of the operation's own.";
+
+// reason is why a tenant's mark is red or amber, in words beside its name ("1 key failing", "1 stale pick"): the
+// state's own words, in the color of the text, since the mark has the color. The mark shows the worst thing; what
+// else is wrong follows it ("1 key failing, 1 stale pick"), so no failing key and no stale pick goes unsaid now
+// that Keys and Picks are plain counts. A tenant with nothing wrong has none.
+function reason(r: Listed) {
+  const why = WHY[r.state.state];
+  if (!why) return null;
+  const rest: [string, string][] = [];
+  if (r.state.state !== 'failing' && r.failingKeys) rest.push([`${howMany(r.failingKeys, 'key')} failing`, WHY.failing!]);
+  if (r.state.state !== 'stale' && r.stalePicks) rest.push([howMany(r.stalePicks, 'stale pick'), WHY.stale!]);
+  const words = [r.state.label, ...rest.map(([w]) => w)].join(', ');
+  const title = [why, ...rest.map(([, t]) => t)].join('. ');
+  return <span className="tn-why" title={rest.length ? `${title}.` : title}>{words}</span>;
 }
 
 // columns are the list's columns. keysKnown and picksKnown say whether those reads answered.
@@ -58,11 +77,16 @@ function columns(o: { keysKnown: boolean; picksKnown: boolean }): Column<Listed>
     { key: 'state', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
       cell: (r) => <StatusMark tone={r.state.tone} label={r.state.label} /> },
     // The name is text alone: the table makes it the row's link (rowHref) and cuts a long one with an ellipsis,
-    // keeping the privacy chip after it whole.
+    // keeping what follows it whole: why its mark is red or amber, then the privacy chip.
     { key: 'tenant', header: 'Tenant', hideable: false, phone: 'title', cell: tenantOf, sort: (a, b) => (a.tenant < b.tenant ? -1 : a.tenant > b.tenant ? 1 : 0),
-      after: (r) => r.privacy && <Chip size="sm" title="An override for this tenant sets a privacy requirement">privacy</Chip> },
+      after: (r) => {
+        const why = reason(r);
+        if (!why && !r.privacy) return null;
+        return <>{why}{r.privacy && <Chip size="sm" title="An override for this tenant sets a privacy requirement">privacy</Chip>}</>;
+      } },
     // The three numbers have one name each, here and on the tenant's page (tenants.ts, SPEND_WORD): what the
-    // tenant spent, the part the operator's keys paid and the part its own keys paid. Keys is a count.
+    // tenant spent, the part the operator's keys paid and the part its own keys paid. Keys and Picks are plain
+    // counts, so a column's numbers line up: how many of them fail or are stale is said beside the name.
     { key: 'cost', header: SPEND_WORD.all, align: 'right', phone: 'end', sortFirst: 'desc', cell: (r) => usd(r.costUSD), sort: (a, b) => num(a.costUSD) - num(b.costUSD) },
     { key: 'operator', header: SPEND_WORD.operator, align: 'right', phone: 'hide', sortFirst: 'desc', cell: (r) => usd(r.operatorUSD), sort: (a, b) => num(a.operatorUSD) - num(b.operatorUSD) },
     { key: 'paid', header: SPEND_WORD.tenant, align: 'right', phone: 'hide', sortFirst: 'desc', cell: (r) => usd(r.tenantUSD), sort: (a, b) => num(a.tenantUSD) - num(b.tenantUSD) },
@@ -70,9 +94,9 @@ function columns(o: { keysKnown: boolean; picksKnown: boolean }): Column<Listed>
     { key: 'quota', header: 'Quota', phone: 'line', phoneLabel: false, sortFirst: 'desc',
       cell: (r) => (r.quotas ? <QuotaCell q={r.quota} /> : undefined), sort: (a, b) => (a.quota?.share ?? -1) - (b.quota?.share ?? -1) },
     { key: 'keys', header: 'Keys', align: 'right', phone: 'line', sortFirst: 'desc', sort: (a, b) => a.keys - b.keys,
-      cell: (r) => (o.keysKnown ? counted(r.keys, r.failingKeys, 'failing', 'Its last call on the key failed') : undefined) },
-    { key: 'picks', header: 'Picks', align: 'right', phone: 'line', sortFirst: 'desc', sort: (a, b) => a.picks - b.picks,
-      cell: (r) => (o.picksKnown ? counted(r.picks, r.stalePicks, 'stale', "The operation no longer allows the pick's model") : undefined) },
+      cell: (r) => (o.keysKnown ? count(r.keys) : undefined) },
+    { key: 'picks', header: 'Picks', help: PICKS_HELP, align: 'right', phone: 'line', sortFirst: 'desc', sort: (a, b) => a.picks - b.picks,
+      cell: (r) => (o.picksKnown ? count(r.picks) : undefined) },
   ];
 }
 

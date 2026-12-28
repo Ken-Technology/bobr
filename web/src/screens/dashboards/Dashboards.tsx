@@ -46,10 +46,15 @@ export function Dashboards({ rest, query }: { rest: string[]; query: URLSearchPa
         }} />
       )} />
   );
-  // A key per dashboard, so one dashboard's answers never draw under another's name.
+  // A key per dashboard, so one dashboard's answers never draw under another's name. The person's own dashboard and
+  // the project's of the same name are two: when one takes the other's place (the person's own was deleted since,
+  // or made since), nothing open over the first, such as the question before a delete, stays open over the second.
   if (preset) return <Board key={preset.name} dashboard={preset} address={a} tabs={tabs} adhoc={adhoc} />;
   if (own) {
-    return <OwnBoard key={own.name} stored={own} address={a} tabs={tabs} views={views} canEdit={!own.shared || can(session, 'change')} onChanged={list.reload} adhoc={adhoc} />;
+    return (
+      <OwnBoard key={`${own.shared ? 'project' : 'own'}:${own.name}`} stored={own} address={a} tabs={tabs} views={views}
+        canEdit={!own.shared || can(session, 'change')} onChanged={list.reload} adhoc={adhoc} />
+    );
   }
   return (
     <div className="dash">

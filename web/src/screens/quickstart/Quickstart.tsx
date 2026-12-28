@@ -3,10 +3,10 @@
 
 // The quickstart, "Send your first call": pick how you call, make a key in place, copy a snippet that is already
 // filled in, and watch the call arrive. QuickstartSheet is the sheet its address opens. It is a sheet a person
-// reads and copies from, not an editor: its one filled button copies the snippet, then opens the call. In a
-// project with no chat model the snippet cannot run yet, so the filled button is "Add a model", in a warning over
-// the snippet, and Copy is an outline button until the project has one. The key lives in this component's state
-// only, so closing the sheet forgets it.
+// reads and copies from, not an editor: its one filled button is the bar's, the step's own next action: it copies
+// the snippet, then opens the call. In a project with no chat model the snippet cannot run yet: a warning over the
+// snippet says so, with "Add a model" as an outline button. The key lives in this component's state only, so
+// closing the sheet forgets it.
 import { type ReactElement, useState } from 'react';
 import type { CallList } from '../../api/types';
 import { useObjects } from '../../lib/objects';
@@ -65,13 +65,16 @@ function useQuick(picked?: How, onHow?: (how: How) => void): Quick {
   };
   const operations = useObjects('operation');
   const models = useObjects('model');
-  const target = targetOf(operations.data, models.data);
+  // With a key made here the wait asks for that key's calls; without one, for the project's next call.
+  const wait = useFirstCall({ caller: made?.name });
+  const listed = targetOf(operations.data, models.data);
+  // The model the snippet names is one the project has: the one its lists give, else the one the call that
+  // arrived ran on. The stand-in shows only while neither names one.
+  const target = listed.model || !wait.call?.model ? listed : { ...listed, model: wait.call.model };
   const tabs = snippetTabs(how, target, { envKey: !made });
   // A way with one language shows that one, whichever tab the last way was on.
   const tab = tabs.find((t) => t.value === lang) ?? tabs[0];
   const values = snippetValues(target, location.origin, made?.secret);
-  // With a key made here the wait asks for that key's calls; without one, for the project's next call.
-  const wait = useFirstCall({ caller: made?.name });
   return {
     how, setHow, lang: tab.value, setLang, made, setMade, tabs, values, code: fillSnippet(tab.code, values),
     // A list that is loading, or that could not be read, says nothing about the project's models.
@@ -80,6 +83,7 @@ function useQuick(picked?: How, onHow?: (how: How) => void): Quick {
 }
 
 // What the last step says beside its fields: while it waits, where to look; once the call arrived, what it is.
+// Where the call went is the card's to say: its operation is a tag there, a link, never a name in this sentence.
 const WAITING = 'Stay on this sheet. The call shows here when it lands.';
 const ARRIVED = 'The call that ran your snippet.';
 
@@ -101,19 +105,20 @@ function Steps({ q, first, home }: { q: Quick; first: boolean; home?: boolean })
       </Section>
       <Section number title="Snippet" hint="The server's address, a model this project has and the key are filled in.">
         {/* The snippet of a project with no chat model holds a placeholder, and a call with it fails: the warning
-            stands over the code, with the sheet's one filled button. A call that arrived all the same ends it. */}
+            stands over the code, with the way to a model as an outline button: the sheet's one filled button is
+            the bar's. A call that arrived all the same ends it. */}
         {q.noModel && !call && (
           <div className="note warn qs-nomodel">
             <Icon name="warn" size={14} />
             <span>This project has no chat model yet, so the snippet names <span className="mono">{NO_MODEL}</span> and a call with it fails. Add a model, then the snippet names it.</span>
-            <Button size="sm" variant="primary" href={ADD_MODEL}>Add a model</Button>
+            <Button size="sm" href={ADD_MODEL}>Add a model</Button>
           </div>
         )}
         {/* A key made here is in the code, and bobr shows it only now: the snippet says so, as Connect's does. */}
         <Snippet label="Snippet" tabs={q.tabs} value={q.lang} onChange={q.setLang} values={q.values} once={q.made ? 'key' : undefined} />
       </Section>
       <Section number title={first ? 'First call' : 'The call'}
-        hint={call ? (call.operation ? `${ARRIVED} It went to the operation ${call.operation}.` : ARRIVED) : WAITING}>
+        hint={call ? ARRIVED : WAITING}>
         {/* The bar's filled button opens the call, so the card has no link of its own to it. */}
         <FirstCall wait={q.wait} first={first} link={false} after={home ? 'Home updates when you close this sheet.' : undefined} />
       </Section>
@@ -133,8 +138,8 @@ async function copySnippet(code: string): Promise<void> {
   toast('Copied the snippet.');
 }
 
-// QuickstartSheet is the sheet. Its one filled button copies the snippet until a call arrived, then opens the call.
-// While the project has no chat model, Copy is an outline button: the filled one is "Add a model", over the snippet.
+// QuickstartSheet is the sheet. Its one filled button copies the snippet until a call arrived, then opens the call,
+// in a project with no chat model too: "Add a model", in the warning over the snippet, is an outline button.
 // home says the sheet was opened from Home, for the line that says Home updates when it closes.
 // The outline button reads "Close", as on every sheet that saves nothing; the sheet's chevron is named Close too.
 // On a phone the title stays on the bar's one line: "Copy snippet" gives its second word for the room (SheetExtra)
@@ -151,7 +156,7 @@ export function QuickstartSheet({ onClose, how, onHow, home }: { onClose(): void
   const id = call ? call.call_id || call.id : undefined;
   const primary = id
     ? <Button variant="primary" onClick={() => navigate(href('calls', id))}>Open the call</Button>
-    : <Button variant={q.noModel ? undefined : 'primary'} icon="copy" onClick={() => void copySnippet(q.code)}>Copy <SheetExtra>snippet</SheetExtra></Button>;
+    : <Button variant="primary" icon="copy" onClick={() => void copySnippet(q.code)}>Copy <SheetExtra>snippet</SheetExtra></Button>;
   return (
     <Sheet title={first ? 'Send your first call' : 'Send a call'} onClose={onClose} cancelLabel="Close" primary={primary}>
       <Steps q={q} first={first} home={home} />

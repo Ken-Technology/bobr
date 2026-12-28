@@ -14,25 +14,37 @@
 /* the state switch in the toolbar; the count after each state is the kit's (Segmented's count) */
 .bud .bud-filter{max-width:100%}
 
-/* the scope: each kind in grey words, each name in the color of the text (a link when it has a page), on one line
-   that is cut where the column ends, so every row is one height. It is wider in a wider window */
-.bud .bud-scope{display:block;min-width:180px;max-width:clamp(222px,calc(42.5vw - 322px),300px)}
-.bud .bud-scope-l{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* the scope: each kind in grey words, each name in the color of the text (a link when it has a page). One too
+   long for its column goes on to a second line, which the row's height has room for beside the bar and its amounts,
+   so every row is one height; it is cut only after that. It is wider in a wider window */
+.bud .bud-scope{display:block;width:clamp(168px,calc(50vw - 472px),300px)}
+.bud .bud-scope-l{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin-block:-3px;line-height:17px;overflow:hidden}
 .bud .bud-k{font-size:12.5px;color:var(--muted)}
+/* a name is never broken at a hyphen or a dot: it goes to the next line whole, and one wider than the column is cut */
+.bud .bud-n{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 
-/* the window, with a time zone that is not UTC on a small line under it: the two lines are as tall as the bar and
-   its line, so the row is one height */
-.bud .bud-win{display:block;max-width:130px;margin-block:-3px;line-height:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bud .bud-zone{display:block;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--muted)}
-.bud .bud-sep{display:none}
+/* the window, with when it starts again on a small line under it: the two lines are as tall as the bar and its
+   line, so the row is one height, and neither is cut. A time zone that is not UTC is the tooltip's here */
+.bud .bud-win{display:block;margin-block:-3px;line-height:17px;white-space:nowrap}
+.bud .bud-win-w,.bud .bud-when{display:block}
+.bud .bud-when{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bud .bud-zone{display:none}
 
-/* the bar (Budgets.tsx, BudgetBar): the kit's meter, which tints the part past the first alert mark itself */
-.bud .bud-bar{display:block;position:relative}
+/* the bar (Budgets.tsx, BudgetBar): the kit's meter, which tints the part past the first alert mark itself, and
+   beside it the percent, in a width of its own so the bars of a list end on one line. The row is as tall as the bar:
+   the percent hangs over it, centered on it. Over each tick is a wider target for a pointer, which is not drawn.
+   Past its limit a bar stands for all that was used, and the limit is a mark of its own: taller and darker than a
+   tick */
+.bud .bud-meter{display:flex;align-items:center;gap:8px;height:6px}
+.bud .bud-bar{display:block;position:relative;flex:1;min-width:0}
+.bud .bud-pct{flex:none;min-width:34px;font-size:12px;line-height:16px;color:var(--text-2);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bud .bud-at{position:absolute;top:-7px;bottom:-7px;width:12px;margin-left:-6px}
+.bud .bud-cap{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:1px;background:var(--text)}
 
 /* used: the bar, then one small line: the amounts, then why the row matters now (it runs out, whose calls it
-   blocks). The cell takes the room the window has, so the line is whole where there is room. Out of width the
+   blocks). At 1280px and wider the cell holds the longest line a row writes, whole. In a narrower window the
    reason gives way first and ends in an ellipsis, then the amounts; the line's tooltip says all of it */
-.bud .bud-used{display:flex;flex-direction:column;gap:5px;width:clamp(225px,calc(60vw - 543px),325px)}
+.bud .bud-used{display:flex;flex-direction:column;gap:5px;width:330px}
 .bud .bud-line{display:flex;min-width:0;font-size:12px;color:var(--muted);white-space:nowrap}
 .bud .bud-amt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .bud .bud-why{flex:0 100000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -49,13 +61,13 @@
   .bud .dtbl .dtbl-name{max-width:100%}
 }
 @media (min-width:768px) and (max-width:1279px){
-  .bud .bud-used{width:clamp(225px,calc(60vw - 471px),300px)}
+  .bud .bud-used{width:clamp(260px,calc(100vw - 853px),330px)}
 }
 @media (min-width:768px) and (max-width:1159px){
-  .bud .bud-used{width:clamp(225px,calc(68vw - 468px),320px)}
+  .bud .bud-used{width:clamp(260px,calc(100vw - 750px),330px)}
 }
 @media (min-width:768px) and (max-width:1019px){
-  .bud .bud-used{width:clamp(225px,calc(100vw - 600px),320px)}
+  .bud .bud-used{width:clamp(220px,calc(100vw - 548px),330px)}
 }
 
 /* under the table: one line, the kit's fold, with a sentence per state shown and one for the bar. A note under a
@@ -82,12 +94,18 @@
 .bud .bud-bulk-hint{margin:0;font-size:13px;color:var(--muted)}
 .bud .bud-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
 
-/* a phone: the table draws the row. The window is one line with its zone, and the bar with what was spent has the
-   next line whole, so "of" and the limit are never cut: it asks for more than a phone has and is held to the row */
+/* a phone: the table draws the row. Each of the three has a line of its own, in one order in every card: it asks for
+   more than a phone has and is held to the row. What the budget counts wraps as it needs; the window is one line
+   with its zone and when it starts again; the bar with what was spent has the next line whole, so "of" and the
+   limit are never cut */
 @media (max-width:767px){
-  .bud .bud-win{max-width:none;margin-block:0;line-height:inherit}
-  .bud .bud-zone{display:inline;font-size:inherit;color:inherit}
-  .bud .bud-sep{display:inline}
+  .bud .bud-scope{width:640px;max-width:100%}
+  .bud .bud-n{white-space:normal;overflow-wrap:anywhere}
+  .bud .bud-scope-l{display:block;margin-block:0;line-height:inherit}
+  .bud .bud-win{width:640px;max-width:100%;margin-block:0;line-height:inherit;white-space:normal}
+  .bud .bud-win-w,.bud .bud-when,.bud .bud-zone{display:inline}
+  .bud .bud-when{font-size:inherit}
+  .bud .bud-when::before{content:"\00b7";margin:0 6px}
   .bud .bud-used{width:640px;max-width:100%}
   .bud .bud-notes{padding:8px 16px}
 }

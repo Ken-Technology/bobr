@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
@@ -10,6 +10,7 @@ import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { statusOf } from '../../ui/status';
 import type { SavedView } from '../analytics/analytics';
+import { viewFixtures } from '../analytics/fixtures';
 import { fixtures as demoFixtures } from './fixtures';
 import { AGENT_TRACE as AGENT, matcher, summary, TRACES } from './fixtures_list';
 import type { TraceSummary } from './list';
@@ -72,6 +73,11 @@ const VIEWS: SavedView[] = [
 function viewsRoute(views: SavedView[] = VIEWS): FixtureRoute {
   return { method: 'GET', path: '/admin/v1/views', reply: () => ({ body: { views } }) };
 }
+// viewWrites are the PUT and DELETE of a view as sent: method, path, query and body.
+// viewReads is how often the list of views was read.
+const viewReads = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/views').length;
+const viewWrites = (calls: ApiRequest[]) => calls.filter((c) => c.method !== 'GET' && c.path.startsWith('/admin/v1/views/'))
+  .map((c) => [c.method, c.path, c.query.toString(), c.body ? (JSON.parse(c.body) as unknown) : undefined]);
 // settings answers the project's settings: its trace text search on or off. Off is what a new project has.
 function settings(searchText: boolean): FixtureRoute {
   return {
@@ -592,17 +598,19 @@ describe('trace list', () => {
     await waitFor(() => expect(location.hash).toBe('#/traces'));
   });
 
-  it('beside an open trace the toolbar folds to the search and one line that closes the trace', async () => {
+  it('beside an open trace the toolbar folds to the search, Filters and one line that closes the trace', async () => {
     const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: `#/traces?range=7d&peek=${T1.trace_id}` });
     await screen.findByText('invoke_agent support-bot');
     // The layout marks itself, and the toolbar is inside it: the styles hide every part marked pk-hide.
     expect(bar().closest('.peek-layout')!.hasAttribute('data-peek')).toBe(true);
     const line = within(bar()).getByRole('button', { name: 'All traces · Last 7 days' });
     expect(line.classList.contains('tb-sum')).toBe(true);
-    for (const hidden of [within(bar()).getByRole('group', { name: 'Scope' }), within(bar()).getByRole('button', { name: 'Columns, 3 hidden' }).closest('.tb-r')!]) {
-      expect(hidden.classList.contains('pk-hide')).toBe(true);
-    }
+    expect(within(bar()).getByRole('group', { name: 'Scope' }).classList.contains('pk-hide')).toBe(true);
+    // The columns and the row height are the full list's: the folded row does not draw them.
+    expect(within(bar()).queryByRole('button', { name: 'Columns, 3 hidden' })).toBeNull();
     expect(search().closest('.pk-hide')).toBeNull(); // the search stays
+    // And Filters, so a filter can be added with the trace still open.
+    expect(within(bar()).getByRole('button', { name: /^Filters/ })).toBeTruthy();
     await user.click(line);
     await waitFor(() => expect(location.hash).toBe('#/traces?range=7d'));
   });
@@ -1031,21 +1039,18 @@ describe('trace list', () => {
     expect(names()).toEqual(['invoke_agent shop-search', 'invoke_agent support-bot']); // as answered
   });
 
-  it('on a phone the switch to sessions and users stays on the page, over the search, and is not in the Filters sheet', async () => {
+  it('on a phone the toolbar is the search and Filters, and the switch to sessions and users is in the Filters sheet, as on Calls', async () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
     try {
       const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=status%3Aerror' });
       await screen.findByText('invoke_agent support-bot');
-      // The switch is navigation: the toolbar's first part, then the search and Filters.
-      await waitFor(() => expect([...bar().children].slice(0, 3).map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['pages', 'search', 'btn out tb-f']));
-      const scope = within(bar()).getByRole('group', { name: 'Scope' });
-      // Which page is open is not a filter: the count is the one chip's.
+      // The row is the search and Filters: the switch takes no line of the page.
+      await waitFor(() => expect([...bar().children].slice(0, 2).map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['search', 'btn out tb-f']));
+      // Every trace is the scope a list starts on, so it is no filter: the count is the one chip's.
       await user.click(within(bar()).getByRole('button', { name: 'Filters, 1 set' }));
       const sheet = screen.getByRole('dialog', { name: 'Filters' });
-      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent).slice(0, 3)).toEqual(['View', 'Time range', 'Filters']);
-      expect(within(sheet).queryByRole('group', { name: 'Scope' })).toBeNull();
-      await user.click(within(sheet).getByRole('button', { name: 'Done' }));
-      await user.click(within(scope).getByRole('button', { name: 'Sessions' }));
+      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent).slice(0, 4)).toEqual(['Show', 'View', 'Time range', 'Filters']);
+      await user.click(within(within(sheet).getByRole('group', { name: 'Scope' })).getByRole('button', { name: 'Sessions' }));
       expect(location.hash).toBe('#/traces/sessions');
     } finally {
       vi.unstubAllGlobals();
@@ -1562,7 +1567,8 @@ describe('trace list', () => {
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0].path).toBe('/admin/v1/views/week-errors');
-    expect(JSON.parse(sent()[0].body!)).toEqual({ page: 'traces', query: { measures: ['traces'], where: 'status:error', order: '-started_at', window: '7d' } });
+    // A new view is stored only if no view has the name: the write says so.
+    expect(JSON.parse(sent()[0].body!)).toEqual({ page: 'traces', query: { measures: ['traces'], where: 'status:error', order: '-started_at', window: '7d' }, expected_absent: true });
     // A toast is a sentence, verb first, with a period.
     expect(await screen.findByText('Saved the view week-errors.')).toBeTruthy();
     await waitFor(() => expect(location.hash).toBe('#/traces?q=status%3Aerror&range=7d&view=week-errors'));
@@ -1597,6 +1603,8 @@ describe('trace list', () => {
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0].path).toBe('/admin/v1/views/my-errors');
     expect(JSON.parse(sent()[0].body!).query).toEqual({ measures: ['traces'], where: 'status:error', order: '-cost_usd', window: '24h' });
+    // It is written only over the view this page read.
+    expect(JSON.parse(sent()[0].body!).expected_updated_at).toBe('2026-11-20T09:00:00Z');
     expect(await screen.findByText('Saved the view my-errors.')).toBeTruthy();
     // The view is as the page is again.
     expect(await within(bar()).findByRole('button', { name: 'View: My errors' })).toBeTruthy();
@@ -1655,11 +1663,13 @@ describe('trace list', () => {
     const list: FixtureRoute = { method: 'GET', path: '/admin/v1/views', reply: () => ({ body: { views } }) };
     const { calls, user } = renderWithApp({ routes: [del, traces(), list], hash: '#/traces?q=status%3Aerror&order=-errors&view=my-errors' });
     await screen.findByText('invoke_agent support-bot');
-    const gone = () => calls.filter((c) => c.method === 'DELETE').map((c) => c.path);
+    // A delete names the group in its address, beside the updated_at this page read.
+    const gone = () => calls.filter((c) => c.method === 'DELETE').map((c) => `${c.path}${c.query.get('shared') ? '?shared=true' : ''}`);
     const menu = await openViews(user, 'View: My errors');
     await user.click(within(menu).getByRole('button', { name: 'Delete My errors' }));
     await user.click(within(menu).getByRole('button', { name: 'Delete' })); // the picker asks first
     await waitFor(() => expect(gone()).toEqual(['/admin/v1/views/my-errors']));
+    expect(calls.find((c) => c.method === 'DELETE')!.query.get('expected_updated_at')).toBe('2026-11-20T09:00:00Z');
     expect(await screen.findByText('Deleted the view my-errors.')).toBeTruthy();
     await waitFor(() => expect(hashQuery().get('view')).toBeNull());
     expect([hashQuery().get('q'), hashQuery().get('order')]).toEqual(['status:error', '-errors']); // the list stays as it was
@@ -1683,9 +1693,118 @@ describe('trace list', () => {
     const menu = await openViews(user, 'View: My errors');
     await user.click(within(within(menu).getByRole('group', { name: 'Presets and shared' })).getByRole('button', { name: 'Delete My errors' }));
     await user.click(within(menu).getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/admin/v1/views/my-errors?shared=true']));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'DELETE').map((c) => [c.path, c.query.get('shared')])).toEqual([['/admin/v1/views/my-errors', 'true']]));
     expect(await screen.findByText('Deleted the view my-errors.')).toBeTruthy();
     expect(hashQuery().get('view')).toBe('my-errors');
+  });
+
+  // The next tests run on the demo's view routes over a list the test keeps: what it changes there is what
+  // someone else stored since this page read the list.
+  it('saves a new view only where none is stored: one saved under the name since stays, until the person asks to replace it', async () => {
+    const views = [...VIEWS];
+    const { calls, user } = renderWithApp({ routes: [traces(), ...viewFixtures(views)], hash: '#/traces?q=status%3Aerror&range=7d' });
+    await screen.findByText('invoke_agent support-bot');
+    // The person saves Week errors in another tab after this page read the list.
+    views.push({ ...sv('week-errors', ME, 'traces', { measures: ['traces'], where: 'env:staging' }), updated_at: '2026-11-24T10:00:00Z' });
+    await user.click(within(await openViews(user, 'View: All traces, changed')).getByRole('button', { name: 'Save current as a view' }));
+    const form = await screen.findByRole('form', { name: 'Save view' });
+    await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'Week errors');
+    // The page's list has no Week errors, so the form asks nothing.
+    const read = viewReads(calls);
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect((await within(form).findByRole('alert')).textContent).toBe('A view named Week errors was saved since this page read the list: pick another name or replace it.');
+    // The write was one that only creates, and the other tab's view is as it was saved.
+    const mine = { page: 'traces', query: { measures: ['traces'], where: 'status:error', order: '-started_at', window: '7d' } };
+    expect(viewWrites(calls)).toEqual([['PUT', '/admin/v1/views/week-errors', '', { ...mine, expected_absent: true }]]);
+    expect(views.at(-1)!.query.where).toBe('env:staging');
+    expect(screen.queryByText(/^Saved the view/)).toBeNull();
+    expect(hashQuery().has('view')).toBe(false);
+    // The list is read again, to word the refusal and for the page, and holds that view. The button is still Save:
+    // the form asks only when it is pressed, and only an agreed Replace writes over the view.
+    await waitFor(() => expect(viewReads(calls)).toBeGreaterThanOrEqual(read + 2));
+    await act(async () => undefined);
+    expect(within(form).queryByText('Replace Week errors?')).toBeNull();
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await within(form).findByText('Replace Week errors?')).toBeTruthy();
+    expect(viewWrites(calls)).toHaveLength(1);
+    await user.click(within(form).getByRole('button', { name: 'Replace' }));
+    expect(await screen.findByText('Saved the view week-errors.')).toBeTruthy();
+    expect(viewWrites(calls).at(-1)).toEqual(['PUT', '/admin/v1/views/week-errors', '', mine]);
+    expect(views.at(-1)!.query.where).toBe('status:error');
+  });
+
+  it('a name a dashboard took since the list was read is said as that, with no offer to replace it', async () => {
+    const views = [...VIEWS];
+    const { calls, user } = renderWithApp({ routes: [traces(), ...viewFixtures(views)], hash: '#/traces?q=status%3Aerror' });
+    await screen.findByText('invoke_agent support-bot');
+    const board: SavedView = { project: 'demo', name: 'late-board', owner: ME, page: 'dashboard', query: {}, charts: [{ title: 'Calls', type: 'line', span: 1, query: { measures: ['calls'] } }], updated_at: '2026-11-24T10:00:00Z', updated_by: ME };
+    views.push(board);
+    await user.click(within(await openViews(user, 'View: All traces, changed')).getByRole('button', { name: 'Save current as a view' }));
+    const form = await screen.findByRole('form', { name: 'Save view' });
+    await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'Late board');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect((await within(form).findByRole('alert')).textContent).toBe('Late board is a dashboard now. Pick another name.');
+    expect(viewWrites(calls).map((w) => w.slice(0, 2))).toEqual([['PUT', '/admin/v1/views/late-board']]);
+    // Its charts are as they were, and the form never asks to replace it: after the list is read again its own
+    // check refuses the name before anything is sent.
+    expect(views.at(-1)).toEqual(board);
+    await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/views').length).toBeGreaterThanOrEqual(3));
+    expect(within(form).queryByText(/^Replace /)).toBeNull();
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(form.textContent).toContain('Late board is a dashboard. Pick another name.'));
+    expect(viewWrites(calls)).toHaveLength(1);
+  });
+
+  it('saves changes only over the view this page read: one stored again since stays, and one deleted since is not made again', async () => {
+    const views = [...VIEWS];
+    const { calls, user } = renderWithApp({ routes: [traces(), ...viewFixtures(views)], hash: '#/traces?q=status%3Aerror&order=-cost_usd&view=my-errors' });
+    await screen.findByText('invoke_agent support-bot');
+    // The view is stored again in another tab after this page read it.
+    views[2] = { ...views[2], query: { measures: ['traces'], where: 'env:staging' }, updated_at: '2026-11-24T10:00:00Z' };
+    const menu = await openViews(user, 'View: My errors, changed');
+    await user.click(within(menu).getByRole('button', { name: 'Save changes' }));
+    expect((await within(menu).findByRole('alert')).textContent)
+      .toBe('Someone changed the view My errors since this page read it. Save changes again to replace what it holds now, or save this page as a new view.');
+    const mine = { page: 'traces', query: { measures: ['traces'], where: 'status:error', order: '-cost_usd', window: '24h' } };
+    expect(viewWrites(calls)).toEqual([['PUT', '/admin/v1/views/my-errors', '', { ...mine, expected_updated_at: '2026-11-20T09:00:00Z' }]]);
+    expect(views[2].query.where).toBe('env:staging');
+    expect(screen.queryByText(/^Saved the view/)).toBeNull();
+    // Deleted in another tab before the next press: it is not made again, and the picker says it is gone.
+    views.splice(2, 1);
+    await user.click(within(menu).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(within(menu).getByRole('alert').textContent).toBe('The view My errors was deleted since this page read it. Save this page as a new view to keep it.'));
+    expect(views.map((v) => v.name)).toEqual(['cost-by-operation', 'slow-runs']);
+    // The list is read again: no view is open, and the list stays as it was.
+    await waitFor(() => expect(hashQuery().get('view')).toBeNull());
+    expect([hashQuery().get('q'), hashQuery().get('order')]).toEqual(['status:error', '-cost_usd']);
+  });
+
+  it("deletes only the view this page read, and takes the person's own view that is gone as deleted, never the project's of its name", async () => {
+    // The project's My errors was stored at another time than the person's own, as it is outside a test.
+    const views = [...VIEWS, { ...sv('my-errors', '', 'traces', { measures: ['traces'], where: 'env:staging' }), updated_at: '2026-11-19T08:00:00Z' }];
+    const { calls, user } = renderWithApp({ routes: [traces(), ...viewFixtures(views)], hash: '#/traces?q=status%3Aerror&order=-errors&view=my-errors' });
+    await screen.findByText('invoke_agent support-bot');
+    // A colleague stores the shared view Slow runs again after this page read it.
+    views[1] = { ...views[1], query: { measures: ['traces'], where: 'env:prod' }, updated_at: '2026-11-24T10:00:00Z' };
+    const menu = await openViews(user, 'View: My errors');
+    await user.click(within(menu).getByRole('button', { name: 'Delete Slow runs' }));
+    await user.click(within(menu).getByRole('button', { name: 'Delete' }));
+    expect((await within(menu).findByRole('alert')).textContent).toBe('Someone changed the view Slow runs since this page read it. Look at what it holds now, then delete it again.');
+    expect(viewWrites(calls)).toEqual([['DELETE', '/admin/v1/views/slow-runs', 'shared=true&expected_updated_at=2026-11-20T09%3A00%3A00Z', undefined]]);
+    expect(views).toHaveLength(4);
+    expect(screen.queryByText(/^Deleted the view/)).toBeNull();
+    // The person's own My errors is deleted in another tab, and the project has a My errors too. Its delete here
+    // finds nothing of theirs: that is a delete done, and nothing asks for the project's view.
+    views.splice(2, 1);
+    await user.click(within(within(menu).getByRole('group', { name: 'Yours' })).getByRole('button', { name: 'Delete My errors' }));
+    await user.click(within(menu).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('The view my-errors was already deleted.')).toBeTruthy();
+    expect(viewWrites(calls).at(-1)).toEqual(['DELETE', '/admin/v1/views/my-errors', 'expected_updated_at=2026-11-20T09%3A00%3A00Z', undefined]);
+    expect(views.map((v) => [v.name, v.owner])).toEqual([['cost-by-operation', ''], ['slow-runs', ''], ['my-errors', '']]);
+    // It was the open view: the address lets go of it, and Yours lists it no more.
+    await waitFor(() => expect(hashQuery().get('view')).toBeNull());
+    await waitFor(() => expect(within(within(menu).getByRole('group', { name: 'Yours' })).queryByRole('button', { name: 'Delete My errors' })).toBeNull());
+    expect(within(within(menu).getByRole('group', { name: 'Presets and shared' })).getByRole('button', { name: 'My errors' })).toBeTruthy();
   });
 
   it('a read user saves a view of their own, and neither shares nor deletes a shared one', async () => {

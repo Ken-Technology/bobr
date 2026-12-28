@@ -69,6 +69,17 @@ describe('trace view: graph', () => {
     expect(failing).toHaveLength(1);
     expect(failing[0].getAttribute('data-from')).toBe(AGENT_ROOT);
     expect(failing[0].getAttribute('data-to')).toBe(AGENT_REFUND);
+    // The root's edges share a rail, and the one to chat large-1 goes on past the refund: the red line is the
+    // refund's own branch, from the rail to its box, and the rail under it is a neutral line with no arrow.
+    const startOf = (p: Element) => /^M (\S+) (\S+)/.exec(p.getAttribute('d')!)!.slice(1).map(Number);
+    const passing = svg.querySelector(`path[data-from="${AGENT_ROOT}"][data-to="tool:execute_tool lookup_order"]`)!;
+    const trunk = svg.querySelectorAll('path.graph-trunk');
+    expect(trunk).toHaveLength(1);
+    expect(startOf(trunk[0])).toEqual(startOf(passing)); // the trunk leaves the root where the passing edges do
+    expect(trunk[0].classList.contains('graph-fail')).toBe(false);
+    expect(trunk[0].hasAttribute('marker-end')).toBe(false);
+    expect(startOf(failing[0])[1]).toBeGreaterThan(startOf(passing)[1]); // it starts lower, at the refund's own level
+    expect(failing[0].getAttribute('marker-end')).toMatch(/f\)$/); // the red arrow
     expect(edgesOf(svg)).toHaveLength(9);
     expect(svg.querySelectorAll('path.graph-edge-next')).toHaveLength(4);
     expect(svg.querySelectorAll('.graph-loop')).toHaveLength(0);

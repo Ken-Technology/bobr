@@ -11,7 +11,8 @@
 // so do the search and the filters (useListTools), so a link keeps them. An admin ticks rows to edit, rename or
 // delete them together, from the bar docked under the list; a new state or filter starts the selection from nothing.
 // Under 1280px the least needed columns are left out by width, as the Vendors list leaves its own out, so the list
-// never scrolls sideways: Type first, then Window, then Scope. Under 768px it is the table's phone row.
+// never scrolls sideways: Type first, then Window, then Scope. Under 768px it is the table's phone row: the name
+// and the type, then what the budget counts, its window and its bar, in that order in every card.
 // A new budget's sheet is in the address too, for an admin: ?new is its template step and ?new=<key> the form from
 // that template (BudgetForm's EMPTY_START for the empty form), so a reload keeps the sheet and Back closes it.
 // Opening it is a step of the history; a pick and a close are none.
@@ -38,8 +39,8 @@ import { SearchField } from '../../ui/SearchField';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import {
-  type Badge, badge, blockedCallers, blocks, type BudgetLevel, type BudgetList, type BudgetScope, type BudgetSpec, type BudgetStatus, fillTone, scopeParts, scopeWords,
-  SHOWN, type ShownState, shownState, shownTone, sortBudgets, STATE_LABEL, STATE_SENTENCE, STATE_WORDS, stateFilter, ticks, usedText, windowLine,
+  amount, type Badge, badge, barScale, blockedCallers, blocks, type BudgetLevel, type BudgetList, type BudgetScope, type BudgetSpec, type BudgetStatus, fillTone, scopeParts,
+  scopeWords, SHOWN, type ShownState, shownState, shownTone, sortBudgets, STATE_LABEL, STATE_SENTENCE, STATE_WORDS, stateFilter, ticks, unit, usedText, windowLines,
 } from './budgets';
 import { useMedia } from '../registry/useMedia';
 import { callerLink } from '../spend/data';
@@ -138,10 +139,10 @@ export function Budgets({ query }: { query: URLSearchParams }) {
     // of it in its tooltip only when the row is out of width.
     { key: 'name', header: 'Name', hideable: false, phone: 'title', cell: (b) => b.name },
     // On a phone a budget reads as a row of the other lists does: the mark, the name and the type at the end;
-    // then the window, and the bar with what was spent under it on a line of its own, each saying what it is without
-    // its header. What it counts is on the budget's page there.
-    { key: 'scope', header: 'Scope', phone: 'hide', cell: (b) => <Scope spec={b.spec} /> },
-    { key: 'window', header: 'Window', phone: 'line', phoneLabel: false, cell: (b) => <Window spec={b.spec} /> },
+    // then what it counts (a name like metered-op does not say what it limits), the window, and the bar with what
+    // was spent under it on a line of its own, each saying what it is without its header.
+    { key: 'scope', header: 'Scope', phone: 'line', phoneLabel: false, cell: (b) => <Scope spec={b.spec} /> },
+    { key: 'window', header: 'Window', phone: 'line', phoneLabel: false, cell: (b) => <Window b={b} /> },
     { key: 'used', header: 'Used', phone: 'line', phoneLabel: false, cell: (b) => <Used b={b} /> },
     // What it does when spent is a kind of budget: plain words in the secondary tone, as a type column is.
     { key: 'type', header: 'Type', phone: 'end', cell: (b) => <span className="bud-type">{TYPE_WORD[badge(b.spec)]}</span> },
@@ -189,6 +190,7 @@ export function Budgets({ query }: { query: URLSearchParams }) {
             <ul>
               {SHOWN.filter((s) => shown.some((b) => shownState(b.spec, b.state) === s)).map((s) => <li key={s}>{STATE_SENTENCE[s]}</li>)}
               <li className="bud-foot">A tick on a bar marks where the budget alerts, and the bar is tinted past the first one.</li>
+              {shown.some((b) => b.used > 1) && <li>A bar past its limit stands for all that was used, and a darker mark shows where the limit was passed.</li>}
             </ul>
           </Section>
         </div>
@@ -235,18 +237,26 @@ export function BudgetState({ spec, state }: { spec: BudgetSpec; state: BudgetLe
   return <Status tone={shownTone(s)} className={s === 'blocking' ? 'bud-block' : undefined}>{STATE_WORDS[s]}</Status>;
 }
 
-// Window is how often a budget starts again, or since when it counts. A time zone that is not UTC is a small second
-// line, as the amounts under a bar are, so the row is no taller and neither is cut; on a phone both are one line.
-function Window({ spec }: { spec: BudgetSpec }) {
-  const whole = windowLine(spec);
-  const [words, zone] = whole.split(', ');
-  return <span className="bud-win" title={zone && whole}>{words}{zone && <span className="bud-zone"><span className="bud-sep">, </span>{zone}</span>}</span>;
+// Window is how often a budget starts again and, on a small line under it, when it does next ("Each month" over
+// "Resets Jan 1"), as the amounts sit under a bar: the two lines are as tall as that, so the row is no taller. A
+// total says since when it counts. On a phone both are one line. A time zone that is not UTC is in the tooltip,
+// which says all of it, and written on a phone, which has none. The Spend overview's Near a limit card draws the
+// same cell.
+export function Window({ b }: { b: Pick<BudgetStatus, 'spec' | 'resets_at'> }) {
+  const w = windowLines(b);
+  return (
+    <span className="bud-win" title={w.title}>
+      <span className="bud-win-w">{w.words}{w.zone && <span className="bud-zone">, {w.zone}</span>}</span>
+      {w.when && <span className="bud-when">{w.when}</span>}
+    </span>
+  );
 }
 
 // Used is a budget's bar over one line: the amounts, then why the row matters now, when it does: when the budget
 // runs out, if the forecast says it does, and whose calls a spent hard budget on callers blocks. The line is as
-// wide as the column, which takes the room the window has (budgets.css): the reason gives way first and ends in an
-// ellipsis only when the row is out of width, the amounts after it, and the line's tooltip says all of it.
+// wide as the cell, which at 1280px holds the longest line a row writes (budgets.css): the reason gives way first
+// and ends in an ellipsis only when the row is out of width, the amounts after it, and the line's tooltip says all
+// of it.
 function Used({ b }: { b: BudgetStatus }) {
   const who = blockedCallers(b);
   const out = b.forecast?.runs_out_at;
@@ -265,18 +275,37 @@ function Used({ b }: { b: BudgetStatus }) {
 // BudgetBar is a used share as the kit's Meter, with a tick at each alert mark. The row's mark says the state, so
 // the bar says it only where it happens: past the first alert mark, amber, and red once a budget that blocks is
 // spent (tone, from fillTone). The kit's meter tints only the part past the mark (markTone).
-export function BudgetBar({ used, at, label, tone, titled }: { used: number; at: number[]; label: string; tone: '' | 'warn' | 'fail'; titled?: boolean }) {
-  const marks = at.map((f) => (titled ? { at: f, title: `Alerts at ${percent(f)} of the limit` } : { at: f }));
+// A bar past its limit shows it. The bar then stands for all that was used (barScale), so it is still full, and
+// the limit is a mark of its own as far in from the end as the budget is over: at 103% just short of the end, at
+// 130% a quarter in. The alert marks move in with it. limit is the limit in words ("$5.00"), for that mark's
+// tooltip. With pct the percent is written beside the bar, so 103% and 130% never read alike. With titled each tick
+// says what it marks, on the tick and on a wider target over it that a pointer can rest on.
+export function BudgetBar({ used, at, label, tone, titled, pct, limit }: {
+  used: number; at: number[]; label: string; tone: '' | 'warn' | 'fail'; titled?: boolean; pct?: boolean; limit?: string;
+}) {
+  const scale = barScale(used);
+  const marks = at.map((f) => ({ at: f / scale, title: titled ? `Alerts at ${percent(f)} of the limit` : undefined }));
   const words = `${percent(used)} used`;
   // A row the server calls alert a hair under its mark (2.4 of 3 in floating point) still shows a tinted end.
-  const plain = Math.min(Math.min(...at), 0.96 * Math.min(1, used));
-  return <span className="bud-bar"><KitMeter value={used} label={label} text={words} ticks={marks} mark={tone ? plain : undefined} markTone={tone || undefined} /></span>;
+  const plain = Math.min(Math.min(...at), 0.96 * Math.min(1, used)) / scale;
+  const left = (f: number) => `${Number((f * 100).toFixed(2))}%`;
+  return (
+    <span className="bud-meter">
+      <span className="bud-bar">
+        <KitMeter value={used} label={label} text={words} ticks={marks} mark={tone ? plain : undefined} markTone={tone || undefined} />
+        {titled && marks.filter((m) => m.at <= 1).map((m) => <i key={m.at} className="bud-at" aria-hidden="true" title={m.title} style={{ left: left(m.at) }} />)}
+        {used > 1 && <i className="bud-cap" aria-hidden="true" title={limit ? `The limit, ${limit}` : 'The limit'} style={{ left: left(1 / scale) }} />}
+      </span>
+      {pct && <span className="bud-pct">{percent(used)}</span>}
+    </span>
+  );
 }
 
-// Meter is a budget's used share as that bar, each tick with what it marks as its tooltip.
+// Meter is a budget's used share as that bar, each tick with what it marks as its tooltip and the percent beside it.
 export function Meter({ b }: { b: BudgetStatus }) {
   const at = ticks(b.spec);
-  return <BudgetBar used={b.used} at={at} label={`${b.name} used`} tone={fillTone(b.used, at, blocks(b.spec), b.state)} titled />;
+  const m = b.spec.metric;
+  return <BudgetBar used={b.used} at={at} label={`${b.name} used`} tone={fillTone(b.used, at, blocks(b.spec), b.state)} titled pct limit={`${amount(m, b.limit)}${unit(m)}`} />;
 }
 
 // SCOPE_PAGE is the kind of page a scope's names open. A caller has none and opens its calls this month instead; a payer opens nothing.
@@ -293,7 +322,8 @@ export function ScopeName({ field, name }: { field?: string; name: string }) {
 }
 
 // Scope is what a budget counts, each kind in grey words and each name in the color of the text, a link when it has
-// a page. It is one line, cut where the column ends, with all of it in its tooltip and on the budget's page.
+// a page. One too long for its column goes on to a second line, which the row's height has room for beside the bar
+// and its amounts; it is cut only after that, with all of it in its tooltip and on the budget's page.
 export function Scope({ spec }: { spec: BudgetSpec }) {
   return (
     <span className="bud-scope">
@@ -306,7 +336,7 @@ export function Scope({ spec }: { spec: BudgetSpec }) {
               return (
                 <Fragment key={n}>
                   {j === 0 ? ' ' : ' or '}
-                  <ScopeName field={p.field} name={n} />
+                  <span className="bud-n"><ScopeName field={p.field} name={n} /></span>
                 </Fragment>
               );
             })}

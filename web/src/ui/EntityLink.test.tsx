@@ -7,8 +7,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { type ApiRequest, setTransport } from '../api/client';
 import type { ApiObject, ObjectKind } from '../api/types';
 import { fixtureTransport } from '../fixtures/transport';
-import { callsHref, EntityLink, entityHref } from './EntityLink';
+import { callsHref, ENTITY_KINDS, EntityLink, entityHref } from './EntityLink';
 import { HoverCard } from './HoverCard';
+import { ICONS } from './icons';
 
 const obj = (kind: ObjectKind, name: string, spec: unknown): ApiObject => ({
   project: 'demo', kind, name, version: 1, spec: spec as ApiObject['spec'], updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -17,7 +18,22 @@ const obj = (kind: ObjectKind, name: string, spec: unknown): ApiObject => ({
 const OBJECTS: Partial<Record<ObjectKind, ApiObject[]>> = {
   operation: [obj('operation', 'support.reply', { group: 'support', type: 'chat' })],
   group: [obj('group', 'support', { settings: { model: 'large-1' } })],
-  model: [obj('model', 'large-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'l2' }] }] })],
+  model: [
+    obj('model', 'large-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'l2' }] }] }),
+    // A price of its own, served by two vendors and a fallback; a batch entry is not a vendor a live call runs on.
+    obj('model', 'priced-1', {
+      types: ['chat'], price: { input: 3, output: 15 },
+      route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'p1' }, { vendor: 'fake-b', vendor_model: 'p1' }, { vendor: 'fake-d', vendor_model: 'p1', lane: 'batch' }] }, { vendors: [{ vendor: 'fake-c', vendor_model: 'p1' }] }],
+    }),
+    // No price of its own: each route vendor bills its own.
+    obj('model', 'routed-1', {
+      types: ['chat'],
+      route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'r1', price: { input: 0.11, output: 0.45 } }, { vendor: 'fake-b', vendor_model: 'r1', price: { input: 0.2, output: 0.8 } }] }],
+    }),
+    // Priced by the unit, and one with no price and no route.
+    obj('model', 'speech-1', { types: ['transcription'], price: { per_unit: 0.006, unit_kind: 'second' }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 's1' }] }] }),
+    obj('model', 'bare-1', { types: ['chat'] }),
+  ],
   vendor: [obj('vendor', 'fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1' })],
 };
 
@@ -368,10 +384,54 @@ describe("EntityLink's last 7 days", () => {
     const card = await open(<EntityLink kind="model" name="large-1" />, 'Model large-1');
     await waitFor(() => expect(within(card).getByText('fake-a')).toBeTruthy());
     await waitFor(() => expect(within(card).queryByText('Loading')).toBeNull());
-    expect([...card.querySelectorAll('.hc-row')].map((r) => r.firstElementChild!.textContent)).toEqual(['Type', 'Vendor']);
+    // Its vendor is in the card's sentence, with its price.
+    expect([...card.querySelectorAll('.hc-row')].map((r) => r.firstElementChild!.textContent)).toEqual(['Type']);
     expect(within(card).queryByText('No calls')).toBeNull();
     expect(within(card).getByRole('link', { name: 'Calls, last 7 days' })).toBeTruthy();
     expect(spendOf(calls)).toHaveLength(1);
+  });
+});
+
+describe("a model's card", () => {
+  const open = async (name: string) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<EntityLink kind="model" name={name} />);
+    fireEvent.mouseEnter(screen.getByRole('link', { name }));
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    const card = await screen.findByRole('dialog', { name: `Model ${name}` });
+    await waitFor(() => expect(card.querySelector('.hc-l')).not.toBeNull());
+    return card;
+  };
+  const note = (card: HTMLElement) => card.querySelector('.hc-l')!.textContent;
+
+  it('says the vendors that serve it and its price per 1M tokens, from the registry read it already makes', async () => {
+    const calls = serve();
+    const card = await open('priced-1');
+    // The vendors of the route a live call runs on, every tier's in order, then the price in and out.
+    expect(note(card)).toBe('Served by fake-a, fake-b and fake-c. $3.00 in and $15.00 out per 1M tokens.');
+    // Each vendor is its link, and none opens a card inside the card.
+    expect(within(card.querySelector<HTMLElement>('.hc-l')!).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]))
+      .toEqual([['fake-a', '#/vendors/fake-a'], ['fake-b', '#/vendors/fake-b'], ['fake-c', '#/vendors/fake-c']]);
+    // The vendors are said once: the sentence took the row's place. How many tiers stand behind the first stays a row.
+    await waitFor(() => expect(within(card).queryByText('Loading')).toBeNull());
+    expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['TypeChat', 'Fallback tiers1', 'Last 7 daysNo calls']);
+    // No request was added for the price: the registry's lists and the spend report, as before.
+    expect([...new Set(calls.map((c) => c.path))].sort()).toEqual(['/admin/v1/objects/group', '/admin/v1/objects/model', '/admin/v1/objects/operation', '/admin/v1/spend']);
+  });
+
+  it('says a range when its route vendors bill their own prices, a unit price in its own words, and when it has none', async () => {
+    serve();
+    const routed = await open('routed-1');
+    expect(note(routed)).toBe('Served by fake-a and fake-b. $0.11 to $0.20 in and $0.45 to $0.80 out per 1M tokens.');
+    cleanup();
+    const speech = await open('speech-1');
+    expect(note(speech)).toBe('Served by fake-a. $0.006 per second.');
+    cleanup();
+    // No vendor and no price: the card says the one thing it knows, as the Models list does.
+    const bare = await open('bare-1');
+    expect(note(bare)).toBe('No price.');
   });
 });
 
@@ -415,6 +475,35 @@ describe('EntityLink inside a card', () => {
 });
 
 describe('EntityLink as a tag', () => {
+  it('is the one chip of a linked record: every kind is the same outlined chip, with its own icon and its whole box the link', () => {
+    expect(new Set(ENTITY_KINDS).size).toBe(ENTITY_KINDS.length);
+    const icons = new Map<string, string>();
+    for (const kind of ENTITY_KINDS) {
+      const { container, unmount } = render(<EntityLink kind={kind} name="x1" variant="tag" preview={false} />);
+      const tag = container.querySelector('a')!;
+      expect([kind, tag.className, tag.children[0].tagName.toLowerCase()]).toEqual([kind, 'chip ol', 'svg']);
+      expect(tag.getAttribute('href')).toBe(entityHref(kind, 'x1'));
+      icons.set(kind, tag.querySelector('svg')!.innerHTML);
+      unmount();
+    }
+    // 25 kinds, and no two of them share a drawing: a tag is told by its icon.
+    expect(icons.size).toBe(25);
+    expect(new Set(icons.values()).size).toBe(icons.size);
+  });
+
+  it('shows every kind as a tag on the kit page, so a new kind is seen beside the others before a screen draws it', async () => {
+    const { kit } = await import('./rows.kit');
+    const entry = kit.find((e) => e.title === 'Linked names')!;
+    const { container } = render(<>{entry.render()}</>);
+    const row = container.querySelector('[data-kit="every-tag"]')!;
+    expect([...row.querySelectorAll('[data-kind]')].map((el) => el.getAttribute('data-kind'))).toEqual(ENTITY_KINDS);
+    // Each is one link, the outlined chip with an icon, and nothing else in the row is drawn another way.
+    expect([...row.querySelectorAll('[data-kind]')].map((el) => [el.children.length, el.querySelector('a')!.className, !!el.querySelector('a > svg')])).toEqual(ENTITY_KINDS.map(() => [1, 'chip ol', true]));
+    expect(row.querySelectorAll('a:not(.chip.ol)')).toHaveLength(0);
+    // A chip a screen draws as a link itself (Chip with an address) stands beside them with the same look.
+    expect(row.querySelector('[data-kit="chip-link"] a')!.className).toBe('chip ol');
+  });
+
   it('is one outlined chip, the whole of it the link, with the icon of its kind', () => {
     render(<EntityLink kind="operation" name="support.reply" variant="tag" preview={false} />);
     const tag = screen.getByRole('link', { name: 'support.reply' });
@@ -441,6 +530,21 @@ describe('EntityLink as a tag', () => {
     };
     const drawn = (['operation', 'model', 'vendor', 'trace', 'alert'] as const).map(icon);
     expect(new Set(drawn).size).toBe(5);
+  });
+
+  it('draws a suite as a list of checks and an experiment as a split, not as the passed mark and the Evals flask', () => {
+    const icon = (kind: 'suite' | 'experiment' | 'run') => {
+      const { container, unmount } = render(<EntityLink kind={kind} name="x1" variant="tag" preview={false} />);
+      // As icons.ts writes a drawing: each part closed in its own tag.
+      const html = container.querySelector('svg')!.innerHTML.replace(/><\/(path|circle|rect|ellipse)>/g, '/>');
+      unmount();
+      return html;
+    };
+    // A check in a circle is how a passed status looks, and the flask is the Evals section's and an eval run's.
+    expect(icon('suite')).toBe(ICONS.suite);
+    expect(icon('suite')).not.toContain('<circle');
+    expect(icon('experiment')).toBe(ICONS.experiment);
+    expect([ICONS.flask as string, ICONS.eval as string, icon('run')]).not.toContain(icon('experiment'));
   });
 
   it('draws the new kinds as a name or a tag with their own icon, sends nothing for a kind with no card, and names an agent by its children', async () => {
@@ -667,11 +771,21 @@ describe('EntityLink: the cards of an agent, a trace, a budget, a user and a ses
   const USER = { user_id: 'u-17', traces: 12, sessions: 3, cost_usd: 1.5, errors: 2, first_at: '2026-12-01T09:00:00Z', last_at: '2026-12-20T09:30:00Z' };
   const SESSION = { session_id: 's-9', first_at: '2026-12-19T09:00:00Z', last_at: '2026-12-19T09:20:00Z', traces: 4, calls: 9, cost_usd: 0.25, errors: 0, user_id: 'u-17' };
 
-  // cards answers each card's own read, and counts every request.
-  function cards(o: { keys?: 'forbidden' } = {}) {
+  // A quota is a budget on one caller, with what it has spent in its window.
+  const QUOTA = { budget: 'quota.caller.support-bot', caller: 'support-bot', limit_usd: 3000, window: 'month', alert_at: 0.8, at_limit: 'block', spent_usd: 2580, share: 0.86 };
+  const FAILED = { id: '0198b7b0-5c1e-7000-8000-00000000f001', call_id: '0198b7b0-5c1e-7000-8000-00000000f001', started_at: '2026-12-20T09:00:00Z', status: 'error', error_kind: 'rate_limit' };
+
+  // cards answers each card's own read, and counts every request. quotas and failed are what the agent's card
+  // reads: the project's quotas, and the newest failed call of the caller asked for.
+  function cards(o: { keys?: 'forbidden'; quotas?: object[] | 'forbidden'; failed?: object[] | 'forbidden' } = {}) {
     const calls: ApiRequest[] = [];
+    const refuse = { status: 403, body: { error: { code: 'forbidden', message: 'needs the read role' } } };
     const answer = fixtureTransport([
       { method: 'GET', path: '/admin/v1/keys', reply: () => (o.keys === 'forbidden' ? { status: 403, body: { error: { code: 'forbidden', message: 'needs the admin role' } } } : { body: [KEY] }) },
+      { method: 'GET', path: '/admin/v1/quotas', reply: () => (o.quotas === 'forbidden' ? refuse : { body: { quotas: o.quotas ?? [] } }) },
+      { method: 'GET', path: '/admin/v1/calls', reply: (req) => (o.failed === 'forbidden' ? refuse : { body: {
+        calls: req.query.get('q') === 'caller:support-bot' && req.query.get('status') === 'error' && req.query.get('limit') === '1' ? o.failed ?? [] : [],
+      } }) },
       { method: 'GET', path: '/admin/v1/spend', reply: (req) => ({ body: {
         rows: req.query.get('by') === 'caller' ? [{ key: 'support-bot', calls: 1481, cost_usd: 19.09, ...SUMS }] : [],
         total: { calls: 0, cost_usd: 0, ...SUMS },
@@ -695,28 +809,92 @@ describe('EntityLink: the cards of an agent, a trace, a budget, a user and a ses
     return screen.findByRole('dialog', { name: label });
   }
 
-  it("draws an agent's card from its key and its last 7 days, by the key's id or its name, and asks nothing before it opens", async () => {
-    const calls = cards();
+  // rowsOf reads a card's facts as "label: value".
+  const rowsOf = (card: HTMLElement) => [...card.querySelectorAll('.hc-row')].map((r) => `${r.firstElementChild!.textContent}: ${r.lastElementChild!.textContent}`);
+
+  it("draws an agent's card as what its row does not say: its quota with its bar and its last failure with its time, and asks nothing before it opens", async () => {
+    const calls = cards({ quotas: [QUOTA, { ...QUOTA, budget: 'quota.caller.ci-bot', caller: 'ci-bot', share: 0.1 }], failed: [FAILED] });
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     render(<EntityLink kind="agent" name="key_4c1e9a02">support-bot</EntityLink>);
     expect(calls).toEqual([]);
     const card = await open('support-bot', 'Agent key_4c1e9a02');
-    await waitFor(() => expect(within(card).getByText('1,481 calls · $19.09')).toBeTruthy());
+    await waitFor(() => expect(within(card).getByRole('link', { name: 'Rate limit' })).toBeTruthy());
     expect(card.querySelector('.hc-h b')!.textContent).toBe('support-bot');
-    expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['Clientclaude-code', 'RoleChange', 'Last used1 h ago', 'Last 7 days1,481 calls · $19.09']);
+    // The agent's own quota: what it spent of its limit, and the kit's bar under the words, amber past the alert.
+    // The label says the quota's window, so the amounts stay on one line.
+    expect(rowsOf(card)).toEqual(['Monthly quota: $2,580.00 of $3,000.00', 'Last failure: Rate limit 3 h ago']);
+    // What failed and when are two parts: the time goes to the next line whole when both do not fit one.
+    expect(within(card).getByText('3 h ago').parentElement!.className).toBe('hc-pair');
+    const bar = within(card).getByRole('meter', { name: 'support-bot quota used' });
+    expect([bar.className, bar.getAttribute('aria-valuenow'), bar.querySelector('.mtr-fill')!.className]).toEqual(['mtr sm', '86', 'mtr-fill warn']);
+    // The failure is the link to that call.
+    expect(within(card).getByRole('link', { name: 'Rate limit' }).getAttribute('href')).toBe(`#/calls/${FAILED.call_id}`);
+    // Nothing a list's row says of an agent is said again: its client, its role, when it was last used, its week.
+    expect(card.textContent).not.toMatch(/Client|Role|Last used|Last 7 days|calls ·/);
     expect(within(card).getByRole('link', { name: 'Open agent' }).getAttribute('href')).toBe('#/agents/key_4c1e9a02');
     expect(within(card).getByRole('link', { name: 'Calls, last 7 days' }).getAttribute('href')).toMatch(/^#\/calls\?q=caller%3Asupport-bot&since=2026-12-14$/);
-    expect(calls.map((c) => c.path).sort()).toEqual(['/admin/v1/keys', '/admin/v1/spend']);
+    // Three reads, each shared by every card that asks the same: the keys, the quotas, and this caller's newest
+    // failed call of the last 7 days. The spend report is not read: the card says nothing of the week.
+    expect(calls.map((c) => c.path).sort()).toEqual(['/admin/v1/calls', '/admin/v1/keys', '/admin/v1/quotas']);
+    const failed = calls.find((c) => c.path === '/admin/v1/calls')!.query;
+    expect(Object.fromEntries(failed)).toEqual({ q: 'caller:support-bot', status: 'error', since: '2026-12-14T00:00:00Z', limit: '1' });
   });
 
-  it("keeps an agent's last 7 days and its ways on for a reader the key list refuses", async () => {
-    cards({ keys: 'forbidden' });
+  it("leaves an agent's quota out when it has none, and says so when no call of it failed in 7 days", async () => {
+    cards({ quotas: [{ ...QUOTA, budget: 'quota.caller.ci-bot', caller: 'ci-bot' }] });
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     render(<EntityLink kind="agent" name="support-bot" />);
     const card = await open('support-bot', 'Agent support-bot');
-    await waitFor(() => expect(within(card).getByText('1,481 calls · $19.09')).toBeTruthy());
-    expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['Last 7 days1,481 calls · $19.09']);
+    await waitFor(() => expect(within(card).getByText('None in 7 days')).toBeTruthy());
+    expect(rowsOf(card)).toEqual(['Last failure: None in 7 days']);
+    expect(within(card).queryByRole('meter')).toBeNull();
+  });
+
+  it("draws an agent's quota past its limit amber, and red only when it blocks the calls, with a line that says what it does", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    const over = { ...QUOTA, limit_usd: 750, spent_usd: 839.26, share: 1.119 };
+    for (const [quota, text, fill] of [
+      [{ ...over, at_limit: 'alert' }, 'Monthly quota: $839.26 of $750.00Over, not blocking', 'mtr-fill warn'],
+      [{ ...over, at_limit: 'switch', switch_to: 'small-1' }, 'Monthly quota: $839.26 of $750.00Over, switched to small-1', 'mtr-fill warn'],
+      [{ ...over, at_limit: 'block' }, 'Monthly quota: $839.26 of $750.00Over, calls blocked', 'mtr-fill fail'],
+      [{ ...QUOTA, window: 'day', limit_usd: 40, spent_usd: 4, share: 0.1 }, 'Daily quota: $4.00 of $40.00', 'mtr-fill'],
+    ] as const) {
+      cards({ quotas: [quota] });
+      render(<EntityLink kind="agent" name="support-bot" />);
+      const card = await open('support-bot', 'Agent support-bot');
+      await waitFor(() => expect(within(card).getByRole('meter')).toBeTruthy());
+      expect(rowsOf(card)[0]).toBe(text);
+      expect(within(card).getByRole('meter').querySelector('.mtr-fill')!.className).toBe(fill);
+      cleanup();
+    }
+  });
+
+  it("keeps an agent's last failure and its ways on for a reader the key list refuses, and says which read failed", async () => {
+    cards({ keys: 'forbidden', quotas: [QUOTA], failed: [{ ...FAILED, error_kind: undefined, started_at: '2026-12-18T09:00:00Z' }] });
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    render(<EntityLink kind="agent" name="support-bot" />);
+    const card = await open('support-bot', 'Agent support-bot');
+    // A failed call that names no kind is "Failed"; from a day back its time is the date.
+    await waitFor(() => expect(within(card).getByRole('link', { name: 'Failed' })).toBeTruthy());
+    expect(rowsOf(card)).toEqual(['Monthly quota: $2,580.00 of $3,000.00', 'Last failure: Failed Dec 18']);
     expect(within(card).getByRole('link', { name: 'Open agent' }).getAttribute('href')).toBe('#/agents/support-bot');
+    cleanup();
+    // A reader the quotas or the calls refuse: no quota is drawn, and the failure's row says it could not be read.
+    cards({ quotas: 'forbidden', failed: 'forbidden' });
+    render(<EntityLink kind="agent" name="support-bot" />);
+    const refused = await open('support-bot', 'Agent support-bot');
+    await waitFor(() => expect(within(refused).getByText('Could not be read')).toBeTruthy());
+    expect(rowsOf(refused)).toEqual(['Last failure: Could not be read']);
+  });
+
+  it("asks for an agent's last failure by its key's name, once the key list has said it", async () => {
+    const calls = cards({ failed: [FAILED] });
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    render(<EntityLink kind="agent" name="key_4c1e9a02">support-bot</EntityLink>);
+    const card = await open('support-bot', 'Agent key_4c1e9a02');
+    await waitFor(() => expect(within(card).getByRole('link', { name: 'Rate limit' })).toBeTruthy());
+    // Never by the id the link carries: no call names its caller by that.
+    expect(calls.filter((c) => c.path === '/admin/v1/calls').map((c) => c.query.get('q'))).toEqual(['caller:support-bot']);
   });
 
   it("draws a trace's card from the trace list asked for that trace: its name, how it ended, its time, cost and steps", async () => {

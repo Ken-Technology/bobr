@@ -38,7 +38,8 @@ import './suite-editor.css';
 type Dataset = components['schemas']['Dataset'];
 type DatasetList = components['schemas']['DatasetList'];
 
-export interface NewSuiteButtonProps { onSaved(o: ApiObject): void }
+// header is the button of the page's header, the size every list's header button has.
+export interface NewSuiteButtonProps { onSaved(o: ApiObject): void; header?: boolean }
 export interface EditSuiteButtonProps { suite: ApiObject; onSaved(o: ApiObject): void }
 
 const NAME_HINT = 'Lowercase letters, digits, dots and dashes. It cannot change later.';
@@ -54,14 +55,14 @@ const DATASETS = '/admin/v1/eval/datasets';
 const WHERE_WAIT = 400;
 
 // NewSuiteButton opens the editor on a new suite, for a role that may write suites.
-export function NewSuiteButton({ onSaved }: NewSuiteButtonProps): ReactElement | null {
+export function NewSuiteButton({ onSaved, header }: NewSuiteButtonProps): ReactElement | null {
   const session = useSession();
   const [open, setOpen] = useState(false);
   if (!can(session, editRole('suite'))) return null;
   const close = () => setOpen(false);
   return (
     <>
-      <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>New suite</Button>
+      <Button variant="primary" icon="plus" size={header ? 'sm' : 'md'} onClick={() => setOpen(true)}>New suite</Button>
       {open && (
         <SuiteEditor onClose={close} onSaved={(o) => {
           close();

@@ -6,6 +6,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { RANGE } from '../registry/opsUse';
 import { promptFixtures } from './fixtures';
 import type { PromptSummary } from './shared/types';
 
@@ -13,10 +14,24 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
 
+// cssOf is a stylesheet beside this test, without its comments: jsdom lays nothing out, so a layout rule is read
+// from the file.
+async function cssOf(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
 const names = () => within(screen.getByRole('table', { name: 'Prompts' })).getAllByRole('rowheader').map((h) => h.textContent);
 // callsOf is a prompt's number of calls as the wide list writes it: the words beside it are a phone's (.only-phone).
-const callsOf = (name: string) => screen.getByTitle(`Calls of ${name} in the last 7 days`).firstChild?.textContent ?? '';
+const callsOf = (name: string) => screen.getByTitle(`Calls of ${name} in the last 24 hours`).firstChild?.textContent ?? '';
+// statusOf is the mark a row starts with: its tone and what it says.
+const statusOf = (name: string) => {
+  const mark = rowOf(name).querySelector('.dtbl-ic [role="img"]')!;
+  return [mark.getAttribute('data-tone'), mark.getAttribute('aria-label')];
+};
 const listCalls = (calls: { path: string }[]) => calls.filter((c) => c.path === '/admin/v1/prompts').length;
 
 // FakeObserver stands in for IntersectionObserver, which jsdom lacks: a test says which rows came
@@ -86,12 +101,49 @@ describe('prompts list', () => {
     expect(rowOf('invoice-note').textContent).toContain('billing.note');
   });
 
-  it('shows the calls of the last 7 days, the sum over every version', async () => {
-    renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
+  it('shows the calls of the last 24 hours, the sum over every version, under the header Operations words the same way', async () => {
+    const { calls } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     await screen.findByRole('link', { name: 'reply-system' });
-    await waitFor(() => expect(callsOf('support/reply-system')).toBe('1,500'));
-    expect(callsOf('support/triage')).toBe('860');
+    await waitFor(() => expect(callsOf('support/reply-system')).toBe('214'));
+    expect(callsOf('support/triage')).toBe('123');
     expect(callsOf('support/tone')).toBe('0');
+    // A list of stored things has one range, the last 24 hours: every stats request asks for it, and the header
+    // names it in Operations' words. No header says 7 days.
+    const stats = calls.filter((c) => c.path.endsWith('/stats'));
+    expect(stats.length).toBe(5);
+    expect(stats.map((c) => c.query.get('since'))).toEqual(Array(5).fill('24h'));
+    const table = screen.getByRole('table', { name: 'Prompts' });
+    expect(within(table).getByRole('columnheader', { name: `Calls, ${RANGE}` })).toBeTruthy();
+    expect(RANGE).toBe('24 hours');
+    expect(table.textContent).not.toContain('7 days');
+  });
+
+  it('starts a row with its box, then the status of its calls of the last 24 hours, then its name', async () => {
+    const failing: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/prompts/support%2Ftriage/stats',
+      reply: () => ({ body: { name: 'support/triage', since: '24h', versions: [{ version: 2, calls: 100, refused: 0, errors: 10, cost_usd: 0.1, p50_ms: 400, p95_ms: 900, mean_input_tokens: 1, mean_output_tokens: 1 }] } }),
+    };
+    const unread: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/prompts/billing%2Finvoice-note/stats', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'stats are down' } } }),
+    };
+    renderWithApp({ routes: [signedInAs('change'), failing, unread, ...promptFixtures()], hash: '#/prompts' });
+    await screen.findByRole('link', { name: 'reply-system' });
+    // The leading columns are the ones Operations has, in its order: no gap where a status would be.
+    await waitFor(() => expect([...rowOf('reply-system').children].slice(0, 3).map((c) => c.className.split(' ')[0])).toEqual(['dtbl-ck', 'dtbl-ic', 'dtbl-title']));
+    // The mark is the worst of the row, read as an operation's is: serving, failing from 5% of failed calls, the
+    // empty ring with no call, and it says when the calls could not be read.
+    await waitFor(() => expect(statusOf('reply-system')).toEqual(['ok', 'Serving: 214 calls in the last 24 hours']));
+    expect(statusOf('triage')).toEqual(['fail', 'Failing: 10% of 100 calls failed in the last 24 hours']);
+    expect(statusOf('tone')).toEqual(['none', 'No calls in the last 24 hours']);
+    await waitFor(() => expect(statusOf('invoice-note')).toEqual(['none', 'The calls of the last 24 hours could not be read']));
+    // The name is said once, and the status has no column of words: the icon alone carries it.
+    expect(within(screen.getByRole('table', { name: 'Prompts' })).getByRole('columnheader', { name: 'Status' }).querySelector('.sr')).toBeTruthy();
+  });
+
+  it('gives a person who may not change prompts no box: the row starts with its status', async () => {
+    renderWithApp({ routes: [signedInAs('read'), ...promptFixtures()], hash: '#/prompts' });
+    await screen.findByRole('link', { name: 'reply-system' });
+    await waitFor(() => expect([...rowOf('reply-system').children].slice(0, 2).map((c) => c.className.split(' ')[0])).toEqual(['dtbl-ic', 'dtbl-title']));
   });
 
   it('shows a dash for a prompt whose stats did not load', async () => {
@@ -101,7 +153,7 @@ describe('prompts list', () => {
     renderWithApp({ routes: [failing, ...promptFixtures()], hash: '#/prompts' });
     await screen.findByRole('link', { name: 'tone' });
     await waitFor(() => expect(rowOf('tone').querySelector('td.r .dtbl-v')!.textContent).toBe(NONE));
-    await waitFor(() => expect(callsOf('support/reply-system')).toBe('1,500'));
+    await waitFor(() => expect(callsOf('support/reply-system')).toBe('214'));
   });
 
   it('filters label:, type: and the words in the browser, with no new request', async () => {
@@ -357,18 +409,25 @@ describe('prompts list', () => {
     expect(more.getAttribute('aria-label')).toBe('2 more: group support, billing.note. Open Used by');
   });
 
-  it('puts the calls, with their word, at the right of the name on a phone, keeps Used by and leaves Last change out', async () => {
+  it('draws a phone card in one shape: the name with its calls, then Folder and Newest, Labels and Used by, each under its label', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     const table = await screen.findByRole('table', { name: 'Prompts' });
     const hidden = (name: string) => within(table).getByRole('columnheader', { name }).classList.contains('hide-phone');
-    expect(['Folder', 'Labels', 'Newest', 'Last change', 'Used by', 'Calls, 7 days'].map(hidden)).toEqual([false, false, false, true, false, false]);
+    expect(['Folder', 'Labels', 'Newest', 'Last change', 'Used by', `Calls, ${RANGE}`].map(hidden)).toEqual([false, false, false, true, false, false]);
     const aside = rowOf('reply-system').querySelector('td.r')!;
     expect(aside.classList.contains('dtbl-aside')).toBe(true);
-    // A phone row has no column headers: the number says what it counts, and Used by carries its label.
-    await waitFor(() => expect(aside.querySelector('.only-phone')?.textContent).toBe(' calls, 7 days'));
-    const used = within(rowOf('reply-system')).getByRole('link', { name: 'support.reply' }).closest('td')!;
-    expect(used.classList.contains('dtbl-named')).toBe(true);
-    expect(used.querySelector('.dtbl-lbl')!.textContent).toBe('Used by');
+    // A phone row has no column headers: the number says what it counts and of when, in the header's words.
+    await waitFor(() => expect(aside.querySelector('.only-phone')?.textContent).toBe(' calls, 24 hours'));
+    // Every line under the name carries its label, the labels too, on every card.
+    const labels = (name: string) => [...rowOf(name).querySelectorAll('td.dtbl-named')].map((td) => td.querySelector('.dtbl-lbl')!.textContent);
+    expect(labels('reply-system')).toEqual(['Folder', 'Labels', 'Newest', 'Used by']);
+    expect(labels('welcome')).toEqual(labels('reply-system'));
+    // The sheet draws a label right before its value, as the Operations card does, and keeps one order of lines:
+    // Folder and Newest share the first, then Labels, then Used by, each of those on a line of its own.
+    const css = await cssOf('prompts.css');
+    expect(css).toContain('.pr .dtbl[aria-label="Prompts"] .dtbl-row > .dtbl-named:not(.dtbl-nil){display:inline-flex;');
+    expect(css).toContain('.pr .dtbl[aria-label="Prompts"] .dtbl-row > td:has(.pr-badges):not(.dtbl-nil){order:5;flex:0 0 100%}');
+    expect(css).toContain('.pr .dtbl[aria-label="Prompts"] .dtbl-row > td:has(.pr-used):not(.dtbl-nil){order:6;flex:0 0 100%}');
   });
 
   it('docks the bulk bar under the list, as the last thing of the page', async () => {

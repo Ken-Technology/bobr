@@ -81,7 +81,7 @@ describe('the call columns, for any page that lists calls', () => {
 
   it("styles a call's cells under the table that holds them, not under the calls page", async () => {
     const css = await sheet();
-    for (const cls of ['calls-name', 'calls-lk', 'calls-muted', 'calls-cell', 'calls-who', 'calls-tg', 'calls-atts', 'calls-att']) {
+    for (const cls of ['calls-name', 'calls-lk', 'calls-muted', 'calls-cell', 'calls-who', 'calls-tg', 'calls-cost', 'calls-atts', 'calls-att']) {
       expect(css).toContain(`\n.dtbl .${cls}`);
       expect(css).not.toContain(`.calls-page .${cls}`);
     }
@@ -101,13 +101,136 @@ describe('the call columns, for any page that lists calls', () => {
     // The call list's own table has the room, and scrolls: a row there is one line. The list asks for it with
     // the columns' own nowrap, and a cell's chips follow their column; no rule finds the table by its name.
     expect(css).toContain('  .dtbl .dtbl-nw .calls-cell{flex-wrap:nowrap}');
-    expect(css).not.toMatch(/\[aria-label="Calls"\][^{]*\{[^}]*(white-space|flex-wrap):nowrap/);
+    // (A phone's card is another matter: its second line is one line by the card's own rules, under the phone's width.)
+    const wide = css.slice(0, css.indexOf('@media (max-width:767px)'));
+    expect(wide).not.toMatch(/\[aria-label="Calls"\][^{]*\{[^}]*(white-space|flex-wrap):nowrap/);
     expect(callColumns({ now: NOW, href: () => '', nowrap: true }).every((c) => c.nowrap === true)).toBe(true);
     expect(callColumns({ now: NOW, href: () => '' }).some((c) => c.nowrap)).toBe(false);
     const failed = row({ status: 'error', error_kind: 'timeout', attempt: 2 });
     render(<DataTable label="Calls" rows={groupCalls([failed])} columns={callColumns({ now: NOW, href: (id) => `#/calls/${id}` })} rowKey={callId} />);
     const cell = within(screen.getByRole('table', { name: 'Calls' })).getByText('Timeout').closest('.calls-cell')!;
     expect([...cell.children].map((c) => c.textContent)).toEqual(['fake-a', 'Timeout', '2nd attempt']);
+  });
+});
+
+describe("one call's measures, in a column", () => {
+  it('stand at the right of their columns, the duration, the tokens and the cost, each the kit\'s chip', () => {
+    const columns = callColumns({ now: NOW, href: () => '' });
+    expect(columns.filter((c) => c.align === 'right').map((c) => c.key)).toEqual(['duration', 'tokens', 'cost', 'tier', 'attempt', 'ttft']);
+    render(<DataTable label="Calls" rows={groupCalls([row({})])} columns={columns} rowKey={callId} />);
+    const cells = [...screen.getByRole('table', { name: 'Calls' }).querySelectorAll('tbody td.r')];
+    expect(cells.slice(0, 3).map((td) => td.querySelector('.chip')?.textContent)).toEqual(['1.5 s', '2.5k tokens', '$0.01']);
+  });
+
+  it('writes every cost of the column with the digits the list hands it, and the whole amount in the tooltip', () => {
+    const rows = groupCalls([row({ id: 'r1', call_id: 'c1', cost_usd: 0.000059 }), row({ id: 'r2', call_id: 'c2', cost_usd: 0.68 }), row({ id: 'r3', call_id: 'c3', cost_usd: 0, status: 'error' })]);
+    render(<DataTable label="Calls" rows={rows} columns={callColumns({ now: NOW, href: () => '', costDigits: 4 })} rowKey={callId} />);
+    const costs = [...screen.getByRole('table', { name: 'Calls' }).querySelectorAll('.calls-cost')];
+    expect(costs.map((c) => c.textContent)).toEqual(['$0.0001', '$0.6800']);   // the failed call has none: the table's dash
+    expect(costs.map((c) => c.getAttribute('title'))).toEqual(['$0.000059', null]);
+  });
+
+  it('says what a header means with the kit\'s help on the column, not a mark of its own in the header', () => {
+    const columns = callColumns({ now: NOW, href: () => '' });
+    const helped = columns.filter((c) => c.help);
+    expect(helped.map((c) => [c.key, c.header])).toEqual([['tier', 'Tier'], ['attempt', 'Attempt'], ['ttft', 'TTFT']]);
+    expect(helped[0].help).toContain('0 is the first choice');
+  });
+
+  it('keeps the duration and the cost beside an open call only where the window has the room', () => {
+    const kept = (beside?: boolean) => callColumns({ now: NOW, href: () => '', beside }).filter((c) => c.keep).map((c) => c.key);
+    expect(kept()).toEqual(['status', 'operation', 'started']);
+    expect(kept(true)).toEqual(['status', 'operation', 'started', 'duration', 'cost']);
+  });
+});
+
+describe('the chip that says a call fell back or tried again', () => {
+  const A1 = row({ id: 'a1', status: 'error', error_kind: 'rate_limit', latency_ms: 180, cost_usd: 0 });
+  const A2 = row({ id: 'a2', attempt: 2, tier: 1 });
+
+  it('is the button that shows the attempts, with no chevron after it', async () => {
+    const onToggle = vi.fn();
+    const draw = (open: string[]) => (
+      <DataTable label="Calls" rows={groupCalls([A2, A1])} columns={callColumns({ now: NOW, href: () => '', onToggle, open: new Set(open) })} rowKey={callId} />
+    );
+    const { rerender } = render(draw([]));
+    const table = screen.getByRole('table', { name: 'Calls' });
+    const button = within(table).getByRole('button', { name: 'Fallback: show attempts' });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(button.querySelector('.chip')?.textContent).toBe('Fallback');
+    // The one icon in the cell is the chip's own: nothing follows the chip.
+    expect(button.nextElementSibling).toBeNull();
+    expect(table.querySelectorAll('.ibtn')).toHaveLength(0);
+    button.click();
+    expect(onToggle).toHaveBeenCalledWith(A);
+    rerender(draw([A]));
+    expect(within(table).getByRole('button', { name: 'Fallback: hide attempts' }).getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('is a plain chip for a call with one loaded row, and counts the attempts where the latest row is a first one', () => {
+    const { unmount } = render(<DataTable label="Calls" rows={groupCalls([A2])} columns={callColumns({ now: NOW, href: () => '', onToggle: () => undefined })} rowKey={callId} />);
+    expect(screen.queryByRole('button', { name: /attempts/ })).toBeNull();
+    expect(screen.getByText('Fallback').closest('button')).toBeNull();
+    unmount();
+    // Two rows whose latest says attempt 1 in the first tier: there is no word for it, so the button counts.
+    const odd = groupCalls([row({ id: 'b2' }), row({ id: 'b1', status: 'error' })]);
+    render(<DataTable label="Calls" rows={odd} columns={callColumns({ now: NOW, href: () => '', onToggle: () => undefined })} rowKey={callId} />);
+    expect(screen.getByRole('button', { name: '2 attempts: show attempts' })).toBeTruthy();
+  });
+});
+
+describe("a call's card on a phone", () => {
+  it('is two lines: the operation with how the call ended and who called, then the model, the vendor, the duration and the cost', () => {
+    const columns = callColumns({ now: NOW, href: (id) => `#/calls/${id}`, phone: true, onToggle: () => undefined });
+    // The second line in the card's order; the tokens and the columns a person turns on stay off a phone.
+    expect(columns.filter((c) => c.phone === 'line').map((c) => c.key)).toEqual(['model', 'vendor', 'duration', 'cost']);
+    expect(columns.find((c) => c.key === 'started')!.phone).toBe('end');
+    // No cell of the line takes a label: no line is spent on "Vendor fake-a".
+    expect(columns.filter((c) => c.phone === 'line').every((c) => c.phoneLabel === false)).toBe(true);
+    // The same columns as a wide screen has, so the columns menu and the sort hold on both.
+    expect(columns.map((c) => c.key).sort()).toEqual(callColumns({ now: NOW, href: () => '' }).map((c) => c.key).sort());
+  });
+
+  it('says how the call ended and who called after its name, and leaves the vendor its name alone', () => {
+    const failed = row({ status: 'error', error_kind: 'timeout', attempt: 2, sensitive: true, caller: 'ci-bot' });
+    render(<DataTable label="Calls" rows={groupCalls([failed, row({ id: 'a1', status: 'error' })])} columns={callColumns({ now: NOW, href: (id) => `#/calls/${id}`, phone: true, onToggle: () => undefined })} rowKey={callId} />);
+    const table = screen.getByRole('table', { name: 'Calls' });
+    const name = table.querySelector('.dtbl-title .calls-name')!;
+    expect([...name.children].map((c) => (c.classList.contains('flag') ? c.querySelector('.flag-w')!.textContent : c.textContent)))
+      .toEqual(['support.reply', 'Not stored', 'Timeout', '2nd attempt', 'ci-bot']);
+    expect(within(name as HTMLElement).getByRole('button', { name: '2nd attempt: show attempts' })).toBeTruthy();
+    // The caller is the link it is in its own column, in the part of the line that is cut first.
+    const by = within(name as HTMLElement).getByRole('link', { name: 'ci-bot' });
+    expect(by.closest('.calls-by')).toBe(name.lastElementChild);
+    // The lock is its icon alone on the card (the kit's compact flag), so the line has the room.
+    expect(name.querySelector('.flag')!.classList.contains('flag-c')).toBe(true);
+    const vendor = within(table).getByRole('link', { name: 'fake-a' }).closest('.calls-cell')!;
+    expect([...vendor.children].map((c) => c.textContent)).toEqual(['fake-a']);
+    // The column's own cell is off the card: the caller is said once.
+    expect(within(table).getAllByRole('link', { name: 'ci-bot' })).toHaveLength(2);
+    expect(table.querySelector('td.hide-phone .calls-who')).toBeTruthy();
+  });
+
+  it('keeps a wide screen as it was: the chips beside the vendor, no caller in the name, the vendor with its label', () => {
+    const columns = callColumns({ now: NOW, href: () => '' });
+    expect(columns.find((c) => c.key === 'caller')!.phone).toBe('hide');
+    expect(columns.find((c) => c.key === 'vendor')!.phoneLabel).toBeUndefined();
+    render(<DataTable label="Calls" rows={groupCalls([row({ caller: 'ci-bot' })])} columns={columns} rowKey={callId} />);
+    expect(screen.getByRole('table', { name: 'Calls' }).querySelector('.calls-by')).toBeNull();
+  });
+
+  it('never wraps the second line, and cuts the caller before the name on the first', async () => {
+    const css = await sheet();
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    const calls = '.calls-page .dtbl[aria-label="Calls"]';
+    expect(phone).toContain(`${calls} .dtbl-row > td:not(.dtbl-ic):not(.dtbl-aside){flex:1 1 0;min-width:0;max-width:max-content;overflow:hidden;white-space:nowrap}`);
+    // A duration and a cost, the cells that are a chip alone, are never cut.
+    expect(phone).toContain(`${calls} .dtbl-row > td:not(.dtbl-ic):not(.dtbl-aside):not(:has(> .dtbl-v > .calls-cell)){flex:none}`);
+    // The caller starts with no width and takes what the line has left: a caller that shrank beside the name
+    // took a fraction of a pixel off the name too, which cut it with an ellipsis.
+    expect(phone).toContain('.dtbl .calls-by{flex:1 1 0;min-width:0;max-width:max-content;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;');
+    // The kit's chip is named by no rule of this sheet (styles/classClash.test.ts).
+    expect(css).not.toMatch(/\.chip[^-\w]/);
   });
 });
 

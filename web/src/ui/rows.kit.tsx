@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
 import { SubTabs } from '../shell/SectionHeader';
 import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
 import { ChangeLine } from './ChangeLine';
-import { EntityLink } from './EntityLink';
+import { AgentCard, ENTITY_KINDS, type EntityKind, EntityLink } from './EntityLink';
 import { HoverCard } from './HoverCard';
 import { Button, EmptyState, HeaderRoot, Icon, type IconName, IdChip, PageHeader, Tabs } from './kit';
 import { RouteTags } from './RouteView';
@@ -22,6 +22,9 @@ const WISHED: IconName[] = ['tree', 'timeline', 'graph', 'link', 'chevl', 'trace
 const PAGES: IconName[] = ['plug', 'code', 'braces', 'cursor', 'shield', 'arrowl', 'send', 'hash', 'globe', 'pause', 'play'];
 // The icons the screens of the design wave asked for.
 const ASKED: IconName[] = ['pencil'];
+// The icons the second grading asked for: a suite (a list of checks, not the passed mark's check in a circle) and
+// an experiment (a split, not the Evals flask).
+const GRADED: IconName[] = ['suite', 'experiment'];
 // Every status string a screen gets from the API, grouped as status.ts reads them.
 const STATUSES: [string, string[]][] = [
   ['a call, an attempt, a trace, a span', ['ok', 'error', 'refused']],
@@ -88,6 +91,16 @@ const tabs = (
 );
 
 // Each header stands under its own HeaderRoot, so the shell's root and its list of viewed pages stay out of the demo.
+// TAG_NAME is the name each kind's tag shows in the row of every kind: the fixtures' invented names. A kind
+// with none here shows its own word.
+const TAG_NAME: Partial<Record<EntityKind, string>> = {
+  operation: 'support.reply', group: 'support', model: 'large-1', vendor: 'fake-a', tenant: 'tenant-a', prompt: 'support/reply-system',
+  budget: 'monthly-cap', experiment: 'reply-model', dataset: 'support-cases', run: 'run_8f3a61c2', judge: 'tone-judge', label: 'helpfulness',
+  trace: 'tr_41c09d77', batch: 'job_20c4', alert: 'support-errors', agent: 'key_4c1e9a02', user: 'u-17', session: 's-9',
+  suite: 'support-quality', family: 'large', catalog: 'fake/large-1', key: 'support-bot', caller: 'ana@example.com', channel: 'ops-hook',
+  dashboard: 'cost-by-operation',
+};
+
 export const kit: { title: string; render(): ReactNode }[] = [
   {
     title: 'PageHeader',
@@ -448,6 +461,20 @@ export const kit: { title: string; render(): ReactNode }[] = [
               <EntityLink kind="dashboard" name="cost-by-operation" />
             </span>
           </It>
+        </div>
+        <div className="kit-row">
+          <It grow note={'every kind as a tag, in EntityLink\'s own order: the one chip for a linked record. Each is the same outlined chip, told by its icon. The last is a Chip with an address and outline, for a record with no kind: it is drawn the same'}>
+            <span className="chips" data-kit="every-tag" style={{ gap: 6 }}>
+              {ENTITY_KINDS.map((kind) => (
+                <span key={kind} data-kind={kind} style={{ display: 'contents' }}>
+                  <EntityLink kind={kind} name={TAG_NAME[kind] ?? kind} variant="tag" preview={false} />
+                </span>
+              ))}
+              <span data-kit="chip-link" style={{ display: 'contents' }}><Chip href="#/kit/rows" outline title="Also pager. Open Notifications">+1</Chip></span>
+            </span>
+          </It>
+        </div>
+        <div className="kit-row">
           <It note="a name or a tag with a card of the screen's own: rest on it, or reach it with Tab">
             <span className="chips" style={{ gap: 14 }}>
               <EntityLink kind="trace" name="tr_8f3a61c2" card={TRACE_CARD} />
@@ -460,11 +487,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
           seven kinds, each drawn in place.
         </p>
         <div className="kit-row">
-        <It note="an agent">
-          <HoverCard title="support-bot" icon="bot" aside={<IdChip value="key_4c1e9a02" label="key id" />}
-            chips={<><Chip>2,927 calls, 7 d</Chip><Chip>$1,018.82</Chip><Chip>2.4% errors</Chip><Chip icon="clock">4.6 s p95</Chip></>}
-            note="Claude Code. Role Call: calls operations and reads its own traces. 81% of its $5,000.00 quota used."
-            links={[{ label: 'Open agent', href: '#/kit/rows' }, { label: 'View calls', href: '#/kit/rows' }]} />
+        <It note="an agent, the card EntityLink draws: what a list's row does not say of it. Its quota as what it spent of its limit with the bar under the words (amber from the quota's alert on), and its last failure, a link to that call, with its time">
+          <AgentCard name="pr-reviewer" />
+        </It>
+        <It note="an agent past its quota: the bar is amber, and red only when the quota blocks its calls; the words say what the quota does now">
+          <AgentCard name="ide-assist" />
         </It>
         <It note="an operation">
           <HoverCard title="support.reply" icon="ops"
@@ -533,7 +560,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'Icons',
     render: () => (
       <div className="kit-row">
-        {[...ADDED, ...WISHED, ...PAGES, ...ASKED].map((name) => (
+        {[...ADDED, ...WISHED, ...PAGES, ...ASKED, ...GRADED].map((name) => (
           <It key={name} note={name}><Icon name={name} size={20} /></It>
         ))}
       </div>

@@ -8,10 +8,12 @@
 /* A name or a short phrase stays on one line: a name breaks at its dashes otherwise. */
 .ev-page .su-nw{white-space:nowrap}
 
-/* the last result: its word, the score, its interval and what the score read, a link to the run. Violet is for
+/* the last result: its word, the score, its range and what the score read, a link to the run. The word and what
+   follows it are the runs list's part (result-word.css); the score is in the text's own tone. Violet is for
    selection and focus: the score underlines on hover. */
 .ev-page .su-res{display:inline-flex;align-items:baseline;gap:6px;min-width:0;white-space:nowrap;border-radius:6px}
-.ev-page .su-res b{font-weight:500;font-variant-numeric:tabular-nums}
+.ev-page .su-res .resw-d{display:inline-flex;align-items:baseline;gap:6px}
+.ev-page .su-res b{font-weight:500;font-variant-numeric:tabular-nums;color:var(--text)}
 .ev-page .su-res:hover b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 .ev-page .su-ri{font-variant-numeric:tabular-nums}
 .ev-page .su-rm{font-size:12.5px}
@@ -22,11 +24,9 @@
 .ev-page .su-tl{fill:none;stroke:var(--text-2);stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}
 .ev-page .su-tp{fill:var(--text-2)}
 
-/* the judges: the first as its mark, its name (a link) and the kit's word for its state in plain text, the rest
-   as "+N" */
+/* the judges: the first as its tag (the link) and the kit's word for its state in plain text, the rest as "+N" */
 .ev-page .su-js{display:inline-flex;align-items:center;gap:8px;min-width:0;white-space:nowrap}
 .ev-page .su-jc{display:inline-flex;align-items:center;gap:6px;min-width:0}
-.ev-page .su-jn{overflow:hidden;text-overflow:ellipsis}
 .ev-page .su-jw{color:var(--muted)}
 
 /* Under 1440px the row has no room for all of it on one line: the last result keeps its word and its score, and
@@ -35,3 +35,6 @@
 @media (max-width:1439px){
   .ev-page .su-ri,.ev-page .su-rm{display:none}
 }
+/* on a phone the menu's button does not make the card's first line taller than the name: the status mark stands at the
+   height of a line of text */
+@media (max-width:767px){.ev-page .su-list .dtbl-row > .dtbl-aside{margin-block:-6px}}

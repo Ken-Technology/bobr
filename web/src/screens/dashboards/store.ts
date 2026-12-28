@@ -6,7 +6,7 @@
 // A dashboard is named as every saved view is: ui/ViewPicker's viewSlug keeps it, viewWords shows it.
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
-import { viewWords } from '../../ui/ViewPicker';
+import { type SaveHow, ViewRefused, viewWords } from '../../ui/ViewPicker';
 import type { SavedView, ViewList } from '../analytics/analytics';
 import { type Dashboard, type DashboardChart, keyed, PRESET_NAMES } from './presets';
 
@@ -186,22 +186,102 @@ export async function changeDashboard(s: Stored, change: Change): Promise<Stored
 // Deleted is what a delete answers: the view as it was stored when it went, which is what an Undo puts back.
 export type Deleted = components['schemas']['ViewDeleted'];
 
+// Gone is a delete that found nothing to delete: the dashboard was deleted since the page read it, which is what
+// the person asked for. The message says so, and that the project's dashboard of the name stays when it has one.
+export class Gone extends Error {}
+
 // deleteDashboard deletes the dashboard and answers it as it was stored. With updatedAt the server deletes only the
 // dashboard that was read: when someone stored it again since, it stays (409) and the person is told, with an
-// Outdated, so a delete never takes a chart with it that the page did not show. A dashboard of the person's own that
-// is gone while the project has one of its name is refused too (409): the server's sentence says so.
+// Outdated, so a delete never takes a chart with it that the page did not show.
+// A delete the server refuses (409) or has nothing for (404) reads the list again, and what the list holds decides,
+// not the server's sentence. When the person has no dashboard of the name any more, the delete is done, with a
+// Gone. That holds for the person's own dashboard that is gone while the project has one of its name too, which a
+// server answers 409, with a sentence that names shared=true, or 404: the project's dashboard is another one, and
+// nothing here asks for it.
 export async function deleteDashboard(s: Pick<Stored, 'name' | 'shared'> & { updatedAt?: string }): Promise<Deleted> {
+  let status: number;
   try {
     return await api.send<Deleted>('DELETE', pathOf({ name: s.name, shared: false }), undefined, {
       query: { shared: s.shared ? 'true' : undefined, expected_updated_at: s.updatedAt },
     });
   } catch (e) {
-    if (e instanceof ApiError && e.status === 409) {
-      if (e.message.includes("is the project's shared view")) throw new Outdated(e.message);
-      throw new Outdated(`Someone changed the dashboard ${viewWords(s.name)} since this page read it. Look at what it holds now, then delete it again.`);
-    }
-    throw e;
+    if (!(e instanceof ApiError) || (e.status !== 409 && e.status !== 404)) throw e;
+    status = e.status;
   }
+  const label = viewWords(s.name);
+  const { views } = await api.get<ViewList>('/admin/v1/views');
+  // The list holds the project's views and the person's own, so a view with an owner is theirs.
+  const named = views.filter((v) => v.page === 'dashboard' && v.name === s.name);
+  if (status === 409 && named.some((v) => (v.owner === '') === s.shared)) {
+    throw new Outdated(`Someone changed the dashboard ${label} since this page read it. Look at what it holds now, then delete it again.`);
+  }
+  if (s.shared) throw new Gone(`The dashboard ${label} was already deleted.`);
+  throw new Gone(`Your dashboard ${label} was already deleted.${named.some((v) => v.owner === '') ? " The project's dashboard of that name is still there." : ''}`);
+}
+
+// The saved views of a list or of a chart open large (pages calls, traces and analytics) are written as a
+// dashboard is: each write says what it expects to find stored, so a view someone stored since the page read the
+// list is never replaced or deleted unseen. A view has no history to bring it back from.
+type ViewPage = Exclude<SavedView['page'], 'dashboard'>;
+// listed is the view of a name and group in a list of views. The list holds the project's views and the person's
+// own, so a view with an owner is theirs.
+const listed = (views: SavedView[], v: { name: string; shared: boolean }): SavedView | undefined =>
+  views.find((x) => x.name === v.name && (x.owner === '') === v.shared);
+
+// saveView stores a page's view the way ViewPicker says the person asked, and answers it as stored. read is the
+// page's own views as it last read them.
+//   new      no view of the name was in the list: it is stored only when none is stored still (expected_absent).
+//   replace  the person agreed to replace the one in the list: it is stored over whatever is there.
+//   changes  Save changes over the open view: it is stored only over the view that was read (expected_updated_at).
+// A save that does not say how is one of the two that ask the server first: changes over a view the list holds,
+// else new. When the server refuses one of those two (409) the list is read again, and a ViewRefused says what
+// stood in the way. One refusal is thrown as it came, for the picker to say and to ask about: a new view under a
+// name a view of this page was saved under since.
+export async function saveView(
+  v: { name: string; shared: boolean; page: ViewPage; query: SavedView['query'] }, how: SaveHow | undefined, read: SavedView[],
+): Promise<SavedView> {
+  const was = listed(read, v);
+  const kind = how ?? (was ? 'changes' : 'new');
+  const expects = kind === 'new' ? { expected_absent: true } : kind === 'changes' && was?.updated_at ? { expected_updated_at: was.updated_at } : {};
+  let refusal: ApiError;
+  try {
+    return await api.send<SavedView>('PUT', pathOf(v), { page: v.page, query: v.query, ...expects });
+  } catch (e) {
+    if (kind === 'replace' || !(e instanceof ApiError) || e.status !== 409) throw e;
+    refusal = e;
+  }
+  const label = viewWords(v.name);
+  const { views } = await api.get<ViewList>('/admin/v1/views');
+  const now = listed(views, v);
+  if (kind === 'new') {
+    // A dashboard or another page's view took the name: there is nothing here to replace.
+    if (now && now.page !== v.page) {
+      throw new ViewRefused(`${label} is ${now.page === 'dashboard' ? 'a dashboard' : now.page === 'analytics' ? 'a saved chart view' : `a view of the ${now.page} page`} now. Pick another name.`);
+    }
+    throw refusal;
+  }
+  if (now?.page !== v.page) throw new ViewRefused(`The view ${label} was deleted since this page read it. Save this page as a new view to keep it.`);
+  throw new ViewRefused(`Someone changed the view ${label} since this page read it. Save changes again to replace what it holds now, or save this page as a new view.`);
+}
+
+// deleteView deletes a page's view as the page read it, and answers whether it did: false says the view was
+// deleted already, which is what the person asked for. With the updated_at that was read the server deletes only
+// that view: stored again since, it stays (409) and a ViewRefused says so. As in deleteDashboard, a view the server
+// has none of (404) is gone, and a refusal reads the list again, where what the list holds decides: the person's
+// own view that is gone while the project has one of its name is gone, and nothing here asks for the project's.
+export async function deleteView(v: { name: string; shared: boolean; page: ViewPage }, read: SavedView[]): Promise<boolean> {
+  try {
+    await api.send<Deleted>('DELETE', pathOf({ name: v.name, shared: false }), undefined, {
+      query: { shared: v.shared ? 'true' : undefined, expected_updated_at: listed(read, v)?.updated_at },
+    });
+    return true;
+  } catch (e) {
+    if (!(e instanceof ApiError) || (e.status !== 409 && e.status !== 404)) throw e;
+    if (e.status === 404) return false;
+  }
+  const { views } = await api.get<ViewList>('/admin/v1/views');
+  if (!listed(views.filter((x) => x.page === v.page), v)) return false;
+  throw new ViewRefused(`Someone changed the view ${viewWords(v.name)} since this page read it. Look at what it holds now, then delete it again.`);
 }
 
 // moved is the list with the item at from put at to; a place outside the list leaves it as it is.

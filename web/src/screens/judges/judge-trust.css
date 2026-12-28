@@ -26,7 +26,7 @@
 .jg .jt-facts b{font-weight:600;color:var(--text)}
 
 @media (max-width:767px){
-  .jg .jt{grid-template-columns:minmax(0,1fr);padding:16px 14px}
+  .jg .jt{grid-template-columns:minmax(0,1fr);padding:16px}
   .jg .jt-go{justify-content:flex-start;max-width:none}
   .jg .jt-go > .jg-run{text-align:left}
   .jg .jt-strip,.jg .jt-runs{margin-left:0}

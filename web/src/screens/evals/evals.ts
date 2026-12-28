@@ -66,6 +66,13 @@ export function fmtInterval(low: number | null | undefined, high: number | null 
   return `[${fmtScore(low)}, ${fmtScore(high)}]`;
 }
 
+// fmtBetween is an interval as a person reads a range, "between 0.804 and 0.983": what the pages draw. The bracket
+// form above is a report's own notation, kept for a tooltip. The table's dash when either end is missing.
+export function fmtBetween(low: number | null | undefined, high: number | null | undefined): string {
+  if (low === null || low === undefined || high === null || high === undefined) return NONE;
+  return `between ${fmtScore(low)} and ${fmtScore(high)}`;
+}
+
 // fmtDiff is a diff signed to 3 decimals, "+0.030" and "\u22120.012", as lib/format's delta signs a change: one
 // that rounds to nothing has no sign, "0.000". The table's dash when there is none.
 export function fmtDiff(n: number | null | undefined): string {
@@ -168,13 +175,24 @@ export function judgesBelowGate(gate: GateDecision | undefined): Map<string, str
   return out;
 }
 
-// decidedText is the line that names the scorer that settled a result's score. A judge scorer
-// scored it; when the gate leaves that judge out, the line says so, as the gate's own reason does.
-export function decidedText(run: Pick<EvalRun, 'specs'>, decidedBy: string, gate?: GateDecision): string {
-  const sc = run.specs?.suite?.scorers.find((s) => s.name === decidedBy);
-  if (sc?.type !== 'judge' || !sc.judge) return `decided by ${decidedBy}`;
+// Decided is who settled a result's score, in parts a page draws: the words before the name ("scored by" for a
+// judge check, "decided by" for any other), the check's name, the judge behind a judge check (the record the
+// name links to), and what the gate says of that judge when it leaves it out ("advisory, not in the gate").
+export interface Decided { verb: string; name: string; judge?: string; note?: string }
+
+// decidedBy reads who settled a result's score. A judge scorer scored it; when the gate leaves that judge out,
+// the note says so, as the gate's own reason does.
+export function decidedBy(run: Pick<EvalRun, 'specs'>, name: string, gate?: GateDecision): Decided {
+  const sc = run.specs?.suite?.scorers.find((s) => s.name === name);
+  if (sc?.type !== 'judge' || !sc.judge) return { verb: 'decided by', name };
   const below = judgesBelowGate(gate).get(sc.judge);
-  return `scored by ${decidedBy}${below ? ` (${below}, not in the gate)` : ''}`;
+  return { verb: 'scored by', name, judge: sc.judge, note: below ? `${below}, not in the gate` : undefined };
+}
+
+// decidedText is the same line as plain text: "scored by helpful (advisory, not in the gate)".
+export function decidedText(run: Pick<EvalRun, 'specs'>, name: string, gate?: GateDecision): string {
+  const d = decidedBy(run, name, gate);
+  return `${d.verb} ${d.name}${d.note ? ` (${d.note})` : ''}`;
 }
 
 // lastDone is the newest done run with a summary; runs are newest first.

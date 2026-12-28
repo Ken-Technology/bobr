@@ -4,11 +4,12 @@
 // The kit page's charts: the chart widget whole, a LineChart, a BarChart or a BarList in its ChartCard with one
 // legend, and then each state of the charts once and the series colors.
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { count, delta, duration, money, percent, tokens } from '../lib/format';
+import { count, dateShort, delta, duration, money, percent, tokens } from '../lib/format';
 import { ChartCard } from './ChartCard';
 import { axisText } from './charts/axis';
 import { BarChart } from './charts/BarChart';
 import { BarList } from './charts/BarList';
+import { ChartRest } from './charts/frame';
 import { LineChart, type LineSeries, seriesClass } from './charts/LineChart';
 import { Button, Card, EmptyState } from './kit';
 
@@ -214,6 +215,28 @@ function SeriesTable() {
   );
 }
 
+// Days as times, so a chart can say which bucket still runs: "Today so far".
+const ISO_DAYS = DAYS.map((_, i) => `2026-12-${21 + i}T00:00:00Z`);
+const VENDOR_P95: LineSeries[] = [
+  { key: 'fake-a', label: 'fake-a', points: [2100, 2300, 2250, 2400, 2200, 2350, 2500] },
+  { key: 'fake-b', label: 'fake-b', points: [4200, 4100, 4500, 4300, 3900, 3400, 4400] },
+  { key: 'fake-c', label: 'fake-c', points: [900, 950, 880, 1020, 990, 940, 1100] },
+];
+const VENDOR_ERRORS: LineSeries[] = [
+  { key: 'fake-a', label: 'fake-a', points: [0.031, 0.026, 0.029, 0.024, 0.027, 0.022, 0.035] },
+  { key: 'fake-b', label: 'fake-b', points: [0.035, 0.02, 0.028, 0.03, 0.016, 0.006, 0.132] },
+  { key: 'fake-c', label: 'fake-c', points: [0.011, 0.012, 0.017, 0.023, 0.016, 0.012, 0.021] },
+];
+// A rate by operation, the top two named: one of them and two of the rest have a value on one day only.
+const alone = (key: string, at: number, v: number): LineSeries => ({ key, label: key, points: DAYS.map((_, i) => (i === at ? v : null)) });
+const PER_CALL: LineSeries[] = [
+  { key: 'agents.plan', label: 'agents.plan', points: [0.51, 0.46, 0.48, 0.47, 0.47, 0.47, 0.5] },
+  alone('support.reply', 2, 0.21),
+  { key: 'docs.summarize', label: 'docs.summarize', points: [0.03, 0.03, 0.02, 0.03, 0.03, 0.02, 0.03] },
+  alone('shop.search', 6, 0.02),
+  alone('tools.route', 6, 0.09),
+];
+
 export const kit: { title: string; render(): ReactNode }[] = [
   {
     title: 'A chart in its ChartCard, one legend: a comparison line, the top series and the rest, stacked bars, a bar list, nothing to draw, loading',
@@ -246,6 +269,27 @@ export const kit: { title: string; render(): ReactNode }[] = [
             height={H}
             open
           />
+        </ChartCard>
+      </div>
+    ),
+  },
+  {
+    title: 'LineChart: one unit and one precision down an axis, a legend of colors that explains its dashed step, and a value alone',
+    render: () => (
+      <div className="cgrid">
+        <ChartCard title="Latency p95" subtitle="By vendor, per day: seconds down to 0 s, and the dashed step named">
+          <LineChart series={VENDOR_P95} buckets={ISO_DAYS} tick={dateShort} format={duration} axis={(v) => axisText(v, 'ms')} label="Latency p95 by vendor" height={H} open />
+        </ChartCard>
+        <ChartCard title="Error rate" subtitle="By vendor, per day: whole percents on every line">
+          <LineChart series={VENDOR_ERRORS} buckets={ISO_DAYS} tick={dateShort} format={percent} axis={(v) => axisText(v, 'ratio')} label="Error rate by vendor" height={H} open />
+        </ChartCard>
+        <ChartRest.Provider value={() => ({ sums: false, top: 2 })}>
+          <ChartCard title="Cost per call" subtitle="A named series with one value is a point; one of the gray rest draws none">
+            <LineChart series={PER_CALL} buckets={ISO_DAYS} tick={dateShort} format={money} axis={(v) => axisText(v, 'usd')} label="Cost per call by operation" height={H} open />
+          </ChartCard>
+        </ChartRest.Provider>
+        <ChartCard title="Calls" subtitle="A gridline under a thousand keeps the axis whole">
+          <LineChart series={[{ key: 'calls', label: 'Last 7 days', points: [1310, 1340, 1260, 1255, 1290, 790, 910] }]} buckets={ISO_DAYS} tick={dateShort} format={count} axis={(v) => axisText(v, 'count')} label="Calls per day" height={H} open />
         </ChartCard>
       </div>
     ),

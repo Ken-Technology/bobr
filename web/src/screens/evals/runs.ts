@@ -9,7 +9,7 @@ import { NAME } from '../../lib/objects';
 import type { Sort } from '../../ui/DataTable';
 import type { Facet } from '../../ui/filter';
 import { statusOf } from '../../ui/status';
-import { type EvalRun, importOf } from './evals';
+import { type EvalRun, headline, importOf } from './evals';
 
 type S = components['schemas'];
 export type RunListItem = S['RunListItem'];
@@ -37,6 +37,34 @@ export function kindWords(run: Pick<EvalRun, 'kind' | 'context' | 'specs'>): str
   if (imp) return imp.format ? `Imported from ${imp.format}` : KIND_WORDS.import;
   if (run.kind === 'run' && run.specs?.suite?.scorers?.some((s) => s.type === 'pairwise')) return 'Pairwise';
   return KIND_WORDS[run.kind] ?? run.kind;
+}
+
+// failedCases is how many cases of a run failed, where the run counts them: the cases of the side its result
+// stands for (the candidate, else the baseline) that were scored and did not pass. undefined when none failed,
+// when the run has no summary yet, and when its verdict read the code checks alone: the summary counts the cases
+// that passed on the full score, which is then not the score the run's result is about.
+export function failedCases(run: Pick<RunListItem, 'baseline' | 'summary' | 'verdict'>): number | undefined {
+  const side = headline(run);
+  if (!side || run.verdict?.measure === 'code_score') return undefined;
+  const failed = side.scored - side.passed;
+  return failed > 0 ? failed : undefined;
+}
+
+// runMs is how long a run took, from its start to its end, in milliseconds. undefined for a run that has not
+// ended, and for an imported one: its two times are when it was imported, not how long its answers took.
+export function runMs(run: Pick<EvalRun, 'kind' | 'created_at' | 'finished_at'>): number | undefined {
+  if (run.kind === 'import' || !run.finished_at) return undefined;
+  const ms = Date.parse(run.finished_at) - Date.parse(run.created_at);
+  return Number.isFinite(ms) && ms >= 0 ? ms : undefined;
+}
+
+// SPEND_STOPS are the reasons the server gives a run that stopped on money: its own cap, and the project's cap on
+// a day of test spend.
+const SPEND_STOPS = ['budget', 'daily_cap'];
+
+// spendStopped says a run's state is about what it cost: it is not done, and the reason is its spend.
+export function spendStopped(run: Pick<EvalRun, 'status' | 'stop_reason'>): boolean {
+  return run.status !== 'done' && !!run.stop_reason && SPEND_STOPS.includes(run.stop_reason);
 }
 
 const named = (what: string) => (v: string) => (NAME.test(v) ? undefined : `"${v}" is not ${what}.`);

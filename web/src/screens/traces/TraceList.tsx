@@ -8,8 +8,9 @@
 // It is built the way a list page is built, from the kit's parts and nothing of its own:
 //   PeekLayout     holds the toolbar, the list and the open trace. The toolbar goes in its toolbar slot, so
 //                  beside an open trace it folds to the search and one line (Toolbar summary).
-//   Toolbar        the switch between the traces, sessions and users pages, the saved view, the range, the
-//                  search, Add filter, then columns and row height.
+//   Toolbar        its parts, each in the kit's slot for it, in the order the kit keeps: the scope (every
+//                  trace, sessions, users), the saved view, the range, the search, Add filter, then columns
+//                  and row height. A phone has the search and Filters, and the rest in the Filters sheet.
 //   ListBody       the list's skeleton, error, empty and filtered-empty states, its count and Load more.
 //   DataTable      the rows: the status mark first, in a column of its own, the name, then chips for one
 //                  trace's measures and plain numbers for its counts. Nine named columns show from the start;
@@ -26,7 +27,7 @@
 // and one Back undoes one search. A search leaves the open trace open; another change of the list closes it.
 // The scope switch, the clock (useNow) and the id link serve the sessions and users pages too.
 import { type ReactElement, useEffect, useRef, useState } from 'react';
-import { api, ApiError } from '../../api/client';
+import { ApiError } from '../../api/client';
 import type { ApiObject, SettingsSpec } from '../../api/types';
 import { count, utcStamp, utcTime } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -50,9 +51,10 @@ import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
 import { FIRST_CALL, SendCall } from '../calls/SendCall';
+import { deleteView, saveView } from '../dashboards/store';
 import { hasTextSearch, keyNeedsValue, SEARCH_FIELD, searchOf, searchPlace, startsTerm, TEXT_KEY_MENU, TRACE_FIELDS, TRACE_KEY_MENU, withSearch } from './filterKeys';
 import { ALL_TIME, counted, dayOf, failedIn, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, PAGE, rangeView, sortOf,
-  summaryStatus, type TraceSummary, traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
+  summaryStatus, type TraceSummary, traceTokens, usePaged, viewParams, viewQuery } from './list';
 import type { TraceLayout } from './TraceBody';
 import { SessionLink, UserLink } from './scopeLinks';
 import { TracePeek } from './TracePeek';
@@ -65,15 +67,19 @@ const TABS = [
 ];
 
 // ScopeSwitch is the toolbar's scope: every trace, or the traces grouped by session or by user. Each is a page
-// of its own, so the three toolbars say so (Toolbar pageSwitch): on a phone the switch stays on the page, over
-// the search, and is not in the Filters sheet. Beside an open trace it is hidden, as the toolbar's other
-// pickers are.
+// of its own, and the switch stands where a list's scope stands: first in the row, and on a phone in the Filters
+// sheet under "Show", as the call list's is, so every list's phone toolbar is the search and Filters. Sessions
+// and users are a scope off the default one, which their toolbars count for the phone's Filters button
+// (SCOPED). Beside an open trace it is hidden, as the toolbar's other pickers are.
 export function ScopeSwitch({ value }: { value: 'traces' | 'sessions' | 'users' }): ReactElement {
   return (
     <Segmented<string> className="pk-hide" label="Scope" value={value} options={TABS}
       onChange={(v) => navigate(TABS.find((t) => t.value === v)!.href)} />
   );
 }
+
+// SCOPED is what the sessions and the users toolbar hand the kit as filters: the one scope that is not every trace.
+export const SCOPED = 1;
 
 // useNow is the time a page's range ends: it moves only with key, the address, so a re-render asks nothing new.
 export function useNow(key: string): Date {
@@ -362,16 +368,18 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
     // the tooltip keeps the whole stamp with its zone.
     { key: 'started', header: <span className="tl-at">Started<span className="pk-hide"> (UTC)</span></span>, label: 'Started', sort: noSort, keep: true,
       phone: 'end', cell: (t) => <Started at={t.started_at} dated={!byDay} /> },
-    { key: 'duration', header: 'Duration', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <DurationChip ms={t.duration_ms} slowMs={SLOW_MS} /> },
-    { key: 'tokens', header: 'Tokens', phone: 'line', phoneLabel: false, cell: (t) => <TokensChip n={traceTokens(t)} /> },
-    { key: 'cost', header: 'Cost', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <CostChip usd={t.cost_usd} /> },
+    // One trace's measures are the kit's chips, at the right of their columns, as numbers are: the amounts end on
+    // one edge whatever their length.
+    { key: 'duration', header: 'Duration', align: 'right', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <DurationChip ms={t.duration_ms} slowMs={SLOW_MS} /> },
+    { key: 'tokens', header: 'Tokens', align: 'right', phone: 'line', phoneLabel: false, cell: (t) => <TokensChip n={traceTokens(t)} /> },
+    { key: 'cost', header: 'Cost', align: 'right', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <CostChip usd={t.cost_usd} /> },
     // How many steps of the trace failed: a plain number, as the sessions and users lists write it, and nothing
     // for none, which the table draws as its dash. The row's mark says that it failed and the chip after its name
     // where; a red count would say it a third time. Its header orders the list by it: the column is shown from
     // the start, so the traces with the most failed steps are one press away. A phone row holds it by name
     // ("Errors 2") and leaves it out for none, and the phone's sort row offers it.
-    { key: 'errors', header: 'Errors', align: 'right', sort: noSort, phone: 'line', phoneLabel: true, cell: (t) => (t.errors > 0 ? count(t.errors) : null) },
-    { key: 'steps', header: 'Steps', align: 'right', phone: 'line', phoneLabel: true, cell: (t) => count(t.spans) },
+    { key: 'errors', header: 'Errors', align: 'right', sort: noSort, phone: 'line', phoneLabel: true, phoneInline: true, cell: (t) => (t.errors > 0 ? count(t.errors) : null) },
+    { key: 'steps', header: 'Steps', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, cell: (t) => count(t.spans) },
     // Calls, Tags and Environment start hidden: nine named columns fit a 1280px window with the table's own room
     // between them, and these three wait in the columns menu.
     { key: 'calls', header: 'Calls', align: 'right', phone: 'hide', hidden: true, cell: (t) => count(t.calls) },
@@ -401,9 +409,10 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
 
   const viewName = view === undefined ? ALL : viewWords(view);
   const toolbar = (
-    <Toolbar label="Traces" pageSwitch
+    <Toolbar label="Traces"
       end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
       summary={`${viewName} · ${range.label}`} onSummary={() => navigate(listHref(own))}>
+      <ScopeSwitch value="traces" />
       <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={canChange}
         current={view} dirty={dirty} defaultLabel={ALL} onDefault={() => navigate(listHref({}))} error={views.error}
         // A name is one view on every page, and the person's own opens before a shared one: a name another
@@ -416,25 +425,24 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
           const v = saved.find((x) => x.name === name && (shared ? x.owner === '' : x.owner === me));
           if (v) navigate(listHref(viewParams(v, own)));
         }}
-        // The picker asks before it replaces a view of this page; "Save changes" writes over the open one.
-        onSave={async (name, shared) => {
-          await api.send('PUT', viewPath(name, shared), { page: 'traces', query: viewQuery(own) });
+        // The picker asks before it replaces a view of this page; "Save changes" writes over the open one. Each
+        // write says what this page read (saveView, deleteView), so a view someone stored since is not replaced or
+        // deleted unseen; refused, the list is read again.
+        onSave={async (name, shared, how) => {
+          await saveView({ name, shared, page: 'traces', query: viewQuery(own) }, how, saved).finally(views.reload);
           savedHere.current = name;
-          views.reload();
           toast(`Saved the view ${name}.`);
           go({ view: name });
         }}
         onDelete={async (name, shared) => {
-          await api.send('DELETE', viewPath(name, shared));
-          views.reload();
-          toast(`Deleted the view ${name}.`);
+          const deleted = await deleteView({ name, shared, page: 'traces' }, saved).finally(views.reload);
+          toast(deleted ? `Deleted the view ${name}.` : `The view ${name} was already deleted.`);
           // A name in both groups is open as the person's own.
           if (name === p.view && shared === !saved.some((v) => v.name === name && v.owner === me)) go({ view: undefined });
         }} />
       <RangeChip label="Time range" value={range.value} options={range.options}
         onCustom={(since, until) => go({ range: undefined, since, until })}
         onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
-      <ScopeSwitch value="traces" />
       <Search q={p.q ?? ''} keyMenu={keyMenu} error={refusedRange ? undefined : refused} onApply={search} />
       {/* The field shows one term of the filter: that one has no chip. Another term of its shape is a chip. */}
       <FilterBuilder label="Add filter" fields={TRACE_FIELDS} value={p.q ?? ''} inSearch={(_term, at) => at === searchPlace(p.q ?? '', SEARCH_FIELD)}

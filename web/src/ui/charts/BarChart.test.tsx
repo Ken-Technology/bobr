@@ -64,6 +64,11 @@ describe('BarChart', () => {
     expect([...legend.querySelectorAll('i')].map((i) => i.className)).toEqual(['ch-s1', 'ch-fail']);
   });
 
+  it('has no key of a dashed step in its legend: the bar of a day that still runs is lighter, and no line is dashed', () => {
+    draw({ buckets: ['2026-11-21T00:00:00Z', '2026-11-22T00:00:00Z', '2026-11-23T00:00:00Z', '2026-11-24T00:00:00Z'], open: true });
+    expect(within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Success', 'Error']);
+  });
+
   it('reads the bar under the pointer: its series as they are stacked, the other bars stepping back, and no hairline', () => {
     place();
     const { container, rerender } = draw({ tooltipHref: (p) => `#/calls?day=${p.bucket}`, tooltipLabel: () => 'View 600 calls', open: true });

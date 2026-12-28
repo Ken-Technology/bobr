@@ -3,8 +3,9 @@
 
 // The Batch targets screen: what bobr has measured about each route entry a batch job can go to, or the priors it
 // plans with until it has 10 samples. It reads GET /admin/v1/batch/targets once, whole, and the browser filters
-// it: one toolbar (Jobs or Targets, the search, the filters, the columns and the row height) over ListBody and the
-// kit's table, as the Traces list is built. A target opens beside the list (?peek=, its key), with every number
+// it: one toolbar (Jobs or Targets, the search, the filters, the columns and the row height, each handed to the
+// kit, which places them; on a phone the search and Filters, with the switch in the Filters sheet) over ListBody
+// and the kit's table, as the Traces list is built. A target opens beside the list (?peek=, its key), with every number
 // it has: a phone's row keeps two lines and leaves five columns to it.
 import { type ReactNode, useMemo } from 'react';
 import { ApiError } from '../../api/client';
@@ -17,7 +18,6 @@ import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { FilterBuilder } from '../../ui/FilterBuilder';
-import { Term } from '../../ui/form';
 import { Button, EmptyState } from '../../ui/kit';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
 import { useListTools } from '../../ui/listTools';
@@ -25,10 +25,11 @@ import { PeekLayout } from '../../ui/Peek';
 import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { BatchScope, Lane } from '../batch-jobs/BatchJobs';
+import { footOf } from '../calls/ListKeys';
 import { SendCall } from '../calls/SendCall';
-import { InFlight, PRIORS, Source, TargetPeek } from './TargetPeek';
+import { InFlight, PRIORS, Source, SpanChip, TargetPeek } from './TargetPeek';
 import {
-  busyRate, cancelMs, failRate, inFlight, num, sortTargets, span, TARGET_FIELDS, type Target, targetKey as key, type TargetList, TARGETS_PATH,
+  busyRate, cancelMs, failRate, inFlight, num, sortTargets, TARGET_FIELDS, type Target, targetKey as key, type TargetList, TARGETS_PATH,
   targetName, targetText, times,
 } from './targets';
 
@@ -53,12 +54,15 @@ function notBuilt(e: unknown): boolean {
 
 // or is a number in words, or nothing, which the table draws as its dash.
 const or = (v: number | undefined, f: (n: number) => string): ReactNode => (v === undefined ? null : f(v));
-// tip is a header with its explanation, in the kit's Term: it shows under a pointer and on keyboard focus.
-const tip = (head: string, help: string) => <Term help={help}>{head}</Term>;
+// timed is a time as the kit's measure chip, or nothing.
+const timed = (v: number | undefined): ReactNode => (v === undefined ? null : <SpanChip ms={v} />);
 
 // A column shows when some target in the answer carries its number (carries unset: always).
 type Col = Column<Target> & { carries?: (t: Target) => unknown };
 
+// What a short header means is the kit's help mark after it (Column.help), as on Calls and Batch jobs. A time
+// (p50, p95, how long a cancel takes) is the kit's measure chip at the right of its column, neutral: no target's
+// state is about it. A rate and a count are plain numbers.
 // A phone row is the name and the source, then Model, p50, p95 and Row failures. It holds six columns, counted
 // as the table lists them, so each of its columns says where it goes; what it leaves out is in the target's peek.
 // Beside an open peek the table keeps the name, the model, the two times and the source.
@@ -69,13 +73,13 @@ const COLUMNS: Col[] = ([
   { key: 'vendor_model', header: 'Vendor model', mono: true, maxWidth: '180px', phone: 'hide', cell: (t) => t.target.vendor_model },
   // The name holds the lane, so a phone leaves this out. A lane is its word, as on the jobs.
   { key: 'lane', header: 'Lane', phone: 'hide', phoneLabel: false, cell: (t) => <Lane lane={t.target.lane} /> },
-  { key: 'p50', header: tip('p50', `Turnaround p50. ${TURNAROUND}`), label: 'p50', align: 'right', phone: 'line', keep: true, carries: (t) => times(t).p50, cell: (t) => or(times(t).p50, span) },
-  { key: 'p95', header: tip('p95', `Turnaround p95. ${TURNAROUND}`), label: 'p95', align: 'right', phone: 'line', keep: true, carries: (t) => times(t).p95, cell: (t) => or(times(t).p95, span) },
-  { key: 'cancel', header: tip('Cancel', 'How long a cancel takes. Batch only.'), label: 'Cancel', align: 'right', phone: 'hide', carries: (t) => t.stats.cancel_s, cell: (t) => or(cancelMs(t), span) },
+  { key: 'p50', header: 'p50', help: `Turnaround p50. ${TURNAROUND}`, align: 'right', phone: 'line', keep: true, carries: (t) => times(t).p50, cell: (t) => timed(times(t).p50) },
+  { key: 'p95', header: 'p95', help: `Turnaround p95. ${TURNAROUND}`, align: 'right', phone: 'line', keep: true, carries: (t) => times(t).p95, cell: (t) => timed(times(t).p95) },
+  { key: 'cancel', header: 'Cancel', help: 'How long a cancel takes. Batch only.', align: 'right', phone: 'hide', carries: (t) => t.stats.cancel_s, cell: (t) => timed(cancelMs(t)) },
   {
     key: 'fail',
-    header: tip('Row failures', 'Rows expired or errored over rows submitted. Flex also shows how often the vendor was busy.'),
-    label: 'Row failures',
+    header: 'Row failures',
+    help: 'Rows expired or errored over rows submitted. Flex also shows how often the vendor was busy.',
     align: 'right',
     phone: 'line',
     // The column shows when the answer carries the rate, measured or not: before a first sample it reads as nothing.
@@ -84,18 +88,19 @@ const COLUMNS: Col[] = ([
       const fail = failRate(t);
       const busy = busyRate(t);
       if (fail === undefined && busy === undefined) return null;
-      return <>{fail === undefined ? NONE : percent(fail)}{busy !== undefined && <small className="bt-sub">busy {percent(busy)}</small>}</>;
+      // How often the vendor was busy is a quiet suffix on the rate's own line, never a line under it.
+      return <>{fail === undefined ? NONE : percent(fail)}{busy !== undefined && <small className="bt-sub"> · busy {percent(busy)}</small>}</>;
     },
   },
   {
     key: 'flight',
-    header: tip('In flight', 'Vendor batches in flight against max_active. Batch only.'),
-    label: 'In flight',
+    header: 'In flight',
+    help: 'Vendor batches in flight against max_active. Batch only.',
     phone: 'hide',
     carries: (t) => t.max_active,
     cell: (t) => (inFlight(t) ? <InFlight t={t} /> : null),
   },
-  { key: 'samples', header: tip('Samples', 'Ended batches or calls the numbers come from.'), label: 'Samples', align: 'right', phone: 'hide', carries: (t) => t.stats.samples, cell: (t) => or(num(t.stats.samples), count) },
+  { key: 'samples', header: 'Samples', help: 'Ended batches or calls the numbers come from.', align: 'right', phone: 'hide', carries: (t) => t.stats.samples, cell: (t) => or(num(t.stats.samples), count) },
   { key: 'source', header: 'Source', phone: 'end', phoneLabel: false, keep: true, cell: (t) => <Source t={t} /> },
   // Above a phone's width a target stays on one line: every column says so (the kit's nowrap).
 ] as Col[]).map((c) => ({ ...c, nowrap: true }));
@@ -130,7 +135,7 @@ export function BatchTargets({ query }: { query: URLSearchParams }) {
   ) : undefined;
 
   const toolbar = (
-    <Toolbar label="Batch targets" pageSwitch end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+    <Toolbar label="Batch targets" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
       <BatchScope on="targets" />
       <SearchField {...tools.search} placeholder="Search targets" help />
       <FilterBuilder {...tools.builder} />
@@ -148,7 +153,7 @@ export function BatchTargets({ query }: { query: URLSearchParams }) {
           </EmptyState>
         ) : (
           <ListBody label="Targets" density={density} loading={res.loading && !res.data} error={res.error} onRetry={res.reload}
-            {...tools.body} empty={EMPTY}>
+            {...tools.body} empty={EMPTY} footer={footOf(undefined, at >= 0)}>
             <DataTable label="Targets" rows={tools.rows} columns={cols.columns} rowKey={key} stickyHeader density={density} footer={FOOT}
               onRowClick={(t) => navigate(to(key(t)))} rowHref={(t) => to(key(t))} activeKey={at >= 0 ? open : undefined} />
           </ListBody>

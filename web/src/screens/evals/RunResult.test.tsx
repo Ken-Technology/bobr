@@ -63,7 +63,9 @@ describe('a run: the result', () => {
     at('#/evals/runs/run-q2');
     const b = await banner();
     expect(b.textContent!.match(/a drop of at most 0\.020/g)).toHaveLength(1);
-    expect(tiles(b)[0][2]).toBe('0.000 [0.000, 0.000], a drop of at most 0.020 allowed');
+    // The difference reads as a value with its range in words; the bracket form a report prints is on hover.
+    expect(tiles(b)[0][2]).toBe('0.000, between 0.000 and 0.000, a drop of at most 0.020 allowed');
+    expect(b.querySelector('.rr-num .s')!.getAttribute('title')).toBe('0.000 [0.000, 0.000]');
     // One grey line is left between the headline and the button: why the judge does not count, with its link.
     // That the result reads the code checks is said by the headline and by the tile's name.
     expect(texts(b, '.rr-info li')).toEqual(['helpful v2 is not trusted yet, so its scores do not count: too few held-out labels. See where it disagreed with people']);
@@ -93,7 +95,7 @@ describe('a run: the result', () => {
     at('#/evals/runs/run-q2');
     const b = await banner();
     expect(tiles(b)).toEqual([
-      ['Code checks score, against the baseline', '1.000 vs 1.000', '0.000 [0.000, 0.000], a drop of at most 0.020 allowed'],
+      ['Code checks score, against the baseline', '1.000 vs 1.000', '0.000, between 0.000 and 0.000, a drop of at most 0.020 allowed'],
       ['Cases scored', '33', 'on both sides'],
       ['Cost per answer', '$0.0012 vs $0.0012', 'about the same as variant:default'],
       ['Latency, p95', '1.2 s vs 1.4 s', ''],
@@ -124,7 +126,7 @@ describe('a run: the result', () => {
     expect(css).toMatch(/\.ev-page \.rr-see\{display:block;width:fit-content;margin-top:4px\}/);
     expect(texts(b, '.rr-why .mono')).toEqual(['variant:concise']);
     expect(tiles(b)).toEqual([
-      ['Score, against the baseline', '0.879 vs 0.939', '\u22120.060 [\u22120.110, \u22120.030], a drop of at most 0.020 allowed'],
+      ['Score, against the baseline', '0.879 vs 0.939', '\u22120.060, between \u22120.110 and \u22120.030, a drop of at most 0.020 allowed'],
       ['Cases scored', '33', 'on both sides'],
       ['Cost per answer', '$0.0031 vs $0.0021', '48% more than variant:default'],
     ]);
@@ -143,7 +145,7 @@ describe('a run: the result', () => {
     // This sentence has no numbers in brackets to leave to the tile: it stays whole and says that no drop is
     // allowed, so the tile under it does not say it again.
     expect(title(b).textContent).toBe(tie.sentence);
-    expect(tiles(b)[0]).toEqual(['Score, against the baseline', '0.900 vs 0.900', '0.000 [\u22120.030, 0.030]']);
+    expect(tiles(b)[0]).toEqual(['Score, against the baseline', '0.900 vs 0.900', '0.000, between \u22120.030 and 0.030']);
     expect(b.textContent!.match(/no drop/g)).toHaveLength(1);
   });
 
@@ -212,7 +214,7 @@ describe('a run: the result', () => {
     // The sentence says the one line that failed it, so no list repeats it.
     expect(b.querySelector('.rr-why')).toBeNull();
     expect(tiles(b)).toEqual([
-      ["Score, against the suite's minimum", '0.710 vs 0.800', '[0.600, 0.790]'],
+      ["Score, against the suite's minimum", '0.710 vs 0.800', 'between 0.600 and 0.790'],
       ['Cases scored', '34', ''],
       ['Cost per answer', '$0.0012', ''],
       ['Latency, p95', '1.4 s', ''],
@@ -285,7 +287,7 @@ describe('a run: the result', () => {
     expect(b.querySelector('.rr-hl')!.className.split(' ')).toEqual(['rr-hl', 'neutral']);
     expect(b.querySelector('.rr-why')).toBeNull();
     expect(tiles(b)).toEqual([
-      ['Code checks score', '1.000', '[0.898, 1.000]'],
+      ['Code checks score', '1.000', 'between 0.898 and 1.000'],
       ['Cases scored', '34', ''],
       ['Cost per answer', '$0.0012', ''],
       ['Latency, p95', '1.4 s', ''],

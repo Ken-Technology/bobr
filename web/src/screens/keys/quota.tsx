@@ -3,8 +3,8 @@
 
 // Quotas: a quota is a budget limited to one caller (a key, an agent's key, a person) or one tenant. The
 // server lists them with what each has spent in its current window (GET /admin/v1/quotas). QuotaCell is a
-// list row's quota: the kit's Meter, thin, over "$412.06 of $1,000.00 a month", red past the limit with what
-// that does to the calls, or "No quota".
+// list row's quota: the kit's Meter, thin, over "$412.06 of $1,000.00 a month", past the limit with what that
+// does to the calls (red only when it blocks them), or "No quota".
 import { type ReactElement, type ReactNode, useCallback } from 'react';
 import type { Quota, QuotaList } from '../../api/types';
 import { money, percent } from '../../lib/format';
@@ -51,23 +51,36 @@ export function overWords(q: Pick<Quota, 'at_limit' | 'switch_to'>): ReactNode {
   return <>Switched to <span className="mono">{q.switch_to ?? ''}</span></>;
 }
 
-// QuotaBar is a quota's used share as the kit's Meter in its small size: grey, amber from the quota's alert on and
-// red past its limit. It is named by whose quota it is ("ci-bot quota used"), and the text beside it says the amounts.
-export function QuotaBar({ q }: { q: Quota }): ReactElement {
-  const tone = q.share >= 1 ? 'fail' : q.share >= q.alert_at ? 'warn' : undefined;
-  return <Meter className="qt-bar" size="sm" value={q.share} tone={tone} label={`${q.caller ?? q.tenant ?? q.budget} quota used`} />;
+// quotaTone is a quota's color, the one mapping every bar and line of a quota reads, and Home's for a budget
+// (budgets/budgets.ts, fillTone): none under its alert, amber from the alert on, and once used up red only when it
+// blocks calls. A used-up quota that only alerts, or moves its calls to another model, lets them through: amber.
+export function quotaTone(q: Pick<Quota, 'share' | 'alert_at' | 'at_limit'>): 'fail' | 'warn' | undefined {
+  if (q.share >= 1) return q.at_limit === 'block' ? 'fail' : 'warn';
+  return q.share >= q.alert_at ? 'warn' : undefined;
 }
 
-// QuotaCell is a row's quota: its bar amber from the quota's alert on, red past the limit with what that does to the
-// calls. With linkBudget, a quota that blocks names its budget as a link: "Blocked by quota.caller.ci-bot". Its text
+// quotaClass is the class of a quota's cell by that color: "qt over" in red, "qt warn" in amber, else "qt".
+export function quotaClass(q: Pick<Quota, 'share' | 'alert_at' | 'at_limit'>): string {
+  const tone = quotaTone(q);
+  return tone === 'fail' ? 'qt over' : tone === 'warn' ? 'qt warn' : 'qt';
+}
+
+// QuotaBar is a quota's used share as the kit's Meter in its small size: grey, amber from the quota's alert on and
+// red once it is used up and blocks (quotaTone). It is named by whose quota it is ("ci-bot quota used"), and the
+// text beside it says the amounts.
+export function QuotaBar({ q }: { q: Quota }): ReactElement {
+  return <Meter className="qt-bar" size="sm" value={q.share} tone={quotaTone(q)} label={`${q.caller ?? q.tenant ?? q.budget} quota used`} />;
+}
+
+// QuotaCell is a row's quota: its bar amber from the quota's alert on, and past the limit a line that says what that
+// does to the calls, red when it blocks them and amber when it lets them through. With linkBudget, a quota that blocks names its budget as a link: "Blocked by quota.caller.ci-bot". Its text
 // keeps to one line where the table has room, else wraps after "of", so the column takes little of a full table.
 export function QuotaCell({ q, linkBudget = false }: { q?: Quota; linkBudget?: boolean }): ReactElement {
   if (!q) return <span className="qt-none">No quota</span>;
   const over = q.share >= 1;
-  const warn = !over && q.share >= q.alert_at;
   const [spent, limit] = quotaParts(q);
   return (
-    <span className={over ? 'qt over' : warn ? 'qt warn' : 'qt'} title={`${percent(q.share)} used; at the limit: ${atLimitWords(q)}`}>
+    <span className={quotaClass(q)} title={`${percent(q.share)} used; at the limit: ${atLimitWords(q)}`}>
       <QuotaBar q={q} />
       <span className="qt-t"><span className="qt-nw">{spent}</span> <span className="qt-nw">{limit}</span></span>
       {over && (linkBudget && q.at_limit === 'block'

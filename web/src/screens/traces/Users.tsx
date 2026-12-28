@@ -3,8 +3,9 @@
 
 // The users page, #/traces/users: the users of a time range, a table row each (two lines on a phone) that
 // opens the user. Built as the sessions page is (Sessions.tsx): the header keeps "Send a call", the Toolbar
-// holds the switch between the pages, the trace list's saved views, the range, the search and Add filter, then
-// columns and row height, above the ListBody. The users route reads no filter, so the search and every key of Add
+// holds the scope, the trace list's saved views, the range, the search and Add filter, then columns and row
+// height, above the ListBody; a phone has the search and Filters, with the rest in the Filters sheet. The users
+// route reads no filter, so the search and every key of Add
 // filter are read off the rows in the browser (useScopeList, Sessions.tsx). A row's status is the worst of the user's
 // traces, as the trace list marks them (scopeStatus.tsx).
 import type { ReactElement } from 'react';
@@ -12,6 +13,7 @@ import { ago, count, money } from '../../lib/format';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useColumns, useDensity } from '../../ui/columns';
+import { CostChip } from '../../ui/Chip';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBuilder } from '../../ui/FilterBuilder';
@@ -46,8 +48,9 @@ export function Users({ query }: { query: URLSearchParams }): ReactElement {
     { key: 'user', header: 'User', mono: true, hideable: false, cell: (u) => u.user_id },
     { key: 'traces', header: 'Traces', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => count(u.traces) },
     { key: 'sessions', header: 'Sessions', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => count(u.sessions) },
-    // The cost and the errors are plain numbers too: a measure is a chip only in a list of calls and of traces.
-    { key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => money(u.cost_usd) },
+    // The errors are a plain number too. The cost is a measure: the kit's chip at the right of its column, as on
+    // the sessions list beside this one.
+    { key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => <CostChip usd={u.cost_usd} /> },
     { key: 'errors', header: 'Errors', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => errorsCell(u.errors) },
     { key: 'seen', header: 'Last seen', phone: 'end', cell: (u) => <span className="tl-muted" title={at(u.last_at)}>{ago(u.last_at, l.now)}</span> },
   ];
@@ -55,10 +58,10 @@ export function Users({ query }: { query: URLSearchParams }): ReactElement {
   return (
     <div className="tl">
       <SectionHeader tab="traces" actions={l.send ? <SendCall header /> : undefined} />
-      <Toolbar label="Users" pageSwitch end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+      <Toolbar label="Users" {...l.scope} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+        <ScopeSwitch value="users" />
         <TraceViews />
         <RangeChip label="Time range" {...l.chip} />
-        <ScopeSwitch value="users" />
         <SearchField {...l.search} placeholder="Search users" help={SCOPE_HELP} />
         <FilterBuilder label="Add filter" {...l.builder} />
       </Toolbar>

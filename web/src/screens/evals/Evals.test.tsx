@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { money, NONE, utcStamp, utcTime } from '../../lib/format';
+import { duration, money, NONE, utcStamp, utcTime } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { dayOf } from '../traces/list';
 import type { RunVerdict } from './evals';
@@ -107,13 +107,13 @@ describe('evals list', () => {
   it('heads the runs with their columns, newest first, 50 asked', async () => {
     const { calls } = at('#/evals');
     await runRow('run-q2');
-    expect(runHeaders()).toEqual(['Status', 'Run', 'Suite', 'Operation', 'Kind', 'Result', 'Cost', STARTED]);
+    expect(runHeaders()).toEqual(['Status', 'Run', 'Suite', 'Operation', 'Kind', 'Result', 'Cost', 'Duration', STARTED]);
     expect(runIds()).toEqual(['run-q3', 'run-q2', 'run-imp-1', 'run-pair-1', 'run-q1', 'run-smoke-1', 'run-q0', 'run-cal-t4', 'run-cal-h3']);
     expect(listCalls(calls)[0].query.get('limit')).toBe('50');
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
-  it("says each run's suite, operation, kind, cost, start and status", async () => {
+  it("says each run's suite, operation, kind, cost, duration, start and status", async () => {
     at('#/evals');
     const q2 = await runRow('run-q2');
     expect(within(q2).getByRole('link', { name: 'run-q2' }).getAttribute('href')).toBe('#/evals/runs/run-q2');
@@ -136,9 +136,18 @@ describe('evals list', () => {
     const running = within(q3).getByRole('rowheader').querySelector('.rl-why')!;
     expect([running.textContent, running.className]).toEqual(['Running', 'rl-why']);
     expect(q3.querySelector('.chip.ok, .chip.fail, .chip.warn')).toBeNull();
-    // A cost is a measure chip only in a list of calls: here it is a plain number at the right.
-    expect(cell(q2, 'Cost').querySelector('.chip')).toBeNull();
-    expect(cell(q2, 'Cost').closest('td')!.className.split(' ')).toContain('r');
+    // What a run cost and how long it took are the kit's measure chips, at the right of their columns, neutral:
+    // this run's state is not about either.
+    for (const measure of ['Cost', 'Duration']) {
+      const chip = cell(q2, measure).querySelector('.chip')!;
+      expect(chip.className).toBe('chip');
+      expect(cell(q2, measure).closest('td')!.className.split(' ')).toContain('r');
+    }
+    const took = Date.parse(runs['run-q2'].finished_at!) - Date.parse(runs['run-q2'].created_at);
+    expect(cell(q2, 'Duration').textContent).toBe(duration(took));
+    expect(cell(q2, 'Duration').querySelector('.chip svg')).toBeTruthy();
+    // A run that has not ended has no duration yet.
+    expect(cell(q3, 'Duration').textContent).toBe(NONE);
     // A kind is plain text in the secondary tone.
     expect(cell(q2, 'Kind').querySelector('.muted')).toBeTruthy();
     expect(within(cell(q2, 'Suite')).getByRole('link', { name: 'support-quality' }).className).toContain('chip');
@@ -149,8 +158,23 @@ describe('evals list', () => {
     expect(cell(imp, 'Kind').textContent).toBe('Imported from promptfoo');
     expect(cell(imp, 'Suite').textContent).toBe('eval-demo-0001');
     expect(cell(imp, 'Operation').textContent).toBe(NONE);
-    // An imported run's 0 means its tool recorded no cost.
+    // An imported run's 0 means its tool recorded no cost, and its two times are when it was imported.
     expect(cell(imp, 'Cost').textContent).toBe(NONE);
+    expect(cell(imp, 'Duration').textContent).toBe(NONE);
+  });
+
+  it("tints a run's cost only when the run stopped on its spend: red for a failed run, amber for one that waits", async () => {
+    const list = [
+      { ...runs['run-q1'], id: 'run-cap', status: 'failed', stop_reason: 'budget' },
+      { ...runs['run-q1'], id: 'run-day', status: 'paused', stop_reason: 'daily_cap' },
+      { ...runs['run-q1'], id: 'run-asked', status: 'stopped', stop_reason: 'requested' },
+    ];
+    at('#/evals', [answer('GET', RUNS, { runs: list })]);
+    const tone = async (id: string) => cell(await runRow(id), 'Cost').querySelector('.chip')!.className;
+    expect(await tone('run-cap')).toBe('chip fail');
+    expect(await tone('run-day')).toBe('chip warn');
+    expect(await tone('run-asked')).toBe('chip');
+    expect(cell(await runRow('run-cap'), 'Cost').textContent).toBe(money(runs['run-q1'].spent_usd));
   });
 
   it("shows each run's result from its verdict, the sentence in the title", async () => {
@@ -162,12 +186,17 @@ describe('evals list', () => {
     ];
     at('#/evals', [answer('GET', RUNS, { runs: list })]);
     await runRow('run-d');
-    const words = await Promise.all(['run-a', 'run-b', 'run-c', 'run-d'].map(async (id) => cell(await runRow(id), 'Result').textContent));
+    // word is the result's word: the count of failed cases after it has a test of its own.
+    const word = (c: HTMLElement) => (c.querySelector('.resw-w') ?? c).textContent;
+    const words = await Promise.all(['run-a', 'run-b', 'run-c', 'run-d'].map(async (id) => word(cell(await runRow(id), 'Result'))));
     expect(words).toEqual(['Passed', 'Failed', 'Undecided', NONE]);
-    expect(cell(await runRow('run-a'), 'Result').querySelector('.rl-res')!.getAttribute('title')).toBe(verdict('passed').sentence);
+    expect(cell(await runRow('run-a'), 'Result').querySelector('.resw')!.getAttribute('title')).toBe(verdict('passed').sentence);
+    // Undecided stands back, in the secondary tone; Passed and Failed are in the text's own.
+    const quiet = async (id: string) => cell(await runRow(id), 'Result').querySelector('.resw')!.classList.contains('quiet');
+    expect([await quiet('run-a'), await quiet('run-b'), await quiet('run-c')]).toEqual([false, false, true]);
     // The row's first mark carries the verdict, as a suite's does: the green check passed, the red cross failed, and
-    // the empty ring undecided, which is neither a warning nor stale. A done run with no verdict is the ring too,
-    // named for what it is. The word under Result is plain text: no chip, no second mark.
+    // the kit's neutral mark undecided, which is neither a warning nor stale. A done run with no verdict has that mark
+    // too, named for what it is. The word under Result is plain text: no chip, no second mark.
     const mark = async (id: string) => {
       const icon = within(await runRow(id)).getByRole('img');
       return [icon.getAttribute('aria-label'), icon.getAttribute('data-tone')];
@@ -176,11 +205,34 @@ describe('evals list', () => {
     expect(await mark('run-b')).toEqual(['Failed', 'fail']);
     expect(await mark('run-c')).toEqual(['Undecided', 'none']);
     expect(await mark('run-d')).toEqual(['Done: no result', 'none']);
+    expect(within(await runRow('run-c')).getByRole('img').className).toBe('si');
     for (const id of ['run-a', 'run-b', 'run-c']) {
       const result = cell(await runRow(id), 'Result');
       expect(result.querySelector('.chip')).toBeNull();
       expect(result.querySelector('[role="img"]')).toBeNull();
     }
+  });
+
+  it('answers "did it pass" with how many cases failed, where the run counts them', async () => {
+    const side = runs['run-q1'].summary!.candidates[0];
+    const summary = (scored: number, passed: number) => ({ candidates: [{ ...side, scored, passed }] });
+    const list = [
+      { ...runs['run-q1'], id: 'run-a', summary: summary(34, 29), verdict: verdict('failed') },
+      { ...runs['run-q1'], id: 'run-b', summary: summary(34, 33), verdict: verdict('passed') },
+      { ...runs['run-q1'], id: 'run-c', summary: summary(34, 34), verdict: verdict('passed') },
+      // The code checks alone decided this one: the summary's passes are on the full score, so no count is said.
+      { ...runs['run-q1'], id: 'run-d', summary: summary(34, 30), verdict: verdict('passed', { measure: 'code_score' }) },
+    ];
+    at('#/evals', [answer('GET', RUNS, { runs: list })]);
+    const said = async (id: string) => [...cell(await runRow(id), 'Result').querySelectorAll('.resw-w, .resw-d')].map((p) => p.textContent);
+    expect(await said('run-a')).toEqual(['Failed', '5 cases failed']);
+    expect(await said('run-b')).toEqual(['Passed', '1 case failed']);
+    expect(await said('run-c')).toEqual(['Passed']);
+    expect(await said('run-d')).toEqual(['Passed']);
+    cleanup();
+    // An undecided run stands back: it says that alone.
+    at('#/evals', [answer('GET', RUNS, { runs: [{ ...runs['run-q1'], id: 'run-e', summary: summary(34, 30), verdict: verdict('undecided') }] })]);
+    expect(await said('run-e')).toEqual(['Undecided']);
   });
 
   it('answers the fixture runs with their operation and headline verdict', () => {
@@ -432,21 +484,30 @@ describe('evals list', () => {
     expect(document.querySelector('.rl-why.chip')).toBeNull();
   });
 
-  it("puts a run's status words on a phone row's second line, before its result, where a long reason wraps", async () => {
+  it("gives a phone's card one shape: the id and the start, then each value after its label, in one order", async () => {
     onPhone();
     const reason = 'scorer exact: type exact is not built in this version';
     const failed = { ...runs['run-q1'], id: 'run-f1', status: 'failed', stop_reason: reason, verdict: verdict('undecided') };
     at('#/evals', [answer('GET', RUNS, { runs: [failed, { ...runs['run-q2'], verdict: verdict('passed') }] })]);
     const row = await runRow('run-f1');
-    // The first line holds the id alone; the words open the result's cell, which a phone draws on the second line.
+    // labelled are the card's values a phone shows with their label, in the order drawn: [label, value].
+    const labelled = (r: HTMLElement) => [...r.querySelectorAll<HTMLElement>('td.dtbl-named:not(.dtbl-nil)')]
+      .map((td) => [td.querySelector('.dtbl-lbl')!.textContent, (td.querySelector('.resw-w') ?? td.querySelector('.dtbl-v'))!.textContent]);
+    const took = (id: string) => duration(Date.parse(runs[id].finished_at!) - Date.parse(runs[id].created_at));
+    expect(labelled(row)).toEqual([
+      ['Status', `Failed: ${reason}`], ['Suite', 'support-quality'], ['Result', 'Undecided'], ['Cost', money(runs['run-q1'].spent_usd)], ['Duration', took('run-q1')],
+    ]);
+    // The first line holds the id alone; the words are the card's Status, where a long reason has the room to wrap.
     expect(within(row).getByRole('rowheader').querySelector('.rl-why')).toBeNull();
-    const how = cell(row, 'Result');
-    expect([...how.querySelectorAll('.rl-why, .rl-res')].map((c) => c.textContent)).toEqual([`Failed: ${reason}`, 'Undecided']);
-    expect(how.querySelector('.chip')).toBeNull();
-    expect(how.querySelector('.rl-why')!.className).toContain('whole');
-    expect(how.querySelector('.rl-why')!.hasAttribute('title')).toBe(false);
-    // A done run adds no word to its check mark and its result.
-    expect(cell(await runRow('run-q2'), 'Result').textContent).toBe('Passed');
+    const why = row.querySelector('.rl-why')!;
+    expect(why.className).toContain('whole');
+    expect(why.hasAttribute('title')).toBe(false);
+    // A done run has the same values in the same order, less the status its mark and its result already say.
+    expect(labelled(await runRow('run-q2'))).toEqual([
+      ['Suite', 'support-quality'], ['Result', 'Passed'], ['Cost', money(runs['run-q2'].spent_usd)], ['Duration', took('run-q2')],
+    ]);
+    // No value of the second line is left without its label.
+    expect(row.querySelectorAll('td:not(.dtbl-named):not(.dtbl-ic):not(.dtbl-aside):not(.hide-phone):not(.dtbl-nil)')).toHaveLength(0);
   });
 
   it('says when the runs cannot be read', async () => {
@@ -680,14 +741,14 @@ describe('a run', () => {
     expect(within(row.closest('table') as HTMLElement).getAllByRole('columnheader').map((h) => h.textContent))
       .toEqual(['Candidate', 'Score', 'Passed', 'Notes', 'Cost', 'Latency']);
     expect(within(row).getByText('0.939')).toBeTruthy();
-    expect(within(row).getByText('[0.804, 0.983]')).toBeTruthy();
+    expect(within(row).getByText('between 0.804 and 0.983').getAttribute('title')).toBe('[0.804, 0.983]');
     expect(within(row).getByText('31 of 33 passed')).toBeTruthy();
-    expect(within(row).getByText('code 1.000 [0.898, 1.000]')).toBeTruthy();
+    expect(within(row).getByText('code 1.000, 0.898 to 1.000')).toBeTruthy();
     expect(within(row).getByText('1 grader error').getAttribute('data-tone')).toBe('warn');
     expect(candidateCell(row, 'Notes').textContent).toBe('1 grader error');
     expect(candidateCell(row, 'Cost').textContent).toBe(money(0.0712));
     expect(candidateCell(row, 'Latency').textContent).toBe('p50 820 ms · p95 1.4 s');
-    expect(screen.getByText(`${money(0.0712)} of ${money(1)}`)).toBeTruthy();
+    expect(screen.getByText('Cost', { selector: '.rt-props dt' }).nextElementSibling!.textContent).toBe(`${money(0.0712)} of ${money(1)}`);
   });
 
   it('leaves The numbers out while a run is running and has nothing to show there', async () => {
@@ -707,11 +768,11 @@ describe('a run', () => {
     const lead = (await screen.findByText('code checks, which the result reads')).closest('.ev-dl') as HTMLElement;
     // A diff that rounds to nothing has no sign, as the kit's delta writes a change.
     expect(within(lead).getByText('0.000')).toBeTruthy();
-    expect(within(lead).getByText('[0.000, 0.000]')).toBeTruthy();
+    expect(within(lead).getByText('between 0.000 and 0.000')).toBeTruthy();
     expect(within(lead).getByText('on 33 cases')).toBeTruthy();
     const card = lead.closest('.card') as HTMLElement;
     expect(within(card).getAllByText('No clear difference').map((e) => e.getAttribute('data-tone'))).toEqual(['none', 'none']);
-    expect(within(card).getByText('All checks, not counted: +0.030 [\u22120.061, 0.121] on 33 cases')).toBeTruthy();
+    expect(within(card).getByText('All checks, not counted: +0.030, between \u22120.061 and 0.121, on 33 cases')).toBeTruthy();
     expect(within(card).getByText('Flips on all checks')).toBeTruthy();
     for (const c of ['c12', 'c14', 'c18']) {
       expect(within(card).getByRole('link', { name: c }).getAttribute('href')).toBe(`#/evals/runs/run-q2?case=${c}`);

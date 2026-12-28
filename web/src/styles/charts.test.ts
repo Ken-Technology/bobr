@@ -94,7 +94,7 @@ describe('tokens.css', () => {
     expect(css).toContain('--canvas:#141210;--surface:#1e1916;--raised:#2a241f;--well:#191512;');
   });
 
-  it('sets tabular numerals on every table cell and time, and not on the body, where they widen every hyphen', async () => {
+  it('sets tabular numerals on a number cell and a time, and not on the body or a whole table, where they widen every hyphen', async () => {
     const css = await sheet('tokens.css');
     const body = /\nbody\{([^}]*)\}/.exec(css)![1];
     expect(body).not.toContain('tabular-nums');
@@ -102,18 +102,21 @@ describe('tokens.css', () => {
     // Inter's alternate one stays everywhere.
     expect(body).toContain('font-feature-settings:"cv11" 1');
     const numeric = /\n([^{}\n]*)\{font-variant-numeric:tabular-nums\}/.exec(css)![1].split(',');
-    // Every cell of a table, old or new, the value of a DataTable's cell where it is no table (a phone), a
-    // number cell, a count, a number field and a time.
-    for (const sel of ['table td', 'table th', '.dtbl-v', '.dtbl .r', '.num', '[class*="-num"]', '.bulk-n', '.numf', 'time']) expect(numeric, sel).toContain(sel);
-    // Not a chip, and not the value of a key: a URL or a name there keeps its own hyphen.
-    for (const sel of ['.kv dd', '.chip', 'body']) expect(numeric, sel).not.toContain(sel);
+    // A number cell (a DataTable's right-aligned column, also where it is drawn as a card on a phone, and the end
+    // cell of a phone row), a count, a number field and a time.
+    expect(numeric).toEqual(['.num', '[class*="-num"]', '.dtbl .r', '.dtbl-aside', '.nv .count', '.bulk-n', '.numf', 'time']);
+    // Not every cell of a table: a cell that names something ("needs 11 more held-out labels", "default 80 /
+    // low-thinking 20") drew its hyphen as wide as a figure, with a gap at each side. Not a chip, and not the value
+    // of a key: a URL or a name there keeps its own hyphen.
+    for (const sel of ['table td', 'table th', '.dtbl-v', '.kv dd', '.chip', 'body']) expect(numeric, sel).not.toContain(sel);
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/(^|[,}\n])\s*table (td|th)[^{]*\{[^}]*tabular-nums/);
     expect(await sheet('chip.css')).toMatch(/\.chip\{[^}]*font-variant-numeric:normal\}/);
-    // Numbers, not names. "invoke_agent support-bot" was 3px wider in a table than beside it: a row's name (its
-    // title cell) and a pill in a cell keep the proportional figures and the narrow hyphen. The rule comes after
-    // the one above and outweighs "table th"; a time inside a name is still named by the rule above.
+    // Numbers, not names, in a number column too: a row's name (its title cell) and a pill in a cell keep the
+    // proportional figures and the narrow hyphen. The rule comes after the one above; a time inside a name is
+    // still named by the rule above.
     const names = /\n([^{}\n]*)\{font-variant-numeric:normal\}/.exec(css.slice(css.indexOf('{font-variant-numeric:tabular-nums}')))![1].split(',');
     expect(names).toEqual(['table .dtbl-title', 'table .pill']);
-    for (const sel of ['table td', 'table th', '.dtbl .r', '.dtbl-v', '.dtbl-aside', 'time']) expect(names, sel).not.toContain(sel);
+    for (const sel of ['.dtbl .r', '.dtbl-aside', 'time']) expect(names, sel).not.toContain(sel);
     // A newer part says so in its own sheet: a stat tile, a chart card's total, a chart's axes and values. A name
     // in a tooltip or a legend keeps its own hyphen.
     const cards = await sheet('cards.css');

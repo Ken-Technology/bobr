@@ -5,6 +5,10 @@
 // a stored dashboard's chart is (title, type, query, span), so the page draws a preset and a person's own
 // dashboard with the same plan and the same reader. The server stores none of these: their names are
 // reserved in the web app, and no stored dashboard may take one.
+// A preset picks each chart's kind by what the number is for. Cost and tokens has all three: stacked bars for a
+// sum made of parts (cost and reasoning tokens by the grouping, tokens in and out), a bar list for a ranking over
+// the range (the models that spend the most), and a line only where the trend is the point (cost per call, wasted
+// cost), drawn once for every call so no line lies on zero under another.
 import type { components } from '../../api/schema';
 import type { Rest } from '../../ui/charts/fold';
 import { columnOf, labelFor, measureAt, measureLabel, OTHER, type QueryResult, type QueryRow } from '../analytics/analytics';
@@ -13,8 +17,10 @@ import type { Request } from './plan';
 export type DashboardChart = components['schemas']['DashboardChart'];
 
 // ChartDef is one chart as the page draws it. key names it in the address (chart=<key>) and is unique in its
-// dashboard. pinned keeps its own grouping whatever the dashboard's Group by says.
-export interface ChartDef extends DashboardChart { key: string; pinned?: boolean }
+// dashboard. pinned keeps its own grouping whatever the dashboard's Group by says. stacked draws a chart over
+// time of one measure that adds up as bars, the keys of its grouping stacked in each bucket's bar, in place of a
+// line per key: the parts of a sum.
+export interface ChartDef extends DashboardChart { key: string; pinned?: boolean; stacked?: boolean }
 
 // Dashboard is a preset or a person's own. by is the grouping it opens with (none when absent). lead is the
 // measure that ranks the keys of every chart, so the cards show the same keys in the same colors. tiles are
@@ -36,7 +42,19 @@ export const PRESETS: Dashboard[] = [
   },
   {
     name: 'cost-and-tokens', label: 'Cost and tokens', preset: true, by: 'operation', lead: 'cost_usd', tiles: [],
-    charts: charts('cost_usd', 'cost_per_call_usd', 'input_tokens', 'output_tokens', 'reasoning_tokens', 'wasted_cost_usd'),
+    charts: [
+      // Cost by the grouping, the keys stacked in each day's bar: the bar is the day's spend.
+      { ...chart('cost_usd'), stacked: true },
+      // The top spenders of the range, ranked: the models, whatever the dashboard groups by.
+      { key: 'cost_by_model', title: 'Cost by model', type: 'bar', span: 1, pinned: true, query: { measures: ['cost_usd'], by: ['model'] } },
+      // Tokens in and out: two measures that add up, stacked, as on Overview.
+      { key: 'tokens', title: 'Tokens', type: 'line', span: 1, query: { measures: ['input_tokens', 'output_tokens'] } },
+      // A trend: one line for every call. Split, all but the dearest key's line would lie on zero.
+      { ...chart('cost_per_call_usd'), pinned: true },
+      // Most keys reason little or not at all: as lines they would lie on zero, as parts of a bar they add nothing.
+      { ...chart('reasoning_tokens'), stacked: true },
+      { ...chart('wasted_cost_usd'), pinned: true },
+    ],
   },
   {
     name: 'latency', label: 'Latency', preset: true, by: 'model', lead: 'calls', tiles: [],

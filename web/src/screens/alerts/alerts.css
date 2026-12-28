@@ -8,11 +8,11 @@
 /* what a failed write or a failed read says: the kit's error line (field-err), in its place */
 .al .al-err{margin:0 0 14px;font-size:13px;overflow-wrap:anywhere}
 
-/* the list: the cells of the shared table. Every row is one line: the value keeps "<n> series" beside it, and
-   the time of the last change does not wrap. The rule is cut by the table (Column cut). A value is a plain
-   number in the text color: the row's mark says that it fires. */
-.al .al-value{white-space:nowrap}
-.al .al-sub{margin-left:6px;font-size:12px;font-weight:400;color:var(--muted)}
+/* the list: the cells of the shared table. Every row is one line: the value keeps "<n> series" before it, and
+   the time of the last change does not wrap. The rule is cut by the table (Column cut). A value is the kit's
+   measure chip, last in its cell: the chips of the column end on one edge, and the note stands before them. */
+.al .al-value{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;vertical-align:middle}
+.al .al-sub{font-size:12px;font-weight:400;color:var(--muted)}
 .al .al-when{color:var(--muted);white-space:nowrap}
 /* Muted, after the name: a plain word in the secondary tone, never a pill beside the row's mark */
 .al .al-muted{font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap}
@@ -34,20 +34,28 @@
 .al-bulk-hint{margin:0;font-size:13px;color:var(--muted)}
 .al-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
 
-/* the panel */
-.al .al-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+/* the list's status switch is as wide as its words, and never wider than its row */
+.al .al-status{max-width:100%}
+
+/* the panel: the state and the severity, then mute and disable at the line's end; a line too narrow for all four
+   wraps the buttons under the state */
+.al .al-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+.al .al-acts-top{margin-left:auto}
 .al .al-words{margin:0 0 14px;font-size:14px;font-weight:500}
 /* the kit's note lines (.note), one under the other, and the kit's rows of keys and values (.kv) */
 .al .al-notes{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
-.al .al-kv{margin-bottom:16px}
+.al .al-kv{margin:16px 0 0}
 /* in the opened alert the scope has the panel's width: a filter wraps and is never cut */
 .al .al-kv .al-scope{white-space:normal}
 .al .al-kv .al-scope-f{display:inline;max-width:none;white-space:normal;overflow-wrap:anywhere}
-/* the minute of the last change, after how long ago it was */
+/* the last change: which state to which and the value then, and after it, quiet, how long ago it was */
+.al .al-last{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
+.al .al-change{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .al .al-at{margin-left:8px;color:var(--muted)}
-.al .al-actions{margin-bottom:18px}
+.al .al-last > .al-at{margin-left:0}
+.al .al-actions{margin-bottom:14px}
 .al .al-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.al .al-form{display:flex;flex-direction:column;gap:10px;margin-top:10px;padding:12px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
+.al .al-form{display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
 .al .al-form-t{margin:0;font-size:13px;font-weight:500}
 .al .al-actions .al-err{margin:10px 0 0}
 
@@ -68,11 +76,15 @@
 .al .al-sec{padding:18px 0 0;border-top:0}
 .al .al-sec .fsec-body{gap:0;margin-top:6px}
 
-/* the events */
+/* the events: the mark of the state entered, the change in words, the series, and the time at the line's end; under
+   it the value then, as the list's chip, against the threshold, and what each channel answered */
 .al .al-events{margin:0;padding:0;list-style:none}
-.al .al-ev{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.al .al-ev{display:flex;flex-direction:column;gap:5px;padding:9px 0;border-top:1px solid var(--line);font-size:13px}
 .al .al-ev:first-child{border-top:0}
-.al .al-ev1{display:flex;flex-wrap:wrap;gap:4px 10px}
-.al .al-ev2{color:var(--text-2)}
-.al .al-ev3{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;color:var(--muted)}
+.al .al-ev1{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
+.al .al-ev-s{color:var(--text-2)}
+.al .al-ev-t{margin-left:auto;font-size:12.5px}
+.al .al-ev2{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding-left:22px;color:var(--text-2)}
+.al .al-ev2 .al-ch{font-size:12px;color:var(--muted)}
+.al .al-ev2 .al-ch.al-warn{color:var(--amber)}
 .al .al-more{display:flex;justify-content:center;padding:10px 0}

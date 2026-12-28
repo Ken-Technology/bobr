@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { defaultOf, optionalWords, type PromptVariableUse, variablesCsv } from './variables';
+import { defaultOf, needWords, optionalWords, type PromptVariableUse, variablesCsv } from './variables';
 
 const use = (prompts: PromptVariableUse['prompts']): PromptVariableUse => ({ name: 'tone', prompts });
 
@@ -13,6 +13,16 @@ describe('optionalWords', () => {
     expect(optionalWords(use([
       { prompt: 'a', version: 1, required: true }, { prompt: 'b', version: 2, required: false }, { prompt: 'c', version: 3, required: false },
     ]))).toBe('optional in 2 of 3');
+  });
+});
+
+describe('needWords', () => {
+  it("says Required or Optional, the words the prompt's page and the editor say, and in how many prompts when they differ", () => {
+    expect(needWords(use([{ prompt: 'a', version: 1, required: true }, { prompt: 'b', version: 2, required: true }]))).toBe('Required');
+    expect(needWords(use([{ prompt: 'a', version: 1, required: false }]))).toBe('Optional');
+    expect(needWords(use([
+      { prompt: 'a', version: 1, required: true }, { prompt: 'b', version: 2, required: false }, { prompt: 'c', version: 3, required: false },
+    ]))).toBe('Optional in 2 of 3');
   });
 });
 

@@ -105,6 +105,14 @@ describe('budget detail rules', () => {
     expect(burnPoints(month(), high, NOW).map((p) => p.v)).toEqual([0, 0, 4, 4.1]);
   });
 
+  it('says the chart of a budget counted in calls or tokens without the word spend', () => {
+    const calls = month({ spec: { ...month().spec, metric: 'calls', limit: 7 }, spent: 9, limit: 7, used: 9 / 7 });
+    expect(chartLabel({ bucket: '', status: calls, why: 'one', ranOut: [], moreRanOut: 0 }, null)).toBe('Used 9 of 7 calls so far this month; the limit is used up.');
+    const under = month({ spec: { ...month().spec, metric: 'calls', limit: 70 }, spent: 9, limit: 70, used: 9 / 70 });
+    expect(chartLabel({ bucket: '', status: under, why: 'one', ranOut: [], moreRanOut: 0 }, null)).toBe('Used 9 of 70 calls so far this month.');
+    expect(chartLabel({ bucket: '', status: month({ spent: 5, used: 1 }), why: 'one', ranOut: [], moreRanOut: 0 }, null)).toBe('Spend $5.00 of $5.00 so far this month; the limit is spent.');
+  });
+
   it("dates a total window in the budget's time zone, not the viewer's", () => {
     const tz = process.env.TZ;
     process.env.TZ = 'America/Los_Angeles'; // west of UTC, where UTC midnight is the evening before
@@ -253,6 +261,10 @@ describe('budget detail rules', () => {
     });
     expect(alertWords(a({ kind: 'threshold', fraction: 0.8 }))).toBe('Reached 80%');
     expect(alertWords(a({ kind: 'exhausted' }))).toBe('Spent');
+    // Dollars are spent; calls and tokens are used up.
+    expect(alertWords(a({ kind: 'exhausted', metric: 'usd' }))).toBe('Spent');
+    expect(alertWords(a({ kind: 'exhausted', metric: 'calls' }))).toBe('Used up');
+    expect(alertWords(a({ kind: 'exhausted', metric: 'tokens' }))).toBe('Used up');
     expect(alertWords(a({ kind: 'over' }))).toBe('Over: a call went ahead with no vendor left');
     expect(alertWords(a({ kind: 'blocked' }))).toBe('Blocked a call');
     expect(alertWords(a({ kind: 'switched', model: 'tiny-1' }))).toBe('Switched: calls run on tiny-1');

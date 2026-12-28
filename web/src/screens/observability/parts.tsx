@@ -39,10 +39,11 @@ export function sheetHref(path: string, query: URLSearchParams | undefined, open
   return `#/${path}${parts.length ? `?${parts.join('&')}` : ''}`;
 }
 
-// onPage says the address is the page path names ("channels", "observability/ingest"), whatever its query.
+// onPage says the address is the page path names ("channels", "observability/ingest"), whatever its query. path is
+// written as an address writes it, each part encoded.
 export function onPage(path: string): boolean {
   const now = parseHash(window.location.hash);
-  return [now.path, ...now.rest].join('/') === path;
+  return [now.path, ...now.rest].map(encodeURIComponent).join('/') === path;
 }
 
 // goTo opens a form, in the address, as a step of the history. Closing one is the router's closeSheet: back to the

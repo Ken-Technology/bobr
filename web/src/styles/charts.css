@@ -60,6 +60,8 @@
 /* a threshold named in the legend (threshold.legend): its line's dashes and color, red or amber with tone warn */
 .ch-legend i.ch-thr-k{width:14px;height:2px;margin-top:8px;border-radius:0;background:repeating-linear-gradient(90deg,var(--series-fail) 0 5px,transparent 5px 9px)}
 .ch-legend i.ch-thr-k.warn{background:repeating-linear-gradient(90deg,var(--amber-dot) 0 5px,transparent 5px 9px)}
+/* the dashed step of a chart told by its colors: the swatch is no series' color, as every line has the step */
+.ch-legend i.ch-any{--c:var(--muted)}
 .ch-legend i.ch-rib-k{width:12px;height:8px;border-radius:2px;background:var(--series-other);opacity:.4}
 /* a flagged point: an amber ring around it, over the color under the chart, so the line shows through no ring */
 .ch-flag{fill:var(--ch-ground,var(--surface));stroke:var(--amber-dot);stroke-width:2;pointer-events:none}

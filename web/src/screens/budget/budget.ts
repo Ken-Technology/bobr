@@ -5,7 +5,7 @@
 // line and its forecast, the window's end, and the budget, its alerts and its explain in words.
 import type { components } from '../../api/schema';
 import { dateShort, percent } from '../../lib/format';
-import { amount, type BudgetMetric, type BudgetSpec, type BudgetStatus, dateTime, dayIn, scopeWords, share, unit, windowWords } from '../budgets/budgets';
+import { amount, type BudgetMetric, type BudgetSpec, type BudgetStatus, dateTime, dayIn, scopeWords, share, unit, usedWord, windowWords } from '../budgets/budgets';
 
 type S = components['schemas'];
 export type BudgetBucket = S['BudgetBucket'];
@@ -186,8 +186,9 @@ export function burnSeries(points: Point[], forecast: Point[] | null, start: num
   };
 }
 
-// alertBand is where the budget alerts, as the chart's band: from its first alert mark up to the limit, named by the
-// marks. None for a budget whose only mark is the limit.
+// alertBand is where the budget alerts: from its first alert mark up to the limit, named by the marks. None for a
+// budget whose only mark is the limit. The burn chart draws no band of it any more (a grey band with no entry in
+// the legend read as data): the chart card's line of words says the label.
 export function alertBand(alertAt: number[], limit: number): { from: number; to: number; label: string } | undefined {
   const marks = [...new Set(alertAt)].filter((f) => f > 0 && f < 1).sort((a, b) => a - b);
   if (!marks.length) return undefined;
@@ -268,15 +269,17 @@ export function resetsText(status: BudgetStatus): string | null {
 const SO_FAR: Record<string, string> = { day: 'today', week: 'this week', month: 'this month' };
 
 // chartLabel says the chart in words: "Spend $4.10 of $5.00 so far this month; at this rate the
-// limit is reached on Nov 28."
+// limit is reached on Nov 28." A budget counted in calls or tokens uses them, it does not spend: "Used 9 of 7
+// calls so far this month; the limit is used up."
 export function chartLabel(focus: Focus, line: Point[] | null): string {
   const st = focus.status;
   const m = st.spec.metric;
   const w = st.spec.window || 'month';
   const when = SO_FAR[w] ?? `since ${dayIn(st.window_start, st.spec.timezone)}`;
   const where = focus.bucket ? ` in bucket ${focus.bucket}` : '';
-  const head = `Spend ${amount(m, st.spent)} of ${amountOf(m, st.limit)}${where} so far ${when}`;
-  if (st.spent >= st.limit) return `${head}; the limit is spent.`;
+  const used = usedWord(m) === 'Used';
+  const head = `${used ? 'Used' : 'Spend'} ${amount(m, st.spent)} of ${amountOf(m, st.limit)}${where} so far ${when}`;
+  if (st.spent >= st.limit) return `${head}; the limit is ${used ? 'used up' : 'spent'}.`;
   if (!line) return `${head}.`;
   const end = line[line.length - 1];
   const day = dateShort(new Date(end.t).toISOString());
@@ -284,13 +287,14 @@ export function chartLabel(focus: Focus, line: Point[] | null): string {
   return `${head}; at this rate it reaches ${amountOf(m, end.v)} by ${day}.`;
 }
 
-// alertWords is an alert's kind in words: "Reached 80%", "Switched: calls run on tiny-1".
+// alertWords is an alert's kind in words: "Reached 80%", "Switched: calls run on tiny-1". A limit in dollars is
+// "Spent", one in calls or tokens "Used up".
 export function alertWords(a: BudgetAlert): string {
   switch (a.kind) {
     case 'threshold':
       return `Reached ${percent(a.fraction)}`;
     case 'exhausted':
-      return 'Spent';
+      return usedWord(a.metric) === 'Used' ? 'Used up' : 'Spent';
     case 'over':
       return 'Over: a call went ahead with no vendor left';
     case 'blocked':

@@ -111,6 +111,23 @@ describe('connect an agent: the grid', () => {
     expect(document.activeElement).toBe(picked);
   });
 
+  it('draws "Just a key" with the border of the cards beside it at rest: the ring is for the picked one', async () => {
+    await renderSettled({ routes: routes(), hash: '#/agents?connect=' });
+    const key = within(await screen.findByRole('group', { name: 'Start from scratch' })).getByRole('button', { name: 'Just a key' });
+    expect([key.className, key.getAttribute('aria-current')]).toEqual(['tcard scratch', null]);
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const sheet = (file: string) => fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // The kit's card "from scratch" takes no edge and no fill of its own at rest or under the pointer, so it has
+    // the ones every card has, and this screen's sheet gives it none either: only the picked card is ringed.
+    const kit = sheet('../../styles/cards.css');
+    const own = [...kit.matchAll(/([^{}]*)\{([^}]*)\}/g)].filter((m) => /\.tcard\.scratch(:hover)?\s*$/.test(m[1].trim()) && !m[1].includes(','));
+    expect(own.map((m) => m[2]).join(';')).not.toMatch(/box-shadow|background|border/);
+    expect(kit).toMatch(/\.tcard\.scratch\.on[^{]*\{box-shadow:0 0 0 1\.5px var\(--violet\)\}/);
+    expect(sheet('agents.css')).not.toMatch(/\.tcard/);
+  });
+
   it('opens "Just a key" from the scratch card', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=' });
     await user.click(screen.getByRole('button', { name: 'Just a key' }));

@@ -5,7 +5,6 @@
 // from the address and gives Board what it draws: the chart, and the chart's own toolbar over its plot (the
 // saved views, the metric and the grouping, the filter).
 import { useEffect, useRef } from 'react';
-import { api } from '../../api/client';
 import { can, useSession } from '../../session/session';
 import { navigate, replaceHash } from '../../shell/route';
 import { Combobox, type Option } from '../../ui/Combobox';
@@ -15,13 +14,13 @@ import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { BYS, grainFor, isPreset, savedNamed, saveQuery, type ViewList } from '../analytics/analytics';
 import { TRACE_FIELDS } from '../traces/filterKeys';
-import { byFor, bysOf, traceMeasure, viewPath } from '../traces/list';
+import { byFor, bysOf, traceMeasure } from '../traces/list';
 import { METRICS, sentence } from './AddChart';
 import { type DashAddress, dashHref } from './address';
 import { adhocHref, chartOf, editedSince, type Named, namedOf, openView, viewOf } from './adhoc';
 import type { AdHoc } from './Board';
 import { DASH_FIELDS } from './DashBar';
-import { takenElsewhere } from './store';
+import { deleteView, saveView, takenElsewhere } from './store';
 
 export function useAdHoc({ address: a, query, list }: {
   address: DashAddress;
@@ -76,21 +75,21 @@ export function useAdHoc({ address: a, query, list }: {
             const s = views.find((v) => v.name === name && (shared ? v.owner === '' : v.owner === me));
             if (s) navigate(openView(s, all ?? [], a, named, new Date()));
           }}
-          // The picker asks before it replaces a chart's view; "Save changes" writes over the open one.
-          onSave={async (name, shared) => {
-            await api.send('PUT', viewPath(name, shared), { page: 'analytics', query: saveQuery(viewOf(a, named)) });
+          // The picker asks before it replaces a chart's view; "Save changes" writes over the open one. Each write
+          // says what this page read (saveView, deleteView), so a view someone stored since is not replaced or
+          // deleted unseen; refused, the list is read again.
+          onSave={async (name, shared, how) => {
+            await saveView({ name, shared, page: 'analytics', query: saveQuery(viewOf(a, named)) }, how, views).finally(list.reload);
             saved.current = name;
-            list.reload();
             go({ ...named, view: name });
             toast(`Saved the view ${viewWords(name)}.`);
           }}
           onDelete={async (name, shared) => {
-            await api.send('DELETE', viewPath(name, shared));
+            const deleted = await deleteView({ name, shared, page: 'analytics' }, views).finally(list.reload);
             if (saved.current === name) saved.current = undefined;
-            list.reload();
             // A name in both groups is open as the person's own.
             if (name === named.view && shared === !views.some((v) => v.name === name && v.owner === me)) go({ ...named, view: undefined });
-            toast(`Deleted the view ${viewWords(name)}.`);
+            toast(deleted ? `Deleted the view ${viewWords(name)}.` : `The view ${viewWords(name)} was already deleted.`);
           }} />
         <Combobox className="dash-sel" aria-label="Metric" value={named.measure} options={METRICS}
           onChange={(m) => m && go({ ...named, measure: m, grain: grainFor(named.grain, m), by: byFor(m, named.by) })} />

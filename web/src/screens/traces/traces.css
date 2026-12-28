@@ -98,9 +98,11 @@
 .traces-page .tv-tm-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .traces-page .tv-tm-ms{flex:none;color:var(--muted)}
 /* a bar is a thin pill on its track (3px is half the track, so its ends are round), in the ink of the first series.
-   It says when a step ran; its status mark alone says that it failed */
+   It says when a step ran. The bar of a step that failed is the failing series' red, so the step is found on the
+   axis without reading down the marks */
 .traces-page .tv-tm-track{position:relative;height:6px;border-radius:99px;background:var(--track);overflow:hidden}
 .traces-page .tv-tm-bar{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--series-1)}
+.traces-page .tv-tm-row.failed .tv-tm-bar{background:var(--series-fail)}
 
 /* the step totals: the box the kit table's header sticks in */
 .traces-page .tv-st{overflow:auto;min-height:0}
@@ -135,9 +137,16 @@
    a line over the step (.top) */
 .trb-notes{display:flex;flex-wrap:wrap;gap:4px 6px;min-width:0;font-weight:400}
 .trb-notes.top{display:none}
-/* why the trace failed, in a sentence, over its steps */
-.trb-why{flex:none;margin:0;padding:0 14px 8px 16px;font-size:12px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
+/* why the trace failed, in a sentence: the first line of the steps column, over its title, in the text's own tone
+   after a red mark, which sits on the sentence's first line */
+.trb-why{display:flex;align-items:flex-start;gap:8px;flex:none;margin:0;padding:12px 14px 0 16px;font-size:13px;line-height:20px;color:var(--text);overflow-wrap:anywhere}
+.trb-why > :first-child{flex:none;margin-top:3px}
+.trb-why > span{min-width:0}
 .trb-why.top,.trb-pick{display:none}
+/* a call that fell back names both vendors in its header: the one tried first, an arrow, the one that answered.
+   The group is one part of the tags' line and wraps as one; its tags keep their focus rings */
+.sd .sd-tags > .tv-fell{display:inline-flex;align-items:center;gap:4px;overflow:visible}
+.sd .tv-fell > .i{flex:none;color:var(--muted)}
 /* the trace's id in the peek's bar is its first letters, so when it started and whose it is stay in view; the
    whole id is what a press copies */
 .trp .trp-id{max-width:96px}
@@ -193,6 +202,9 @@
 /* the phone: the indent halves and stops at depth 8; timeline labels sit above their bars; the step totals are
    the kit table's two-line rows */
 @media (max-width:767px){
+  /* the trace's name keeps its own width on the header's first line: where the name and the id do not both fit,
+     the id goes to the next line with the status, and the name is cut only when it is longer than the line */
+  .tv-page .tv-hdr .hdr-bar > .title{flex-basis:auto}
   .traces-page .tv-tm-axis,.traces-page .tv-tm-row button{grid-template-columns:minmax(0,1fr);gap:4px;padding:0 14px}
   .traces-page .tv-tm-pad{display:none}
   .traces-page .tv-tm-row button{padding-top:6px;padding-bottom:8px}
@@ -206,12 +218,13 @@
      the trace failed and the step picker, which names the step, says where it is among the steps, moves to the
      one before and after, and opens the steps as its menu. The trace's own previous and next leave the bar. */
   .traces-page.trb{flex-direction:column;overflow:hidden}
-  .trb-why.top{display:block;padding:8px 16px 0;font-size:13px}
+  .trb-why.top{display:flex;padding:10px 16px 0}
   .trb-notes.top{display:flex;flex:none;padding:8px 16px 0}
   .trb-steps .trb-why,.trb-head .trb-notes{display:none}
-  .trb-pick{display:flex;align-items:center;gap:4px;flex:none;padding:6px 8px 6px 12px;border-bottom:1px solid var(--line)}
-  .trb-pick-b{display:flex;align-items:center;gap:8px;flex:1;min-width:0;height:36px;padding:0 8px;border:0;border-radius:8px;background:var(--hover);font:inherit;font-size:13.5px;color:inherit;text-align:left;cursor:pointer}
-  .trb-pick-b b{min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .trb-pick{display:flex;align-items:center;gap:4px;flex:none;padding:8px 8px 6px 12px;border-bottom:1px solid var(--line)}
+  /* the picker names the step whole: a name that does not fit one line takes two, and the button grows with it */
+  .trb-pick-b{display:flex;align-items:center;gap:8px;flex:1;min-width:0;min-height:36px;padding:6px 8px;border:0;border-radius:8px;background:var(--hover);font:inherit;font-size:13.5px;line-height:18px;color:inherit;text-align:left;cursor:pointer}
+  .trb-pick-b b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;min-width:0;font-weight:500;overflow:hidden;overflow-wrap:anywhere}
   .trb-pick-b small{margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap}
   .trb-pick-b > svg{flex:none;color:var(--muted);transition:transform 180ms var(--ease)}
   .trb.picking .trb-pick-b > svg{transform:rotate(180deg)}
@@ -223,6 +236,14 @@
   .trb.all .trb-steps{display:flex;flex:1;max-height:none;border-bottom:0}
   .trb-detail .sd-top{padding:0 16px}
   .trb-detail .sd-h{margin-right:-8px}
+  /* the step's name is whole beside its kind and its action: it wraps where it must, and the step's id, which
+     the frame draws after the name, has a quiet line of its own under them (the line break is this sheet's: the
+     frame is the call panel's too, where a call's short name and its id share a line) */
+  .trb-detail .sd-h{align-items:flex-start;row-gap:0}
+  .trb-detail .sd-h h2{flex:1 1 0;padding:4px 0;line-height:20px;white-space:normal;overflow:visible;overflow-wrap:anywhere}
+  .trb-detail .sd-h > .sd-sp{display:none}
+  .trb-detail .sd-h::after{content:'';order:4;flex-basis:100%;height:0}
+  .trb-detail .sd-h .idchip{order:5;flex:none;max-width:100%;margin-top:6px}
   .trb-detail .sd-tabs.btabs{padding:0 16px}
   .trb-detail .sd-secs{padding:4px 16px 32px}
   .panel.trp .pk-nav{display:none}
@@ -231,3 +252,4 @@
 /* an eval action's popover: its rows are the kit's; while they load it holds its height, and its empty line is padded */
 .ev-pop .ev-wait{min-height:36px}
 .ev-pop .ev-none{margin:0;padding:8px 10px;font-size:12.5px;overflow-wrap:anywhere}
+.ev-pop .ev-flag{white-space:nowrap}

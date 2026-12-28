@@ -35,7 +35,7 @@ import { TurnCards } from '../calls/CallParts';
 import { type Parsed, parseRequest, parseResponse } from '../calls/capture';
 import { SUBJECTS } from '../evals/suite';
 import { headerProblem } from '../registry/registry';
-import { EditDescriptionDrawer } from './DatasetsBulk';
+import { EditDescriptionDrawer, kindWord } from './DatasetsBulk';
 import './datasets.css';
 
 type S = components['schemas'];
@@ -363,7 +363,7 @@ export function DatasetPage({ name }: { name: string }) {
       <PageHeader
         icon="table" title={name} label={name}
         crumbs={[{ label: 'Datasets', href: '#/datasets' }]}
-        status={d && <span className="muted">{d.kind}</span>}
+        status={d && <span className="muted">{kindWord(d.kind)}</span>}
         actions={canAdd && (
           <>
             <Button size="sm" onClick={() => setEditing(true)}>Edit description</Button>

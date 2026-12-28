@@ -4,9 +4,11 @@
 // The alerts screen, Monitoring > Alerts: #/alerts lists the project's alerts and #/alerts/<name> opens one
 // beside the list. It is built the way a list page is built (screens/traces/TraceList.tsx), from the kit's parts:
 //   PeekLayout     holds the toolbar, the list and the open alert.
-//   Toolbar        the search, Add filter, then the columns and the row height.
+//   Toolbar        the status switch (All, Firing, Pending, OK, Off, as the Budgets list has one), the search, Add
+//                  filter, then the columns and the row height.
 //   useListTools   filters the rows in the browser, as the page loads every alert, and keeps the filter in the
-//                  address: #/alerts?state=firing&q=cost.
+//                  address: #/alerts?state=firing&q=cost. The switch is status in the address (status=firing):
+//                  it reads the row's mark, and stays through a change of the filter.
 //   ListBody       the skeleton, the error, the empty and filtered-empty states and the count.
 //   DataTable      the rows: the status mark first, the name, then the rule, the scope, the value and the channels.
 // A row says its state once, with its mark. "Muted" is a plain word after the name: the mark stays the state's own,
@@ -32,7 +34,7 @@ import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { filterHref, filtersFrom } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
-import { Button } from '../../ui/kit';
+import { Button, Segmented } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { useListTools } from '../../ui/listTools';
 import { PeekLayout } from '../../ui/Peek';
@@ -42,7 +44,10 @@ import { Toolbar } from '../../ui/Toolbar';
 import { AlertEditor } from './AlertForm';
 import { AlertPanel } from './AlertPanel';
 import { AlertTemplates } from './AlertTemplates';
-import { type AlertList, type AlertStatus, alertFields, alertText, isMuted, lastChange, sentence, sortAlerts, stateOf, stateTally } from './alerts';
+import {
+  type AlertList, type AlertStatus, alertFields, alertText, inStatus, isMuted, lastChange, sentence, sortAlerts, stateOf, stateTally, STATUS_FILTERS,
+  STATUS_SENTENCE, type StatusFilter, statusFilter, stateWord,
+} from './alerts';
 import { alertActions } from './AlertsBulk';
 import { Channels, Scope, useChannelTypes, Value } from './cells';
 import { CUSTOM, newHref, templateOf } from './templates';
@@ -56,6 +61,11 @@ const DOCS: { label: string; href: string; newTab?: boolean } = {
 
 // pathOf is the list's address without "#/", and with name the alert open beside it.
 const pathOf = (name?: string) => (name ? `alerts/${encodeURIComponent(name)}` : 'alerts');
+// The switch's parameter in the address. It is no part of the filter, and stays through a change of it.
+const STATUS = 'status';
+const KEEP = [STATUS];
+// withParam adds one parameter to an address that may hold others.
+const withParam = (at: string, param: string) => `${at}${at.includes('?') ? '&' : '?'}${param}`;
 
 export function Alerts({ openName }: { openName?: string }) {
   const list = useApi<AlertList>('/admin/v1/alerts');
@@ -80,26 +90,31 @@ export function Alerts({ openName }: { openName?: string }) {
   // The filter is the address's. Its path follows the open alert, so a new filter keeps the peek open.
   const fields = useMemo(() => alertFields(list.data?.alerts ?? []), [list.data]);
   const tools = useListTools<AlertStatus>({
-    path: pathOf(openName), rows: list.data ? alerts : undefined, fields, text: alertText, noun: ['alert', 'alerts'],
+    path: pathOf(openName), rows: list.data ? alerts : undefined, fields, text: alertText, noun: ['alert', 'alerts'], keep: KEEP,
   });
-  const shown = tools.rows;
-  // hrefOf is the list's address under the filter the address holds when it is asked, and with name that alert
-  // open beside it. It reads the address itself, not the last draw's: the press that opens a row also settles a
-  // search still being typed.
-  const hrefOf = (name?: string) => {
+  // The switch narrows what the search and the filters leave to the rows of one mark; each option counts its own.
+  const status = statusFilter(route.query.get(STATUS));
+  const narrowed = status !== 'all';
+  const inState = (f: StatusFilter) => (f === 'all' ? tools.rows : tools.rows.filter((a) => inStatus(a, f, now)));
+  const shown = inState(status);
+  // hrefOf is the list's address under the filter and the switch the address holds when it is asked, and with name
+  // that alert open beside it. It reads the address itself, not the last draw's: the press that opens a row also
+  // settles a search still being typed.
+  const hrefOf = (name?: string, to?: StatusFilter) => {
     const query = parseHash(window.location.hash).query;
-    return filterHref(pathOf(name), { ...filtersFrom(query, fields), q: query.get('q') ?? '' });
+    const f = to ?? statusFilter(query.get(STATUS));
+    // The switch first, as the list's own writes of the address keep it.
+    return filterHref(pathOf(name), { [STATUS]: f === 'all' ? '' : f, ...filtersFrom(query, fields), q: query.get('q') ?? '' });
   };
   // editHref is the open alert's address with its Edit sheet: the peek's address and edit.
-  const editHref = (name: string) => {
-    const at = hrefOf(name);
-    return `${at}${at.includes('?') ? '&' : '?'}edit`;
-  };
+  const editHref = (name: string) => withParam(hrefOf(name), 'edit');
+  // clearAll takes the filter and the switch away together: what an empty filtered list's Clear filters does.
+  const clearAll = () => navigate(`#/${pathOf(openName)}`);
   // New alert opens the template page on the list's own address, so the filter is still there on the way back.
   const newButton = may && <Button variant="primary" icon="plus" onClick={() => navigate(newHref(hrefOf()))}>New alert</Button>;
 
   // A new filter starts the selection from nothing.
-  const sel = useSelection(tools.scope, shown.map((a) => a.name));
+  const sel = useSelection(`${status} ${tools.scope}`, shown.map((a) => a.name));
   const picked = shown.filter((a) => sel.selected.has(a.name));
   // Rename takes one ticked alert. The bar keeps the actions made at the click, so picked here is that
   // alert: when it is the open one, the peek follows it to its new name.
@@ -145,9 +160,13 @@ export function Alerts({ openName }: { openName?: string }) {
   const headerButton = (list.data !== undefined || list.error !== undefined) && !none && newButton;
   const toolbar = none ? undefined : (
     <>
-      <Toolbar label="Alerts"
-        end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
-        summary={tools.counts} onSummary={() => navigate(hrefOf())}>
+      <Toolbar label="Alerts" filters={status === 'all' ? 0 : 1} onClear={clearAll}
+        end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+        {/* Each option counts the rows the search and the filters leave it. Pending is the amber mark's word. */}
+        <Segmented<StatusFilter> className="al-status pk-hide" label="Filter by status" value={status} onChange={(f) => navigate(hrefOf(openName, f))}
+          options={STATUS_FILTERS.map((f) => ({
+            value: f, label: f === 'all' ? 'All' : stateWord(f), title: f === 'all' ? undefined : STATUS_SENTENCE[f], count: inState(f).length,
+          }))} />
         {/* The help names the forms these fields take: a value, and a value left out. None takes a prefix. */}
         <SearchField {...tools.search} placeholder="Search alerts" help={[SEARCH_FORMS.exact, SEARCH_FORMS.not]} />
         <FilterBuilder {...tools.builder} />
@@ -158,7 +177,7 @@ export function Alerts({ openName }: { openName?: string }) {
 
   // The footer counts the states after the count of the rows, as the rows' marks show them: "7 alerts" and "2
   // firing, 1 of them muted, 1 off". Under a filter it is the count alone, "2 of 7 alerts".
-  const tally = tools.filtered ? '' : stateTally(alerts, now);
+  const tally = tools.filtered || narrowed ? '' : stateTally(alerts, now);
 
   // The open alert's place among the shown rows gives the peek its position and its neighbours. An alert the
   // filter leaves out still opens, with neither. Opening is a step of the history; Previous and Next replace
@@ -204,9 +223,9 @@ export function Alerts({ openName }: { openName?: string }) {
       <SectionHeader tab="alerts" actions={headerButton} counts={{ alerts: list.data ? alerts.length : undefined }} />
       <PeekLayout toolbar={toolbar} peek={peek}>
         <ListBody label="Alerts" density={density} loading={!list.data && !list.error} error={list.error} onRetry={list.reload}
-          {...tools.body} footer={tally}
+          {...tools.body} count={shown.length} onClear={clearAll} footer={tally}
           // With no alert at all the first-alert state shows, whatever filter the address holds.
-          filtered={tools.filtered && !none}
+          filtered={(tools.filtered || narrowed) && !none}
           empty={{
             icon: 'bell', title: 'Create your first alert',
             body: (

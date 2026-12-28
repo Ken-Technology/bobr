@@ -8,7 +8,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import type { AlertSpec, AlertStatus } from './alerts';
-import { newHref, TEMPLATES, templateOf } from './templates';
+import { LEAVES, newHref, TEMPLATES, templateOf } from './templates';
 
 const NOW = new Date('2026-11-25T12:00:00Z');
 
@@ -122,7 +122,7 @@ describe('a new alert from a template', () => {
 
     await setNumber(user, d.getByRole('spinbutton', { name: 'Value' }), '5');
     expect(d.getByText('Cost is over $5.00 in the last 60 minutes')).toBeTruthy();
-    expect(drawer.querySelector('.al-live')!.textContent).toBe('Cost is over $5.00 in the last 60 minutes. Checked every minute.');
+    expect(drawer.querySelector('.al-live')!.textContent).toBe('Cost is over $5.00 in the last 60 minutes, across the whole project. Checked every minute.');
     // The preview, beside the form: the last hours and the line at $5.00, and the values as a table for a screen reader.
     const preview = within(d.getByRole('complementary', { name: 'Preview' }));
     expect(preview.getByRole('heading', { name: 'Preview' })).toBeTruthy();
@@ -167,6 +167,13 @@ describe('a new alert from a template', () => {
     // The page has no filled button: Cancel is the one button of its header.
     expect(document.querySelector('.hdr .btn.pri')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
+    // The one card that leaves for another page ends its line in the arrow of a link that does; no other card has it.
+    const lines = group.getAllByRole('button').map((b) => b.querySelector('small')!.textContent!);
+    expect(lines.filter((l) => l.endsWith(LEAVES))).toEqual([`Set on the budget itself. Opens Spend, Budgets ${LEAVES}`]);
+    expect(TEMPLATES.filter((t) => t.to).map((t) => t.hint.endsWith(LEAVES))).toEqual([true]);
+    expect(scratch.textContent).not.toContain(LEAVES);
+    // Nothing is picked on this page, so no card says it is the current one: "Custom rule" has the templates' border.
+    expect(document.querySelector('.tcard.on, .tcard[aria-current]')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(window.location.hash).toBe('#/alerts');
@@ -264,7 +271,7 @@ describe('a new alert from a template', () => {
   it('the vendor template counts errors for each vendor, over 5 minutes, so its chart has no line', async () => {
     renderWithApp({ routes: routes(), hash: '#/alerts?new=vendor' });
     const drawer = await sheet();
-    expect(drawer.querySelector('.al-live')!.textContent).toBe('Errors are over 10 in the last 5 minutes, for each vendor. Checked every minute.');
+    expect(drawer.querySelector('.al-live')!.textContent).toBe('Errors are over 10 in the last 5 minutes, across the whole project, for each vendor. Checked every minute.');
     expect(await within(drawer).findByText('Each point is an hour of errors and the rule counts 5 minutes, so the chart has no threshold line.')).toBeTruthy();
   });
 
