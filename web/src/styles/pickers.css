@@ -2,8 +2,19 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* pickers (ui/pickers.tsx): the secret field and its store dialog, and a picker with Add a channel beside it */
-.secf{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+/* The add button's own padding hangs outside the fields, as a row list's add button's does: the row is 10px wider
+   than the fields on each side (12px on a phone, the ghost button's padding there), and the picker and the line
+   under it keep the fields' edges. So beside the picker the button's label ends where the fields end, and on a
+   line of its own (a narrow dialog) its icon starts where they start. */
+.secf{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0;margin:0 -10px}
+.secf > :not(.secf-add){margin-left:10px;max-width:calc(100% - 20px)}
 .secf > .combo{flex:1 1 200px;width:auto}
 .secf-add{flex:none}
-.secf-err{flex-basis:100%}
+.secf-err{flex-basis:calc(100% - 20px)}
 .secf-warn{margin:-8px 0 0;font-size:12.5px;color:var(--amber);line-height:1.4}
+
+@media (max-width:767px){
+  .secf{margin:0 -12px}
+  .secf > :not(.secf-add){margin-left:12px;max-width:calc(100% - 24px)}
+  .secf-err{flex-basis:calc(100% - 24px)}
+}

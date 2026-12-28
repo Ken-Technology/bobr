@@ -146,6 +146,14 @@
 /* A name in a sentence that is no link (ChangeLine with links off, a hold's vendor): the text face, a little heavier
    than the words around it, so it still reads as a name. */
 .nm{font-weight:500}
+/* A name in running text is one piece with the mark that ends it (ui/ChangeLine.tsx, nm-whole): a hyphen is a place
+   a line may break, and a phone read "large-" over "1". An inline block goes to the next line as one piece, with
+   its full stop or comma, and one longer than the line still wraps inside it: the piece breaks its own long word,
+   whatever the text around it does with one. Running text is a paragraph, a note
+   (kit-more.css), an empty state's words and the kit's lists of change lines. In a cell, a header or a chip, a line that
+   is cut, the piece stays inline and the line keeps its ellipsis. A page title holds no piece and breaks where it
+   must (PageHeader's two lines). */
+:where(p,.empty-b,.oe-lines,.bulk-lines) .nm-whole{display:inline-block;max-width:100%;overflow-wrap:break-word}
 a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 .pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:500;line-height:1;white-space:nowrap;flex:none}
 .pill.ol{box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
