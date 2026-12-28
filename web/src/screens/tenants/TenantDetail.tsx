@@ -446,7 +446,7 @@ export function TenantDetail({ tenant }: { tenant: string }) {
                     <EmptyState className="sm" icon="layers" title="No overrides name this tenant"
                       action={mayOverride && <Button size="sm" href={href('operations')}>Open Operations</Button>}>
                       {mayOverride
-                        ? "An override changes an operation's settings for this tenant. Add one on the operation's page."
+                        ? "An override changes an operation's settings for this tenant, and is added on the operation's page."
                         : "An override changes an operation's settings for this tenant."}
                     </EmptyState>
                   ))}

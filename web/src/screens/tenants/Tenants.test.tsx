@@ -903,7 +903,7 @@ describe('tenants', () => {
       'How stored picks work -> https://github.com/Ken-Technology/bobr/blob/main/docs/tenancy.md#stored-picks',
     ]);
     expect(await part('No overrides name this tenant')).toEqual([
-      "An override changes an operation's settings for this tenant. Add one on the operation's page.",
+      "An override changes an operation's settings for this tenant, and is added on the operation's page.",
       'Open Operations -> #/operations',
     ]);
     // Only a call fills the spend: no button of the page makes one.
