@@ -33,8 +33,8 @@ export function RunState({ run, progress, words }: {
 // stopped, "Failed: spend cap reached". It is plain text in the secondary tone: the status mark beside it holds
 // the state's color (red for a failed run, amber for a stopped one, the ring that spins for a running one), so the
 // row says the state once. A done run has nothing to add to its mark and draws nothing. whole lets a long reason
-// wrap, for a place with the room (a phone row's second line, the line under a run's header); after a run's id in
-// a table's row it is one line, cut with an ellipsis, with the rest in its tooltip and on the run's page.
+// wrap, for a place with the room (a phone row's second line, the line under a run's header); in a table's cell
+// (the runs list's Result) it is one line, cut with an ellipsis, with the rest in its tooltip and on the run's page.
 export function RunWhy({ run, whole }: { run: Pick<EvalRun, 'status' | 'stop_reason'>; whole?: boolean }) {
   if (run.status === 'done' && !run.stop_reason) return null;
   const word = statusOf(run.status).word;

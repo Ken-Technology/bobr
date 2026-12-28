@@ -2,9 +2,11 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The runs list (Evals.tsx) and a run's status in words (RunState.tsx). Every rule sits under .ev-page, the page's root. */
-/* a run's status in words after its id: plain text on the id's line, in the text face and the secondary tone, cut
+/* a run's status in words, under Result: plain text in the text face and the secondary tone, on one line, cut
    at 360px; whole, where the place has the room, it wraps */
 .ev-page .rl-why{display:inline-block;font-family:var(--sans);font-size:13px;font-weight:400;color:var(--muted);max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ev-page .rl-why.whole{max-width:100%;overflow:visible;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+/* how far a running run is, under Result: a count, in the secondary tone as the status words beside it are */
+.ev-page .rl-prog{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 /* a run's start: the list's times are muted, as the Traces list's are */
 .ev-page .rl-at{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
