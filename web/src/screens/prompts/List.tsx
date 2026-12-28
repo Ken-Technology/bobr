@@ -1,9 +1,10 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// #/prompts: the Prompts part of Operations > Prompts, every prompt by name, with its folder, its labels,
-// newest version, last change, what binds it and its calls in the last 24 hours, the range every list of stored
-// things counts its traffic in. A row starts as a row of Operations does: its box (for a person who may change
+// #/prompts: the Prompts part of Operations > Prompts, every prompt by its whole name (its folder stands back
+// before its last part, and has no column of its own: a prompt has one name), with its labels, newest version,
+// last change, what binds it and its calls in the last 24 hours, the range every list of stored things counts its
+// traffic in. A row starts as a row of Operations does: its box (for a person who may change
 // prompts, who has the bulk actions), the status of those calls, the name. It is built like the trace list:
 // the section header, one toolbar (the All prompts / Variables switch, the search, the filters as chips, the
 // columns menu and the row height), then the table in the box it scrolls in, with the count at its foot.
@@ -11,7 +12,8 @@
 // chips, the plain words look in the name and the description, and the address holds them as it always has.
 // A row's calls come from its prompt's stats route, asked for once the row comes into view. A person who may
 // change prompts ticks rows to move a label, rename or delete them together, from the bar under the list.
-// A phone card has one shape (prompts.css): the name with its calls, then Folder and Newest, Labels, Used by.
+// Every row is one line: a row's labels are the first two (one where the window is narrower) and then how many more.
+// A phone card has one shape (prompts.css): the name with its calls, then Newest, Labels, Used by.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { ago, count } from '../../lib/format';
@@ -19,11 +21,13 @@ import { lookup } from '../../lib/lookup';
 import { editRole } from '../../lib/objects';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { findScreen } from '../../shell/screens';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
+import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -35,15 +39,37 @@ import { SearchField } from '../../ui/SearchField';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { health, type OpUse, RANGE } from '../registry/opsUse';
+import { useMedia } from '../registry/useMedia';
 import { Bound } from './Bound';
-import { LabelPills } from './Detail';
+import { detailHref, labelNames, LabelPills } from './Detail';
 import { PromptParts } from './PromptParts';
 import { promptActions } from './PromptsBulk';
 import type { PromptStats, PromptSummary, Summaries } from './shared/types';
 
-// folderOf is the path before a prompt's last segment: "support/billing" for support/billing/refund.
-const folderOf = (name: string) => name.split('/').slice(0, -1).join('/');
+// lastPart is where a prompt's last segment starts in its name: after "support/billing/" in support/billing/refund.
+const lastPart = (name: string) => name.lastIndexOf('/') + 1;
 const nameOf = (p: PromptSummary) => p.name;
+
+// RowLabels is a row's labels on its one line: the first few (most), production first, then how many more, as the
+// count the Used by cell ends in. The count is a link to the prompt's Labels tab, which lists them all: the rest are
+// in its tooltip too, but a phone and a keyboard have no hover.
+function RowLabels({ p, most }: { p: PromptSummary; most: number }) {
+  const labels = p.labels ?? {};
+  const all = labelNames(labels).map((l) => [l, labels[l]] as const);
+  if (!all.length) return null;
+  const rest = all.slice(most).map(([l, v]) => `${l} v${v}`).join(', ');
+  return (
+    <span className="pr-badges">
+      <LabelPills labels={Object.fromEntries(all.slice(0, most))} />
+      {all.length > most && (
+        <Chip outline href={detailHref(p.name, { tab: 'labels' })} title={rest} aria-label={`${all.length - most} more: ${rest}. Open Labels`}>+{all.length - most}</Chip>
+      )}
+    </span>
+  );
+}
+
+// NARROW is the window that has no room for two labels on a row's line: under it a row draws one and the count.
+const NARROW = '(max-width: 1279px)';
 
 const TYPES = ['text', 'chat'];
 const NOUN = ['prompt', 'prompts'] as const;
@@ -160,6 +186,10 @@ export function List() {
   const picked = rows.filter((p) => sel.selected.has(p.name));
   const bulk = useBulk({ noun: 'prompts', actions: promptActions({ labels }), picked, onClear: sel.clear, reload: list.reload, dock: 'foot' });
   const [density, setDensity] = useDensity('prompts');
+  // How many labels a row's line holds: two, one in a narrow window, and all of them on a phone, whose card wraps.
+  const phone = usePhone();
+  const narrow = useMedia(NARROW);
+  const most = phone ? Infinity : narrow ? 1 : 2;
   // The project has no prompt at all: the filled "New prompt" is the empty state's, and the header draws none.
   const none = all !== undefined && all.length === 0;
   const columns = useMemo<Column<PromptSummary>[]>(() => [
@@ -174,15 +204,21 @@ export function List() {
       },
     },
     {
-      // The row is the link (rowHref). The span carries the name the stats observer reads, and the whole name on hover.
+      // The row is the link (rowHref). The name is the whole one, as everywhere a prompt is named: the folder in
+      // the quiet tone, its last part in the text's. The span carries the name the stats observer reads, and the
+      // name on hover, for one an ellipsis cut.
       key: 'name', header: 'Name',
-      cell: (p) => <span className="pr-cell-name" data-prompt={p.name} title={p.name}>{p.name.split('/').at(-1)}</span>,
+      cell: (p) => (
+        <span className="pr-cell-name" data-prompt={p.name} title={p.name}>
+          {lastPart(p.name) > 0 && <span className="pr-dir">{p.name.slice(0, lastPart(p.name))}</span>}
+          {p.name.slice(lastPart(p.name))}
+        </span>
+      ),
     },
-    { key: 'folder', header: 'Folder', phoneLabel: true, cell: (p) => folderOf(p.name) },
     {
       // A phone card's line of labels says what it is, as its other lines do.
       key: 'labels', header: 'Labels', phoneLabel: true,
-      cell: (p) => (Object.keys(p.labels ?? {}).length ? <span className="pr-badges"><LabelPills labels={p.labels ?? {}} /></span> : null),
+      cell: (p) => <RowLabels p={p} most={most} />,
     },
     { key: 'newest', header: 'Newest', mono: true, phoneLabel: true, cell: (p) => `v${p.newest_version}` },
     {
@@ -203,7 +239,7 @@ export function List() {
         return <span title={`Calls of ${p.name} in the last ${RANGE}`}>{count(c.calls)}<span className="only-phone pr-unit">{c.calls === 1 ? ' call' : ' calls'}, {RANGE}</span></span>;
       },
     },
-  ], [calls]);
+  ], [calls, most]);
   const cols = useColumns('prompts', columns);
 
   return (
