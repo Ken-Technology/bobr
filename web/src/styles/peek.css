@@ -27,19 +27,20 @@
 /* The peek's bar. At the left, in the title's place (.ph-t): back (only where the peek covers its list), previous
    and next with their keys, the position, the status, the title, the id chip and the meta's facts (when it
    started, whose it is). At the right: the caller's actions, Copy link, the link to the full page and close.
-   What gives way when the bar is narrow, in this order: the id chip is cut down to 56px, its first letters (a
-   press still copies all of it), so the facts keep their place beside a short id; then the keys, K and J, each
-   whole or gone (the list's footer says them too, and a fact is said nowhere else on the bar); then the facts
-   go one at a time, the last first, each whole or gone the same way (they are parts of one line that wraps
-   what does not fit onto a second line, which is cut off), so the first is the last of them; the id chip goes
-   with what is left of the facts where the title's place is
-   narrower than 340px (it is a size container, so this follows the peek's own width, not the window's); the position goes only under
-   280px; the labels of text actions are cut; and last the title is cut. No width takes the keys: they show in
-   every peek whose bar has room for them beside its title and its facts, and go before the title is cut at all. What goes first
-   is told by the shrink factors, a million apart: a part that is whole or gone must not be shrunk by a share of
-   what a part before it gives, so a key's box is also 1px wider than its key (20px, and 2px of margins), which
-   the bar's rounding cannot take. The title's place keeps 240px or half the bar, so close and the other icons
-   never leave it. */
+   What gives way when the bar is narrow, in this order: the keys, K and J, each whole or gone (the list's
+   footer says them too, and an id or a fact is said nowhere else on the bar), and one that is gone leaves no gap:
+   its box takes back the bar's 2px before it; then the id chip is cut down to 56px, its first letters, and under
+   that it is its copy icon alone, 25px (a press still copies all of it), so the facts keep their place beside the
+   id; then the facts go one at a time, the last first, each whole or gone the same way (they are parts of one
+   line that wraps what does not fit onto a second line, which is cut off), so the first is the last of them; the
+   id chip goes with what is left of the facts where the title's place is narrower than 340px (it is a size
+   container, so this follows the peek's own width, not the window's); the position goes only under 280px; the
+   labels of text actions are cut; and last the title is cut. No width takes the keys: they show in every peek
+   whose bar has room for them beside its title, its whole id and its facts. What goes first is told by the
+   shrink factors, a million apart: a part that is whole or gone must not be shrunk by a share of what a part
+   before it gives, so a key's box is also 1px wider than its key (20px and its 4px margin), which the bar's
+   rounding cannot take. The parts stand 8px apart, the bar's 2px gap counted in. The title's place keeps 240px
+   or half the bar, so close and the other icons never leave it. */
 .peek .ph{height:44px;gap:2px;padding:0 8px 0 10px;min-width:0}
 .peek .ph-t{display:flex;align-items:center;gap:2px;flex:1 1 0;min-width:min(240px,50%);height:28px;margin:0;overflow:visible;container-type:inline-size;font-size:13.5px;font-weight:500;line-height:28px}
 .pk-back{display:none}
@@ -48,17 +49,24 @@
 .pk-go{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;flex:0 1 auto;height:28px;min-width:0;overflow:hidden}
 .pk-go::before{content:"";width:0;height:28px}
 .pk-go > *{flex:none}
-.pk-keys{flex:0 1000000000000000000 23px;font-weight:400}
-.pk-keys > *{width:20px;padding:0;margin:0 4px 0 -2px}
+.pk-keys{flex:0 1000000000000000000000000 25px;margin-left:-2px;font-weight:400}
+.pk-keys > *{width:20px;padding:0;margin:0 4px 0 0}
 .pk-pos{flex:none}
-.pk-pos > span{margin-left:6px;font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap}
-.pk-st{display:inline-flex;align-items:center;flex:none;margin:0 -2px 0 8px}
-.pk-t{flex:0 1 auto;min-width:0;margin-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-pos > span{margin-left:4px;font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap}
+.pk-st{display:inline-flex;align-items:center;flex:none;margin:0 -2px 0 6px}
+.pk-t{flex:0 1 auto;min-width:0;margin-left:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pk-t:focus-visible{border-radius:4px;outline-offset:-2px}
 .pk-t:focus:not(:focus-visible){outline:none}
 .pk-id{display:contents}
-.pk-id > *{flex:0 1000000000000000000000000 auto;min-width:56px;margin-left:8px}
-.pk-meta{flex-shrink:1000000000000}
+.pk-id > *{flex:0 1000000000000000000 auto;min-width:25px;margin-left:6px}
+/* the chip's letters are whole or gone, as a fact is: the chip is a line that wraps its value away once it has no
+   room for the icon, the gap and 26px of letters (two and the ellipsis), which is under 56px. The icon is first
+   in the line and drawn at its end, and the line is as tall as the chip, so the icon alone is in its middle */
+.pk-id > .idchip{flex-flow:row-reverse wrap;justify-content:center;align-content:flex-start;overflow:hidden}
+.pk-id > .idchip::before{content:"";order:-2;width:0;height:22px;margin-left:-5px}
+.pk-id > .idchip > svg{order:-1}
+.pk-id > .idchip > .idchip-v{flex:1 1 26px}
+.pk-meta{flex-shrink:1000000000000;margin-left:-2px}
 /* the facts are the line's own parts: the box Peek draws around them is no box */
 .pk-meta > span{display:contents;font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap}
 .pk-meta > span > *{flex:none;margin-left:8px}

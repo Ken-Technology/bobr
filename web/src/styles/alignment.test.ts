@@ -117,3 +117,30 @@ describe('small parts on a line', () => {
     expect(css).toContain('.combo-multi > .combo-multi-in:first-child{padding-left:6px}');
   });
 });
+
+describe('an add button under or beside its fields', () => {
+  it('starts the editor\'s "Add who this change is for" at the note\'s left edge: the ghost button\'s padding hangs outside', async () => {
+    const css = await sheet('object-editor.css');
+    // A ghost button is 10px of padding before its icon, and 12px on a phone (kit.css), as a row list's add is.
+    expect(css).toContain('.oe-add{align-self:flex-start;margin-left:-10px}');
+    expect(phoneOf(css)).toContain('.oe-add{margin-left:-12px}');
+    expect(await sheet('form.css')).toContain('.kvr-add,.rowlist-add{align-self:flex-start;margin-left:-10px}');
+  });
+
+  it('ends the button beside a picker where the fields end, and starts it where they start when it has a line of its own', async () => {
+    const css = await sheet('pickers.css');
+    // The row is 10px wider than the fields on each side, and everything but the button keeps the fields' own
+    // edges: so the button's padding is what hangs outside, at the end of the picker's line and at the start of
+    // its own (a 340px dialog, a narrow phone).
+    expect(css).toContain('.secf{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0;margin:0 -10px}');
+    expect(css).toContain('.secf > :not(.secf-add){margin-left:10px;max-width:calc(100% - 20px)}');
+    expect(css).toContain('.secf-err{flex-basis:calc(100% - 20px)}');
+    const phone = phoneOf(css);
+    expect(phone).toContain('.secf{margin:0 -12px}');
+    expect(phone).toContain('.secf > :not(.secf-add){margin-left:12px;max-width:calc(100% - 24px)}');
+    expect(phone).toContain('.secf-err{flex-basis:calc(100% - 24px)}');
+    // What is not the button: the picker and the line that says a name was refused.
+    document.body.innerHTML = '<div class="secf"><div class="combo" id="picker"></div><button class="btn gh sm secf-add" id="add"></button><div class="field-err secf-err" id="err"></div></div>';
+    expect([...document.querySelectorAll('.secf > :not(.secf-add)')].map((el) => el.id)).toEqual(['picker', 'err']);
+  });
+});

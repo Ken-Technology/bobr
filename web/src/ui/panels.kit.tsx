@@ -80,7 +80,8 @@ function Detail({ short }: { short?: boolean }) {
 }
 
 // bar puts a toolbar in the layout: with a peek open its parts marked pk-hide fold, and it is as narrow as the list.
-function PeekBesideList({ size, bar, start = 0 }: { size: 'md' | 'wide'; bar?: boolean; start?: number | null }) {
+// facts gives the bar three facts, whose trace it is and when it started, as a trace's peek has.
+function PeekBesideList({ size, bar, start = 0, facts }: { size: 'md' | 'wide'; bar?: boolean; start?: number | null; facts?: boolean }) {
   const [at, setAt] = useState<number | undefined>(start ?? undefined);
   const [text, setText] = useState('');
   const row = at === undefined ? undefined : TRACES[at];
@@ -91,7 +92,9 @@ function PeekBesideList({ size, bar, start = 0 }: { size: 'md' | 'wide'; bar?: b
       position={`${at + 1} of ${TRACES.length}`}
       status={<StatusMark value={row.status} />}
       idChip={row.id}
-      meta={row.started}
+      meta={facts
+        ? <><span>User <span className="nm">user-8</span></span><span>Session <span className="nm">sess-50</span></span><span title="Started, UTC">{row.started}</span></>
+        : row.started}
       expandHref="#/kit/panels"
       // The peek copies the page's address itself and says "Copied the link.".
       link
@@ -194,7 +197,7 @@ function PeekAlone({ tight }: { tight?: boolean }) {
           actions={<Button size="sm">{tight ? 'Add to dataset' : 'Purge'}</Button>}>
           <p className="muted">
             {tight
-              ? 'In 452px the meta is gone, then the keys, before the title is cut at all; then the position goes, the id chip and the label of the action are cut, and the title last. Close stays.'
+              ? 'In 452px the keys are gone and the id chip is its copy icon, then the meta goes, before the title is cut at all; then the position goes, the label of the action is cut, and the title last. Close stays.'
               : 'No previous, no next and no full page: only its own action and close.'}
           </p>
         </Peek>
@@ -412,7 +415,7 @@ function FormParts() {
 export const kit: { title: string; render(): ReactNode }[] = [
   { title: 'Peek that floats: it stands alone, over a scrim that dims the page', render: () => <PeekAlone /> },
   { title: 'Side panel: it starts under the page header, and gives the focus back when it closes', render: () => <SidePanel /> },
-  { title: 'Peek with a bar too full: the id chip is cut to its first letters, then the keys go, the facts last first, and the position; the action is cut, the title last', render: () => <PeekAlone tight /> },
+  { title: 'Peek with a bar too full: the keys go, the id chip is cut to its first letters and then to its copy icon, the facts go last first, and the position; the action is cut, the title last', render: () => <PeekAlone tight /> },
   { title: 'Peek beside its list (md): the list keeps the room the peek leaves, and the bar is the wide one\'s, K and J included while they fit', render: () => <PeekBesideList size="md" /> },
   {
     title: 'Peek beside its list (wide): the bar holds previous and next with K and J, position, status, title, id chip and start time, then its action, Copy link, the full page and close',
@@ -426,6 +429,10 @@ export const kit: { title: string; render(): ReactNode }[] = [
         </p>
       </>
     ),
+  },
+  {
+    title: 'Peek with three facts (wide): at 1280px the user, the session and the time all show beside the title; the keys go first, then the id chip is cut, to its copy icon alone when it must',
+    render: () => <PeekBesideList size="wide" facts />,
   },
   {
     title: 'Peek that holds a filter builder and menus: each layer is placed in the peek\'s body, not the window',
