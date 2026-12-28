@@ -108,7 +108,7 @@ export function NewKeyDialog({ onClose, onCreated }: { onClose(): void; onCreate
   };
   return (
     // Nothing is made yet, so the outline button cancels; once the key exists there is nothing to cancel, and
-    // it closes. The one filled button is Create a key until then, and Done after.
+    // it closes. The one filled button is Create key until then, and Done after.
     <Sheet title="New key" onClose={close} cancelLabel={made ? 'Close' : 'Cancel'}
       primary={made ? <Button variant="primary" onClick={close}>Done</Button> : <CreateKeyButton form={form} state={state} />}>
       <Section title="Key" hint={made ? 'bobr keeps only its hash.' : 'Its name shows in the lists and on its calls. The note says why it exists.'}>

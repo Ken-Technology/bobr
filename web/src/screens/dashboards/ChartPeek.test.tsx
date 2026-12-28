@@ -262,20 +262,18 @@ describe('a chart opened large', () => {
     expect(listed(sent)).toEqual([{ limit: '1' }]);
   });
 
-  it('keeps every row of the calls inside the card: the vendor\'s chips go under its name when the line is full', async () => {
+  it('keeps every row of the calls inside the card and on one line: the vendor\'s chips give way beside its name', async () => {
     await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
     // The vendor is the table's last column, and its cell the call list's own: the name, then its chips.
     const behind = within(peek().getByRole('table', { name: 'Calls behind this chart' }));
     expect(heads(behind).at(-1)).toBe('Vendor');
     const row = behind.getAllByRole('row').find((r) => r.classList.contains('dtbl-row'))!;
-    expect(row.lastElementChild!.querySelector('.calls-cell')).toBeTruthy();
+    expect(row.lastElementChild!.querySelector('.calls-cell')!.classList.contains('calls-one')).toBe(true);
     expect(row.closest('.dash-pk-calls')).toBeTruthy();
-    // jsdom lays nothing out, so the rest reads the stylesheet, without its comments: every cell stays on one line
-    // but the last, whose chips wrap.
+    // jsdom lays nothing out, so the rest reads the stylesheet, without its comments: every cell stays on one line.
+    // That the last one does is the call list's own rule for such a cell (screens/calls/columns.test.tsx).
     const wide = (await sheet()).split('@media (min-width:768px){')[1];
     expect(wide).toContain('.dash-pk-calls :is(th,td){white-space:nowrap}');
-    expect(wide).toContain('.dash-pk-calls td:last-child{white-space:normal}');
-    expect(wide).toMatch(/\.dash-pk-calls td:last-child \.calls-cell\{flex-wrap:wrap[;}]/);
   });
 
   it('gives a phone\'s series card a label column as wide as its longest label, which never runs under its value', async () => {

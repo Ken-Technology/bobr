@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { callQuery } from '../calls/calls';
 import { ALL_TIME, byFor, counted, dayOf, failedIn, listHref, listKey, listParams, listQuery, orderOf, PAGE, RANGE_OPTIONS, rangeSince, rangeView, sortOf, summaryStatus,
   timeOf, type TraceSummary, traceDrillHref, traceTokens, viewParams, viewPath, viewQuery } from './list';
 
@@ -82,6 +83,16 @@ describe('trace list', () => {
     expect(none.order).toBe('-started_at');
     expect(none.limit).toBe(PAGE);
     expect(PAGE).toBe(50);
+  });
+
+  it('reads a date with no time as its UTC midnight, the form the server takes, as the call list does', () => {
+    const day = new URLSearchParams('since=2025-03-01&until=2025-03-04');
+    const window = { since: '2025-03-01T00:00:00Z', until: '2025-03-04T00:00:00Z' };
+    expect(listQuery(day, NOW)).toMatchObject(window);
+    expect(listParams(day)).toMatchObject(window);
+    expect(callQuery({ q: '', since: '2025-03-01', until: '2025-03-04' })).toMatchObject(window);
+    // A time stays as it is written.
+    expect(timeOf(new URLSearchParams('since=2025-03-01T09:30:00%2B02:00'), 'since')).toBe('2025-03-01T09:30:00+02:00');
   });
 
   it('listQuery leaves out a since or until Date.parse cannot read', () => {

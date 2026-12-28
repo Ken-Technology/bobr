@@ -35,6 +35,10 @@
   .auth-about{justify-content:flex-start;gap:20px;padding:32px 24px 28px}
   .auth-about > .auth-brand{display:none}
   .auth-about h1{font-size:26px}
+  /* one line a row: a long one leaves a chip out (hide-phone in SignIn.tsx), and the bar takes the room that is left */
+  .auth-ex{flex-wrap:nowrap;white-space:nowrap}
+  .auth-in{margin-left:39px}
+  .auth-bar{flex:1 1 0;min-width:40px;max-width:120px}
   .auth-side{order:-1;align-items:flex-start;padding:28px 24px 40px;box-shadow:0 1px 0 var(--line)}
   .auth-card .auth-brand{display:flex}
 }

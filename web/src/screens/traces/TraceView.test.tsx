@@ -6,6 +6,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NONE, oneCost, tokens } from '../../lib/format';
 import { recent } from '../../shell/recent';
+import { ICONS } from '../../ui/icons';
 import { renderWithApp } from '../../test/render';
 import { fixtures as callFixtures } from '../calls/fixtures';
 import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, fixtures } from './fixtures';
@@ -159,17 +160,18 @@ describe('trace view: header and tree', () => {
       const record = within(meta).getByRole('link', { name });
       expect([record.getAttribute('href'), record.classList.contains('chip'), !!record.querySelector('svg')]).toEqual([to, true, true]);
     }
-    // A summary on its way is a state: the kit's amber mark and its words.
+    // A summary on its way is a state that asks nothing: the kit's neutral ring and its words, not the amber of a warning.
     const pending = within(meta).getByText('Summary pending').closest<HTMLElement>('[data-tone]')!;
-    expect([pending.getAttribute('data-tone'), !!pending.querySelector('svg')]).toEqual(['warn', true]);
+    expect([pending.getAttribute('data-tone'), !!pending.querySelector('svg')]).toEqual(['none', true]);
+    expect(within(header).getByText('Recovered').getAttribute('data-tone')).toBe('warn');
     // What a tag means and what to know about the trace are a sentence each, and no banner under the line: the steps
     // come next. The Tab key reaches each chip, and its sentence is its description, drawn while it has the focus.
     expect(meta.nextElementSibling!.classList.contains('trb')).toBe(true);
     for (const [chip, sentence] of [
-      ['beta', 'A tag the app sent with this trace.'],
+      ['beta', 'The app tagged this trace "beta".'],
       ['Summary pending', 'The summary of this trace is not built yet, so its numbers may still change.'],
       ['First 6 steps', 'Only the first 6 steps of this trace are kept.'],
-      ['Sensitive', 'This trace is sensitive, so no dataset or label keeps its text.'],
+      ['Sensitive', 'A step of this trace is sensitive, so no dataset or label takes the trace.'],
     ]) {
       const c = within(meta).getByText(chip);
       const word = c.closest<HTMLElement>('[tabindex="0"]')!;
@@ -190,6 +192,15 @@ describe('trace view: header and tree', () => {
     expect(within(header).queryByRole('button', { name: /^Copy the id/ })).toBeNull();
     expect(within(header).getByText('Success').getAttribute('data-tone')).toBe('ok');
     expect(screen.queryByText('Summary pending')).toBeNull();
+  });
+
+  it('every icon button of the page has a name and the same words as its tooltip: the four views and Copy link', async () => {
+    renderWithApp({ routes: [...graphFixtures, ...fixtures], hash: HASH });
+    await tree();
+    const views = within(screen.getByRole('group', { name: 'View' })).getAllByRole('button');
+    expect(views.map((b) => [b.getAttribute('aria-label'), b.getAttribute('title')]))
+      .toEqual(['Tree', 'Timeline', 'Step totals', 'Graph'].map((w) => [w, w]));
+    expect(screen.getByRole('button', { name: 'Copy link' }).getAttribute('title')).toBe('Copy link');
   });
 
   it('Copy link puts the address of the page on the clipboard and says so', async () => {
@@ -448,9 +459,11 @@ describe('trace view: the picked step', () => {
     await user.click(pick(row(await tree(), 3)));
     const s4 = await panel('retrieval');
     // In the text's place, under Input and under Output.
-    expect(await within(pane(s4, 'input')).findByText('Sensitive: bobr keeps no text for this step')).toBeTruthy();
-    expect(within(pane(s4, 'output')).getByText('Sensitive: bobr keeps no text for this step')).toBeTruthy();
-    expect(s4.querySelector('.tv-none svg')).toBeTruthy(); // the lock
+    // The words and the lock are the ones a call's panel and the call list say it with.
+    const said = 'Not stored: this step is sensitive, so bobr keeps no text of it';
+    expect(await within(pane(s4, 'input')).findByText(said)).toBeTruthy();
+    expect(within(pane(s4, 'output')).getByText(said)).toBeTruthy();
+    expect(s4.querySelector('.tv-none svg')!.innerHTML.replace(/><\/\w+>/g, '/>')).toBe(ICONS.lock);
     expect(s4.querySelector('pre')).toBeNull();
   });
 
@@ -795,6 +808,8 @@ describe('trace view: eval actions', () => {
     expect(header.querySelector('[aria-disabled="true"], :disabled')).toBeNull();
     const chip = within(screen.getByRole('group', { name: 'Trace totals' })).getByText('Sensitive', { selector: '.chip' });
     expect(document.getElementById(chip.closest('[aria-describedby]')!.getAttribute('aria-describedby')!)!.textContent)
-      .toBe('This trace is sensitive, so no dataset or label keeps its text.');
+      .toBe('A step of this trace is sensitive, so no dataset or label takes the trace.');
+    // A shield, not the lock: the lock says that one call's or one step's text is not stored.
+    expect(chip.querySelector('svg')!.innerHTML.replace(/><\/\w+>/g, '/>')).toBe(ICONS.shield);
   });
 });

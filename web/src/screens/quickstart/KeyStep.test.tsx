@@ -69,7 +69,7 @@ describe('KeyStep', () => {
     const { user, onMade, posts } = mount();
     expect((await nameField()).value).toBe('quickstart');
     expect(screen.getByText('A key you already have works too: the snippet reads it from $BOBR_KEY.')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(await screen.findByText('This key is shown once. Copy it now.')).toBeTruthy();
     expect(posts()).toHaveLength(1);
     // No client key at all, never client: ''.
@@ -82,7 +82,7 @@ describe('KeyStep', () => {
     const key = screen.getByLabelText('Key') as HTMLInputElement;
     expect([key.value, key.readOnly, key.classList.contains('mono')]).toEqual([SECRET, true, true]);
     expect(key.classList.contains('input') && key.parentElement!.classList.contains('field')).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Create a key' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create key' })).toBeNull();
     // The button that had the focus is gone: the focus is on the next thing to press, not lost.
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy key' }));
     // The warning is the kit's amber note, and the one sentence the app says of a new key.
@@ -94,7 +94,7 @@ describe('KeyStep', () => {
   it('says a made key in a done card: the passing mark, its name, "Created just now" and a labelled Copy key', async () => {
     const { user } = mount({ defaultName: 'ci-runner' });
     await nameField();
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     const mark = await screen.findByRole('img', { name: 'Created' });
     const card = mark.closest('.qs-made') as HTMLElement;
     // The card reads in order: the mark, the name the server answered over when it was made, then the button.
@@ -122,7 +122,7 @@ describe('KeyStep', () => {
   it('leaves the field of a made key out when told to, and keeps its card, its Copy key and the warning', async () => {
     const { user } = mount({ defaultName: 'ci-runner', keyField: false });
     await nameField();
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     const mark = await screen.findByRole('img', { name: 'Created' });
     // For a caller that shows the key in a place of its own: here it is in no field, so on the screen once.
     expect(screen.queryByLabelText('Key')).toBeNull();
@@ -144,7 +144,7 @@ describe('KeyStep', () => {
   it('sends the client and the role its caller gives, and never an empty client', async () => {
     const first = mount({ defaultName: 'claude-code', role: 'change', client: 'claude-code' });
     expect((await nameField()).value).toBe('claude-code');
-    await first.user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await first.user.click(screen.getByRole('button', { name: 'Create key' }));
     await screen.findByText('This key is shown once. Copy it now.');
     expect(JSON.parse(first.posts()[0].body!)).toEqual({ name: 'claude-code', role: 'change', client: 'claude-code' });
   });
@@ -152,7 +152,7 @@ describe('KeyStep', () => {
   it('leaves the client out when its caller passes an empty one', async () => {
     const { user, posts } = mount({ client: '' });
     await nameField();
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     await screen.findByText('This key is shown once. Copy it now.');
     expect(Object.keys(JSON.parse(posts()[0].body!) as object)).toEqual(['name', 'role']);
   });
@@ -161,7 +161,7 @@ describe('KeyStep', () => {
     const { user, posts } = mount();
     await nameField();
     expect(screen.queryByLabelText('Note (optional)')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     await screen.findByText('This key is shown once. Copy it now.');
     expect(posts()[0].headers).not.toHaveProperty('X-Bobr-Reason');
   });
@@ -172,7 +172,7 @@ describe('KeyStep', () => {
     const note = screen.getByLabelText('Note (optional)') as HTMLInputElement;
     // Under the name, over the button: the order a person fills them in.
     expect(name.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(note.compareDocumentPosition(screen.getByRole('button', { name: 'Create a key' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(note.compareDocumentPosition(screen.getByRole('button', { name: 'Create key' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.type(note, '  for the docs build ');
     // Enter in the note creates, as it does in the name.
     await user.keyboard('{Enter}');
@@ -188,7 +188,7 @@ describe('KeyStep', () => {
     const empty = mount({ note: true });
     await nameField();
     await empty.user.type(screen.getByLabelText('Note (optional)'), '   ');
-    await empty.user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await empty.user.click(screen.getByRole('button', { name: 'Create key' }));
     await screen.findByText('This key is shown once. Copy it now.');
     expect(empty.posts()[0].headers).not.toHaveProperty('X-Bobr-Reason');
     cleanup();
@@ -196,14 +196,14 @@ describe('KeyStep', () => {
     await nameField();
     const note = screen.getByLabelText('Note (optional)') as HTMLInputElement;
     fireEvent.change(note, { target: { value: 'x'.repeat(1001) } });
-    await long.user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await long.user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(await screen.findByText('Keep the note under 1000 bytes, on one line.')).toBeTruthy();
     expect(note.getAttribute('aria-invalid')).toBe('true');
     expect(long.posts()).toHaveLength(0);
     // Typing takes the problem away, and the shorter note goes with the key.
     fireEvent.change(note, { target: { value: 'short' } });
     expect(screen.queryByText('Keep the note under 1000 bytes, on one line.')).toBeNull();
-    await long.user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await long.user.click(screen.getByRole('button', { name: 'Create key' }));
     await screen.findByText('This key is shown once. Copy it now.');
     expect(long.posts()[0].headers['X-Bobr-Reason']).toBe('short');
   });
@@ -211,7 +211,7 @@ describe('KeyStep', () => {
   it('says a taken name under the field, clears it on typing, and creates under the next name on Enter', async () => {
     const { user, onMade, posts } = mount({}, keyRoutes({ quickstart: 'key "quickstart" already exists' }));
     const field = await nameField();
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(await screen.findByText('A key named quickstart already exists. Choose another name.')).toBeTruthy();
     expect(field.getAttribute('aria-invalid')).toBe('true');
     expect(onMade).not.toHaveBeenCalled();
@@ -226,7 +226,7 @@ describe('KeyStep', () => {
   it("says a former name in the server's words", async () => {
     const { user } = mount({ defaultName: 'ci' }, keyRoutes({ ci: 'key ci is a former name of key ci-2, and its calls count there; pick another name' }));
     await nameField();
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(await screen.findByText('Key ci is a former name of key ci-2, and its calls count there. Choose another name.')).toBeTruthy();
   });
 
@@ -235,7 +235,7 @@ describe('KeyStep', () => {
     const field = await nameField();
     await user.clear(field);
     await user.type(field, 'Bad Name');
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(await screen.findByText('Use 1 to 128 lowercase letters, digits, dots, dashes or underscores, starting with a letter or digit.')).toBeTruthy();
     expect(posts()).toHaveLength(0);
   });
@@ -249,16 +249,16 @@ describe('KeyStep', () => {
     };
     const { user, onMade, posts } = mount({}, [flaky]);
     const field = await nameField();
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     const alert = await screen.findByRole('alert');
     expect([alert.textContent, alert.className]).toEqual(['this key cannot create keys', 'field-err']);
     // The name is not what was wrong: its field is not marked, and the button can be pressed again.
     expect(field.getAttribute('aria-invalid')).toBeNull();
     expect(field.getAttribute('aria-describedby')).toBeNull();
     expect(onMade).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Create a key' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Create key' }).getAttribute('aria-disabled')).toBeNull();
     refuse403 = false;
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     await screen.findByText('This key is shown once. Copy it now.');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(posts()).toHaveLength(2);
@@ -268,17 +268,17 @@ describe('KeyStep', () => {
     const down: FixtureRoute = { method: 'POST', path: '/admin/v1/keys', reply: () => Promise.reject(new TypeError('Failed to fetch')) };
     const { user } = mount({}, [down]);
     await nameField();
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect((await screen.findByRole('alert')).textContent).toBe('bobr did not answer. Try again.');
   });
 
-  it('disables Create a key while the request runs: a second press and Enter send nothing more', async () => {
+  it('disables Create key while the request runs: a second press and Enter send nothing more', async () => {
     let answer: (() => void) | undefined;
     const made = keyRoutes()[0];
     const held: FixtureRoute = { method: 'POST', path: '/admin/v1/keys', reply: (req, m) => new Promise((r) => { answer = () => r(made.reply(req, m)); }) };
     const { user, posts } = mount({}, [held]);
     const field = await nameField();
-    const button = screen.getByRole('button', { name: 'Create a key' });
+    const button = screen.getByRole('button', { name: 'Create key' });
     expect(button.getAttribute('aria-disabled')).toBeNull();
     await user.click(button);
     await waitFor(() => expect(answer).toBeDefined());
@@ -327,7 +327,7 @@ describe('KeyStep', () => {
     };
     const { user, onMade, posts } = mount({ role: 'admin' }, [asRead]);
     await nameField();
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     await waitFor(() => expect(onMade).toHaveBeenCalledWith({ name: 'quickstart', secret: SECRET, role: 'read' }));
     expect(JSON.parse(posts()[0].body!)).toEqual({ name: 'quickstart', role: 'admin' });
   });
@@ -368,7 +368,7 @@ describe('KeyStep', () => {
     }
     render(<SessionProvider><Host /></SessionProvider>);
     await nameField();
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     await waitFor(() => expect(answer).toBeDefined());
     await user.click(screen.getByRole('button', { name: 'Close the surface' }));
     expect(screen.queryByRole('status')).toBeNull();
@@ -389,7 +389,7 @@ describe('KeyStep', () => {
     const onCreated = vi.fn();
     render(<SessionProvider><KeyStep onMade={onMade} onCreated={onCreated} /></SessionProvider>);
     await nameField();
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     await waitFor(() => expect(onMade).toHaveBeenCalledWith({ name: 'quickstart', secret: SECRET, role: 'call' }));
     expect(onCreated.mock.calls).toEqual([['quickstart']]);
   });
@@ -397,7 +397,7 @@ describe('KeyStep', () => {
   it('copies the key and says so in a sentence', async () => {
     const { user } = mount();
     await nameField();
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     await user.click(await screen.findByRole('button', { name: 'Copy key' }));
     await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(SECRET));
     // A toast is role="status"; nothing else in the step is.
@@ -419,7 +419,7 @@ describe('KeyStep', () => {
     const { posts } = mount({}, [reader, ...keyRoutes()]);
     expect(await screen.findByText('Ask an admin for a key, then set it as $BOBR_KEY.')).toBeTruthy();
     expect(screen.queryByLabelText('Key name')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Create a key' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create key' })).toBeNull();
     expect(posts()).toHaveLength(0);
   });
 
@@ -454,7 +454,7 @@ describe('KeyStep', () => {
       const form = field.closest('form')!;
       expect(form.id).toBe('key-form');
       expect(form.querySelector('button')).toBeNull();
-      const button = screen.getByRole('button', { name: 'Create a key' }) as HTMLButtonElement;
+      const button = screen.getByRole('button', { name: 'Create key' }) as HTMLButtonElement;
       expect([button.className, button.type, button.getAttribute('form'), button.closest('header') !== null]).toEqual(['btn pri', 'submit', 'key-form', true]);
       await user.click(button);
       await screen.findByText('This key is shown once. Copy it now.');
@@ -477,7 +477,7 @@ describe('KeyStep', () => {
       const held: FixtureRoute = { method: 'POST', path: '/admin/v1/keys', reply: (req, m) => new Promise((r) => { answer = () => r(made.reply(req, m)); }) };
       const { user, states } = sheet({ defaultName: '' }, [held]);
       const field = await nameField();
-      const button = screen.getByRole('button', { name: 'Create a key' }) as HTMLButtonElement;
+      const button = screen.getByRole('button', { name: 'Create key' }) as HTMLButtonElement;
       expect(states.at(-1)).toEqual({ busy: false, named: false });
       expect(button.disabled).toBe(true);
       // Spaces are no name.
@@ -496,19 +496,19 @@ describe('KeyStep', () => {
     it('sends the name trimmed, and a tenant with a call key only', async () => {
       const call = sheet({ defaultName: ' shop-web ', tenant: ' tenant-a ' });
       await nameField();
-      await call.user.click(screen.getByRole('button', { name: 'Create a key' }));
+      await call.user.click(screen.getByRole('button', { name: 'Create key' }));
       await screen.findByText('This key is shown once. Copy it now.');
       expect(JSON.parse(call.posts()[0].body!)).toEqual({ name: 'shop-web', role: 'call', tenant: 'tenant-a' });
       cleanup();
       const change = sheet({ defaultName: 'release-bot', role: 'change', tenant: 'tenant-a' });
       await nameField();
-      await change.user.click(screen.getByRole('button', { name: 'Create a key' }));
+      await change.user.click(screen.getByRole('button', { name: 'Create key' }));
       await screen.findByText('This key is shown once. Copy it now.');
       expect(JSON.parse(change.posts()[0].body!)).toEqual({ name: 'release-bot', role: 'change' });
       cleanup();
       const none = sheet({ tenant: '   ' });
       await nameField();
-      await none.user.click(screen.getByRole('button', { name: 'Create a key' }));
+      await none.user.click(screen.getByRole('button', { name: 'Create key' }));
       await screen.findByText('This key is shown once. Copy it now.');
       expect(JSON.parse(none.posts()[0].body!)).toEqual({ name: 'quickstart', role: 'call' });
     });
@@ -517,7 +517,7 @@ describe('KeyStep', () => {
   it('keeps the key out of storage and the address, and reads no clock', async () => {
     const { user } = mount();
     await nameField();
-    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     await screen.findByText('This key is shown once. Copy it now.');
     const stored = [localStorage, sessionStorage].flatMap((s) => Array.from({ length: s.length }, (_, i) => s.getItem(s.key(i)!) ?? ''));
     expect(stored.join(' ')).not.toContain(SECRET);

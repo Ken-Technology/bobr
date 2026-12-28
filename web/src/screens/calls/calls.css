@@ -38,6 +38,15 @@
    table's 10px, as on Traces */
 @media (min-width:768px){
   .dtbl .dtbl-nw .calls-cell{flex-wrap:nowrap}
+  /* a table in a narrow card whose rows are one line (columns.tsx's oneLine): the vendor's column takes the width
+     the others leave and asks for none, so what a call says of its end never widens the table. The vendor stays
+     whole and the chips after it give way, the last one first, each cut with an ellipsis inside its own box */
+  .dtbl .dtbl-row > td:has(.calls-one){width:100%;min-width:120px;max-width:0}
+  .dtbl .dtbl-row td .calls-cell.calls-one{display:flex;flex-wrap:nowrap;padding:0;white-space:nowrap}
+  .dtbl .calls-one > *{flex:0 1 auto;min-width:26px}
+  .dtbl .calls-one > .ent{flex:none}
+  .dtbl .calls-one > :nth-child(n+3){flex-shrink:1000}
+  .dtbl .calls-cut{min-width:0;overflow:hidden;text-overflow:ellipsis}
   .calls-page .dtbl[aria-label="Calls"] :is(th,td):not(:first-child){padding-left:6px}
   .calls-page .dtbl[aria-label="Calls"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}
 }
@@ -93,9 +102,9 @@
 .sd .sd-meta > *{flex:0 1 auto;min-width:0;overflow:hidden}
 .sd-st{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
 .sd .sd-meta > .sd-st{margin-right:4px;overflow:visible}
-/* the records the step ran for, as linked tags on a line of their own under the measures, then what kind of step
-   it is, as plain chips of the same line (traces/TreeRow.tsx, StepKind). The line wraps: a chip that does not fit
-   starts the next one, whole */
+/* the records the step ran for, as linked tags on a line of their own under the measures, then that it went through
+   bobr, a plain chip of the same line (traces/TreeRow.tsx, StepKind). What kind of step it is, the tile before its
+   name says. The line wraps: a chip that does not fit starts the next one, whole */
 .sd-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;padding:2px 0 6px}
 .sd-tags > *{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden}
 /* the tabs stay at the top of what scrolls the step while the picked panel scrolls under them, on the color of

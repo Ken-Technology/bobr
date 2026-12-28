@@ -184,10 +184,11 @@ describe('the chip that says a call fell back or tried again', () => {
 });
 
 describe("a call's card on a phone", () => {
-  it('is two lines: the operation with how the call ended and who called, then the model, the vendor, the duration and the cost', () => {
+  it('is two lines: the operation with how the call ended and who called, then the model, the duration, the cost and the vendor', () => {
     const columns = callColumns({ now: NOW, href: (id) => `#/calls/${id}`, phone: true, onToggle: () => undefined });
     // The second line in the card's order; the tokens and the columns a person turns on stay off a phone.
-    expect(columns.filter((c) => c.phone === 'line').map((c) => c.key)).toEqual(['model', 'vendor', 'duration', 'cost']);
+    // The vendor is plain text, as in the row, so it stands after the chips and not between two of them.
+    expect(columns.filter((c) => c.phone === 'line').map((c) => c.key)).toEqual(['model', 'duration', 'cost', 'vendor']);
     expect(columns.find((c) => c.key === 'started')!.phone).toBe('end');
     // No cell of the line takes a label: no line is spent on "Vendor fake-a".
     expect(columns.filter((c) => c.phone === 'line').every((c) => c.phoneLabel === false)).toBe(true);
@@ -225,6 +226,15 @@ describe("a call's card on a phone", () => {
     expect(screen.getByRole('link', { name: 'ci-bot' }).closest('td')!.className).toBe('hide-phone');
   });
 
+  it('draws a record in the shape its row has: the model a chip, the vendor and the caller plain links', () => {
+    for (const phone of [false, true]) {
+      const { unmount } = render(<DataTable label="Calls" rows={groupCalls([row({ caller: 'ci-bot' })])} columns={callColumns({ now: NOW, href: () => '', phone })} rowKey={callId} />);
+      const shape = (name: string) => screen.getByRole('link', { name }).className;
+      expect([shape('large-1'), shape('fake-a'), shape('ci-bot')], String(phone)).toEqual(['chip ol', 'ent', 'ent']);
+      unmount();
+    }
+  });
+
   it('leaves both lines of the card to the kit: the caller on the first, a second line that never wraps', async () => {
     const columns = callColumns({ now: NOW, href: () => '', phone: true });
     expect(columns.find((c) => c.key === 'caller')!.phone).toBe('first');
@@ -239,6 +249,28 @@ describe("a call's card on a phone", () => {
     expect(phone).toContain('.dtbl .dtbl-first .calls-who{max-width:100%}');
     // The kit's chip is named by no rule of this sheet (styles/classClash.test.ts).
     expect(css).not.toMatch(/\.chip[^-\w]/);
+  });
+});
+
+describe("a call's vendor on one line", () => {
+  it('gives way inside the cell: the vendor is whole, and each chip is cut with an ellipsis and whole in its tooltip', async () => {
+    const failed = groupCalls([row({ status: 'error', error_kind: 'timeout', attempt: 2 })]);
+    render(<DataTable label="Calls" rows={failed} columns={callColumns({ now: NOW, href: () => '', oneLine: true })} rowKey={callId} />);
+    const cell = screen.getByRole('link', { name: 'fake-a' }).closest('.calls-cell')!;
+    expect(cell.classList.contains('calls-one')).toBe(true);
+    expect([...cell.querySelectorAll('.chip')].map((c) => [c.textContent, c.getAttribute('title')]))
+      .toEqual([['Timeout', 'Timeout'], ['2nd attempt', '2nd attempt: Tried 2 times in the first tier']]);
+    expect([...cell.querySelectorAll('.chip')].every((c) => c.querySelector('.calls-cut'))).toBe(true);
+    const wide = (await sheet()).split('@media (min-width:768px){').slice(1).map((s) => s.slice(0, s.indexOf('\n}'))).join('\n');
+    // The column takes the width the others leave and asks for none, so a long reason never widens the table.
+    expect(wide).toContain('.dtbl .dtbl-row > td:has(.calls-one){width:100%;min-width:120px;max-width:0}');
+    expect(wide).toMatch(/\.dtbl \.dtbl-row td \.calls-cell\.calls-one\{[^}]*flex-wrap:nowrap/);
+  });
+
+  it('is as it was without it: no chip has a second tooltip and none is cut', () => {
+    render(<DataTable label="Calls" rows={groupCalls([row({ status: 'error', error_kind: 'timeout' })])} columns={callColumns({ now: NOW, href: () => '' })} rowKey={callId} />);
+    expect(screen.getByText('Timeout').className).toBe('chip fail sm');
+    expect(document.querySelector('.calls-one, .calls-cut')).toBeNull();
   });
 });
 

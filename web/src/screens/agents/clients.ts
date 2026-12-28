@@ -39,6 +39,14 @@ export function clientIcon(client: string): IconName {
 export const PRESETS = ['claude', 'codex', 'cursor', 'opencode', 'gemini'] as const;
 export type Preset = (typeof PRESETS)[number];
 
+// presetClient is a preset's words and icon: those of the client it is for, and the command's own for the one agent
+// that is no client a key is made for. The presets are the command's list, not the grid's: it has no MCP client and
+// no SDK, and it has Gemini CLI.
+export function presetClient(p: Preset): { title: string; icon: IconName } {
+  const slug = p === 'claude' ? 'claude-code' : p;
+  return { title: lookup(CLIENT_LABEL, slug) ?? 'Gemini CLI', icon: clientIcon(slug) };
+}
+
 export interface ConnectClient {
   slug: string;
   title: string; // its card in the grid
@@ -47,7 +55,8 @@ export interface ConnectClient {
   icon: IconName;
   role: Role4Key; // the role the sheet starts on
   where?: string; // the sentence over the config; a client without one has no Config section
-  tabs: { value: string; label: string; filename?: string; code: string }[]; // after the first tab
+  // The tabs after the first. filename is the file's path, only where the tab's label is not the whole of it.
+  tabs: { value: string; label: string; filename?: string; code: string }[];
   // The client's own command that adds the server, on one line, for a client that has one. The first tab is then
   // "Command": the line that sets the key, then this, joined as one command, so one copy connects the client. It
   // never holds the key.
@@ -85,7 +94,7 @@ export const CLIENTS: ConnectClient[] = [
     hint: 'A key and the MCP server, as one command or in .mcp.json.',
     where: 'Run the command at the project root, or put the file there. The address and the key are filled in.',
     command: "claude mcp add --transport http --scope project bobr {{mcp}} --header 'Authorization: Bearer ${BOBR_KEY}'",
-    tabs: [{ value: 'file', label: '.mcp.json', filename: '.mcp.json', code: json({ mcpServers: { bobr: { type: 'http', url: '{{mcp}}', headers: { Authorization: 'Bearer ${BOBR_KEY}' } } } }) }],
+    tabs: [{ value: 'file', label: '.mcp.json', code: json({ mcpServers: { bobr: { type: 'http', url: '{{mcp}}', headers: { Authorization: 'Bearer ${BOBR_KEY}' } } } }) }],
     start: ask('Claude Code'),
   },
   // https://developers.openai.com/codex/mcp
@@ -110,7 +119,7 @@ export const CLIENTS: ConnectClient[] = [
     hint: 'A key and the MCP server, in opencode.json.',
     where: 'Set the key where opencode runs, and put the file in the project.',
     tabs: [{
-      value: 'file', label: 'opencode.json', filename: 'opencode.json',
+      value: 'file', label: 'opencode.json',
       code: json({ $schema: 'https://opencode.ai/config.json', mcp: { servers: { bobr: { type: 'remote', url: '{{mcp}}', oauth: false, headers: { Authorization: 'Bearer {env:BOBR_KEY}' } } } } }),
     }],
     start: ask('opencode'),
@@ -136,7 +145,7 @@ export const CLIENTS: ConnectClient[] = [
 
 // JUST_A_KEY is the grid's scratch card: a key with no client, used wherever its owner likes.
 export const JUST_A_KEY: ConnectClient = {
-  slug: 'key', title: 'Just a key', sheet: 'Create a key', icon: 'key', role: 'call', tabs: [],
+  slug: 'key', title: 'Just a key', sheet: 'New key', icon: 'key', role: 'call', tabs: [],
   hint: 'Name it, pick its role and use it where you like.', start: 'Make one call with the key.',
 };
 

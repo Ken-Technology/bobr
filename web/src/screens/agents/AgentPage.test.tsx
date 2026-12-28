@@ -130,7 +130,7 @@ describe("an agent's page", () => {
     expect(within(header()).getByText('Idle: last used 1 h ago')).toBeTruthy();
     // The words are on the page, so the icon beside them is decoration.
     expect(within(header()).queryByRole('img', { name: /^Idle/ })).toBeNull();
-    // A record's header: the tabs of its parts, then the outline way to its calls, More, and one filled button last.
+    // A record's header: the tabs of its parts, then More, and one filled button last.
     const tabs = within(header()).getByLabelText('Parts of agent support-bot');
     expect(within(tabs).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')])).toEqual([
       ['Overview', '#/agents/support-bot', 'page'], ['Calls', '#/agents/support-bot/traces', null], ['Access', '#/agents/support-bot/access', null],
@@ -139,8 +139,9 @@ describe("an agent's page", () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Recent calls' })).toBeTruthy();
     const acts = header().querySelector('.acts')!;
     expect([...acts.querySelectorAll(':scope > .btn, :scope .more, :scope > * > .more')].length).toBeGreaterThan(0);
-    expect([...acts.querySelectorAll('a.btn, button.btn')].map((b) => [b.textContent, b.classList.contains('pri')])).toEqual([['See its calls', false], ['Change quota', true]]);
-    expect(within(header()).getByRole('link', { name: 'See its calls' }).getAttribute('href')).toBe(MONTH);
+    expect([...acts.querySelectorAll('a.btn, button.btn')].map((b) => [b.textContent, b.classList.contains('pri')])).toEqual([['Change quota', true]]);
+    // Its calls are the second tab, and the block of its newest ones leads to them all.
+    expect(screen.getByRole('link', { name: 'See all calls' }).getAttribute('href')).toBe(MONTH);
     expect(within(header()).getByRole('button', { name: 'More for agent support-bot' })).toBeTruthy();
     // The filled button is the last thing in the bar, and the page's only one.
     // support-bot has a quota, so the button changes it, in the words of its Quota card.
@@ -402,19 +403,21 @@ describe("an agent's page", () => {
     expect(card.querySelector('.cc-cap')).toBeNull();
   });
 
-  it('keeps the chart cards of a row one height and each card of facts as tall as what it holds', async () => {
+  it('keeps the chart cards of a row one height, and the three cards of facts too, their buttons on one line', async () => {
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const own = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/agent.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(own).toMatch(/\.agp \.agp-three\{[^}]*align-items:stretch/);
-    // The cards of facts are not stretched to the tallest: a short one would hold a hole over its buttons.
-    expect(own).toMatch(/\.agp \.agp-cards\{align-items:start\}/);
-    expect(own.indexOf('.agp .agp-cards{')).toBeGreaterThan(own.indexOf('.agp .agp-three{'));
-    expect(own).not.toMatch(/\.agp-body\{[^}]*flex:1/);
+    // The cards of facts are stretched to the tallest as the charts are, and a card's facts take the room its
+    // buttons leave: the buttons stand at the foot of the card, on one line across the three.
+    expect(own).not.toContain('align-items:start');
+    expect(own).toMatch(/\.agp \.agp-card\{display:flex;flex-direction:column;/);
+    expect(own).toMatch(/\.agp \.agp-body\{[^}]*flex:1/);
     // No rule that gives a line a capital it was not written with.
     expect(own).not.toContain('first-letter');
     await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
-    expect(card('Quota').parentElement!.className).toBe('agp-three agp-cards');
+    expect(card('Quota').parentElement!.className).toBe('agp-three');
+    for (const name of ['What it may do', 'Quota', 'Key']) expect(card(name).lastElementChild!.className, name).toBe('agp-foot');
     expect(screen.getByRole('region', { name: 'Spend by day' }).parentElement!.className).toBe('agp-three');
   });
 
@@ -725,12 +728,35 @@ describe("an agent's page", () => {
     // A grant's budget is a link to it too, in the line that says the grant.
     expect(within(may).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/budget/support');
     expect(may.querySelector('.agp-may .mono')).toBeNull();
-    // The key has a quota, so the header's filled button and the card both change it, in the same words: nothing
-    // on the page offers to set what is set.
-    expect(within(quota).getAllByRole('button').map((b) => b.textContent)).toEqual(['Change quota', 'Remove quota']);
+    // The key has a quota, so the header's filled button changes it and the card only removes it: the page offers
+    // the change once, and nothing on it offers to set what is set.
+    expect(within(quota).getAllByRole('button').map((b) => b.textContent)).toEqual(['Remove quota']);
     expect(screen.queryByRole('button', { name: 'Set quota' })).toBeNull();
-    const change = within(header()).getByRole('button', { name: 'Change quota' });
-    expect(change.className).toBe('btn pri sm');
+    const change = screen.getByRole('button', { name: 'Change quota' });
+    expect([change.className, header().contains(change)]).toEqual(['btn pri sm', true]);
+  });
+
+  it('changes the quota from its card for a key that is not in use yet: the filled button is then Connect', async () => {
+    const quotas: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/quotas',
+      reply: () => ({ body: { quotas: [{ budget: 'quota.caller.shop-web', caller: 'shop-web', limit_usd: 100, window: 'month', alert_at: 0.8, at_limit: 'block', spent_usd: 0, share: 0 }] } }),
+    };
+    await renderSettled({ routes: [oneKey({}), quotas, ...traced([]), ...all()], hash: '#/agents/shop-web' });
+    expect(document.querySelector('.btn.pri')!.textContent).toBe('Connect');
+    expect(within(card('Quota')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Change quota', 'Remove quota']);
+  });
+
+  it("writes the key's times in UTC with the zone and the year, wherever the browser is", async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      await renderSettled({ routes: [oneKey({ last_used_at: '2026-12-15T02:35:10Z', created_at: '2025-03-01T00:05:00Z' }), ...traced([]), ...all()], hash: '#/agents/shop-web' });
+      const at = (label: string) => within(card('Key')).getByText(label).nextElementSibling!.textContent;
+      expect([at('Last used'), at('Created')]).toEqual(['Dec 15, 2026, 02:35 UTC', expect.stringMatching(/^Mar 1, 2025, 00:05 UTC/)]);
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 
   it('has Set quota once on the page of a key in use with no quota: the filled button, and no button in the card', async () => {
@@ -786,7 +812,7 @@ describe("an agent's page", () => {
     };
     const { user } = await renderSettled({ routes: [budgets, ...traced([]), ...all()], hash: '#/agents/support-bot' });
     expect(within(card('Quota')).getByText('Resets Jan 1, 00:00 UTC')).toBeTruthy();
-    await user.click(within(card('Quota')).getByRole('button', { name: 'Change quota' }));
+    await user.click(within(header()).getByRole('button', { name: 'Change quota' }));
     const dialog = screen.getByRole('dialog', { name: 'Set quota · support-bot' });
     await user.click(within(dialog).getByRole('button', { name: 'Day' }));
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
@@ -836,8 +862,9 @@ describe("an agent's page", () => {
     expect(within(card('Key')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Rename', 'Revoke']);
     expect(await menu(user)).toEqual(['Change role', 'Set quota', 'Rename', 'Revoke']);
     await user.keyboard('{Escape}');
-    // The way to its calls is the header's outline link.
-    await user.click(within(header()).getByRole('link', { name: 'See its calls' }));
+    // The way to its calls is the link of the block that lists them.
+    expect(screen.queryByRole('link', { name: 'See its calls' })).toBeNull();
+    await user.click(screen.getByRole('link', { name: 'See all calls' }));
     expect(window.location.hash).toBe('#/calls?q=caller%3Aci-deploy&since=2026-12-01&until=2027-01-01');
   });
 
@@ -848,9 +875,10 @@ describe("an agent's page", () => {
     expect(within(card('Quota')).getByText('No quota.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Change role' })).toBeNull();
-    // No action is left, so no menu is drawn: the way to its calls stays.
+    // No action is left, so no menu is drawn: the ways to its calls stay.
     expect(within(header()).queryByRole('button', { name: /^More/ })).toBeNull();
-    expect(within(header()).getByRole('link', { name: 'See its calls' })).toBeTruthy();
+    expect(within(header()).getByRole('link', { name: 'Calls' }).getAttribute('href')).toBe('#/agents/triage-agent/traces');
+    expect(screen.getByRole('link', { name: 'See all calls' })).toBeTruthy();
     expect(user).toBeTruthy();
   });
 
@@ -995,11 +1023,11 @@ describe("an agent's page", () => {
     expect(location.hash).toBe('#/agents/never-was');
   });
 
-  it('draws Revoke as the kit\'s danger button and each card\'s icon before its title, with no class of the page for either', async () => {
+  it('draws Revoke as an outline button like the one beside it, and each card\'s icon before its title, with no class of the page for either', async () => {
     await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
     const revoke = await within(card('Key')).findByRole('button', { name: 'Revoke' });
-    expect(revoke.className).toBe('btn gh dng sm');
-    // The others in the card stay outline buttons.
+    // Red is for what fails: revoking opens a dialog that says what it does.
+    expect(revoke.className).toBe('btn out sm');
     expect(within(card('Key')).getByRole('button', { name: 'Rename' }).className).toBe('btn out sm');
     // The icon is the header's, before the heading and outside it: the heading's name is the title alone.
     for (const name of ['What it may do', 'Quota', 'Key']) {
@@ -1086,11 +1114,10 @@ describe("an agent's page", () => {
     const fromCard = screen.getByRole('dialog', { name: 'Change role · support-bot' });
     await user.click(within(fromCard).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await user.click(within(card('Quota')).getByRole('button', { name: 'Change quota' }));
-    expect(screen.getByRole('dialog', { name: /^Set quota/ })).toBeTruthy();
-    await user.keyboard('{Escape}');
+    await user.click(within(card('Quota')).getByRole('button', { name: 'Remove quota' }));
+    await user.click(within(screen.getByRole('dialog', { name: /^Remove quota/ })).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    // The header's filled button opens the same drawer, and its menu the rest: every action but the filled one.
+    // The header's filled button changes the quota, and its menu holds the rest: every action but the filled one.
     await user.click(within(header()).getByRole('button', { name: 'Change quota' }));
     expect(screen.getByRole('dialog', { name: /^Set quota/ })).toBeTruthy();
     await user.keyboard('{Escape}');
