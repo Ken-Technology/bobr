@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { money, utcTime, utcWhen } from '../../lib/format';
+import { money, utcStamp, utcTime, utcWhen } from '../../lib/format';
 import { PHONE } from '../../lib/usePhone';
 import { recent } from '../../shell/recent';
 import { statusOf } from '../../ui/status';
@@ -58,11 +58,18 @@ describe('batch jobs', () => {
       expect(running.textContent).toContain(text);
     }
     expect(running.textContent!.indexOf('sync 30')).toBeLessThan(running.textContent!.indexOf('batch 70'));
-    // The deadline is 3 h after a start at 10:20 UTC, and reads in UTC in any browser's zone.
-    expect(cellOf(running, 8)).toBe('13:20');
-    // The lanes are plain words, and the money plain numbers at the right: a job is no call, so no measure is a chip.
+    // The deadline is 3 h after a start at 10:20 UTC, and reads in UTC in any browser's zone. Every deadline has
+    // one format, the date and the time, today's too: a column of them reads down as one.
+    expect(cellOf(running, 8)).toBe(utcStamp(run.deadline_at!));
+    expect(cellOf(running, 8)).toMatch(/^[A-Z][a-z]{2} \d+, 13:20$/);
+    expect(cellOf(screen.getByText('support.reply').closest('tr')!, 8)).toBe(utcStamp(esc.deadline_at!));
+    expect(cellOf(screen.getByText('support.reply').closest('tr')!, 8)).toMatch(/^[A-Z][a-z]{2} \d+, \d\d:\d\d$/);
+    // The lanes are plain words. What the job cost is one run's cost: the kit's chip, at the right of its column
+    // as a call's is, with the digits of every cost in the column. What it saved and its hedge tax are plain
+    // numbers at the right.
     expect(within(running).getByText('sync 30 · batch 70')).toBeTruthy();
-    expect(running.querySelector('.chip')).toBeNull();
+    expect([...running.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual([money(run.cost_usd)]);
+    expect(running.children[5].querySelector('.chip')).toBeTruthy();
     for (const i of [5, 6, 7]) expect(running.children[i].classList.contains('r'), String(i)).toBe(true);
     expect(document.querySelector('.bj [class*="lane-"]')).toBeNull();
     const escalated = screen.getByText('support.reply').closest('tr')!;
@@ -74,15 +81,15 @@ describe('batch jobs', () => {
     const loss = within(escalated).getByText('−$0.11');
     expect(loss.className).toBe('bj-loss');
     expect(running.querySelector('.bj-loss')).toBeNull();
-    for (const head of ['State', 'Job', 'Operation', 'Done', 'Lanes', 'Cost', 'Savings', 'Hedge tax', 'Deadline (UTC)', 'ETA']) {
+    for (const head of ['State', 'Job', 'Operation', 'Done', 'Lanes', 'Cost', 'Savings', 'Deadline (UTC)']) {
       expect(screen.getByRole('columnheader', { name: head })).toBeTruthy();
     }
-    // A header's explanation is the kit's Term: it opens on focus too, not under a pointer only.
+    // A header's explanation is the kit's help mark after its name (the column's help), as on Calls: it opens on
+    // focus and on a press too, not under a pointer only.
     for (const [head, help] of [['Hedge tax', 'Paid for late answers that lost to a faster lane'], ['ETA', 'Time left, projected from the rows done so far']]) {
-      const th = screen.getByRole('columnheader', { name: head });
-      const term = within(th).getByText(head);
-      expect(term.className).toBe('term');
-      expect(document.getElementById(term.getAttribute('aria-describedby')!)!.textContent).toBe(help);
+      const th = screen.getAllByRole('columnheader').find((h) => h.textContent!.startsWith(head))!;
+      const mark = th.querySelector<HTMLElement>('.dtbl-help .term')!;
+      expect(document.getElementById(mark.getAttribute('aria-describedby')!)!.textContent).toBe(help);
       expect(th.querySelector('[title]')).toBeNull();
     }
     const bar = within(screen.getByRole('toolbar', { name: 'Batch jobs' }));
@@ -270,7 +277,10 @@ describe('batch jobs', () => {
     expect(within(info).getByText('sync 50').className).toBe('bj-lanes');
     // Who made it is a link, as a caller is everywhere.
     expect(within(info).getByRole('link', { name: esc.job.created_by }).className).toBe('ent');
-    expect(info.textContent).toContain('Deadline 10:06 UTC');
+    expect(info.textContent).toContain(`Deadline ${utcStamp(esc.job.deadline_at!)} UTC`);
+    expect(utcStamp(esc.job.deadline_at!)).toMatch(/^[A-Z][a-z]{2} \d+, 10:06$/);
+    // The job's calls are a button of the header, not words in this line.
+    expect(within(info).queryByText('Calls of this job')).toBeNull();
 
     const [batch, sync] = esc.chunks;
     const batchBar = `bar-${batch.id}`;
@@ -358,6 +368,8 @@ describe('batch jobs', () => {
     const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/batch-jobs.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(css).not.toMatch(/bj-track|bj-fill|var\(--track\)/);
     expect(css).toContain('.bj .dtbl .bj-done > .bj-prog{display:none}');
+    // In the list every bar has one length, whatever the count beside it says: the counts start at one edge.
+    expect(css).toContain('.bj .dtbl .bj-done > .bj-prog{flex:0 0 88px;min-width:0}');
   });
 
   it("keeps a row on one line with the columns' own nowrap, and an event's detail free to wrap", async () => {
@@ -399,8 +411,12 @@ describe('batch jobs', () => {
     expect(screen.queryByRole('list', { name: 'Batch jobs' })).toBeNull();
     expect(within(table).getByRole('link', { name: '8c0f5a17' }).getAttribute('href')).toBe(`#/batch/${d.jobs[0].id}`);
     // The row keeps what the old phone card held; these four are left to a wider screen.
-    // A header with an explanation holds it beside its word (the kit's Term), so the word is read by itself.
-    const word = (h: Element) => (h.querySelector('.term') ?? h).textContent;
+    // A header with an explanation holds it in a mark after its word, so the word is read by itself.
+    const word = (h: Element) => {
+      const own = h.cloneNode(true) as Element;
+      own.querySelectorAll('.dtbl-help').forEach((m) => m.remove());
+      return own.textContent;
+    };
     expect([...table.querySelectorAll('thead th.hide-phone')].map(word)).toEqual(['Lanes', 'Savings', 'Hedge tax', 'ETA']);
     // A row's second line is the operation, the rows done and the deadline: its label is the word alone, so the
     // line does not wrap, and the list's footer says the zone.
@@ -525,6 +541,10 @@ describe('batch jobs', () => {
     const link = await screen.findByRole('link', { name: 'Calls of this job' });
     // The link names its range, All time: a job older than the call list's last 24 hours still lists its calls.
     expect(link.getAttribute('href')).toBe(`#/calls?job_id=${id}&range=all`);
+    // It is an outline button of the page's header, beside Refresh: a link a person sees as one.
+    expect(link.classList.contains('btn')).toBe(true);
+    expect(link.closest('.hdr')).toBeTruthy();
+    expect(link.closest('.bj-info')).toBeNull();
   });
 
   it('explain not built', async () => {

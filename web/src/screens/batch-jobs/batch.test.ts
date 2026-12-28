@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { doneOf, etaOf, eventWords, type Job, type JobEvent, kindWords, lanesOf, shortId, timelineOf, when } from './batch';
+import { deadline, doneOf, etaOf, eventWords, type Job, type JobEvent, kindWords, lanesOf, shortId, timelineOf, when } from './batch';
 import { batchData, chunk, detail, event, explain, job, T0 } from './fixtures';
 
 const min = (n: number) => T0 + n * 60_000;
@@ -123,12 +123,18 @@ describe('eventWords', () => {
       .toBe('2 chunks · Lanes sync, flex · Cost $0.11');
   });
 
-  it('writes a date as the lists do, in UTC: the time today, else the day and the time', () => {
+  it('writes a deadline one way everywhere, in UTC: the day and the time, today\'s too', () => {
     const now = new Date(min(30));
-    expect(eventWords(event({ detail: detail({ deadline_at: iso(60) }) }), now)).toBe('Deadline 11:00 UTC');
-    expect(when(iso(60), now)).toBe('11:00');
+    expect(deadline(iso(60))).toBe('Nov 25, 11:00');
+    expect(eventWords(event({ detail: detail({ deadline_at: iso(60) }) }), now)).toBe('Deadline Nov 25, 11:00 UTC');
     const later = new Date(min(3 * 24 * 60)).toISOString();
+    expect(deadline(later)).toBe('Nov 28, 10:00');
     expect(eventWords(event({ detail: detail({ deadline_at: later }) }), now)).toBe('Deadline Nov 28, 10:00 UTC');
+  });
+
+  it('writes another time as the lists do, in UTC: the time today, else the day and the time', () => {
+    const now = new Date(min(30));
+    expect(when(iso(60), now)).toBe('11:00');
     // The day is the UTC day, whatever zone the browser is in: 23:30 UTC is still today at 10:30 UTC.
     expect(when('2026-11-25T23:30:00Z', now)).toBe('23:30');
     expect(when('2026-11-26T00:10:00Z', now)).toBe('Nov 26, 00:10');
