@@ -284,7 +284,8 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean, digits: number
     },
     {
       // How long the run took, from its start to its end: a run that has not ended, and an imported one, has none.
-      key: 'duration', header: 'Duration', align: 'right',
+      // Under 1280px the run's page says it, so the list does not scroll sideways.
+      key: 'duration', header: 'Duration', align: 'right', from: 1280,
       cell: (r) => {
         const ms = runMs(r);
         return ms === undefined ? null : <DurationChip ms={ms} />;

@@ -91,7 +91,7 @@ const onPhone = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q =
 afterEach(() => vi.unstubAllGlobals());
 
 describe('evals list', () => {
-  it('leaves out what the run\'s page says where the window has no room: the kind under 1280px, the operation under 1152px', async () => {
+  it('leaves out what the run\'s page says where the window has no room: the kind and the duration under 1280px, the operation under 1152px', async () => {
     const w = windowOf(1280);
     try {
       at('#/evals');
@@ -99,11 +99,11 @@ describe('evals list', () => {
       await waitFor(() => expect(runIds().length).toBeGreaterThan(0));
       expect(runHeaders()).toEqual(['Status', 'Run', 'Suite', 'Operation', 'Kind', 'Result', 'Cost', 'Duration', STARTED]);
       w.resize(1279);
-      expect(runHeaders()).toEqual(['Status', 'Run', 'Suite', 'Operation', 'Result', 'Cost', 'Duration', STARTED]);
+      expect(runHeaders()).toEqual(['Status', 'Run', 'Suite', 'Operation', 'Result', 'Cost', STARTED]);
       w.resize(1152);
-      expect(runHeaders()).toEqual(['Status', 'Run', 'Suite', 'Operation', 'Result', 'Cost', 'Duration', STARTED]);
+      expect(runHeaders()).toEqual(['Status', 'Run', 'Suite', 'Operation', 'Result', 'Cost', STARTED]);
       w.resize(1024);
-      expect(runHeaders()).toEqual(['Status', 'Run', 'Suite', 'Result', 'Cost', 'Duration', STARTED]);
+      expect(runHeaders()).toEqual(['Status', 'Run', 'Suite', 'Result', 'Cost', STARTED]);
     } finally {
       vi.unstubAllGlobals();
     }

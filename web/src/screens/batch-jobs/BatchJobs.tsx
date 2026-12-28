@@ -131,17 +131,19 @@ function columnsAt(now: Date, phone: boolean, digits: Digits): Column<Job>[] {
     { key: 'job', header: 'Job', mono: true, cell: (j) => shortId(j.id) },
     { key: 'operation', header: 'Operation', phone: 'line', phoneLabel: false, cell: (j) => <EntityLink kind="operation" name={j.operation} /> },
     { key: 'done', header: 'Done', phone: 'line', cell: (j) => <DoneBar job={j} /> },
-    { key: 'lanes', header: 'Lanes', phone: 'hide', cell: (j) => (lanesOf(j).length ? <Lanes job={j} /> : null) },
+    // Under 1280px the job's page says the hedge tax and the ETA, and under 1152px its lanes too, so the list does
+    // not scroll sideways (Column.from).
+    { key: 'lanes', header: 'Lanes', phone: 'hide', from: 1152, cell: (j) => (lanesOf(j).length ? <Lanes job={j} /> : null) },
     // What the job cost, what it saved and its hedge tax are one job's amounts: each is the kit's cost chip at the
     // right of its column, as a call's cost is on Calls, with the decimals of its own column.
     { key: 'cost', header: 'Cost', align: 'right', phone: 'end', phoneLabel: false, cell: (j) => <CostCell usd={j.cost_usd} digits={digits.cost} /> },
     { key: 'savings', header: 'Savings', align: 'right', phone: 'hide', cell: (j) => <Saving usd={j.savings_usd} digits={digits.savings} /> },
     // What a short header means is the kit's help mark after it (Column.help), as on Calls.
-    { key: 'hedge', header: 'Hedge tax', help: HEDGE, align: 'right', phone: 'hide', cell: (j) => <CostCell usd={j.superseded_usd} digits={digits.hedge} /> },
+    { key: 'hedge', header: 'Hedge tax', help: HEDGE, align: 'right', phone: 'hide', from: 1280, cell: (j) => <CostCell usd={j.superseded_usd} digits={digits.hedge} /> },
     // A phone row holds six columns, counted as the table lists them, so the ninth says it stays. The time is UTC,
     // as on Calls and Traces, and the header says so. Every deadline is the day and the time, today's too.
     { key: 'deadline', header: phone ? 'Deadline' : 'Deadline (UTC)', label: 'Deadline', phone: 'line', cell: (j) => (j.deadline_at ? deadline(j.deadline_at) : null) },
-    { key: 'eta', header: 'ETA', help: ETA, phone: 'hide', cell: (j) => etaOf(j, now, 'short') ?? null },
+    { key: 'eta', header: 'ETA', help: ETA, phone: 'hide', from: 1280, cell: (j) => etaOf(j, now, 'short') ?? null },
   ];
   // Above a phone's width a job stays on one line: every column says so (the kit's nowrap), and the table
   // scrolls sideways when the columns need more than the page.
