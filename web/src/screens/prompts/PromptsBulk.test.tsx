@@ -28,7 +28,7 @@ const pills = (name: string) => [...screen.getByRole('link', { name }).closest('
 describe('prompts bulk', () => {
   it('points a label at the newest version of two prompts, as one change set', async () => {
     const { user, seen } = open();
-    await tick(user, 'reply-system', 'tone');
+    await tick(user, 'support/reply-system', 'support/tone');
     expect(within(bar()).getByText('2 selected')).toBeTruthy();
     await user.click(within(bar()).getByRole('button', { name: 'Move a label' }));
     const drawer = screen.getByRole('dialog', { name: 'Move a label · 2 prompts' });
@@ -52,13 +52,13 @@ describe('prompts bulk', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Apply 2 changes' }));
     const done = await screen.findByText(/^Moved the label staging to the newest version of 2 prompts\./);
     expect(done.closest('[role="status"]')!.textContent).toContain('One entry in history.');
-    await waitFor(() => expect(pills('reply-system')).toEqual(['production v1', 'staging v3']));
-    expect(pills('tone')).toEqual(['production v1', 'staging v1']);
+    await waitFor(() => expect(pills('support/reply-system')).toEqual(['production v1', 'staging v3']));
+    expect(pills('support/tone')).toEqual(['production v1', 'staging v1']);
   });
 
   it('removes a label only from the prompts that have it', async () => {
     const { user, seen } = open();
-    await tick(user, 'welcome', 'reply-system', 'tone');
+    await tick(user, 'onboarding/welcome', 'support/reply-system', 'support/tone');
     await user.click(within(bar()).getByRole('button', { name: 'Move a label' }));
     const drawer = screen.getByRole('dialog', { name: 'Move a label · 3 prompts' });
     await user.selectOptions(within(drawer).getByLabelText('Label'), 'staging');
@@ -75,12 +75,12 @@ describe('prompts bulk', () => {
     ]);
     await user.click(within(drawer).getByRole('button', { name: 'Apply 2 changes' }));
     expect(await screen.findByText(/^Removed the label staging from 2 prompts\./)).toBeTruthy();
-    await waitFor(() => expect(pills('reply-system')).toEqual(['production v1']));
+    await waitFor(() => expect(pills('support/reply-system')).toEqual(['production v1']));
   });
 
   it('holds a label move that would break a binding, or that has nothing to do', async () => {
     const { user } = open();
-    await tick(user, 'reply-system');
+    await tick(user, 'support/reply-system');
     await user.click(within(bar()).getByRole('button', { name: 'Move a label' }));
     let drawer = screen.getByRole('dialog', { name: 'Move a label · support/reply-system' });
     await user.selectOptions(within(drawer).getByLabelText('Label'), 'production');
@@ -89,7 +89,7 @@ describe('prompts bulk', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
 
     await user.click(within(bar()).getByRole('button', { name: 'Clear' }));
-    await tick(user, 'tone');
+    await tick(user, 'support/tone');
     await user.click(within(bar()).getByRole('button', { name: 'Move a label' }));
     drawer = screen.getByRole('dialog', { name: 'Move a label · support/tone' });
     await user.selectOptions(within(drawer).getByLabelText('Label'), 'staging');
@@ -104,7 +104,7 @@ describe('prompts bulk', () => {
     expect(rename.why!([row('support/tone'), row('support/triage')])).toBeUndefined();
 
     const { user } = open();
-    await tick(user, 'welcome');
+    await tick(user, 'onboarding/welcome');
     await user.click(within(bar()).getByRole('button', { name: 'Rename' }));
     const drawer = await screen.findByRole('dialog');
     const box = within(drawer).getAllByRole('textbox')[0];
@@ -112,14 +112,14 @@ describe('prompts bulk', () => {
     await user.type(box, 'growth/welcome');
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(drawer).findByRole('button', { name: 'Apply 1 change' }));
-    // The row's link is the table's own; the whole name is the tooltip of the name inside it.
-    await waitFor(() => expect(screen.getByRole('link', { name: 'welcome' }).querySelector('[title]')!.getAttribute('title')).toBe('growth/welcome'));
-    expect(within(screen.getByRole('link', { name: 'welcome' }).closest('tr')!).getByText('growth')).toBeTruthy();
+    // The row's link is the table's own, named by the whole name: the new folder before the last part.
+    const renamed = await screen.findByRole('link', { name: 'growth/welcome' });
+    expect(within(renamed).getByText('growth/').className).toBe('pr-dir');
   });
 
   it("shows the server's refusal to rename a prompt another prompt includes", async () => {
     const { user } = open();
-    await tick(user, 'tone');
+    await tick(user, 'support/tone');
     await user.click(within(bar()).getByRole('button', { name: 'Rename' }));
     const drawer = await screen.findByRole('dialog');
     const box = within(drawer).getAllByRole('textbox')[0];
@@ -134,7 +134,7 @@ describe('prompts bulk', () => {
 
   it('holds Delete for a prompt still bound', async () => {
     const { user } = open();
-    await tick(user, 'tone', 'triage');
+    await tick(user, 'support/tone', 'support/triage');
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
     const drawer = screen.getByRole('dialog', { name: 'Delete · 2 prompts' });
     expect(within(drawer).getByText('support/triage is still bound by operation support.classify. Bind another prompt there first, or untick it.')).toBeTruthy();
@@ -147,7 +147,7 @@ describe('prompts bulk', () => {
 
   it("sends each prompt's delete with its labels, and shows the server's refusal of one another prompt includes", async () => {
     const { user, seen } = open();
-    await tick(user, 'welcome', 'tone');
+    await tick(user, 'onboarding/welcome', 'support/tone');
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
     const drawer = screen.getByRole('dialog', { name: 'Delete · 2 prompts' });
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
@@ -160,7 +160,7 @@ describe('prompts bulk', () => {
       { kind: 'prompt', name: 'support/tone', delete: true, expected_version: 1 },
       { kind: 'prompt_labels', name: 'support/tone', delete: true },
     ]);
-    expect(screen.getByRole('link', { name: 'tone' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'support/tone' })).toBeTruthy();
   });
 
   it('deletes two prompts and their labels as one change set', async () => {
@@ -169,7 +169,7 @@ describe('prompts bulk', () => {
     setTransport(fixtureTransport(prompts));
     await api.send('PUT', `/admin/v1/objects/prompt/${encodeURIComponent('notes/old')}`, { spec: { type: 'text', text: 'An old note.' }, expected_version: 0 });
     const { user, seen } = open(prompts);
-    await tick(user, 'old', 'welcome');
+    await tick(user, 'notes/old', 'onboarding/welcome');
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
     const drawer = screen.getByRole('dialog', { name: 'Delete · 2 prompts' });
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
@@ -188,19 +188,19 @@ describe('prompts bulk', () => {
     await user.click(apply);
     const done = await screen.findByText(/^Deleted 2 prompts\./);
     expect(done.closest('[role="status"]')!.textContent).toContain('One entry in history.');
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'welcome' })).toBeNull());
-    expect(screen.queryByRole('link', { name: 'old' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'tone' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'onboarding/welcome' })).toBeNull());
+    expect(screen.queryByRole('link', { name: 'notes/old' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'support/tone' })).toBeTruthy();
   });
 
   it('starts a new search from nothing ticked', async () => {
     const { user } = open();
-    await tick(user, 'tone', 'welcome');
+    await tick(user, 'support/tone', 'onboarding/welcome');
     expect(within(bar()).getByText('2 selected')).toBeTruthy();
     await user.type(screen.getByRole('textbox', { name: 'Search prompts' }), 'support/{Enter}');
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'welcome' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'onboarding/welcome' })).toBeNull());
     expect(screen.queryByRole('group', { name: 'Selected prompts' })).toBeNull();
-    expect((screen.getByRole('checkbox', { name: 'Select tone' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('checkbox', { name: 'Select support/tone' }) as HTMLInputElement).checked).toBe(false);
   });
 
   it('shows a read user no checkboxes', async () => {
@@ -208,7 +208,7 @@ describe('prompts bulk', () => {
       method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }),
     };
     renderWithApp({ hash: '#/prompts', routes: [reader, ...promptFixtures()] });
-    await screen.findByRole('link', { name: 'tone' });
+    await screen.findByRole('link', { name: 'support/tone' });
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
 });

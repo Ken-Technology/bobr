@@ -71,7 +71,12 @@ describe('prompt detail', () => {
     expect(await editorText('Template')).toBe('You reply for {{product}}. The customer is {{customer_name}} on the {{plan}} plan.');
     // The header: the name alone in the title and the version shown after it, then the type, the labels and what uses it.
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('support/reply-system');
-    await waitFor(() => expect(facts()).toBe('Textproduction v1staging v2Used by support.replysupport.draftagents.plan'));
+    await waitFor(() => expect(facts()).toBe('Type Textproduction v1staging v2Used by support.replysupport.draftagents.plan'));
+    // The type is a fact: the tinted chip, what it is in grey before its value, as a fact of an operation's page is.
+    // Only a chip that links to a record is ringed.
+    const type = document.querySelector('.hdr-facts > .chip')!;
+    expect([type.className, type.querySelector('.faint')!.textContent]).toEqual(['chip', 'Type']);
+    expect([...document.querySelectorAll('.hdr-facts .chip.ol')].map((c) => c.tagName)).toEqual(['A', 'A', 'A']);
     // The version shown is a chip in the code font. What it is, is said to a screen reader in words, not in a tooltip.
     const chip = versionChip()!;
     expect([chip.textContent, chip.classList.contains('chip'), chip.classList.contains('ol'), chip.classList.contains('mono'), chip.getAttribute('title')]).toEqual([`${SHOWN}v3`, true, true, true, null]);
@@ -88,7 +93,7 @@ describe('prompt detail', () => {
     expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['demo', 'Operations', 'Prompts']);
     expect(within(nav).getByRole('link', { name: 'Prompts' }).getAttribute('href')).toBe('#/prompts');
     expect(nav.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('billing/invoice-note');
-    await waitFor(() => expect(facts()).toMatch(/^Text/));
+    await waitFor(() => expect(facts()).toMatch(/^Type Text/));
   });
 
   it('shows a version picked from the list, with its variables, examples and stats', async () => {
@@ -260,7 +265,7 @@ describe('prompt detail', () => {
       expect([...header.querySelectorAll('.tabs a')].map((a) => a.textContent)).toEqual(['Versions', 'Diff', 'Labels', 'Used by']);
       const back = within(header).getAllByRole('link', { name: 'Prompts' });
       expect(back.map((a) => a.getAttribute('href'))).toEqual(['#/prompts']);
-      await waitFor(() => expect(facts()).toBe('Textproduction v1staging v2Used by support.replysupport.draftagents.plan'));
+      await waitFor(() => expect(facts()).toBe('Type Textproduction v1staging v2Used by support.replysupport.draftagents.plan'));
       await user.click(within(header).getByRole('link', { name: 'Used by' }));
       expect(window.location.hash).toBe(`${REPLY}?tab=bindings`);
       expect(await screen.findByRole('heading', { name: 'Used by' })).toBeTruthy();
