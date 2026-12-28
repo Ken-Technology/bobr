@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A run's address, its status and what it cost, which the runs list and a run's page both show.
-import { count, money } from '../../lib/format';
+import { count, money, oneCost } from '../../lib/format';
 import { href } from '../../shell/route';
 import { Chip, CostChip } from '../../ui/Chip';
 import { statusOf } from '../../ui/status';
@@ -52,7 +52,7 @@ export function RunCost({ run, usd = run.spent_usd, size, digits }: {
   if (!spendStopped(run)) return <CostChip usd={usd} size={size} digits={digits} />;
   return (
     <Chip tone={run.status === 'failed' ? 'fail' : 'warn'} size={size} title="The run stopped on its spend cap" className={digits === undefined ? undefined : 'nums'}>
-      {money(usd, digits)}
+      {digits === undefined ? oneCost(usd) : money(usd, digits)}
     </Chip>
   );
 }

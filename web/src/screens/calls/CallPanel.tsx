@@ -12,7 +12,7 @@ import type { CallDetail, CallRow, CaptureText, ModelThinking, ThinkingLevels } 
 import { count, duration, NONE, utcStamp, utcWhen } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
-import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
+import { Chip, DurationChip, TokensChip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { Section } from '../../ui/form';
 import { Button, EmptyState, ErrorState, Icon, type IconName, IdChip, Status } from '../../ui/kit';
@@ -21,9 +21,9 @@ import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues, ValueRows } from '../../ui/ValueRows';
 import type { TenantKeyList } from '../registry/registry';
 import { CallerLink } from './CallerLink';
-import { CallCost, costFact, hasCost } from './CallCost';
+import { CallCost, CostCell, CostValue, hasCost } from './CallCost';
 import { errorWords, finishNote, pickOf, span, thinkingLine, traceLink, traceTool, zeroRetention } from './calls';
-import { StepFrame, StepHolder, StepSection, type StepTab, TextSection } from './CallParts';
+import { AttemptModel, StepFrame, StepHolder, StepSection, type StepTab, TextSection } from './CallParts';
 import { CallRoute } from './CallRoute';
 import { SLOW_MS, StaleChip } from './columns';
 import { parseRequest, parseResponse } from './capture';
@@ -68,11 +68,12 @@ function whyNot(a: CallRow): string {
 
 // Attempts is the call's own ledger, the section that leads the step where no trace leads it with its own
 // (traces/StepDetail.tsx draws the same section from the trace's rows, and its styles are that section's):
-// one row per vendor attempt, with its status, its vendor and that vendor's model, its tier (counted from 0,
-// as the list counts them), how long it took (red when it was slow, as in the list, and not because it failed:
-// its mark says that), why it did not answer and what it cost, then the lines only the call knows. It folds,
-// and starts open: a call is opened for its attempts as often as for its text.
-function Attempts({ attempts, modelOf }: { attempts: CallRow[]; modelOf: ModelOf }): ReactElement {
+// one row per vendor attempt, with its status, its vendor and that vendor's model (AttemptModel), its tier (counted
+// from 0, as the list counts them), how long it took (red when it was slow, as in the list, and not because it
+// failed: its mark says that), why it did not answer and what it cost, then the lines only the call knows. It folds,
+// and starts open: a call is opened for its attempts as often as for its text. costDigits is the call's own
+// (StepProps), so the cost of a call's one attempt reads as the call's.
+function Attempts({ attempts, modelOf, costDigits }: { attempts: CallRow[]; modelOf: ModelOf; costDigits?: number }): ReactElement {
   const n = attempts.length;
   const rows: [string, ReactNode][] = attempts.map((a, i) => {
     const why = whyNot(a);
@@ -80,14 +81,13 @@ function Attempts({ attempts, modelOf }: { attempts: CallRow[]; modelOf: ModelOf
       `Attempt ${count(i + 1)}, tier ${count(a.tier ?? 0)}`,
       <span className="sd-at">
         <StatusMark value={a.status} ended word />
-        {a.vendor && <EntityLink kind="vendor" name={a.vendor} />}
-        <span className="mono muted">{a.vendor_model}</span>
+        <AttemptModel vendor={a.vendor} model={a.vendor_model} />
         <span className="chips">
           {/* The attempt's mark says that it failed: its time is plain beside it, and red only when it was slow, by
               the list's rule. */}
           <DurationChip ms={a.latency_ms ?? 0} slowMs={SLOW_MS} />
           {why && <Chip tone={a.status === 'refused' ? 'warn' : 'fail'} title={a.error_kind || undefined}>{why}</Chip>}
-          {(a.cost_usd ?? 0) > 0 && <CostChip usd={a.cost_usd ?? 0} />}
+          {(a.cost_usd ?? 0) > 0 && <CostCell usd={a.cost_usd ?? 0} digits={costDigits} />}
         </span>
         {attemptNotes(a, modelOf(a))}
       </span>,
@@ -242,8 +242,8 @@ function useCaptured(id: string, attempts: CallRow[]) {
 // factRows are a call's facts, a label and a value each, as a span's step has them: when it started, its id and its
 // trace, how long it took and what it cost, its variant and its prompt, who it ran for and who called it, who paid,
 // the privacy it asked for and whether it was met, and the model a pick chose. costDigits is how many digits the
-// cost has after the point where a list said it first (StepProps): without it, and for an amount those digits would
-// round away, it is money's own text (costFact). A fact has no tooltip to hold the whole amount.
+// cost has after the point where a list said it first (StepProps). Its words are the cost chip's, with the whole
+// amount in the tooltip of one they cut (CostValue).
 function factRows(id: string, attempts: CallRow[], traceUrl?: string, costDigits?: number): [string, ReactNode][] {
   const first = attempts[0];
   const last = attempts[attempts.length - 1];
@@ -255,7 +255,7 @@ function factRows(id: string, attempts: CallRow[], traceUrl?: string, costDigits
     ['Call id', <span className="mono">{first.call_id || id}</span>],
     trace && ['Trace', <TraceValue id={trace} template={traceUrl} />],
     ['Duration', duration(span(first, last))],
-    ['Cost', hasCost(cost, last.status) ? costFact(cost, costDigits) : NONE],
+    ['Cost', hasCost(cost, last.status) ? <CostValue usd={cost} digits={costDigits} /> : NONE],
     ['Variant', last.variant || 'default'],
     last.prompt_name && ['Prompt', <><EntityLink kind="prompt" name={last.prompt_name} />{last.prompt_version ? ` v${last.prompt_version}` : ''}</>],
     last.tenant && ['Tenant', <EntityLink kind="tenant" name={last.tenant} />],
@@ -317,7 +317,7 @@ export type Call = ReturnType<typeof useCall>;
 // costDigits is how many digits after the point the call's cost has: the ones the list beside the call writes its
 // Cost column with (CallCost.tsx's costDigits of the rows shown), so the open call says the amount its row says,
 // "$0.0114" beside a row that reads "$0.0114". Without it (the call's own page, a trace's step, a call opened over a
-// list it is no row of) it is money's text.
+// list it is no row of) it has the digits one cost has with no column around it.
 type StepProps = { traceUrl?: string; tab?: StepTab; onTab?(tab: StepTab): void; header?: boolean; open?: StepTab[]; switching?: boolean; costDigits?: number };
 
 // NoCall is what stands in for a call the ledger does not have: the kit's empty state, with the way back to the
@@ -356,7 +356,7 @@ function CallBody({ id, attempts, traceUrl, tab, onTab, header = true, costDigit
     <div className="sd-call">
       <StepFrame icon="calls" title={last.operation || first.call_id || id} idChip={first.call_id || id} idLabel="call id" header={header}
         tab={tab} onTab={onTab}
-        lead={!led && <Attempts attempts={attempts} modelOf={modelOf} />}
+        lead={!led && <Attempts attempts={attempts} modelOf={modelOf} costDigits={costDigits} />}
         meta={<>
           {header && <StatusMark className="sd-st" value={last.status} word />}
           <DurationChip ms={span(first, last)} />
@@ -419,7 +419,7 @@ export function CallPanel({ id, traceUrl, onClose, onPrev, onNext, position, nam
     <Peek className="cpanel" onClose={onClose} onPrev={onPrev} onNext={onNext} position={position}
       status={call.last && <StatusMark value={call.last.status} />}
       title={<span className="cp-t">{held?.title ?? (call.last ? call.last.operation || callId : name || 'Call')}</span>}
-      idChip={<IdChip className="calls-id" value={callId} label="call id" />}
+      idChip={<IdChip value={callId} label="call id" />}
       meta={first?.started_at ? <span title="Started, UTC">{utcWhen(first.started_at, new Date())}</span> : undefined}
       link>
       <CallView id={id} call={call} traceUrl={traceUrl} header={false} tab={tab} onTab={setTab} onBack={onClose} costDigits={costDigits} />

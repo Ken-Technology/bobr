@@ -18,7 +18,7 @@ import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { dayOf } from '../traces/list';
 import { CallerLink } from './CallerLink';
-import { CallCost, CostCell, hasCost } from './CallCost';
+import { CallCost, CostCell, costDigits, hasCost } from './CallCost';
 import { type CallGroup, compareCalls, errorWords, pickOf, span, zeroRetention } from './calls';
 
 // A call slower than this draws its duration as slow.
@@ -81,6 +81,10 @@ export function triesOf(r: CallRow): { text: string; title: string } | undefined
 // callDay is the day a call sits under in the list, for DataTable's groupBy: "Today, Nov 23".
 export const callDay = (g: CallGroup, now: Date): string => (g.latest.started_at ? dayOf(g.latest.started_at, now) : '');
 
+// digitsOf is the digits after the point of the Cost column of a table of these calls (CallCost.tsx's costDigits). A
+// call the column draws a dash for is no amount.
+export const digitsOf = (groups: readonly CallGroup[]): number => costDigits(groups.map((g) => (hasCost(g.cost, g.latest.status) ? g.cost : undefined)));
+
 export interface CallColumnsOptions {
   now: Date;                       // today, for callDay and a dated cell
   href(id: string): string;        // the address that opens a call
@@ -89,7 +93,7 @@ export interface CallColumnsOptions {
   open?: ReadonlySet<string>;      // the calls whose attempts show, by callId
   onToggle?(id: string): void;     // with it the chip beside the vendor of a call with more than one loaded row is the button that shows its attempts, and Vendor cannot be hidden
   nowrap?: boolean;                // every column keeps its cells on one line (the kit's Column.nowrap): the call list, which scrolls sideways. Without it a cell's chips wrap, for a table in a narrow card
-  costDigits?: number;             // the digits after the point of every cost in the column (CallCost.tsx's costDigits of the rows shown). Without it each cost is money's own
+  costDigits?: number;             // the digits after the point of every cost in the column (digitsOf the rows shown). Without it each cost has its own
   phone?: boolean;                 // the list is drawn on a phone: a card is two lines, the operation with how the call ended and who called, then the model, the vendor, the duration and the cost, none with a label
   beside?: boolean;                // the window has the room for two more columns beside an open call: Duration and Cost stay there too
 }
@@ -224,8 +228,9 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap, cost
 // CallAttempts are a call's loaded attempts, in attempt order, for the row under the call: each line opens the call.
 // A line starts where the call's row starts, its mark under the row's status icon and its words under the row's
 // name: the list the call is in says where those two are (--row-icon and --row-name, styles/listbody.css), on a page,
-// beside an open call and on a phone, and calls.css reads them.
-export function CallAttempts({ g, href }: { g: CallGroup; href: string }): ReactElement {
+// beside an open call and on a phone, and calls.css reads them. costDigits is the Cost column's (digitsOf), so an
+// attempt's cost reads as the call's over it.
+export function CallAttempts({ g, href, costDigits: digits }: { g: CallGroup; href: string; costDigits?: number }): ReactElement {
   return (
     <ul className="calls-atts" aria-label="Attempts">
       {g.rows.map((a, i) => {
@@ -241,7 +246,7 @@ export function CallAttempts({ g, href }: { g: CallGroup; href: string }): React
               {cacheOf(a) !== '-' && <span>Cache {cacheOf(a)}</span>}
               {a.ttft_ms ? <span>TTFT {ttftOf(a)}</span> : null}
               <DurationChip size="sm" ms={a.latency_ms ?? 0} slowMs={SLOW_MS} />
-              <CallCost size="sm" usd={a.cost_usd} status={a.status} />
+              <CallCost size="sm" usd={a.cost_usd} status={a.status} digits={digits} />
               {why && <Chip size="sm" tone={why.tone}>{why.text}</Chip>}
             </a>
           </li>

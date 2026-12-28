@@ -9,10 +9,10 @@
 // one failed itself or a call outside any trace did (scopeStatus.tsx). A session with a sensitive trace has no
 // eval buttons in its header, which could do nothing, and says why with a chip after its status (EvalReason).
 import type { CallRow } from '../../api/types';
-import { costDecimals, count, money, NONE, utcStamp } from '../../lib/format';
+import { count, NONE, oneCost, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
-import { CostChip, DurationChip } from '../../ui/Chip';
+import { DurationChip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { termOf } from '../../ui/filter';
@@ -21,7 +21,7 @@ import { MessageCard } from '../../ui/MessageCard';
 import { StatTile } from '../../ui/StatTile';
 import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues } from '../../ui/ValueRows';
-import { hasCost } from '../calls/CallCost';
+import { CostCell, costDigits, hasCost } from '../calls/CallCost';
 import { EvalActions, EvalReason } from './evalActions';
 import { ALL_TIME, at, listHref, type SessionDetail, summaryStatus } from './list';
 import { UserLink } from './scopeLinks';
@@ -46,16 +46,16 @@ function failedCalls(rows: CallRow[]): number {
 
 // A call outside any trace, as the calls list draws one: the status mark, the operation (the row's title
 // and its link), when it started, the model as a tag, and the cost of this one call as a chip at the right of its
-// column, a dash when none was recorded. Every cost of the column has costDigits decimals (the kit's costDecimals
-// over the calls shown), so the column has one precision.
-// tl-tag keeps the tag the kit's chip: list.css gives every other link in a cell the colour of its text.
-const callColumns = (costDigits: number): Column<CallRow>[] => [
+// column, a dash when none was recorded. Every cost of the column has digits decimals (costDigits of the calls
+// shown), so the column has one precision. tl-tag keeps the tag the kit's chip: list.css gives every other link in a
+// cell the colour of its text.
+const callColumns = (digits: number): Column<CallRow>[] => [
   { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, cell: (c) => <StatusMark value={c.status} /> },
   { key: 'operation', header: 'Operation', cell: (c) => c.operation },
   { key: 'started', header: 'Started (UTC)', phone: 'end', cell: (c) => (c.started_at ? <span className="tl-muted">{utcStamp(c.started_at)}</span> : null) },
   { key: 'model', header: 'Model', phone: 'line', phoneLabel: false,
     cell: (c) => (c.model ? <EntityLink kind="model" name={c.model} variant="tag" className="tl-tag" /> : null) },
-  { key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: false, cell: (c) => (hasCost(c.cost_usd, c.status) ? <CostChip usd={c.cost_usd ?? 0} digits={costDigits} /> : null) },
+  { key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: false, cell: (c) => (hasCost(c.cost_usd, c.status) ? <CostCell usd={c.cost_usd ?? 0} digits={digits} /> : null) },
 ];
 
 export function Session({ id }: { id: string }) {
@@ -69,6 +69,8 @@ export function Session({ id }: { id: string }) {
     body = <div className="tl-wait" aria-busy="true" aria-label="Loading" />;
   } else {
     const s = data.session;
+    // The traces are a list, so their costs share one precision.
+    const digits = costDigits(byStart.map((t) => t.cost_usd));
     // The session's traces in the trace list, from its first time on: the list's own range is 24 hours.
     const traces = (more = '') => listHref({ q: termOf({ key: 'session', op: 'eq', values: [s.session_id] }) + more, since: s.first_at });
     // A session's errors are the failed steps of its traces and its failed calls outside any trace. The tile
@@ -86,7 +88,7 @@ export function Session({ id }: { id: string }) {
           <div className="tiles tl-tiles">
             <StatTile label="Traces" value={count(s.traces)} href={s.traces > 0 ? traces() : undefined} />
             <StatTile label="Calls" value={count(s.calls)} />
-            <StatTile label="Cost" value={money(s.cost_usd)} />
+            <StatTile label="Cost" value={oneCost(s.cost_usd)} />
             <StatTile label="Errors" value={count(s.errors)} href={errorsHref}
               hint={outside > 0 && inTraces ? `${count(outside)} in calls outside traces` : undefined} />
           </div>
@@ -106,7 +108,7 @@ export function Session({ id }: { id: string }) {
                     <StatusMark value={summaryStatus(t)} />
                     <a className="ent" href={href('traces', 't', t.trace_id)}>{t.name || t.trace_id}</a>
                     <DurationChip ms={t.duration_ms} />
-                    <CostChip usd={t.cost_usd} />
+                    <CostCell usd={t.cost_usd} digits={digits} />
                     <span className="tl-trace-at">{at(t.started_at)}</span>
                   </div>
                   <MessageCard role="Input" text={t.input} />
@@ -120,7 +122,7 @@ export function Session({ id }: { id: string }) {
               <h2 className="tl-head">Calls outside traces</h2>
               <Card className="tl-block">
                 {/* A call's attempts share its page, so a row is keyed by its place. */}
-                <DataTable label="Calls outside traces" rows={data.calls} columns={callColumns(costDecimals(data.calls.map((c) => c.cost_usd ?? 0)))} rowKey={(c) => String(data.calls.indexOf(c))}
+                <DataTable label="Calls outside traces" rows={data.calls} columns={callColumns(costDigits(data.calls.map((c) => (hasCost(c.cost_usd, c.status) ? c.cost_usd ?? 0 : undefined))))} rowKey={(c) => String(data.calls.indexOf(c))}
                   rowHref={callHref} />
               </Card>
             </>

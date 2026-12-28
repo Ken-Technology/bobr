@@ -1129,14 +1129,14 @@ describe('form.css', () => {
   }
   const HALO = '0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)';
 
-  it('draws a field at rest with the strong line, so its edge is seen against the surface in both themes', async () => {
+  it('draws a field at rest with the hairline, the ring of the buttons and pickers beside it', async () => {
     const css = await formCss();
     // An input, a select, a text area and a date field are .input; the combobox and the number field are boxes around theirs.
-    expect(css).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line-strong)}');
-    expect(css).toContain(':root .numf::after{box-shadow:inset 0 0 0 1px var(--line-strong)}');
-    // No field box of this sheet is left on the hairline, which is for cards and dividers (styles/kit.test.ts
-    // measures the strong line against the surfaces).
-    expect(css).not.toMatch(/(\.input|\.combo-box|\.combo-multi|\.numf(::after)?)\{[^}]*box-shadow:inset 0 0 0 1px var\(--line\)/);
+    expect(css).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line)}');
+    expect(css).toContain(':root .numf::after{box-shadow:inset 0 0 0 1px var(--line)}');
+    // No field box of this sheet is on the strong line at rest: beside a hairline button it read as the field
+    // with the focus (styles/kit.test.ts holds the one ring of a control at rest, and the focus ring's strength).
+    expect(css).not.toMatch(/(\.input|\.combo-box|\.combo-multi|\.numf(::after)?)\{[^}]*box-shadow:inset 0 0 0 1px var\(--line-strong\)/);
   });
 
   it("ends a dialog's footer where its body's fields end", async () => {

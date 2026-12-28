@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { costDecimals, duration, money, NONE, utcStamp, utcTime } from '../../lib/format';
+import { costDecimals, duration, money, NONE, oneCost, utcStamp, utcTime } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { dayOf } from '../traces/list';
 import type { RunVerdict } from './evals';
@@ -123,7 +123,7 @@ describe('evals list', () => {
     expect(within(cell(q2, 'Suite')).getByRole('link', { name: 'support-quality' }).getAttribute('href')).toBe('#/evals?suite=support-quality');
     expect(within(cell(q2, 'Operation')).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
     expect(cell(q2, 'Kind').textContent).toBe('Eval');
-    expect(cell(q2, 'Cost').textContent).toBe(money(0.1364));
+    expect(cell(q2, 'Cost').textContent).toBe('$0.1364');
     // Under its day a run says the time alone, in UTC as the column's head says; the whole stamp is its title.
     expect(cell(q2, STARTED).textContent).toBe(utcTime(runs['run-q2'].created_at, false));
     expect(cell(q2, STARTED).querySelector('[title]')!.getAttribute('title')).toBe(`${utcStamp(runs['run-q2'].created_at, true)} UTC`);
@@ -183,7 +183,7 @@ describe('evals list', () => {
     expect(await tone('run-cap')).toBe('chip fail nums');
     expect(await tone('run-day')).toBe('chip warn nums');
     expect(await tone('run-asked')).toBe('chip nums');
-    expect(cell(await runRow('run-cap'), 'Cost').textContent).toBe(money(runs['run-q1'].spent_usd));
+    expect(cell(await runRow('run-cap'), 'Cost').textContent).toBe(oneCost(runs['run-q1'].spent_usd));
   });
 
   it('writes the costs of the runs shown with one precision, so their digits line up down the column', async () => {
@@ -198,7 +198,7 @@ describe('evals list', () => {
     ];
     at('#/evals', [paged(list)]);
     const cost = async (id: string) => cell(await runRow(id), 'Cost');
-    // The smallest cost under a cent takes four decimals for its two digits, so every cost of the column has four.
+    // A cost under a dollar has four decimals, so every cost of the column has four.
     expect(costDecimals(list.map((r) => r.spent_usd))).toBe(4);
     expect((await cost('run-small')).textContent).toBe('$0.0042');
     expect((await cost('run-cents')).textContent).toBe('$0.0300');
@@ -209,7 +209,7 @@ describe('evals list', () => {
     for (const id of ['run-small', 'run-cents', 'run-dear']) expect((await cost(id)).querySelector('.chip')!.className).toBe('chip nums');
     expect((await cost('run-cap')).querySelector('.chip')!.className).toBe('chip fail nums');
     cleanup();
-    // The precision is of the runs shown: a search that leaves no cost under a cent leaves cents.
+    // The precision is of the runs shown: a search that leaves no cost under a dollar leaves cents.
     at('#/evals?q=run-dear', [paged(list)]);
     expect((await cost('run-dear')).textContent).toBe('$1.50');
   });
@@ -621,7 +621,7 @@ describe('evals list', () => {
       .map((td) => [td.querySelector('.dtbl-lbl')!.textContent, (td.querySelector('.resw-w') ?? td.querySelector('.dtbl-v'))!.textContent]);
     const took = (id: string) => duration(Date.parse(runs[id].finished_at!) - Date.parse(runs[id].created_at));
     expect(labelled(row)).toEqual([
-      ['Status', `Failed: ${reason}`], ['Suite', 'support-quality'], ['Cost', money(runs['run-q1'].spent_usd)], ['Duration', took('run-q1')],
+      ['Status', `Failed: ${reason}`], ['Suite', 'support-quality'], ['Cost', oneCost(runs['run-q1'].spent_usd)], ['Duration', took('run-q1')],
     ]);
     // Why it failed is said once on the card, in its Status: Result has nothing to add for a run that did not end.
     expect(row.querySelectorAll('.rl-why')).toHaveLength(1);
@@ -632,7 +632,7 @@ describe('evals list', () => {
     expect(why.hasAttribute('title')).toBe(false);
     // A done run has the same values in the same order, less the status its mark and its result already say.
     expect(labelled(await runRow('run-q2'))).toEqual([
-      ['Suite', 'support-quality'], ['Result', 'Passed'], ['Cost', money(runs['run-q2'].spent_usd)], ['Duration', took('run-q2')],
+      ['Suite', 'support-quality'], ['Result', 'Passed'], ['Cost', oneCost(runs['run-q2'].spent_usd)], ['Duration', took('run-q2')],
     ]);
     // No value of the second line is left without its label.
     expect(row.querySelectorAll('td:not(.dtbl-named):not(.dtbl-ic):not(.dtbl-aside):not(.hide-phone):not(.dtbl-nil)')).toHaveLength(0);
@@ -735,12 +735,12 @@ describe('evals list', () => {
     ];
     const { user } = at('#/evals?order=cost.desc', [paged(list)]);
     expect(cell(await runRow('run-imp-a'), 'Cost').textContent).toBe(NONE);
-    expect(cell(await runRow('run-free'), 'Cost').textContent).toBe(money(0));
-    // Highest first: the $0.00 run is the last of the costs, and the two with none come after it.
+    expect(cell(await runRow('run-free'), 'Cost').textContent).toBe('$0.0000');
+    // Highest first: the free run is the last of the costs, and the two with none come after it.
     expect(runIds()).toEqual(['run-dear', 'run-imp-paid', 'run-cheap', 'run-free', 'run-imp-a', 'run-imp-b']);
     await user.click(within(runsTable()).getByRole('button', { name: 'Cost' }));
     await waitFor(() => expect(window.location.hash).toBe('#/evals?order=cost.asc'));
-    // Lowest first: the $0.00 run leads, and the two with none are still at the end, in the order they had.
+    // Lowest first: the free run leads, and the two with none are still at the end, in the order they had.
     expect(runIds()).toEqual(['run-free', 'run-cheap', 'run-imp-paid', 'run-dear', 'run-imp-a', 'run-imp-b']);
   });
 
@@ -875,9 +875,9 @@ describe('a run', () => {
     expect(within(row).getByText('code 1.000, 0.898 to 1.000')).toBeTruthy();
     expect(within(row).getByText('1 grader error').getAttribute('data-tone')).toBe('warn');
     expect(candidateCell(row, 'Notes').textContent).toBe('1 grader error');
-    expect(candidateCell(row, 'Cost').textContent).toBe(money(0.0712));
+    expect(candidateCell(row, 'Cost').textContent).toBe('$0.0712');
     expect(candidateCell(row, 'Latency').textContent).toBe('p50 820\u00a0ms · p95 1.4\u00a0s');
-    expect(screen.getByText('Cost', { selector: '.rt-props dt' }).nextElementSibling!.textContent).toBe(`${money(0.0712)} of ${money(1)}`);
+    expect(screen.getByText('Cost', { selector: '.rt-props dt' }).nextElementSibling!.textContent).toBe(`$0.0712 of ${money(1)}`);
   });
 
   it("writes the candidates' costs with one precision, so their digits line up down the column", async () => {
@@ -975,7 +975,7 @@ describe('a run', () => {
     const summary = { ...imp.summary!, candidates: imp.summary!.candidates.map((c) => ({ ...c, cost_usd: 0.25, latency_p50_ms: 300, latency_p95_ms: 900 })) };
     at('#/evals/runs/run-imp-1', [answer('GET', '/admin/v1/eval/runs/run-imp-1', { ...imp, summary })]);
     const row = await candidateRow('bobr:small-1');
-    expect(within(row).getByText(money(0.25))).toBeTruthy();
+    expect(within(row).getByText('$0.2500')).toBeTruthy();
     expect(within(row).getByText('p50 300 ms · p95 900 ms')).toBeTruthy();
   });
 

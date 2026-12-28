@@ -3,10 +3,10 @@
 
 /* A list's toolbar (ui/Toolbar.tsx) and its search field (ui/SearchField.tsx). The row wraps: a search error
    and the filter chips (ui/FilterBuilder.tsx, which styles its own parts) take a line of their own under
-   the controls. Beside an open peek, under any ancestor marked data-peek, the search stays, with the Filters
-   button when the row folds: the parts with the class pk-hide are gone and the summary line under the search
-   says what they are set to. That is for the list side only: nothing inside a panel folds, the peek's own or a
-   sheet, a drawer or a floating peek drawn inside the marked part. */
+   the controls. Beside an open peek, under any ancestor marked data-peek, the row keeps the scope (a compact
+   select), the search and Add filter with its chips: the parts with the class pk-hide are gone and the summary
+   line under the row says what they are set to. That is for the list side only: nothing inside a panel folds,
+   the peek's own or a sheet, a drawer or a floating peek drawn inside the marked part. */
 .tb{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:none;padding:10px 14px 10px 20px;min-width:0}
 /* Each part is in a box of its own, which the toolbar moves into the one order every list has. The box takes no
    room: what the part drew is laid out as the row's own. */
@@ -26,15 +26,21 @@ div.tb > .tb-p > :is(.btn,.input,.numf),div.tb > .tb-p > .combo > .combo-box,div
 .peek-layout[data-peek] .peek-list .tb{padding-right:10px}
 /* beside an open peek: the marked parts go, wherever the mark is (the peek's layout, or the screen around it),
    and never inside a panel (the peek's own, a sheet, a drawer, a peek that floats), where a range chip, a view
-   picker or a filter is the panel's to show */
-[data-peek] .pk-hide:not(.panel *){display:none !important}
-/* the summary line is drawn only there: one muted line, 10px under the search and 8px over the list */
+   picker or a filter is the panel's to show. Two marked parts stay, since the list keeps the controls it has
+   without a peek: a scope switch drawn as a compact select (kit.css), and a toolbar's own Add filter and chips. */
+[data-peek] .pk-hide:not(.panel *,.seg-sel,.tb > .tb-p > .fbld-wrap,.tb > .tb-p > .tb-chips){display:none !important}
+/* there the search gives its room to the select and Add filter before the row wraps: one row down to a list
+   304px wide, where Add filter is its icon alone, named by its words still (a wide peek, peek.css) */
+[data-peek] .tb > .tb-p > .srch:not(.panel *){flex:1 1 0;min-width:112px}
+.peek-layout[data-peek]:has(> .panel.peek.wide) .peek-side .tb > .tb-p > .fbld-wrap > .btn{width:30px;padding:0;justify-content:center}
+.peek-layout[data-peek]:has(> .panel.peek.wide) .peek-side .tb > .tb-p > .fbld-wrap > .btn > .fbld-l{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* the summary line is drawn only there: one muted line, 10px under the row and 8px over the list */
 .tb-sum{display:none}
 [data-peek] .tb-sum:not(.panel *){display:block;flex:1 1 100%;order:10;min-width:0;margin:2px 0 -2px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--muted);font-size:12px;line-height:1.35;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-peek] button.tb-sum:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
 
-/* at rest the field is ringed as a form's field is (form.css): the strong line, 3:1 against the surface */
-.srch{display:flex;align-items:center;gap:2px;height:30px;flex:none;min-width:140px;max-width:440px;padding:0 4px 0 9px;border-radius:8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-strong);cursor:text}
+/* at rest the field is ringed as a form's field and the buttons of its row are: the hairline (form.css) */
+.srch{display:flex;align-items:center;gap:2px;height:30px;flex:none;min-width:140px;max-width:440px;padding:0 4px 0 9px;border-radius:8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);cursor:text}
 /* the violet ring is the field's while its text or its picker has the focus, not for a focus on the help button
    or in its panel: that button has a ring of its own */
 .srch:has(.srch-in :focus){box-shadow:inset 0 0 0 1px var(--violet),0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}
@@ -79,9 +85,8 @@ div.tb > .tb-p > :is(.btn,.input,.numf),div.tb > .tb-p > .combo > .combo-box,div
 .srch-keys{padding:0 10px 6px;font-size:12.5px;line-height:1.9;color:var(--muted)}
 .srch-more{margin:2px 0 0;padding:8px 10px 2px;border-top:1px solid var(--line);font-size:12.5px;line-height:1.5;color:var(--muted)}
 
-/* A toolbar with a search folds where it has no room for its parts, on a phone (below) and beside an open peek
-   (Toolbar sets the class fold): the search, which takes the room, and the Filters button with the count of what
-   is set. Every other part is in the sheet the button opens, and is drawn by nothing until then (the filter's
+/* A toolbar with a search folds where it has no room for its parts, on a phone (below; Toolbar sets the class
+   fold): the search, which takes the room, and the Filters button with the count of what is set. Every other part is in the sheet the button opens, and is drawn by nothing until then (the filter's
    chips are still counted from it). A phone's row folded without a search (Toolbar phoneFold) keeps its first
    part where the search would be, which the toolbar marks tb-k. A row that does not fold has no button. */
 .tb-f{display:none}

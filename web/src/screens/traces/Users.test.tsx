@@ -75,9 +75,9 @@ describe('users', () => {
     const bar = screen.getByRole('toolbar', { name: 'Users' });
     expect(screen.getByRole('link', { name: 'Send a call' }).closest('.hdr-bar .acts')).toBeTruthy(); // the header's button, as on Traces
     const order = [
-      within(bar).getByRole('group', { name: 'Scope' }),
       within(bar).getByRole('button', { name: 'View: All traces' }),
       within(bar).getByRole('button', { name: 'Time range: Last 24 hours' }),
+      within(bar).getByRole('group', { name: 'Scope' }),
       within(bar).getByRole('textbox', { name: 'Search users' }),
       within(bar).getByRole('button', { name: 'Add filter' }),
       within(bar).getByRole('button', { name: 'Columns' }),
@@ -91,7 +91,8 @@ describe('users', () => {
     expect(within(bar).getByRole('button', { name: 'Row height: Comfortable' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Traces' })).toBeNull();
     expect(screen.queryByRole('list', { name: 'User cards' })).toBeNull();
-    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('2 users in the last 24 hours');
+    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('2 users');
+    expect(document.querySelector('.lbody-foot .lbody-more')?.textContent).toBe('In the last 24 hours');
 
     const sent = () => calls.filter((c) => c.path === '/admin/v1/users');
     expect(Date.parse(sent()[0].query.get('since')!)).toBe(NOW.getTime() - 24 * HOUR);
@@ -104,7 +105,8 @@ describe('users', () => {
   });
 
   it('writes every cost of the column with one precision', async () => {
-    // One user cost under a cent: every row has that amount's four decimals (the kit's costDecimals).
+    // What a user cost is a total over the range, so it has two decimals. One user cost under a cent: every row
+    // has that amount's four (the kit's totalDecimals).
     const cheap: UserSummary = { ...U8, user_id: 'user-9', cost_usd: 0.0042 };
     const list: FixtureRoute = { method: 'GET', path: '/admin/v1/users', reply: () => ({ body: { users: [U7, U8, cheap] } }) };
     renderWithApp({ routes: [list], hash: '#/traces/users' });
@@ -143,6 +145,16 @@ describe('users', () => {
     for (const h of ['Traces', 'Sessions', 'Cost', 'Errors']) expect(cellOf(h).classList.contains('dtbl-named'), h).toBe(true);
   });
 
+  it('has the field picker in its search, with the keys Add filter offers', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/traces/users' });
+    await screen.findByRole('table', { name: 'Users' });
+    await user.click(screen.getByRole('button', { name: 'Filter by a field' }));
+    const menu = screen.getByRole('menu', { name: 'Filter by a field' });
+    expect(within(menu).getAllByRole('menuitem').map((r) => r.querySelector('.pop-t')!.textContent)).toEqual(['Errors', 'Cost', 'Traces', 'Sessions']);
+    await user.click(within(menu).getByRole('menuitem', { name: /^Errors/ }));
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Search users' }).value).toBe('errors:');
+  });
+
   it('Add filter and the search read the rows in the browser: the users route takes no filter', async () => {
     const { calls, user } = renderWithApp({ routes, hash: '#/traces/users?range=7d' });
     const table = await screen.findByRole('table', { name: 'Users' });
@@ -157,7 +169,7 @@ describe('users', () => {
     await waitFor(() => expect(location.hash).toBe('#/traces/users?range=7d&q=errors%3A%3E0'));
     await waitFor(() => expect(names()).toEqual(['user-7']));
     expect(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: 'Remove filter: Errors > 0' })).toBeTruthy();
-    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('1 of 2 users in the last 7 days');
+    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('1 of 2 users');
     // The server was asked once, for the range: no q ever goes to it.
     expect(sent()).toHaveLength(1);
     expect(sent()[0].query.has('q')).toBe(false);
@@ -182,7 +194,8 @@ describe('users', () => {
     const asked = calls.find((c) => c.path === '/admin/v1/users')!.query;
     expect([asked.get('since'), asked.get('until')]).toEqual(['2026-11-21T00:00:00Z', '2026-11-28T00:00:00Z']);
     expect(screen.getByRole('button', { name: 'Time range: Nov 21, 00:00 - Nov 28, 00:00 UTC' }).textContent).toContain('Nov 21 to 27');
-    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('2 users from Nov 21 to 27');
+    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('2 users');
+    expect(document.querySelector('.lbody-foot .lbody-more')?.textContent).toBe('From Nov 21 to 27');
   });
 
   it('an empty range says what a user is and offers the longest range', async () => {
@@ -216,7 +229,7 @@ describe('users', () => {
       await waitFor(() => expect([...bar.children].slice(0, 2).map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['search', 'btn out tb-f']));
       await user.click(within(bar).getByRole('button', { name: 'Filters, 1 set' }));
       const sheet = screen.getByRole('dialog', { name: 'Filters' });
-      expect(sheet.querySelector('.tbs-l')!.textContent).toBe('Show');
+      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent).slice(0, 3)).toEqual(['View', 'Time range', 'Show']);
       // No filter text: Clear filters has nothing to take away. The scope is the switch's to change.
       expect(within(sheet).getByRole('button', { name: 'Clear filters' })).toHaveProperty('disabled', true);
       await user.click(within(within(sheet).getByRole('group', { name: 'Scope' })).getByRole('button', { name: 'All' }));
@@ -308,7 +321,7 @@ describe('users', () => {
     await waitFor(() => expect(names()).toEqual(['user-9', 'user-10']));
     const sent = calls.filter((c) => c.path === '/admin/v1/users').map((c) => [NOW.getTime() - Date.parse(c.query.get('since')!) > 48 * HOUR ? '7d' : '24h', c.query.get('cursor')]);
     expect(sent).toEqual([['24h', null], ['7d', null], ['7d', 'week-2']]);
-    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('2 users in the last 7 days');
+    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('2 users');
   });
 
   it('a user shows totals and sessions and links to their traces', async () => {
@@ -332,7 +345,7 @@ describe('users', () => {
 
     // the sessions table without its User column, in a card inside the column
     expect(within(table).getAllByRole('columnheader').map((th) => th.textContent))
-      .toEqual(['Status', 'Session', 'First (UTC)', 'Last', 'Traces', 'Calls', 'Cost', 'Errors']);
+      .toEqual(['Status', 'Session', 'First', 'Last', 'Traces', 'Calls', 'Cost', 'Errors']);
     expect(within(table).getAllByRole('rowheader').map((th) => th.textContent)).toEqual(['sess-42', 'sess-99']);
     expect(within(table).getByRole('link', { name: 'sess-99' }).getAttribute('href')).toBe('#/traces/sessions/sess-99');
     expect(table.closest('.card')).toBeTruthy();

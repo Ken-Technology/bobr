@@ -32,13 +32,13 @@ const least = (decimals: number): number => Number(`1e-${decimals}`);
 // "$8,000.00". An amount under a cent has two significant digits, so a small cost never reads as $0.00: "$0.0042",
 // "$0.000022", "$0.000010"; 0 is "$0.00". The bound holds for the value as two significant digits round it, so
 // $0.009999 is "$0.01", as $0.01 is. A price per 1M tokens or per unit is priceUsd's (lib/objects.ts), which keeps
-// the decimals it was set with.
-// decimals is for an amount in a column of amounts, which share one precision (costDecimals says which): the
-// amount has exactly that many decimals, "$0.0300" over "$0.0042", and a zero has them too, "$0.0000". An amount
-// under the least those decimals say, and not zero, reads as under it: "<$0.0001" in a column of four decimals,
-// "<$0.01" in one of two, and "-<$0.0001" for a refund that small. So a cost never reads as zero and never gets
-// decimals the column has not; what shows it (the kit's CostChip) keeps the amount, as money alone writes it, in
-// a tooltip.
+// the decimals it was set with. What one call, step, run or trace cost is oneCost's.
+// decimals is for an amount in a column of amounts, which share one precision (costDecimals or totalDecimals says
+// which): the amount has exactly that many decimals, "$0.0300" over "$0.0042", and a zero has them too, "$0.0000".
+// An amount under the least those decimals say, and not zero, reads as under it: "<$0.0001" in a column of four
+// decimals, "<$0.01" in one of two, and "-<$0.0001" for a refund that small. So a cost never reads as zero and never
+// gets decimals the column has not; what shows it (the kit's CostChip) keeps the amount, as money alone writes it,
+// in a tooltip.
 export function money(usd: number, decimals?: number): string {
   const a = Math.abs(usd);
   if (decimals !== undefined) {
@@ -56,17 +56,34 @@ export function underDecimals(usd: number, decimals: number): boolean {
   return usd !== 0 && Math.abs(usd) < least(decimals);
 }
 
-// MOST_DECIMALS is the most decimals a column of amounts shares: one call of a few thousandths of a cent does
-// not give every row six decimals, "$0.011400" over "$0.000000".
-const MOST_DECIMALS = 4;
+// COST_DECIMALS is the most decimals an amount in dollars is written with: one call of a few thousandths of a cent
+// does not give every row of a column six decimals, "$0.011400" over "$0.000000".
+const COST_DECIMALS = 4;
 
-// costDecimals is how many decimals the amounts of one column share, for money's second argument: two, cents,
-// when every amount is a cent or more (or zero), else four, and never more. An amount is a cent when its two
-// significant digits round to one, as money has it. So every row of a column of costs has the same precision,
-// and the digits line up at the column's right edge; an amount under $0.0001 reads "<$0.0001" there.
+// costDecimals is how many decimals the costs of one column share, for money's second argument, where each is what
+// ONE call, attempt, step, run or trace cost: four when any of them is under a dollar, a zero too, else two. An
+// amount that four decimals round to a dollar is one. So every row of a column has the same precision, the digits
+// line up at the column's right edge, and a record reads there as it does alone (oneCost); an amount under $0.0001
+// reads "<$0.0001". A cost that is missing is no amount: leave it out. A column of totals over a time is
+// totalDecimals'.
 export function costDecimals(amounts: readonly number[]): number {
+  return amounts.some((usd) => Math.round(Math.abs(usd) * 1e4) < 1e4) ? COST_DECIMALS : 2;
+}
+
+// oneCost is what ONE call, attempt, step, run or trace cost, by costDecimals' rule: "$0.0270", "$0.0000" and
+// "<$0.0001" under a dollar, "$1.25" from a dollar. So a record's cost reads the same in a list, in the panel beside
+// it, on its page and in a graph. What shows "<$0.0001" keeps the amount, as money alone writes it, in a tooltip.
+// A total over a time is money's: "$118.49".
+export function oneCost(usd: number): string {
+  return money(usd, costDecimals([usd]));
+}
+
+// totalDecimals is how many decimals a column of totals over a time shares (what each agent spent this month, what
+// each operation saved in a week): two, cents, when every total is a cent or more (or zero), else four, and never
+// more. A total is a cent when its two significant digits round to one, as money has it.
+export function totalDecimals(amounts: readonly number[]): number {
   for (const usd of amounts) {
-    if (usd !== 0 && Number(usdSmall.format(Math.abs(usd)).replace(/,/g, '')) < 0.01) return MOST_DECIMALS;
+    if (usd !== 0 && Number(usdSmall.format(Math.abs(usd)).replace(/,/g, '')) < 0.01) return COST_DECIMALS;
   }
   return 2;
 }

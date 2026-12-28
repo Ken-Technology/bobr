@@ -100,6 +100,15 @@ describe('the model card of the registry lists', () => {
     expect([...chips.parentElement!.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['400 calls', '$50.00', '6.2\u00a0s p95']);
   });
 
+  it('writes what the calls of the 24 hours cost as a total, in cents under a dollar too', async () => {
+    show({
+      method: 'POST', path: '/admin/v1/query',
+      reply: () => ({ body: { columns: [], filters: [], source: 'rollup', approximate: false, rows: [{ keys: ['large-1'], values: [12, 900, 0.5] }], totals: { keys: [], values: [12, 900, 0.5] } } }),
+    }, 'large-1');
+    const chips = await screen.findByText('12 calls');
+    expect(chips.parentElement!.querySelectorAll('.chip')[1].textContent).toBe('$0.50');
+  });
+
   it('says the last 24 hours could not be read, and keeps the facts and the links', async () => {
     const broken: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no' } } }) };
     show(broken, 'large-1');

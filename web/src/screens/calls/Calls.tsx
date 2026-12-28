@@ -41,11 +41,10 @@ import { Toolbar } from '../../ui/Toolbar';
 import { useOpenView, ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
 import { deleteView, saveView, ViewGone } from '../dashboards/store';
-import { costDigits } from './CallCost';
 import { CallPanel } from './CallPanel';
 import { groupCalls, outcomeOf, type Place, placeFromUrl, placeKey, placeOfView, placeQuery, rangeOf, RANGES, rangeWords, readText, sortCalls, sortOf, sortParam, terms, textOf,
   viewSpec } from './calls';
-import { CallAttempts, callColumns, callDay, callId } from './columns';
+import { CallAttempts, callColumns, callDay, callId, digitsOf } from './columns';
 import { CALL_FIELDS, CALL_KEY_MENU, keyNeedsValue, refusedLine, SEARCH_FIELD, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
 import { footOf } from '../../ui/ListKeys';
 import { FIRST_CALL, SendCall } from './SendCall';
@@ -275,8 +274,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   });
   const phone = usePhone();
   const roomy = useSyncExternalStore(watchRoomy, isRoomy);
-  // Every cost of the column has the digits the cheapest call shown needs, so the chips end at one edge.
-  const digits = costDigits(groups.map((g) => g.cost));
+  // Every cost of the column has the same digits after the point, so the chips end at one edge.
+  const digits = digitsOf(groups);
   const cols = useColumns('calls', callColumns({ now, href: here, days: byDay, sortable: true, open: attempts, onToggle: toggle, nowrap: true, costDigits: digits, phone, beside: roomy }));
 
   // typing is the place a search being typed started from, and the address typing left. Each pause replaces the
@@ -344,7 +343,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
     // The row's name stands in the bar while the call is read: the operation, as the row's own link says it.
     // Its cost has the digits the Cost column has, so the panel and the row beside it say one amount. A call that
     // is no row of the list (older than the range, filtered out, opened by its id) has no row to agree with: the
-    // digits were read from other calls, and its cost is money's own text.
+    // digits were read from other calls, and its cost has its own.
     <CallPanel id={openId} traceUrl={traceUrl} onClose={close} costDigits={at >= 0 ? digits : undefined} name={at >= 0 ? groups[at].latest.operation || openId : undefined}
       position={at >= 0 ? `${count(at + 1)} of ${count(groups.length)}` : undefined}
       onPrev={before ? () => replaceHash(here(callId(before))) : undefined}
@@ -417,8 +416,6 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   const toolbar = (
     <Toolbar label="Calls" filters={show === 'failed' ? 1 : 0} onClear={clearFilters} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
       summary={`${viewName} · ${rangeName}`} onSummary={close}>
-      <Segmented<Show> className="pk-hide" label="Scope" value={show} onChange={setShow}
-        options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} />
       <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={can(session, 'change')}
         current={view} currentOwner={held.owner} dirty={dirty} defaultLabel={ALL} onDefault={() => navigate(callHref(openId, []))} error={views.error}
         // A name is one view on every page, and the person's own opens before a shared one: a name another
@@ -454,6 +451,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
       <RangeChip label="Time range" value={dates ? 'dates' : range.value} options={ranges}
         onCustom={(since, until) => go({ range: undefined, since, until })}
         onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
+      <Segmented<Show> className="pk-hide" label="Scope" value={show} onChange={setShow}
+        options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} />
       <Search q={place.q} error={refusedRange ? undefined : refusedLine(list.refused)} onApply={search} onOpen={openTyped} />
       {/* The field shows one term of the filter: that one has no chip. Another term of its shape is a chip. The
           builder's text starts with q, so a term has the place there it has in q. */}
@@ -495,7 +494,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
             // The rows come ordered (sortCalls): the table shows the sort and hands a header press to the address.
             serverSort sort={sort} onSort={(next: Sort) => go({ sort: sortParam(next) })}
             onRowClick={(g) => { if (callId(g)) navigate(here(callId(g))); }} activeKey={openId}
-            subRows={(g) => (g.rows.length > 1 && attempts.has(callId(g)) ? <CallAttempts g={g} href={here(callId(g))} /> : undefined)} />
+            subRows={(g) => (g.rows.length > 1 && attempts.has(callId(g)) ? <CallAttempts g={g} href={here(callId(g))} costDigits={digits} /> : undefined)} />
         </ListBody>
       </PeekLayout>
     </div>

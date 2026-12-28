@@ -126,9 +126,9 @@ describe('trace list', () => {
     await screen.findByText('invoke_agent support-bot');
     expect(screen.getByRole('heading', { name: 'Calls' })).toBeTruthy();
     const order = [
-      within(bar()).getByRole('group', { name: 'Scope' }),
       within(bar()).getByRole('button', { name: 'View: All traces' }),
       within(bar()).getByRole('button', { name: 'Time range: Last 24 hours' }),
+      within(bar()).getByRole('group', { name: 'Scope' }),
       search(),
       within(bar()).getByRole('button', { name: 'Add filter' }),
       within(bar()).getByRole('button', { name: 'Columns, 3 hidden' }),
@@ -167,9 +167,9 @@ describe('trace list', () => {
     expect(name.classList.contains('mono')).toBe(false);
     // Duration, tokens and cost are chips with the text format.ts writes; the counts are plain numbers, and a
     // trace no step of which failed has a dash for its errors, not a chip that says 0.
-    expect(cells(r1)).toEqual(['', '09:40:00', '2.4\u00a0s', '1.5k tokens', '$0.01', '2', '6', 'user-7', 'sess-42']);
-    expect(cells(r2)).toEqual(['', '09:10:00', '640\u00a0ms', '1.3k tokens', '$0.50', NONE, '3', 'user-8', 'sess-50']);
-    for (const text of ['2.4 s', '$0.01']) expect(within(r1).getByText(text).classList.contains('chip'), text).toBe(true);
+    expect(cells(r1)).toEqual(['', '09:40:00', '2.4\u00a0s', '1.5k tokens', '$0.0123', '2', '6', 'user-7', 'sess-42']);
+    expect(cells(r2)).toEqual(['', '09:10:00', '640\u00a0ms', '1.3k tokens', '$0.5000', NONE, '3', 'user-8', 'sess-50']);
+    for (const text of ['2.4 s', '$0.0123']) expect(within(r1).getByText(text).classList.contains('chip'), text).toBe(true);
     expect(within(r1).getByText('2.4 s').classList.contains('fail')).toBe(false); // under five seconds
     // A trace with a failed step names it in a red chip after its name; the status icon says the rest.
     const why = within(within(r1).getByRole('rowheader')).getByText('execute_tool refund');
@@ -226,7 +226,7 @@ describe('trace list', () => {
     const card = await screen.findByRole('dialog', { name: 'Session sess-50' });
     await within(card).findByText('Traces');
     expect(read()).toBe(1);
-    expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['Traces2', 'Calls5', 'Cost$0.50', 'Errors1', 'Useruser-8', 'LastNov 24, 09:12 UTC']);
+    expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['Traces2', 'Calls5', 'Cost$0.5000', 'Errors1', 'Useruser-8', 'LastNov 24, 09:12 UTC']);
     // Its status is the worst of its traces: the one that failed went on, so the session recovered.
     expect(card.querySelector('.hc-as')!.textContent).toBe('Recovered');
     expect(within(card).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
@@ -348,7 +348,8 @@ describe('trace list', () => {
     expect(names()).toEqual(['invoke_agent support-bot']);
     expect(within(rows()[0]).getByRole('img', { name: 'Recovered' })).toBeTruthy();
     // The footer counts the rows, with the range: it never said how many failed.
-    expect(screen.getByRole('status').textContent).toBe('1 trace in the last 24 hours');
+    expect(screen.getByRole('status').textContent).toBe('1 trace');
+    expect(document.querySelector('.lbody-foot .lbody-more')?.textContent).toBe('In the last 24 hours');
   });
 
   it('writes Started as a time under a row that names the day', async () => {
@@ -608,19 +609,23 @@ describe('trace list', () => {
     await waitFor(() => expect(location.hash).toBe('#/traces'));
   });
 
-  it('beside an open trace the toolbar folds to the search, Filters and one line that closes the trace', async () => {
+  it('beside an open trace the toolbar keeps the scope as a select, the search and Add filter, over one line that closes the trace', async () => {
     const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: `#/traces?range=7d&peek=${T1.trace_id}` });
     await screen.findByText('invoke_agent support-bot');
     // The layout marks itself, and the toolbar is inside it: the styles hide every part marked pk-hide.
     expect(bar().closest('.peek-layout')!.hasAttribute('data-peek')).toBe(true);
     const line = within(bar()).getByRole('button', { name: 'All traces · Last 7 days' });
     expect(line.classList.contains('tb-sum')).toBe(true);
-    expect(within(bar()).getByRole('group', { name: 'Scope' }).classList.contains('pk-hide')).toBe(true);
-    // The columns and the row height are the full list's: the folded row does not draw them.
-    expect(within(bar()).queryByRole('button', { name: 'Columns, 3 hidden' })).toBeNull();
+    // The scope does not go away: beside the trace it is a select, with the switch's name and options.
+    expect(within(bar()).queryByRole('group', { name: 'Scope' })).toBeNull();
+    expect([...(within(bar()).getByRole('combobox', { name: 'Scope' }) as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['All', 'Sessions', 'Users']);
+    // The columns and the row height are the full list's: they are in the end box, which the styles hide there.
+    expect(within(bar()).getByRole('button', { name: 'Columns, 3 hidden' }).closest('.pk-hide')).not.toBeNull();
     expect(search().closest('.pk-hide')).toBeNull(); // the search stays
-    // And Filters, so a filter can be added with the trace still open.
-    expect(within(bar()).getByRole('button', { name: /^Filters/ })).toBeTruthy();
+    // And Add filter, the full list's own button, so a filter can be added with the trace still open: the row
+    // does not fold to a Filters button on a wide screen.
+    expect(within(bar()).getByRole('button', { name: 'Add filter' }).className).toBe('btn gh');
+    expect(within(bar()).queryByRole('button', { name: /^Filters/ })).toBeNull();
     await user.click(line);
     await waitFor(() => expect(location.hash).toBe('#/traces?range=7d'));
   });
@@ -986,6 +991,7 @@ describe('trace list', () => {
     expect(asked(calls).at(-1)!.has('until')).toBe(false);
     expect(await screen.findByRole('button', { name: 'Time range: All time' })).toBeTruthy();
     expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('2 traces');
+    expect(document.querySelector('.lbody-foot .lbody-more')?.textContent).toBeUndefined();                                // all time has no range to say
     // The default is the last 24 hours, written as nothing.
     await user.click(screen.getByRole('button', { name: 'Time range: All time' }));
     await user.click(await screen.findByRole('menuitemradio', { name: 'Last 24 hours' }));
@@ -995,7 +1001,8 @@ describe('trace list', () => {
   it('the footer names the dates of a custom range', async () => {
     renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?since=2026-11-21T00%3A00%3A00Z&until=2026-11-28T00%3A00%3A00Z' });
     await screen.findByText('invoke_agent support-bot');
-    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('2 traces from Nov 21 to 27');
+    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('2 traces');
+    expect(document.querySelector('.lbody-foot .lbody-more')?.textContent).toBe('From Nov 21 to 27');
   });
 
   it('how the open trace draws its steps is in the address: it stays through the rows and a reload, and leaves with the trace', async () => {
@@ -1059,7 +1066,7 @@ describe('trace list', () => {
       // Every trace is the scope a list starts on, so it is no filter: the count is the one chip's.
       await user.click(within(bar()).getByRole('button', { name: 'Filters, 1 set' }));
       const sheet = screen.getByRole('dialog', { name: 'Filters' });
-      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent).slice(0, 4)).toEqual(['Show', 'View', 'Time range', 'Filters']);
+      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent).slice(0, 4)).toEqual(['View', 'Time range', 'Show', 'Filters']);
       await user.click(within(within(sheet).getByRole('group', { name: 'Scope' })).getByRole('button', { name: 'Sessions' }));
       expect(location.hash).toBe('#/traces/sessions');
     } finally {
@@ -1193,13 +1200,25 @@ describe('trace list', () => {
     const { user } = renderWithApp({ routes: [traces([T1, T2, T3]), viewsRoute()], hash: '#/traces' });
     await screen.findByRole('table', { name: 'Traces' });
     const said = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
-    // While pages are left the kit counts what is loaded, the footer says of what, and the button names the page.
+    // While pages are left the kit counts what is loaded, the range is after it, and the button names the page.
     expect(said()).toBe('2 loaded');
-    expect(document.querySelector('.lbody-foot .lbody-more')?.textContent).toBe('of the traces in the last 24 hours');
+    expect(document.querySelector('.lbody-foot .lbody-more')?.textContent).toBe('In the last 24 hours');
     await user.click(screen.getByRole('button', { name: 'Load 50 more' }));
-    // that was the last page: the rows are all of them, and the footer is one sentence with the range
-    await waitFor(() => expect(said()).toBe('3 traces in the last 24 hours'));
-    expect(document.querySelector('.lbody-foot .lbody-more')).toBeNull();
+    // That was the last page: the rows are all of them, and the range is still said beside them.
+    await waitFor(() => expect(said()).toBe('3 traces'));
+    expect(document.querySelector('.lbody-foot .lbody-more')?.textContent).toBe('In the last 24 hours');
+  });
+
+  it('says in its footer the keys that move through the list, once a trace of it is open', async () => {
+    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent support-bot');
+    const keys = () => [...document.querySelectorAll('.lbody-foot .lkeys kbd')].map((k) => k.textContent);
+    expect(keys()).toEqual([]);
+    await user.click(within(rows()[0]).getAllByRole('cell').at(-1)!);
+    await waitFor(() => expect(keys()).toEqual(['K', 'J']));
+    // The narrow list has room for the count and the keys alone: the line over it says the range.
+    expect(document.querySelector('.lbody-foot .lbody-more')?.textContent).toBe('KJprevious and next');
+    expect(screen.getByRole('button', { name: 'All traces · Last 24 hours' })).toBeTruthy();
   });
 
   it('after the last page, loaded by keyboard, the focus is on the first new row and not lost', async () => {

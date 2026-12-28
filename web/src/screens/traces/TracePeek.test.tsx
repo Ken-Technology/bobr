@@ -51,7 +51,7 @@ describe('trace peek', () => {
     expect(screen.getByRole('toolbar', { name: 'Traces' }).closest('.peek-layout[data-peek] > .peek-side > .peek-tb')).not.toBeNull();
   });
 
-  it("the header keeps the trace's context: its status, its id to copy, when it started, its user and session", async () => {
+  it("the header keeps the trace's context: its status, its id to copy, its user, its session and when it started", async () => {
     const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
     const p = await peek();
     await steps();
@@ -64,10 +64,16 @@ describe('trace peek', () => {
     // The whole id is copied, however short the chip is drawn.
     await user.click(within(bar).getByRole('button', { name: `Copy the trace id ${AGENT_TRACE}` }));
     expect(await navigator.clipboard.readText()).toBe(AGENT_TRACE);
-    const meta = bar.querySelector<HTMLElement>('.pk-meta')!;
-    expect(within(meta).getByTitle('Started, UTC').textContent).toMatch(/^(\d\d:\d\d:\d\d|[A-Z][a-z]{2} \d+, \d\d:\d\d)$/);
-    expect(within(meta).getByRole('link', { name: t.user_id! }).getAttribute('href')).toBe(`#/traces/users/${t.user_id}`);
-    expect(within(meta).getByRole('link', { name: t.session_id! }).getAttribute('href')).toBe(`#/traces/sessions/${t.session_id}`);
+    const line = bar.querySelector<HTMLElement>('.pk-meta')!;
+    expect(within(line).getByTitle('Started, UTC').textContent).toMatch(/^(\d\d:\d\d:\d\d|[A-Z][a-z]{2} \d+, \d\d:\d\d)$/);
+    // The user and the session are the chips a record is, with the record's icon, in the order the trace's page has.
+    const records = within(line).getAllByRole('link');
+    expect(records.map((a) => [a.getAttribute('aria-label'), a.textContent, a.getAttribute('href'), a.classList.contains('chip'), !!a.querySelector('svg')])).toEqual([
+      [`User ${t.user_id}`, t.user_id, `#/traces/users/${t.user_id}`, true, true],
+      [`Session ${t.session_id}`, t.session_id, `#/traces/sessions/${t.session_id}`, true, true],
+    ]);
+    // Every fact is a part of the bar, so it has no menu for what it had no room for.
+    expect(within(bar).queryByRole('button', { name: 'More' })).toBeNull();
     await user.click(within(bar).getByRole('button', { name: 'Copy link' }));
     expect(await navigator.clipboard.readText()).toBe(location.href);
     // The peek says it, once, in its own words: the screen writes no toast for it.
@@ -83,11 +89,13 @@ describe('trace peek', () => {
     // On the steps' title line, so no line of the peek goes to them; a phone, whose steps are a menu, has them
     // over the step (traces.css shows one of the two).
     const notes = p.querySelector<HTMLElement>('.trb-head .trb-notes')!;
-    expect([...notes.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['Summary pending', 'First 6 steps']);
-    // A summary on its way is work in progress, so its chip is plain; a trace that was cut is a warning.
-    expect([...notes.querySelectorAll('.chip')].map((c) => c.classList.contains('warn'))).toEqual([false, true]);
+    // A summary on its way is a state, the kit's amber mark and its words; a trace that was cut is an amber chip.
+    const pending = within(notes).getByText('Summary pending').closest<HTMLElement>('[data-tone]')!;
+    expect([pending.getAttribute('data-tone'), !!pending.querySelector('svg')]).toEqual(['warn', true]);
+    const cutChip = within(notes).getByText('First 6 steps');
+    expect([cutChip.classList.contains('chip'), cutChip.classList.contains('warn')]).toEqual([true, true]);
     expect([...notes.querySelectorAll('[role="tooltip"]')].map((c) => c.textContent))
-      .toEqual(['Summary not built yet; numbers may still change', 'Only the first 6 steps are kept']);
+      .toEqual(['The summary of this trace is not built yet, so its numbers may still change.', 'Only the first 6 steps of this trace are kept.']);
     expect(p.querySelector('.trb-notes.top')!.textContent).toBe(notes.textContent);
     expect([...p.querySelector('.trp-col')!.children].map((c) => c.classList.contains('trb'))).toEqual([true]); // no banner over them
     cleanup();
@@ -184,71 +192,28 @@ describe('trace peek', () => {
     expect(mark().getAttribute('aria-label')).toBe('Success');
   });
 
-  it("the bar's facts are the user, the session and the time, each said as the trace's page says it, and More holds the two the bar may have no room for", async () => {
-    const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
-    const p = await peek();
-    await steps();
-    const bar = p.querySelector<HTMLElement>('.ph')!;
-    const t = AGENT_DETAIL.trace;
-    // Each fact is its own part of the bar, in the order they stay: a full bar drops the last first (traces.css).
-    // The time goes before the session: the row beside the peek says the time, and nothing else says the session.
-    // The user and the session are a word and the record's link, in the order the trace's page has them.
-    const facts = [...bar.querySelector('.pk-meta > span')!.children];
-    expect(facts.map((f) => f.className)).toEqual(['trp-fact trp-k', 'trp-fact trp-k', 'trp-fact']);
-    expect(facts.slice(0, 2).map((f) => f.textContent)).toEqual([`User ${t.user_id}`, `Session ${t.session_id}`]);
-    expect(facts.slice(0, 2).map((f) => [...f.querySelectorAll('a')].map((a) => [a.textContent, a.className, a.getAttribute('href')]))).toEqual([
-      [[t.user_id, 'ent mono', `#/traces/users/${t.user_id}`]], [[t.session_id, 'ent mono', `#/traces/sessions/${t.session_id}`]],
-    ]);
-    expect(facts[2].getAttribute('title')).toBe('Started, UTC');
-    await user.click(within(bar).getByRole('button', { name: 'More' }));
-    const menu = within(bar).getByRole('menu', { name: 'More' });
-    expect(within(menu).getAllByRole('menuitem').map((r) => r.textContent)).toEqual([`Open user${t.user_id}`, `Open session${t.session_id}`]);
-    await user.click(within(menu).getByRole('menuitem', { name: 'Open session' }));
-    await waitFor(() => expect(location.hash).toBe(`#/traces/sessions/${t.session_id}`));
+  it("one trace's cost reads the same in its row, its steps, its graph and on its page", async () => {
+    const { user } = renderWithApp({ routes, hash: '#/traces?range=7d' });
+    const t = await table();
+    const name = within(t).getAllByRole('link', { name: 'invoke_agent support-bot' })[0];
+    const costIn = (box: HTMLElement) => [...box.querySelectorAll('.chip')].map((c) => c.textContent!).find((c) => c.startsWith('$'));
+    expect(costIn(name.closest('tr')!)).toBe('$0.0270');
+    await user.click(name);
+    expect(costIn(within(await steps()).getAllByRole('listitem')[0])).toBe('$0.0270');
+    await user.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Graph' }));
+    await waitFor(() => expect(document.querySelector('.trp svg [role="button"][aria-label^="invoke_agent support-bot"]')!.textContent).toContain('$0.0270'));
     cleanup();
-    // A trace of no user and no session has nothing for More to hold.
-    const anon = { ...AGENT_DETAIL, trace: { ...t, user_id: undefined, session_id: undefined } };
-    renderWithApp({ routes: [detailRoute(anon), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
-    await steps();
-    expect(within((await peek()).querySelector<HTMLElement>('.ph')!).queryByRole('button', { name: 'More' })).toBeNull();
+    renderWithApp({ routes, hash: `#/traces/t/${AGENT_TRACE}` });
+    expect(costIn(await screen.findByRole('group', { name: 'Trace totals' }))).toBe('$0.0270');
   });
 
-  it("More does not list a record whose link the bar shows: only the ones the bar dropped, and no menu when it dropped none", async () => {
-    // jsdom lays nothing out. The bar's line of facts is 28px tall and cuts off what wraps under it: a fact the
-    // bar shows is on that line, one it dropped is on the line below.
-    const place = (dropped: string[]) => vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const below = this.classList.contains('trp-fact') && dropped.some((word) => this.textContent!.startsWith(word));
-      const top = below ? 28 : 0;
-      return { x: 0, y: top, top, bottom: top + 28, left: 0, right: 120, width: 120, height: 28, toJSON: () => ({}) } as DOMRect;
-    });
-    const t = AGENT_DETAIL.trace;
-    const bar = async () => (await peek()).querySelector<HTMLElement>('.ph')!;
-    // The bar dropped the session and kept the user: More holds the session alone.
-    let placed = place(['Session']);
-    const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
+  it('the bar of a trace of no user and no session has its time as its one fact', async () => {
+    const anon = { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, user_id: undefined, session_id: undefined } };
+    renderWithApp({ routes: [detailRoute(anon), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
     await steps();
-    await user.click(within(await bar()).getByRole('button', { name: 'More' }));
-    expect(within(within(await bar()).getByRole('menu', { name: 'More' })).getAllByRole('menuitem').map((r) => r.textContent)).toEqual([`Open session${t.session_id}`]);
-    // The user's link is still in the bar.
-    expect(within(await bar()).getByRole('link', { name: t.user_id! })).toBeTruthy();
-    placed.mockRestore();
-    cleanup();
-    // The bar shows both: nothing is left for More to hold, so there is no menu.
-    placed = place([]);
-    renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
-    await steps();
-    expect(within(await bar()).getByRole('link', { name: t.session_id! })).toBeTruthy();
-    expect(within(await bar()).queryByRole('button', { name: 'More' })).toBeNull();
-    placed.mockRestore();
-    cleanup();
-    // The bar dropped both: More holds both, the user first.
-    placed = place(['User', 'Session']);
-    const again = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
-    await steps();
-    await again.user.click(within(await bar()).getByRole('button', { name: 'More' }));
-    expect(within(within(await bar()).getByRole('menu', { name: 'More' })).getAllByRole('menuitem').map((r) => r.textContent))
-      .toEqual([`Open user${t.user_id}`, `Open session${t.session_id}`]);
-    placed.mockRestore();
+    const line = (await peek()).querySelector<HTMLElement>('.ph .pk-meta')!;
+    expect(within(line).queryAllByRole('link')).toEqual([]);
+    expect(line.textContent).toBe(within(line).getByTitle('Started, UTC').textContent);
   });
 
   it('a press anywhere on the row opens it too', async () => {

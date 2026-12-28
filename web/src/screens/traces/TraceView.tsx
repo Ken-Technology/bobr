@@ -17,15 +17,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { href, navigate, replaceHash, useRoute } from '../../shell/route';
-import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
+import { Chip, DurationChip, TokensChip } from '../../ui/Chip';
 import { Button, EmptyState, ErrorState, IconButton, PageHeader } from '../../ui/kit';
 import { countText } from '../../ui/listTools';
 import { StatusMark } from '../../ui/StatusIcon';
+import { CostCell } from '../calls/CallCost';
 import { STEP_TABS, type StepTab, stepTabOf } from '../calls/CallParts';
 import { EvalActions, EvalReason } from './evalActions';
 import { at, traceTokens } from './list';
 import { SessionLink, UserLink } from './scopeLinks';
-import { copyLink, NO_STEPS, TraceBody, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
+import { copyLink, NO_STEPS, TraceBody, TraceFlag, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
 import { getTrace, type TraceDetail } from './traces';
 import './traces.css';
 
@@ -54,21 +55,24 @@ function addressOf(traceId: string, p: { view?: TraceLayout; span?: string; tab?
   return href('traces', 't', traceId) + (text ? `?${text}` : '');
 }
 
-// Meta is the trace's totals as chips, then when it started, whose it is and its tags; and at the end of the
-// line what to know about the trace, each a chip that says its sentence when asked: what to know before trusting
-// the numbers (TraceNotes), and that the trace is sensitive, which is why its header offers no dataset and no
-// labels. The line is the only one between the header and the steps.
+// What a tag's chip says when asked: the word is the app's own, and says nothing by itself.
+const TAG = 'A tag the app sent with this trace.';
+
+// Meta is the trace's totals as chips, then when it started, its user and its session as the records' chips, and its
+// tags; and at the end of the line what to know about the trace, each a chip that says its sentence when asked: what
+// to know before trusting the numbers (TraceNotes), and that the trace is sensitive, which is why its header offers
+// no dataset and no labels. The line is the only one between the header and the steps.
 function Meta({ t }: { t: TraceDetail['trace'] }) {
   return (
     <div className="tv-meta" role="group" aria-label="Trace totals">
       <DurationChip ms={t.duration_ms} slowMs={SLOW_MS} />
       <TokensChip n={traceTokens(t)} />
-      <CostChip usd={t.cost_usd} />
+      <CostCell usd={t.cost_usd} />
       <Chip icon="stack">{countText(t.spans, t.spans, 'steps')}</Chip>
       <time className="tv-meta-at" dateTime={t.started_at} title="Started">{at(t.started_at)}</time>
-      {t.user_id && <span className="tv-meta-k">User <UserLink id={t.user_id} /></span>}
-      {t.session_id && <span className="tv-meta-k">Session <SessionLink id={t.session_id} /></span>}
-      {t.tags?.map((tag) => <Chip key={tag} size="sm" outline>{tag}</Chip>)}
+      {t.user_id && <UserLink id={t.user_id} variant="tag" />}
+      {t.session_id && <SessionLink id={t.session_id} variant="tag" />}
+      {t.tags?.map((tag) => <TraceFlag key={tag} tag label={tag} help={TAG} />)}
       <TraceNotes t={t} />
       <EvalReason subject="trace" sensitive={t.sensitive} />
     </div>

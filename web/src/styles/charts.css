@@ -153,7 +153,8 @@ a.hb-row:hover{background:var(--hover)}
 .hb-row .go{justify-self:end;color:var(--faint);opacity:0;transition:opacity 150ms var(--ease)}
 a.hb-row:hover .go,a.hb-row:focus-visible .go{opacity:1}
 .hb-l{max-width:150px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.hb-t{height:8px;border-radius:2px 99px 99px 2px;background:var(--series-1)}
+/* a row with a value has a bar, 2px at least: a share under 1% is still a row of the list, not a gap in it */
+.hb-t{height:8px;min-width:2px;border-radius:2px 99px 99px 2px;background:var(--series-1)}
 .hb-t.fail{background:var(--series-fail)}
 .hb-v{text-align:right;color:var(--text)}
 /* a key with no value: the faint dash of an empty cell, so it does not read as a minus sign */
