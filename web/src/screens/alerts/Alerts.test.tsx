@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expectFormFirst } from '../../test/formFirst';
 import { dateShort, dateTime, timeOfDay } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
@@ -209,6 +209,39 @@ describe('alerts table', () => {
     // The cells of a row: its checkbox, its status, its name (a th), its rule.
     await user.click(row.querySelector('td:nth-child(4)')!);
     expect(window.location.hash).toBe('#/alerts/support-errors');
+  });
+
+  it('on a phone draws the value as its chip alone: a screen reader gets the header, and nothing stands before the chip', async () => {
+    renderWithApp({ routes: routes(), hash: '#/alerts' });
+    const t = await table();
+    const cell = rowOf(t, 'support-errors').querySelector('.al-value')!.closest('td')!;
+    // dtbl-named is the kit's phone line with its header written before the value.
+    expect(cell.className).not.toContain('dtbl-named');
+    expect(cell.querySelector('.dtbl-lbl')!.textContent).toBe('Value');
+    // Every scope has the one class the phone's row places it by, the whole project's too.
+    expect(rowOf(t, 'shop-latency').querySelector('.al-scope')!.textContent).toBe('Whole project');
+  });
+
+  it('leaves out Channels under 1240px, Last change under 1100px and Scope under 940px, and none of them on a phone', async () => {
+    // The window is width px wide for the queries a list reads: (max-width: Npx) matches up to N.
+    const at = async (width: number) => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: width <= Number(/^\(max-width: (\d+)px\)$/.exec(query)?.[1] ?? 0), addEventListener: () => {}, removeEventListener: () => {},
+      }));
+      renderWithApp({ routes: routes(), hash: '#/alerts' });
+      const heads = (await table()).getAllByRole('columnheader').map((h: HTMLElement) => h.textContent).filter((h) => h !== 'Select' && h !== 'Status');
+      cleanup();
+      return heads;
+    };
+    try {
+      expect(await at(1240)).toEqual(['Name', 'Rule', 'Scope', 'Value', 'Channels', 'Last change']);
+      expect(await at(1239)).toEqual(['Name', 'Rule', 'Scope', 'Value', 'Last change']);
+      expect(await at(1099)).toEqual(['Name', 'Rule', 'Scope', 'Value']);
+      expect(await at(939)).toEqual(['Name', 'Rule', 'Value']);
+      expect(await at(767)).toEqual(['Name', 'Rule', 'Scope', 'Value', 'Channels', 'Last change']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('draws a pattern as it draws one record: the kind in the plural, then the pattern, with no chip', async () => {

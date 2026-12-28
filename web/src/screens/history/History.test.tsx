@@ -482,10 +482,32 @@ describe('Settings > History', () => {
     expect(document.querySelector('.hs .btn.pri')).toBeNull();
   });
 
+  it('leaves out the note, then who made the change, in a window with no room for them, and neither on a phone', async () => {
+    // The window is width px wide for the queries a list reads: (max-width: Npx) matches up to N.
+    const at = (width: number) => vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: width <= Number(/^\(max-width: (\d+)px\)$/.exec(query)?.[1] ?? 0), addEventListener: () => {}, removeEventListener: () => {},
+    }));
+    const heads = async (width: number) => {
+      at(width);
+      await renderSettled({ routes: routes(), hash: '#/history' });
+      const out = screen.getAllByRole('columnheader').map((h) => h.textContent).filter((h) => h && h !== 'Action');
+      cleanup();
+      return out;
+    };
+    try {
+      expect(await heads(1176)).toEqual(['Change', 'Object', 'Made by', 'Note', 'Time (UTC)']);
+      expect(await heads(1175)).toEqual(['Change', 'Object', 'Made by', 'Time (UTC)']);
+      expect(await heads(899)).toEqual(['Change', 'Object', 'Time (UTC)']);
+      expect(await heads(767)).toEqual(['Change', 'Object', 'Made by', 'Note', 'Time (UTC)']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("links the catalog's name on its changes to Settings > Upstream changes, and leaves a person's as text", async () => {
     await renderSettled({ routes: routes(), hash: '#/history' });
     const catalog = within(entry('Edit 2 models')).getByRole('link', { name: 'catalog' });
-    expect([catalog.getAttribute('href'), catalog.className]).toEqual(['#/upstream', 'link']);
+    expect([catalog.getAttribute('href'), catalog.className]).toEqual(['#/upstream', 'ent']);
     expect(within(entry('Move 2 operations to search')).queryByRole('link', { name: 'ana@example.com' })).toBeNull();
   });
 });

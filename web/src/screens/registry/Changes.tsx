@@ -51,9 +51,10 @@ export function Avatar({ c }: { c: Pick<Change, 'actor' | 'actor_kind'> }) {
 }
 
 // Actor is who made a change, in words. bobr's catalog applies changes under the upstream rules, so its name links to
-// Settings > Upstream changes, where they are set.
+// Settings > Upstream changes, where they are set: a name that opens a page, so the kit's entity link, with no
+// underline at rest.
 export function Actor({ c }: { c: Pick<Change, 'actor' | 'actor_kind'> }) {
-  return c.actor_kind === 'system' && c.actor === 'catalog' ? <a className="link" href={href('upstream')}>catalog</a> : <>{c.actor}</>;
+  return c.actor_kind === 'system' && c.actor === 'catalog' ? <a className="ent" href={href('upstream')}>catalog</a> : <>{c.actor}</>;
 }
 
 function refusal(e: unknown): string {

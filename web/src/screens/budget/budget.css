@@ -17,7 +17,10 @@
    a column as tall as the card's row, its figure at the top beside the sentence and its bar with the line under it
    at the foot beside the last fact (.bdt-sum-foot), so neither side ends before the other */
 .bdt .bdt-sum{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:24px;padding:18px 20px}
-.bdt .bdt-sentence{margin:0 0 10px;font-size:14.5px;font-weight:500;line-height:1.45;overflow-wrap:anywhere}
+/* the sentence is in the regular weight and the secondary tone, so a name in it that opens a page reads as the link it
+   is: heavier and in the text color, with the underline the kit gives it under a pointer */
+.bdt .bdt-sentence{margin:0 0 10px;font-size:14.5px;line-height:1.45;color:var(--text-2);overflow-wrap:anywhere}
+.bdt .bdt-sentence a{font-weight:500;color:var(--text)}
 .bdt .bdt-facts{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--text-2)}
 .bdt .bdt-asked{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:12px 0 0;font-size:13px;overflow-wrap:anywhere}
 .bdt .bdt-sum-used{display:flex;flex-direction:column}

@@ -77,6 +77,10 @@ describe('a chart opened large', () => {
     expect(heads(series())).toEqual(['Operation', 'Total', 'Share', 'Before', 'Against the 7 days before']);
     // Every operation has its line, in the table and in the plot, where the card names four and counts the rest.
     expect(lines()).toHaveLength(14);
+    // An operation that spent a little has a share above nothing: "<0.1%", as on Spend, never "0%".
+    const shares = lines().map((r) => r.textContent!.match(/Share(<?[\d.]+%)/)![1]);
+    expect(shares.slice(0, 6)).toEqual(['94%', '4.8%', '0.3%', '0.3%', '0.2%', '<0.1%']);
+    expect(shares).not.toContain('0%');
     // The chart is the card's, larger: the operations are the parts of each day's bar.
     expect(panel().querySelector('.ch-b')).toBeTruthy();
     expect(panel().querySelectorAll('[data-series]')).toHaveLength(13);

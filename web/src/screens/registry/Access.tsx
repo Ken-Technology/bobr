@@ -14,6 +14,7 @@ import { Chip } from '../../ui/Chip';
 import { Button, Card, CardHeader, EmptyState, ErrorState } from '../../ui/kit';
 import { ProjectEditor, ROLE_LABEL } from './ProjectForm';
 import { editRole, type Registry, specOf } from './registry';
+import './access.css';
 
 // Member is a members key in words: an email as it is; "@example.com", which matches every email at that
 // domain, as "Anyone at example.com".
@@ -24,6 +25,14 @@ function Member({ who }: { who: string }) {
 // SSO_LATER is the Members card's note on a server that signs in with API keys only (no OpenID
 // Connect): members sign in with their work account, which this server does not offer yet.
 const SSO_LATER = 'This server signs in with API keys only. The members list applies once single sign-on is set up.';
+
+// ROLES is what each role may do, a sentence each, in the words of docs/surfaces/app.md ("Roles"): each includes the
+// one before it.
+const ROLES: [role: string, may: string][] = [
+  ['read', 'sees every screen except API keys, People and an agent\'s page, captured text included, and changes nothing.'],
+  ['change', 'also edits operations, groups, overrides, models, families, prompts, experiments, evals and alerts, and reverts their changes.'],
+  ['admin', 'also edits vendors, budgets, quotas, project settings, members, upstream rules, exporters, channels, tenant keys and API keys.'],
+];
 
 const ROLE_DOCS = {
   label: 'How roles work', href: 'https://github.com/Ken-Technology/bobr/blob/main/docs/concepts/roles-and-the-audit-trail.md', newTab: true,
@@ -70,9 +79,12 @@ export function AccessPage({ r }: { r: Registry }) {
                 )
             )}
           </Card>
-          <p className="rg-note">
-            API keys and connected agents are under <a className="link" href={href('keys')}>Agents &gt; API keys</a>.
-          </p>
+          {/* The lines under the card start at its edge: they are the page's, in no card. */}
+          <div className="rg-foot">
+            {ROLES.map(([role, may]) => <p key={role}><b>{ROLE_LABEL[role]}</b> {may}</p>)}
+            <p>To add a person, an admin presses {members.length || keyOnly ? 'Edit' : 'Add members'} and enters an email, or @ and a domain for everyone there, with a role.</p>
+            <p>API keys and connected agents are under <a className="link" href={href('keys')}>Agents &gt; API keys</a>.</p>
+          </div>
         </div>
       </div>
     );

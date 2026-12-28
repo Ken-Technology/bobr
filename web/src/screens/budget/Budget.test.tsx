@@ -494,7 +494,7 @@ describe('budget detail screen', () => {
     // watch counts tokens, which are used up, not spent.
     expect(within(watch).getByText('Used up')).toBeTruthy();
     expect(within(watch).queryByText('Spent')).toBeNull();
-    await waitFor(() => expect(within(watch).getByText('Kept, no channel named')).toBeTruthy()); // watch names no channel
+    await waitFor(() => expect(within(watch).getByText('No one was notified: the budget names no channel.')).toBeTruthy()); // watch names no channel
     // What the budget did then is a chip, worded as its type is everywhere.
     expect(within(watch).getByText('Observe').className).toBe('chip sm');
     expect(watch.querySelector('.pill')).toBeNull();
@@ -514,7 +514,7 @@ describe('budget detail screen', () => {
     const out = budgetDetails(now).get('fc')!.status.forecast!.runs_out_at!;
     expect(within(fc).getByText(`Forecast: runs out on ${dateShort(out)}`)).toBeTruthy();
     expect(within(fc).queryByText(/^Reached /)).toBeNull(); // 60% used, its lines are at 70% and 90%
-    await waitFor(() => expect(within(fc).getAllByText('Kept, no channel named')).toHaveLength(1));
+    await waitFor(() => expect(within(fc).getAllByText('No one was notified: the budget names no channel.')).toHaveLength(1));
   });
 
   it('fires a demo threshold alert only on one of its budget alert lines, once crossed', () => {

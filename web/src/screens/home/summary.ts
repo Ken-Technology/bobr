@@ -8,9 +8,10 @@ import { count, delta, duration, money, NONE, percent } from '../../lib/format';
 import { type KeyStateName, stateOf } from '../agents/columns';
 import { OTHER, type QueryResult, type QuerySpec, windowFor } from '../analytics/analytics';
 import { blockedCallers, type BudgetList, type BudgetStatus } from '../budgets/budgets';
-import { agentKeys, byCaller, weekStart } from '../keys/spenders';
+import { byCaller, weekStart } from '../keys/spenders';
 import { effectiveSettings } from '../registry/registry';
 import { DASHBOARDS } from './links';
+import { connectedAgents } from './steps';
 
 export const ROWS = 5;
 // UNHEALTHY is the share of an operation's calls, failed or on a second attempt, from which its row says so.
@@ -89,13 +90,13 @@ export function agentStatus(k: APIKey, blocked: boolean, now: Date, calls?: numb
   return { status: s.state, label: s.label, why: WHY[s.state] };
 }
 
-// agentRows is every agent the Agents tab lists (keys/spenders agentKeys, the tab's own rule) with its week and
-// its status, highest spend first, then by name.
+// agentRows is every connected agent (steps.ts connectedAgents, the rule of the step Connect an agent) with its week
+// and its status, highest spend first, then by name.
 export function agentRows(keys: APIKey[] | undefined, week: SpendReport | undefined, budgets: BudgetList | undefined, now: Date): AgentRow[] {
   const cost = byCaller(week, 'cost_usd');
   const calls = byCaller(week, 'calls');
   const blocked = new Set((budgets?.budgets ?? []).flatMap(blockedCallers));
-  return agentKeys(keys)
+  return connectedAgents(keys)
     .map((k): AgentRow => ({ name: k.name, client: k.client, calls: calls.of(k.name) ?? 0, cost: cost.of(k.name) ?? 0, ...agentStatus(k, blocked.has(k.name), now, calls.of(k.name)) }))
     .sort((a, b) => b.cost - a.cost || (a.name < b.name ? -1 : 1));
 }

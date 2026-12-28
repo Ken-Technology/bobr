@@ -12,13 +12,14 @@ import type { RunList } from '../evals/evals';
 import type { StartReads } from './steps';
 
 const ONE = { limit: 1 };
+const PASSED = { status: 'ok', limit: 1 };
 
 export interface Read<T> { data?: T; error?: unknown; loading: boolean; reload(): void }
 
 // settled: every read has answered. A read that is asked again keeps its answer until the new one comes, and
 // stays settled, so the row does not blink while Home reads again. failed: one of them was refused, so "every
 // step done" cannot be trusted. keys and budgets are the two reads themselves, for the tables. reload asks every
-// read again.
+// read again. Only when the newest call did not go through is the newest one that did asked for as well.
 export function useStartReads(on: boolean, admin: boolean): {
   reads: StartReads; settled: boolean; failed: boolean; keys: Read<APIKey[]>; budgets: Read<BudgetList>; reload(): void;
 } {
@@ -28,12 +29,14 @@ export function useStartReads(on: boolean, admin: boolean): {
   const keys = useApi<APIKey[]>(admin ? '/admin/v1/keys' : null);
   const budgets = useApi<BudgetList>('/admin/v1/budgets');
   const runs = useApi<RunList>(on ? '/admin/v1/eval/runs' : null, ONE);
-  const all = [vendors, models, calls, keys, budgets, runs];
+  const newest = calls.data?.calls[0];
+  const passed = useApi<CallList>(newest && newest.status !== 'ok' ? '/admin/v1/calls' : null, PASSED);
+  const all = [vendors, models, calls, keys, budgets, runs, passed];
   const again = all.map((r) => r.reload);
   // Each read's reload keeps its identity, so this one does too.
   const reload = useCallback(() => again.forEach((ask) => ask()), again);
   return {
-    reads: { vendors: vendors.data, models: models.data, calls: calls.data, keys: keys.data, budgets: budgets.data, runs: runs.data },
+    reads: { vendors: vendors.data, models: models.data, calls: calls.data, passed: passed.data, keys: keys.data, budgets: budgets.data, runs: runs.data },
     settled: all.every((r) => !r.loading || r.data !== undefined),
     failed: all.some((r) => r.error !== undefined),
     keys, budgets, reload,

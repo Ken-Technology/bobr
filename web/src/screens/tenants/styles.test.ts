@@ -30,6 +30,14 @@ describe('tenants stylesheet', () => {
     expect(css).not.toMatch(/\.tiles[\s{,.:>]/);
   });
 
+  it('writes why a mark is red or amber as an alert writes "Muted": the same size, weight and tone', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const muted = /\.al \.al-muted(\{[^}]*\})/.exec(fs.readFileSync(`${dir}/../alerts/alerts.css`, 'utf8'))![1];
+    expect(/\.tn \.tn-why(\{[^}]*\})/.exec(css)![1]).toBe(muted);
+  });
+
   it('colors nothing itself and names no kit mark or chip', () => {
     expect(css).not.toMatch(/var\(--(red|amber|green|violet)/);
     expect(css).not.toMatch(/\.(si|si-w|chip)[\s{,.:>]/);

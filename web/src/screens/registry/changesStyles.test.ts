@@ -39,7 +39,7 @@ describe('change rows stylesheet', () => {
     expect(phone).toMatch(/\.rg \.rg-changes \.rg-chg-acts > \.btn\.gh:first-child\{margin-left:-9px\}/);
   });
 
-  it("sets the catalog's link in the meta line's size", () => {
+  it("sets the link to a change's set in the meta line's size", () => {
     expect(css).toMatch(/\.rg \.chg \.meta \.link\{font-size:inherit\}/);
   });
 
@@ -47,15 +47,16 @@ describe('change rows stylesheet', () => {
     expect(css).toMatch(/\.rg \.chg \.btn\.gh:focus-visible\{color:var\(--text\)\}/);
   });
 
-  // Violet is for selection, focus and the active tab. A link in a sentence is the kit's .link, which is the text's
-  // color with an underline (styles/kit.test.ts holds that): the catalog's name on a change row (Changes.tsx) and
-  // "Open in the catalog" under a model's facts (ModelCards.tsx) are that link, and no sheet of this screen colors one.
-  it('draws the links of a change row and of the catalog facts as the kit link, and gives violet to nothing but a selection or the focus', async () => {
+  // Violet is for selection, focus and the active tab. A name that opens a page is the kit's entity link (.ent), with
+  // no underline at rest: the catalog's name on a change row (Changes.tsx). Words in a sentence that open one are the
+  // kit's .link, the text's color with an underline (styles/kit.test.ts holds that): "Open in the catalog" under a
+  // model's facts (ModelCards.tsx). No sheet of this screen colors either.
+  it('draws the catalog of a change row as the kit entity link and the words under the catalog facts as the kit link, and gives violet to nothing but a selection or the focus', async () => {
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string; readdirSync(path: string): string[] };
     const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
     const read = (name: string) => fs.readFileSync(`${dir}/${name}`, 'utf8');
-    expect(read('Changes.tsx')).toContain('<a className="link" href={href(\'upstream\')}>catalog</a>');
+    expect(read('Changes.tsx')).toContain('<a className="ent" href={href(\'upstream\')}>catalog</a>');
     expect(read('ModelCards.tsx')).toContain('<a className="link" href={identityHref(id)}>Open in the catalog</a>');
     for (const source of ['Changes.tsx', 'ModelCards.tsx']) expect(read(source)).not.toMatch(/violet|"vi"|qlink vi/);
     // Every rule of the screen's sheets that names a violet token is a picked row or card, or a focus ring.

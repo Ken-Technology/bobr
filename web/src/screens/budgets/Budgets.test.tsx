@@ -237,20 +237,34 @@ describe('budgets screen', () => {
     expect(css).toMatch(/\.bud \.bud-line\{display:flex;min-width:0;[^}]*white-space:nowrap\}/);
     expect(css).toMatch(/\.bud \.bud-amt\{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;/);
     expect(css).toMatch(/\.bud \.bud-why\{flex:0 100000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis\}/);
-    // At 1280px and wider the cell is 330px, which holds the longest line a row writes ("$5.17 of $5.00 · Blocks
-    // calls from ana@example.com"), and the window's column is as wide as its two short lines.
-    expect(css).toMatch(/\.bud \.bud-used\{[^}]*width:330px\}/);
+    // At 1280px the cell is 312px, which holds the longest line a row writes ("$5.17 of $5.00 · Blocks calls from
+    // ana@example.com"), and it grows to 330px with the window: the rest is the name's. The window's column is as
+    // wide as its two short lines.
+    expect(css).toMatch(/\.bud \.bud-used\{[^}]*width:clamp\(312px,calc\(100vw - 968px\),330px\)\}/);
     expect(css.split('@media')[0]).not.toMatch(/\.bud \.bud-win\{[^}]*max-width/);
     // No rule is left for the sentence the row does not draw.
     expect(css).not.toMatch(/bud-out|bud-blocks/);
     // A name too long for its column is not cut while the row has room: it goes on to a second line, as a long
-    // scope does, and only what two lines cannot hold ends in an ellipsis. A 37-character quota name is whole at 1280px.
+    // scope does, and only what two lines cannot hold ends in an ellipsis. It never breaks inside a word.
     const wide = css.slice(css.indexOf('@media (min-width:768px){'));
     expect(wide).toMatch(/\.bud \.dtbl \.dtbl-row > \.dtbl-title\{[^}]*white-space:normal[^}]*\}/);
-    expect(wide).toMatch(/\.bud \.dtbl \.dtbl-row > \.dtbl-title > \.dtbl-link\{[^}]*-webkit-line-clamp:2;[^}]*overflow-wrap:anywhere[^}]*\}/);
-    // The link is the name's own text, with all of it in the cell's tooltip.
-    const long = rowOf('fc').querySelector<HTMLElement>('.dtbl-title')!;
-    expect([long.getAttribute('title'), long.querySelector(':scope > a.dtbl-link')!.textContent]).toEqual(['fc', 'fc']);
+    expect(wide).toMatch(/\.bud \.dtbl \.dtbl-row > \.dtbl-title > \.dtbl-link\{[^}]*-webkit-line-clamp:2;[^}]*overflow-wrap:normal[^}]*\}/);
+    // The link is the name's own text, with all of it in its tooltip.
+    const long = rowOf('fc').querySelector<HTMLElement>('.dtbl-title > a.dtbl-link')!;
+    expect([long.getAttribute('title'), long.textContent]).toEqual(['fc', 'fc']);
+  });
+
+  it('breaks a name too long for its line only after a dot or a hyphen, and says all of it in its tooltip', async () => {
+    const name = 'quota.support-reply.enterprise-customers';
+    const base = budgetFixtures().find((r) => r.method === 'GET' && r.path === '/admin/v1/budgets')!;
+    const one: FixtureRoute = {
+      method: 'GET', path: base.path,
+      reply: (req, m) => ({ body: { budgets: (base.reply(req, m) as { body: BudgetList }).body.budgets.slice(0, 1).map((b) => ({ ...b, name })) } }),
+    };
+    renderWithApp({ hash: '#/budgets', routes: [one, ...budgetFixtures()] });
+    const link = await screen.findByRole('link', { name });
+    expect(link.innerHTML.split('<wbr>')).toEqual(['quota.', 'support-', 'reply.', 'enterprise-', 'customers']);
+    expect(link.getAttribute('title')).toBe(name);
   });
 
   it('says whose calls a spent hard budget on callers blocks', async () => {
@@ -324,8 +338,10 @@ describe('budgets screen', () => {
     // The line under the bar has the space above it that it has in the table. There it is the gap of the cell's
     // column; the kit draws what a card's cell with a meter holds as a block (styles/datatable.css), which has no
     // gap, so on a phone the line brings the same 5px itself.
-    expect(await cssOf('budgets.css')).toMatch(/\.bud \.bud-used\{display:flex;flex-direction:column;gap:5px;width:330px\}/);
+    expect(await cssOf('budgets.css')).toMatch(/\.bud \.bud-used\{display:flex;flex-direction:column;gap:5px;width:clamp\(312px,calc\(100vw - 968px\),330px\)\}/);
     expect(phone).toMatch(/\.bud \.bud-used > \.bud-line\{margin-top:5px\}/);
+    // The line wraps between its words there: a phone has no tooltip to say whose calls are blocked.
+    expect(phone).toMatch(/\.bud \.bud-line\{display:block;white-space:normal;overflow-wrap:anywhere\}/);
     expect(await cssOf('../../styles/datatable.css')).toContain('.dtbl:is(:not(.brief),.two) .dtbl-row > td:has([role="meter"]) > .dtbl-v > *{display:block');
   });
 
@@ -411,19 +427,18 @@ describe('budgets screen', () => {
     expect(listed()).toEqual(['fake-a-monthly']);
   });
 
-  it('keeps a long name on one line, cut by the table, whole in its tooltip', async () => {
+  it('keeps a long name the row\'s link and the one thing in its cell, whole in its tooltip', async () => {
     const dotted: FixtureRoute = { method: 'GET', path: '/admin/v1/budgets', reply: () => ({ body: { budgets: [{ ...budgetList()[0], name: 'quota.caller.ana-example-com' }] } }) };
     renderWithApp({ hash: '#/budgets', routes: [dotted, ...budgetFixtures()] });
     const link = await screen.findByRole('link', { name: 'quota.caller.ana-example-com' });
     const cell = link.closest('th') as HTMLElement;
-    expect(cell.getAttribute('title')).toBe('quota.caller.ana-example-com');
+    // The tooltip is the link's own, and the cell has none to say it a second time.
+    expect([link.getAttribute('title'), cell.getAttribute('title')]).toEqual(['quota.caller.ana-example-com', null]);
     expect(link.classList.contains('dtbl-link')).toBe(true);
-    expect(link.querySelector('wbr')).toBeNull();
-    // The name is all the header cell holds: the table cuts the cell, in 320px at most, and nothing follows it.
+    // The name is all the header cell holds, and nothing follows it.
     expect(cell.textContent).toBe('quota.caller.ana-example-com');
-    expect(cell.classList.contains('dtbl-cut')).toBe(true);
     const css = await cssOf('budgets.css');
-    // The one line and its ellipsis are the table's (a title cell that is text): the sheet has no rule for the name.
+    // The link is the table's: the sheet has no class of its own for the name.
     expect(css).not.toContain('bud-link');
     // The meter is the kit's (ui/Meter.tsx, styles/meter.css): 6px, fully rounded, grey. The sheet draws no bar and
     // names no color or class of the kit's: the kit's meter tints the part past the mark itself.
@@ -812,7 +827,7 @@ describe('budgets list: the columns a window has room for', () => {
     // The table reads a cell with max-width 0 as needing no room, so the name column is the one that shrinks, down
     // to the 220px the cell keeps. What it holds may take a second line there (the row's height has room for it).
     const wide = step('(min-width:768px)');
-    expect(wide).toContain('.bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0;white-space:normal}');
+    expect(wide).toContain('.bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0;padding-right:2px;white-space:normal}');
     expect(wide).toContain('.bud .dtbl .dtbl-name{max-width:100%}');
     // Under 1280px the used cell gives way with the window, and takes the room of each column that goes; it never
     // gets under what the amounts need.

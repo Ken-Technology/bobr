@@ -32,10 +32,10 @@
 /* the fields a change changed are the kit's ChangeDiff (styles/changediff.css): this sheet draws none of it */
 .hs .hs-side:not(:last-child){margin-bottom:10px}
 @media (min-width:768px){
-  /* The columns' own widths lay the table out, so the change, which has none, takes the rest of the row. Under
-     940px the columns would be too narrow to read: the list's box scrolls sideways, as the kit's lists do. Beside
-     an open change the kit drops columns and gives the change the rest by itself. */
-  .hs .peek-layout:not([data-peek]) .dtbl{table-layout:fixed;min-width:940px}
+  /* The columns' own widths lay the table out, so the change, which has none, takes the rest of the row. A window
+     with no room for every column leaves the note out, then who made the change (History.tsx), so the list never
+     scrolls sideways. Beside an open change the kit drops columns and gives the change the rest by itself. */
+  .hs .peek-layout:not([data-peek]) .dtbl{table-layout:fixed}
   /* The icon's column is the kit's (styles/listbody.css): a status that stands first is at the list's edge, in
      36px, and the sentence 10px after it. This sheet sets no width for it: 66px here kept the room of a tick box
      the list does not have. */
