@@ -29,6 +29,13 @@ const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr')
 const count = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
 // panelOf is the dialog a write opens in, by its title.
 const panelOf = (title: string) => screen.getByRole('dialog', { name: title });
+// In the list a family's follow is a word in its row, and changing it is in the row's menu, as every row action.
+const followCell = (name: string) => rowOf(name).querySelector('.fm-follow')?.textContent;
+const menuOf = async (name: string) => screen.findByRole('button', { name: `More for family ${name}` });
+async function pickInMenu(user: { click(el: Element): Promise<void> }, name: string, item: string) {
+  await user.click(await menuOf(name));
+  await user.click(screen.getByRole('menuitem', { name: item }));
+}
 // waits says a button waits for the server: it keeps the focus, so it is aria-disabled, not disabled.
 const waits = (b: HTMLElement) => b.getAttribute('aria-disabled') === 'true';
 type User = ReturnType<typeof renderWithApp>['user'];
@@ -80,8 +87,10 @@ describe('families', () => {
     expect(within(swift).getByRole('img', { name: 'Waiting for acme/swift-4' }).getAttribute('data-tone')).toBe('warn');
     expect(within(swift).getByRole('link', { name: 'acme/swift' }).getAttribute('href')).toBe('#/catalog?family=acme%2Fswift');
     expect(within(swift).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
-    const sw = within(swift).getByRole('group', { name: 'Follow swift' });
-    expect(within(sw).getByRole('button', { name: 'Latest' }).getAttribute('aria-pressed')).toBe('true');
+    // Follow is a word in the row, never a live switch: what changes it is in the row's menu.
+    expect(followCell('swift')).toBe('Latest');
+    expect(within(swift).queryByRole('group')).toBeNull();
+    expect(followCell('locked-swift')).toBe('Off');
     expect(within(swift).getByText('Waiting: acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
     expect(within(swift).queryByText('Locked')).toBeNull();
     const locked = rowOf('locked-swift');
@@ -345,7 +354,9 @@ describe('families', () => {
     const { user } = renderWithApp({ routes: familyRoutes(), hash: '#/families' });
     await screen.findByRole('link', { name: 'locked-swift' });
     const table = screen.getByRole('table', { name: 'Families' });
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Status', 'Family', 'Catalog family', 'Current', 'Follow', 'Next']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Status', 'Family', 'Catalog family', 'Current', 'Follow', 'Next', '']);
+    // No gutter before the mark: the first column is the status, as wide as the mark and the row's inset.
+    expect((table.querySelector('tr.dtbl-hd > th') as HTMLElement).className).toContain('dtbl-ic');
     await user.click(screen.getByRole('button', { name: 'Columns' }));
     await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: 'Catalog family' }));
     expect(within(table).queryByRole('columnheader', { name: 'Catalog family' })).toBeNull();
@@ -362,10 +373,10 @@ describe('families', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
-  it('opens a family from anywhere on its row, and leaves the switch its own press', async () => {
+  it('opens a family from anywhere on its row, and leaves the menu its own press', async () => {
     const { user } = renderWithApp({ routes: familyRoutes(), hash: '#/families' });
     await screen.findByText('Newest served: acme/swift-3');
-    await user.click(within(rowOf('swift')).getByRole('button', { name: 'Off' }));
+    await pickInMenu(user, 'swift', 'Stop following');
     expect(window.location.hash).toBe('#/families');
     await user.click(within(panelOf('Stop following for swift')).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -394,8 +405,7 @@ describe('families', () => {
   it('turns following off with an empty note, sent as no header', async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(familyData(), writes)], hash: '#/families' });
-    const sw = await screen.findByRole('group', { name: 'Follow swift' });
-    await user.click(within(sw).getByRole('button', { name: 'Off' }));
+    await pickInMenu(user, 'swift', 'Stop following');
     const panel = panelOf('Stop following for swift');
     expect(within(panel).getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     const lists = gets(calls, '/admin/v1/objects/family');
@@ -410,15 +420,16 @@ describe('families', () => {
     });
     expect(writes[0].headers).not.toHaveProperty('X-Bobr-Reason');
     await waitFor(() => expect(gets(calls, '/admin/v1/objects/family')).toBe(lists + 1));
-    const after = await screen.findByRole('group', { name: 'Follow swift' });
-    await waitFor(() => expect(within(after).getByRole('button', { name: 'Off' }).getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(followCell('swift')).toBe('Off'));
+    // The menu now offers the other way.
+    await user.click(await menuOf('swift'));
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Follow the latest release']);
   });
 
   it('shows the conflict message', async () => {
     const conflict = error('PUT', '/admin/v1/objects/family/swift', 409, 'conflict', 'family swift is at version 5, not 4');
     const { user } = renderWithApp({ routes: [conflict, ...familyRoutes()], hash: '#/families' });
-    const sw = await screen.findByRole('group', { name: 'Follow swift' });
-    await user.click(within(sw).getByRole('button', { name: 'Off' }));
+    await pickInMenu(user, 'swift', 'Stop following');
     const panel = panelOf('Stop following for swift');
     await user.type(within(panel).getByLabelText('Note (optional)'), 'pause swift');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
@@ -432,8 +443,7 @@ describe('families', () => {
       reply: () => ({ body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' } } }),
     };
     const { user } = renderWithApp({ routes: [same, ...familyRoutes()], hash: '#/families' });
-    const sw = await screen.findByRole('group', { name: 'Follow swift' });
-    await user.click(within(sw).getByRole('button', { name: 'Off' }));
+    await pickInMenu(user, 'swift', 'Stop following');
     const panel = panelOf('Stop following for swift');
     await user.type(within(panel).getByLabelText('Note (optional)'), 'pause swift');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
@@ -444,17 +454,16 @@ describe('families', () => {
 
   it('says a toast after following is turned on', async () => {
     const { user } = renderWithApp({ routes: [signedInAs('admin'), ...familyRoutes()], hash: '#/families' });
-    const sw = await screen.findByRole('group', { name: 'Follow locked-swift' });
-    await user.click(within(sw).getByRole('button', { name: 'Latest' }));
+    await pickInMenu(user, 'locked-swift', 'Follow the latest release');
     await user.click(within(panelOf('Follow the latest release of locked-swift')).getByRole('button', { name: 'Save' }));
     expect(await toastOf('Turned following on for the family locked-swift.')).toBeTruthy();
   });
 
   it("gives a locked family's controls to an admin only", async () => {
     renderWithApp({ routes: [signedInAs('change'), ...familyRoutes()], hash: '#/families' });
-    expect(await screen.findByRole('group', { name: 'Follow swift' })).toBeTruthy();
-    expect(screen.queryByRole('group', { name: 'Follow locked-swift' })).toBeNull();
-    expect(within(rowOf('locked-swift')).getByText('off')).toBeTruthy();
+    expect(await menuOf('swift')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'More for family locked-swift' })).toBeNull();
+    expect(followCell('locked-swift')).toBe('Off');
     cleanup();
 
     renderWithApp({ routes: [signedInAs('change'), ...familyRoutes()], hash: '#/families/locked-swift' });
@@ -464,8 +473,8 @@ describe('families', () => {
     cleanup();
 
     renderWithApp({ routes: [signedInAs('admin'), ...familyRoutes()], hash: '#/families' });
-    expect(await screen.findByRole('group', { name: 'Follow locked-swift' })).toBeTruthy();
-    expect(screen.getByRole('group', { name: 'Follow swift' })).toBeTruthy();
+    expect(await menuOf('locked-swift')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'More for family swift' })).toBeTruthy();
     cleanup();
 
     renderWithApp({ routes: [signedInAs('admin'), ...familyRoutes()], hash: '#/families/locked-swift' });
@@ -488,13 +497,14 @@ describe('families', () => {
   it('shows no controls to a read user', async () => {
     renderWithApp({ routes: [signedInAs('read'), ...familyRoutes()], hash: '#/families' });
     expect(await screen.findByText('Waiting: acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
-    expect(within(rowOf('swift')).getByText('latest')).toBeTruthy();
+    expect(followCell('swift')).toBe('Latest');
     expect(screen.queryByRole('group', { name: /^Follow / })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More for family/ })).toBeNull();
     cleanup();
 
     renderWithApp({ routes: [signedInAs('read'), ...familyRoutes()], hash: '#/families/swift' });
     expect(await screen.findByText('Moved by a person')).toBeTruthy();
-    expect(screen.getByText('latest')).toBeTruthy();
+    expect(screen.getByText('Latest')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Follow swift' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Move' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Revert' })).toBeNull();

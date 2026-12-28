@@ -137,17 +137,29 @@ describe("an operation's overview", () => {
     expect(titles.slice(0, 3)).toEqual(['Model', 'Thinking', 'A/B test']);
   });
 
-  it('names its experiment as Experiment and a plain link, and its model as the tag the list draws', async () => {
+  it('names its experiment, its model, its family and its vendors as their tags, each after its label, never as a sentence', async () => {
     await renderSettled({ routes: [running, ...all], hash: '#/operations/support.reply' });
     const link = await screen.findByRole('link', { name: 'Experiment reply-thinking' });
-    expect(link.textContent).toBe('reply-thinking');
-    // An experiment's name in a sentence is a plain link. The model is the tag of a list's cell.
-    expect(link.className).toBe('ent');
-    expect(link.getAttribute('href')).toBe('#/experiments/reply-thinking');
-    expect(link.parentElement?.textContent).toBe('Experiment reply-thinking');
-    const model = document.querySelector('.model a[href="#/models/large-1"]');
-    expect(model?.className).toBe('chip ol');
+    expect([link.textContent, link.className, link.getAttribute('href')]).toEqual(['reply-thinking', 'chip ol', '#/experiments/reply-thinking']);
+    expect(link.parentElement?.textContent).toBe('Experimentreply-thinking');
+    // The Model card is labelled lines, every record the tag a list's cell draws.
+    const lines = [...card('Model').querySelectorAll('dl.op-model .rg-kvr')].map((r) => [
+      r.querySelector('dt')?.textContent, [...r.querySelectorAll('dd a')].map((a) => `${a.className} ${a.getAttribute('href')}`),
+    ]);
+    expect(lines[0]).toEqual(['Model', ['chip ol #/models/large-1']]);
+    expect(lines.at(-1)?.[0]).toBe('Vendors');
+    expect((lines.at(-1)?.[1] as string[]).every((a) => a.startsWith('chip ol #/vendors/'))).toBe(true);
+    expect(card('Model').textContent).not.toMatch(/served by|, then /i);
     expect(document.querySelector('.rg a.link, .rg button.link')).toBeNull();
+  });
+
+  it('names what each card\'s button changes: only the header\'s says Edit', async () => {
+    await renderSettled({ routes: [running, ...all], hash: '#/operations/support.reply' });
+    const named = (title: string) => [...card(title).querySelectorAll('.card-h button')].map((b) => b.textContent);
+    expect([named('Model'), named('Thinking'), named('A/B test'), named('Settings'), named('Privacy and picks')])
+      .toEqual([['Change model'], ['Change thinking'], ['Edit variants'], ['Change settings'], ['Change privacy and picks']]);
+    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Edit' }).closest('header.hdr')).toBeTruthy();
   });
 
   it("links its group in the header's facts", async () => {
@@ -288,11 +300,11 @@ describe("an operation's header", () => {
     expect(document.querySelector('.rg .scroll > .content')?.className).toBe('content');
   });
 
-  it('names a family as a plain link', async () => {
+  it("names a family as its tag, after its label on the Model card", async () => {
     await renderSettled({ routes: all, hash: '#/operations/support.reply' });
     const families = [...document.querySelectorAll('.rg a[href^="#/families/"]')];
     expect(families.length).toBeGreaterThan(0);
-    for (const a of families) expect(a.className).toBe('ent');
+    for (const a of families) expect([a.className, a.closest('.rg-kvr')?.querySelector('dt')?.textContent]).toEqual(['chip ol', 'Family']);
   });
 
   it('keeps no status line of its own: a save is said by the toast', async () => {
