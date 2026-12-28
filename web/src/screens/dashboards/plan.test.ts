@@ -287,6 +287,87 @@ describe('a chart that reads another chart\'s answer', () => {
   });
 });
 
+describe('a count of distinct calls', () => {
+  // The ledger of these tests is one call, c1, that was sent twice. serve answers a request as the server does
+  // (internal/analytics/measures.go): attempts is the rows, and calls at the attempts grain is the distinct calls of
+  // each key and bucket, so a call is counted once under every key and in every bucket an attempt of it has.
+  type Attempt = { call: string; at: string; status: string; model: string };
+  const [, , TUE, WED] = planFor({ lead: 'calls', charts: [] }, WEEK).buckets;
+  const serve = (ledger: Attempt[], spec: { measures?: string[]; by?: string[]; interval?: string }): QueryResult => {
+    const by = spec.by?.[0] as 'status' | 'model' | undefined;
+    const value = (rows: Attempt[], m: string) => (m === 'calls' ? new Set(rows.map((a) => a.call)).size : rows.length);
+    const groups = new Map<string, Attempt[]>();
+    for (const a of ledger) {
+      const keys = [...(by ? [a[by]] : []), ...(spec.interval ? [a.at] : [])];
+      groups.set(JSON.stringify(keys), [...(groups.get(JSON.stringify(keys)) ?? []), a]);
+    }
+    return {
+      columns: [
+        ...(by ? [{ name: by, kind: 'key' as const }] : []), ...(spec.interval ? [{ name: 'time', kind: 'time' as const }] : []),
+        ...spec.measures!.map((name) => ({ name, kind: 'measure' as const, unit: 'count', additive: true })),
+      ],
+      rows: [...groups].map(([keys, rows]) => ({ keys: JSON.parse(keys) as string[], values: spec.measures!.map((m) => value(rows, m)) })),
+      totals: { keys: [], values: spec.measures!.map((m) => value(ledger, m)) },
+      filters: [], source: 'raw', approximate: false,
+    };
+  };
+  // drawn is what each chart of a dashboard draws from the answers its plan asks for.
+  const drawn = (ledger: Attempt[], charts: ChartDef[]) => {
+    const p = planFor({ lead: 'calls', charts }, WEEK);
+    const shapes = charts.map((c) => shapeOf(c, WEEK, readAs(p.reads?.[c.key], serve(ledger, p.requests.find((r) => r.id === p.of[c.key])!.spec)), p.buckets));
+    return { p, shapes };
+  };
+
+  it('is never added up from an answer split by a key: a retried call is one call on the line and in its total', () => {
+    // The first attempt failed and the second answered, the same day: one call under each of two statuses.
+    const retried: Attempt[] = [{ call: 'c1', at: TUE, status: 'error', model: 'large-1' }, { call: 'c1', at: TUE, status: 'ok', model: 'large-1' }];
+    const charts = keyed([
+      { title: 'Calls', type: 'line', span: 1, query: { measures: ['calls'] } },
+      { title: 'Attempts by status', type: 'line', span: 1, query: { measures: ['attempts'], by: ['status'] } },
+    ]);
+    const { p, shapes: [calls, attempts] } = drawn(retried, charts);
+    expect(calls.total).toBe(1);
+    expect(calls.lines).toHaveLength(1);
+    expect(calls.lines[0].points.filter((v) => v)).toEqual([1]);
+    // The chart asks its own answer, over every call; the split one is still drawn from its own.
+    expect(p.requests.map((r) => r.spec.by)).toEqual([undefined, ['status']]);
+    expect(p.reads).toBeUndefined();
+    expect(attempts.lines.map((l) => [l.key, l.points.filter((v) => v)])).toEqual([['error', [1]], ['ok', [1]]]);
+    // The calls that ran without a price are counted distinct too.
+    const unpriced = keyed([
+      { title: 'Unpriced calls', type: 'line', span: 1, query: { measures: ['unpriced_calls'] } },
+      { title: 'Cost by vendor', type: 'line', span: 1, query: { measures: ['cost_usd'], by: ['vendor'] } },
+    ]);
+    expect(planFor({ lead: 'calls', charts: unpriced }, WEEK).requests).toHaveLength(2);
+  });
+
+  it('is never added up over the buckets of a key either: a bar list counts a call sent again the next day once', () => {
+    const twoDays: Attempt[] = [{ call: 'c1', at: TUE, status: 'error', model: 'large-1' }, { call: 'c1', at: WED, status: 'ok', model: 'large-1' }];
+    const charts = keyed([
+      { title: 'Calls by model', type: 'bar', span: 1, query: { measures: ['calls'], by: ['model'] } },
+      { title: 'Attempts by model', type: 'line', span: 1, query: { measures: ['attempts'], by: ['model'] } },
+    ]);
+    const { p, shapes: [calls] } = drawn(twoDays, charts);
+    expect(calls.rows.map((r) => [r.key, r.value])).toEqual([['large-1', 1]]);
+    expect(calls.total).toBe(1);
+    expect(p.requests.map((r) => r.spec.interval)).toEqual([undefined, 'day']);
+    expect(p.reads).toBeUndefined();
+  });
+
+  it('still shares an answer where a count adds up: the rows of the calls grain are one per call, and attempts are rows', () => {
+    const split = { title: 'Failed calls by status', type: 'line' as const, span: 1, query: { measures: ['failed_calls'], by: ['status'] } };
+    const perCall = keyed([{ title: 'Calls', type: 'line', span: 1, query: { grain: 'calls', measures: ['calls'] } }, split]);
+    const p = planFor({ lead: 'calls', charts: perCall }, WEEK);
+    expect(p.requests.map((r) => [r.spec.grain, r.spec.by])).toEqual([['calls', ['status']]]);
+    expect(p.reads).toEqual({ c1: 'whole' });
+    const rows = keyed([
+      { title: 'Attempts', type: 'line', span: 1, query: { measures: ['attempts'] } },
+      { title: 'Errors by status', type: 'line', span: 1, query: { measures: ['errors'], by: ['status'] } },
+    ]);
+    expect(planFor({ lead: 'cost_usd', charts: rows }, WEEK).reads).toEqual({ c1: 'whole' });
+  });
+});
+
 describe('what a chart draws', () => {
   const run = (name: string, key: string, scope: Scope) => {
     const d = presetNamed(name)!;

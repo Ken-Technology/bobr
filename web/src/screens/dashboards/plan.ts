@@ -75,9 +75,16 @@ export function whereOf(c: ChartDef, scope: Scope): string {
   return [scope.where, c.query.where].map((w) => w?.trim()).filter(Boolean).join(' ');
 }
 const timed = (c: ChartDef): boolean => c.type === 'line';
-// adds says every measure of a chart is a ledger measure that adds up: its keys, and its buckets, sum to the whole.
-const adds = (c: ChartDef): boolean =>
-  (c.query.measures?.length ?? 0) > 0 && c.query.measures!.every((m) => MEASURES.some((x) => x.name === m && x.additive));
+// DISTINCT are the measures the server counts as distinct calls over the attempts (count(DISTINCT call_id) in
+// internal/analytics/measures.go). A call with attempts under two keys, or in two buckets, is one call under each: a
+// retry that failed then answered is a call of both statuses. So the keys of such a measure do not sum to the whole,
+// nor do its buckets, whatever the catalog says of its rows. At the calls grain a row is a call and they do.
+const DISTINCT = new Set(['calls', 'unpriced_calls']);
+// adds says every measure of a chart is a ledger measure that adds up at the grain it is asked at: its keys, and its
+// buckets, sum to the whole.
+const adds = (c: ChartDef, side: Side): boolean =>
+  (c.query.measures?.length ?? 0) > 0
+  && c.query.measures!.every((m) => MEASURES.some((x) => x.name === m && x.additive) && !(side === 'attempts' && DISTINCT.has(m)));
 // slotOf is what charts must agree on, the grain aside, to share a request.
 const slotOf = (c: ChartDef, scope: Scope): string => JSON.stringify([groupOf(c, scope) ?? '', whereOf(c, scope), timed(c)]);
 
@@ -130,13 +137,14 @@ export function planFor(d: Pick<Dashboard, 'lead' | 'charts'>, scope: Scope): Pl
   // A request whose charts all draw sums is not sent when a series split by a key, on its grain and filter, is:
   // that answer holds the same sums. A series over every call is its keys added up in each bucket, as the server
   // folds every key it does not name into Others; a table by that same key is its buckets added up. The charts
-  // read that answer instead (Read), and the dashboard asks one request fewer.
+  // read that answer instead (Read), and the dashboard asks one request fewer. A chart of a count of distinct calls
+  // (adds) keeps its own request: the split answer counts a call once under each key and bucket it has an attempt in.
   const reads: Record<string, Read> = {};
   for (const r of [...requests]) {
     const mine = d.charts.filter((c) => of[c.key] === r.id);
     const own = shapes.get(r.id)!;
     if (own.timed ? own.by !== undefined : own.by === undefined) continue;
-    if (!mine.every(adds)) continue;
+    if (!mine.every((c) => adds(c, own.side))) continue;
     const host = requests.find((h) => {
       const x = shapes.get(h.id)!;
       return h !== r && x.timed && x.side === own.side && x.where === own.where && (own.timed ? x.by !== undefined : x.by === own.by);
