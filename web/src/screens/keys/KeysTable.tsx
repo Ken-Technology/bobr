@@ -130,17 +130,17 @@ export const SPENDER_COLUMNS = (opts: {
   const used: Column<Spender> = {
     // A key not used since the server started recording has no last use: newest first lists it last. stamp, as
     // Created: a last use in another year gives its year.
-    key: 'used', header: <span title={USED_HINT}>Last used</span>, label: 'Last used', phone: 'line', phoneLabel: true, sortFirst: 'desc',
+    key: 'used', header: <span title={USED_HINT}>Last used</span>, label: 'Last used', phone: 'line', phoneLabel: true, phoneInline: true, sortFirst: 'desc',
     cell: (r) => (r.key?.last_used_at ? <span className="ky-nw muted" title={`${utcStamp(r.key.last_used_at)} UTC`}>{stamp(r.key.last_used_at)}</span> : '-'),
     sort: (a, b) => (a.key?.last_used_at ?? '').localeCompare(b.key?.last_used_at ?? ''),
   };
   const client: Column<Spender> = {
-    key: 'client', header: 'Client', phone: 'line', phoneLabel: true,
+    key: 'client', header: 'Client', phone: 'line', phoneLabel: true, phoneInline: true,
     cell: (r) => (r.key?.client ? <span className="ky-client"><Icon name={clientIcon(r.key.client)} size={14} />{clientLabel(r.key.client)}</span> : '-'),
     sort: (a, b) => (clientLabel(a.key?.client) ?? '').localeCompare(clientLabel(b.key?.client) ?? ''),
   };
   const role: Column<Spender> = {
-    key: 'role', header: 'Role', phone: 'line', phoneLabel: true,
+    key: 'role', header: 'Role', phone: 'line', phoneLabel: true, phoneInline: true,
     cell: (r) => (r.key ? <RoleCell k={r.key} /> : '-'),
     sort: (a, b) => (a.role ?? '').localeCompare(b.role ?? ''),
   };
@@ -158,11 +158,11 @@ export const SPENDER_COLUMNS = (opts: {
     sort: (a, b) => num(opts.quotas?.get(a.name)?.share) - num(opts.quotas?.get(b.name)?.share),
   };
   const calls: Column<Spender> = {
-    key: 'calls', header: 'Calls, 7 days', align: 'right', phone: 'line', phoneLabel: true, sortFirst: 'desc',
+    key: 'calls', header: 'Calls, 7 days', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, sortFirst: 'desc',
     cell: (r) => (r.calls_7d === undefined ? '-' : count(r.calls_7d)), sort: (a, b) => num(a.calls_7d) - num(b.calls_7d),
   };
   const errors: Column<Spender> = {
-    key: 'errors', header: 'Error rate, 7 days', align: 'right', phone: 'line', phoneLabel: true, sortFirst: 'desc',
+    key: 'errors', header: 'Error rate, 7 days', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, sortFirst: 'desc',
     cell: (r) => {
       const rate = opts.rates?.get(r.name);
       return rate ? <ErrorCell rate={rate} /> : '-';

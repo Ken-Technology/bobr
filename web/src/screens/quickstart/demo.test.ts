@@ -53,4 +53,12 @@ describe("the demo's first call", () => {
     for (let i = 0; i < 4; i++) expect((await api.get<CallList>(CALLS, { limit: 1 })).calls).toHaveLength(1);
     expect(await all()).toHaveLength(before);
   });
+
+  it("makes no call for a read of a caller's newest failed call: an agent's card asks that each time it opens", async () => {
+    const before = (await all()).length;
+    for (let i = 0; i < 4; i++) expect((await api.get<CallList>(CALLS, { q: 'caller:hovered-agent', status: 'error', limit: 1 })).calls).toEqual([]);
+    expect(await all()).toHaveLength(before);
+    // The quickstart's own read still counts from one for that caller.
+    expect(await poll('hovered-agent')).toEqual([]);
+  });
 });

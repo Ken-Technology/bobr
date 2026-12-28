@@ -46,26 +46,31 @@
   .hm-grid .dtbl :is(th,td):not(.r) + :is(th,td).r{padding-left:14px}
 }
 
-/* A budget's use: the bar across the cell, and under it the percent, the amounts and the state. The words are
-   whole: the line wraps where the cell ends. The bar is the kit's meter (styles/meter.css), which is as wide as
-   its box. */
-.hm-used{display:flex;flex-direction:column;gap:5px;width:216px;padding:7px 0}
-.hm-used-t{display:block;font-size:12px;line-height:1.4;white-space:normal;color:var(--muted)}
+/* A budget's use: the bar across the cell, and under it one line: the percent, then the amounts. A budget's row is
+   as tall as every other row of these tables, so the line never wraps: amounts too long for the cell end in an
+   ellipsis, and the cell's tooltip holds them whole, with the state. The bar is the kit's meter
+   (styles/meter.css), which is as wide as its box. */
+.hm-used{display:flex;flex-direction:column;gap:3px;width:216px}
+.hm-used-t{display:block;font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
 .hm-used b{font-size:12.5px;font-weight:500;color:var(--text)}
 .hm-used small{font-size:inherit}
 .hm-mtr{flex:none;width:100%}
-/* a budget's row is two lines tall already, so its name wraps where the cell ends and is whole, not cut */
-.hm-grid .dtbl .hm-wrap{white-space:normal;overflow-wrap:anywhere}
-/* one table across: the cell has the room for the words on one line */
+/* one table across: the cell has the room for the longest amounts */
 @media (min-width:768px) and (max-width:1151px){
   .hm-used{width:380px}
 }
 
 @media (max-width:767px){
   /* a phone row keeps the short bar and the percent */
-  .hm-used{flex-direction:row;align-items:center;gap:8px;width:auto;padding:0}
+  .hm-used{flex-direction:row;align-items:center;gap:8px;width:auto}
   .hm-used small{display:none}
   .hm-mtr{width:44px}
+  /* a phone has no tooltip for a cut name, so a long budget name wraps where the row ends and is whole */
+  .hm-grid .dtbl .hm-long{white-space:normal;overflow-wrap:anywhere}
+  /* The kit's one-line row drops its middle cells when a pill follows the name, to give the pill their room. Here
+     the name's line already leaves out a pill it has no room for, so such a row showed neither: a trace with a
+     failed step had no duration, alone in its list. The cells stay, and the pill shows where it still fits. */
+  .hm-grid .dtbl.brief .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil):not(.hide-phone){display:inline-flex}
   .hm-it{flex-wrap:wrap}
   .hm-it-a{flex-basis:100%;padding-left:28px}
   .hm-it-a > div{flex-wrap:wrap}

@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
 import { SubTabs } from '../shell/SectionHeader';
 import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
 import { ChangeLine } from './ChangeLine';
-import { EntityLink } from './EntityLink';
+import { AgentCard, EntityLink } from './EntityLink';
 import { HoverCard } from './HoverCard';
 import { Button, EmptyState, HeaderRoot, Icon, type IconName, IdChip, PageHeader, Tabs } from './kit';
 import { RouteTags } from './RouteView';
@@ -463,11 +463,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
           seven kinds, each drawn in place.
         </p>
         <div className="kit-row">
-        <It note="an agent">
-          <HoverCard title="support-bot" icon="bot" aside={<IdChip value="key_4c1e9a02" label="key id" />}
-            chips={<><Chip>2,927 calls, 7 d</Chip><Chip>$1,018.82</Chip><Chip>2.4% errors</Chip><Chip icon="clock">4.6 s p95</Chip></>}
-            note="Claude Code. Role Call: calls operations and reads its own traces. 81% of its $5,000.00 quota used."
-            links={[{ label: 'Open agent', href: '#/kit/rows' }, { label: 'View calls', href: '#/kit/rows' }]} />
+        <It note="an agent, the card EntityLink draws: what a list's row does not say of it. Its quota as what it spent of its limit with the bar under the words (amber from the quota's alert on), and its last failure, a link to that call, with its time">
+          <AgentCard name="pr-reviewer" />
+        </It>
+        <It note="an agent past its quota: the bar is amber, and red only when the quota blocks its calls; the words say what the quota does now">
+          <AgentCard name="ide-assist" />
         </It>
         <It note="an operation">
           <HoverCard title="support.reply" icon="ops"
