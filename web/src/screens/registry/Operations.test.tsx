@@ -274,11 +274,38 @@ describe('the operations list', () => {
   it('sums the shown rows in the footer: their groups, and their calls and cost of the last 24 hours', async () => {
     renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
-    await waitFor(() => expect(totals()).toBe('2 groups, 1,683 calls and $196.73 in the last 24 hours'));
+    // One separator, the dot the list body puts after its count: no comma joins two parts.
+    await waitFor(() => expect(totals()).toBe('2 groups · 1,683 calls and $196.73 in the last 24 hours'));
     // One group: its line names it, so the footer does not count groups.
     window.location.hash = '#/operations?group=support';
     await waitFor(() => expect(totals()).toBe('1,228 calls and $178.86 in the last 24 hours'));
     expect(footer()).toBe('3 of 4 operations');
+  });
+
+  it('says in the footer what the 24 hours hold beside the operations listed, so a model\'s calls are never more than the footer says', async () => {
+    // The answer's totals hold 52 calls and $1.25 more than its rows: calls under a name the project has no operation
+    // for (ingested from an app's own spans, or made before an operation was deleted). A model's card counts them.
+    const more: FixtureRoute = {
+      ...day,
+      reply: () => ({
+        body: {
+          columns: [], filters: [], source: 'rollup', approximate: false,
+          rows: [
+            { keys: ['support.reply'], values: [1204, 0.048, 4100, 142.33] },
+            { keys: ['search.embed'], values: [455, 0, 6800, 17.87] },
+            { keys: ['support.classify'], values: [24, 0.083, 420, 36.53] },
+            { keys: ['shop-api.chat'], values: [52, 0, 900, 1.25] },
+          ],
+          totals: { keys: [], values: [1735, 0.035, 4100, 197.98] },
+        },
+      }),
+    };
+    renderWithApp({ routes: [more, ...serve(objects())], hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    await waitFor(() => expect(totals()).toBe('2 groups · 1,683 calls and $196.73 in the last 24 hours · 52 more calls and $1.25 under names that are no operation here'));
+    // A filtered list sums its rows alone: what it leaves out is no news.
+    window.location.hash = '#/operations?group=support';
+    await waitFor(() => expect(totals()).toBe('1,228 calls and $178.86 in the last 24 hours'));
   });
 
   it('leaves the calls and the cost out of the footer when the last 24 hours cannot be read', async () => {

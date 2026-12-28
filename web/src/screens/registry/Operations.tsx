@@ -17,7 +17,7 @@
 // the group sets, with Edit group (GroupEditor) and Rename group (RenameDrawer). A person who may edit operations
 // ticks rows, one selection for the list; the bar docked under the list holds the actions (OpsBulk.tsx). New operation
 // opens OperationEditor; what a create made opens once the list holds it.
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { ApiObject, GroupSpec, OperationSpec } from '../../api/types';
 import { type BulkResult, howMany } from '../../lib/changeSets';
 import { count, duration, money, NONE, percent } from '../../lib/format';
@@ -298,8 +298,11 @@ function ordered(rows: OpView[], sort: Sort, use: OpsUse, by: (v: OpView) => str
 // totals is the footer's part after the count: how many groups the shown rows are in (withGroups: not when the list
 // shows one, nor when its rows are headed by something else), then their calls and their cost of the last 24 hours. A
 // sum some row's number is not known for is left out, so the footer never says less than there was. The footer has
-// one separator, the list body's dot after the count: the two parts here are joined by a comma.
-function totals(rows: OpView[], use: OpsUse, withGroups: boolean): string {
+// one separator, the list body's dot after the count, between these parts too.
+// every says the rows are every operation of the project. The 24 hours can then hold more than the rows add up to:
+// calls under a name the project has no operation for (ingested from an app's own spans, or made before an operation
+// was deleted). A model's card counts those too, so the footer says them: its numbers and a card's then agree.
+function totals(rows: OpView[], use: OpsUse, withGroups: boolean, every = false): ReactNode {
   const uses = rows.map((v) => use.of(v.name));
   const sum = (of: (u: OpUse) => number | undefined) => uses.reduce<number | undefined>((n, u) => {
     const x = of(u);
@@ -308,10 +311,14 @@ function totals(rows: OpView[], use: OpsUse, withGroups: boolean): string {
   const calls = sum((u) => u.calls);
   const cost = sum((u) => u.cost);
   const used = [calls !== undefined && howMany(calls, 'call'), cost !== undefined && money(cost)].filter(Boolean).join(' and ');
-  return [
+  const rest = every && use.whole && calls !== undefined && cost !== undefined && use.whole.calls > calls
+    ? { calls: use.whole.calls - calls, cost: Math.max(0, use.whole.cost - cost) } : undefined;
+  const parts = [
     withGroups && howMany(new Set(rows.map((v) => v.spec.group)).size, 'group'),
     used && `${used} in the last ${RANGE}`,
-  ].filter(Boolean).join(', ');
+    rest && `${count(rest.calls)} more ${rest.calls === 1 ? 'call' : 'calls'} and ${money(rest.cost)} under names that are no operation here`,
+  ].filter((p): p is string => !!p);
+  return parts.map((p, i) => <Fragment key={p}>{i > 0 && <span className="faint" aria-hidden="true"> · </span>}{p}</Fragment>);
 }
 
 // GroupRows is the way to one group, under the choices of Group by: every group with how many operations it holds,
@@ -537,7 +544,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
           }} />
       )}
       <ListBody label="Operations" density={density} loading={r.loading} error={r.error} onRetry={r.reload}
-        {...tools.body} filtered={tools.filtered && !emptyGroup && !none} empty={empty} footer={totals(rows, use, shown === undefined && (by === 'group' || by === 'none'))}>
+        {...tools.body} filtered={tools.filtered && !emptyGroup && !none} empty={empty} footer={totals(rows, use, shown === undefined && (by === 'group' || by === 'none'), rows.length === r.operations.length)}>
         <DataTable label="Operations" rows={rows} columns={cols.columns} rowKey={nameOf} stickyHeader density={density}
           // Each grouping keeps its own folds. A group with no operation has its row while no filter hides rows.
           groupBy={banded ? (v) => bands.get(keyBy[by](v)) ?? '' : undefined} groupFold={by === 'group' ? 'operations' : `operations-${by}`}
