@@ -724,16 +724,18 @@ describe("an agent's page", () => {
     const name = within(screen.getByRole('table', { name: 'Agents' })).getByRole('link', { name: 'support-bot' });
     expect(name.getAttribute('href')).toBe('#/agents/support-bot');
     name.focus();
-    // The card is drawn on the body, named by the key.
-    const tip = await screen.findByRole('dialog', { name: 'support-bot' });
-    expect(within(tip).getByText('Idle: last used 1 h ago')).toBeTruthy();
-    // What the row's cells say (the client, the calls, the spend) is not said again: the card has its quota.
+    // The card is the kit's card of an agent, drawn on the body: the one every list that names an agent opens.
+    const tip = await screen.findByRole('dialog', { name: 'Agent support-bot' });
+    // What the row says (its state's icon, the client, the calls, the spend) is not said again: the card has its
+    // quota and its last failure.
+    expect(within(tip).queryByText('Idle: last used 1 h ago')).toBeNull();
     expect(within(tip).queryByText('Claude Code')).toBeNull();
     expect(within(tip).queryByText(/ calls, 7 days$/)).toBeNull();
     expect(within(tip).getByText('Monthly quota')).toBeTruthy();
+    expect(within(tip).getByText('Last failure')).toBeTruthy();
     expect(within(tip).getByRole('meter', { name: 'support-bot quota used' })).toBeTruthy();
-    expect(within(tip).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')?.replace(/\?.*/, '')])).toEqual([
-      ['Open agent', '#/agents/support-bot'], ['Open its calls', '#/calls'],
+    expect(within(tip).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')?.replace(/\?.*/, '')]).filter(([text]) => text?.startsWith('Open') || text?.startsWith('Calls'))).toEqual([
+      ['Open agent', '#/agents/support-bot'], ['Calls, last 24 hours', '#/calls'],
     ]);
     await user.keyboard('{Escape}');
   });
