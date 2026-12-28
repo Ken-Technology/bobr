@@ -151,6 +151,11 @@ describe('Replace page', () => {
     // Where every model agrees, a chip says so after the new model's value; no column of its own.
     expect(within(compare).getByRole('row', { name: /Vendors/ }).querySelector('td:last-child .chip')).toBeNull();
     expect(within(compare).getByRole('row', { name: /Thinking/ }).textContent).toContain('None, Low');
+    // A route's tiers are joined by the kit's arrow icon, said "then", as a place's now and after are: three tiers, two arrows.
+    const tiers = within(compare).getByRole('row', { name: /Vendors/ }).querySelector('td') as HTMLElement;
+    expect(tiers.querySelectorAll('[role="img"][aria-label="then"] > svg.i.s12')).toHaveLength(2);
+    expect(tiers.textContent).toBe('large-1fake-afake-bfake-c');
+    expect(compare.textContent).not.toContain('→');
     expect(screen.getByText(/change their thinking level or vendor order/)).toBeTruthy();
 
     expect(screen.getByText('4 of 4 places ticked')).toBeTruthy();

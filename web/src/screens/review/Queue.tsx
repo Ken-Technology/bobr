@@ -70,20 +70,36 @@ function refusal(e: unknown): string {
 const Mono = ({ text }: { text: string }) => <span className="mono">{text}</span>;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+// ENDS are the marks that end a name in a sentence and stay on its line.
+const ENDS = /^[:;,.!?)\]]+/;
 
 // Named draws an item's sentence as the inbox draws one: each name its details hold is a link where its kind has a
 // page (a vendor, a family, a model, a catalog identity), an id with no page is in the code font, a source's name
 // stays a word, and a date the server writes (YYYY-MM-DD) reads "Nov 22, 2026".
+//
+// An id or a linked name is one piece that goes to the next line whole (rv-whole, review.css): a hyphen is a place a
+// line may break, and a phone read "nimbus/cirrus-" over "1". The mark that ends it (the colon after it, a comma, a
+// full stop) is in its piece, so a line never starts with that mark; the words after it give the mark up.
 function Named({ text, item }: { text: string; item: ReviewItem }) {
   const names = kindsOfItem(item);
+  const parts = sentenceParts(text);
+  let taken = 0; // how much of this part the piece before it took
   return (
     <>
-      {sentenceParts(text).map((p, i) => {
+      {parts.map((p, i) => {
+        const said = p.text.slice(taken);
+        taken = 0;
         if (p.token && DATE.test(p.text)) return <Fragment key={i}>{dayWords(p.text)}</Fragment>;
         const kind = p.token ? names.get(p.text) : undefined;
-        if (kind === undefined || kind === 'word') return <Fragment key={i}>{p.text}</Fragment>;
-        if (kind === 'id') return <span key={i} className="mono">{p.text}</span>;
-        return <EntityLink key={i} kind={kind} name={p.text} preview={false} />;
+        if (kind === undefined || kind === 'word') return <Fragment key={i}>{said}</Fragment>;
+        const next = parts[i + 1];
+        const end = next && !next.token ? ENDS.exec(next.text)?.[0] ?? '' : '';
+        taken = end.length;
+        return (
+          <span key={i} className="rv-whole">
+            {kind === 'id' ? <span className="mono">{p.text}</span> : <EntityLink kind={kind} name={p.text} preview={false} />}{end}
+          </span>
+        );
       })}
     </>
   );
@@ -354,7 +370,9 @@ function What({ item, editor }: { item: ReviewItem; editor: boolean }) {
         {kindWords(item.kind)}
         {' · '}
         <span className="rv-subject" title={item.subject}>
-          {label.lead && `${label.lead} `}{named ? cut(label.name) : <span className="mono">{cut(label.name)}</span>}{label.tail && `, ${label.tail}`}
+          {label.lead && `${label.lead} `}
+          {named ? cut(label.name) : <span className="rv-whole"><span className="mono">{cut(label.name)}</span>{label.tail && ','}</span>}
+          {label.tail && `${named ? ',' : ''} ${label.tail}`}
         </span>
         {item.project === '' && <> · <span className="rv-shared">Shared catalog</span></>}
         {' · '}

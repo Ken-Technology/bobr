@@ -305,6 +305,20 @@ describe('review screen', () => {
     expect(within(conflict).getByRole('link', { name: 'acme/swift-3-mini' }).getAttribute('href')).toBe('#/catalog/acme/swift-3-mini');
   });
 
+  it('keeps an id or a name whole in a row, with the mark that ends it: a phone never breaks one at its hyphen', async () => {
+    renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    const failing = (await findItem('family:cirrus:nimbus/cirrus-1')).querySelector('.rv-sentence') as HTMLElement;
+    expect(failing.textContent).toBe('Family cirrus will not move to nimbus/cirrus-1: its test calls on fake-b keep failing.');
+    // Each is one piece that goes to the next line whole (review.css). The colon after an id is in its piece, so a
+    // line never starts with it; the words between the pieces wrap as words do.
+    const pieces = [...failing.childNodes].map((n) => (n.nodeType === Node.TEXT_NODE ? n.textContent : `[${n.textContent}]`)).join('');
+    expect(pieces).toBe('Family [cirrus] will not move to [nimbus/cirrus-1:] its test calls on [fake-b] keep failing.');
+    expect([...failing.children].map((c) => c.className)).toEqual(['rv-whole', 'rv-whole', 'rv-whole']);
+    // The row's last line keeps an id whole the same way.
+    const plain = subjectEl('fake-a/Swift-2')!.querySelector('.rv-whole') as HTMLElement;
+    expect([plain.textContent, plain.firstElementChild!.className]).toEqual(['fake-a/Swift-2', 'mono']);
+  });
+
   it("labels each item's key in words, with the stored key as its tooltip", async () => {
     renderWithApp({ hash: '#/review', routes: reviewRoutes() });
     await findItem('fake-a/swift-latest');

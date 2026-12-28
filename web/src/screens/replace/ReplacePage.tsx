@@ -313,7 +313,8 @@ function Compare({ c }: { c: ReplaceResult['compare'] }) {
       key: `m${i}`, header: m.name, label: m.name, phone: 'line', phoneLabel: true,
       cell: (row) => (
         <span className="rp-val">
-          <ChangeLine text={row.values[i]} />
+          {/* A route's tiers come joined by an arrow (factRows): each is drawn after the kit's icon instead. */}
+          {row.values[i].split(' → ').map((part, k) => <Fragment key={k}>{k > 0 && THEN}<ChangeLine text={part} /></Fragment>)}
           {row.same && i === models.length - 1 && <Chip size="sm" icon="check" className="rp-same">Same</Chip>}
         </span>
       ),

@@ -34,6 +34,8 @@
 .rp-page .rp-na .was,.rp-page .rp-na .now{white-space:nowrap}
 .rp-page .rp-na .was{color:var(--muted)}
 .rp-page .rp-then{display:inline-flex;align-items:center;color:var(--faint)}
+/* between two tiers of a route in the comparison: in the line of the names */
+.rp-page .rp-val > .rp-then{margin:0 5px;vertical-align:-1px}
 .rp-page .rp-na .now{display:inline-flex;align-items:center;gap:6px}
 .rp-page .rp-nah{display:inline-flex;align-items:center;gap:5px}
 .rp-page .rp-na small{font-family:var(--sans);font-size:12px;color:var(--text-2)}
