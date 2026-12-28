@@ -501,7 +501,7 @@ describe('labels', () => {
     // The judge's page says "On the 34 answers people labelled" from its overview's labels_now: the queue of its
     // rubric holds the same answers as done, so the two pages never contradict each other.
     const list = labelRoutes().find((r) => r.method === 'GET' && r.path === LIST)!;
-    const { queues } = list.reply({} as ApiRequest, null).body as { queues: Queue[] };
+    const { queues } = (await list.reply({} as ApiRequest, null)).body as { queues: Queue[] };
     expect(queues.map((q) => [q.rubric, q.done])).toEqual([['helpful', overviews.helpful.trust.labels_now], ['tone', overviews.tone.trust.labels_now]]);
     renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
     expect(cellOf(await queueRow('helpful'), 'Labelled').querySelector('.dtbl-v')!.textContent).toBe('34 of 68');

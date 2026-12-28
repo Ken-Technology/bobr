@@ -81,7 +81,7 @@ async function openNew(user: UserEvent): Promise<HTMLElement> {
 // same name while the judge loads, and the form replaces that element.
 async function openEdit(user: UserEvent, name: string): Promise<HTMLElement> {
   // The header's: a judge that runs nowhere offers the same editor again where its numbers would be.
-  await user.click((await screen.findAllByRole('button', { name: 'Edit judge' }))[0]);
+  await user.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
   return waitFor(() => {
     const drawer = screen.getByRole('dialog', { name: `judge ${name}` });
     if (!drawer.querySelector('fieldset.oe-fields')) throw new Error(`The form of judge ${name} is not drawn yet.`);
@@ -519,7 +519,7 @@ describe('a stored judge', () => {
   it('is not drawn for the read role', async () => {
     renderWithApp({ hash: '#/judges/helpful', routes: routes([asPerson('read')]) });
     expect(await within(await header('helpful')).findByText('v2')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Edit judge' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
   it('writes with the version it read: a change made meanwhile is a conflict, and the latest version saves on top', async () => {
@@ -554,12 +554,12 @@ describe('a stored judge', () => {
   it("points a runner judge's calibration card at Edit judge, and shows a reader the fields to set", async () => {
     store({ ...judge('tone')!, name: 'tone-cli', spec: { rubric: 'tone', kind: 'classify', runner: 'cli/large-1' } });
     renderWithApp({ hash: '#/judges/tone-cli', routes: routes() });
-    expect(await screen.findByText(/Pick a model or a panel with Edit judge to calibrate it\./)).toBeTruthy();
-    expect(within(await header('tone-cli')).getByRole('button', { name: 'Edit judge' })).toBeTruthy();
+    expect(await screen.findByText(/Pick a model or a panel with Edit to calibrate it\./)).toBeTruthy();
+    expect(within(await header('tone-cli')).getByRole('button', { name: 'Edit' })).toBeTruthy();
     cleanup();
     renderWithApp({ hash: '#/judges/tone-cli', routes: routes([asPerson('read')]) });
     expect(await screen.findByText(/This version runs no runner judge/)).toBeTruthy();
-    expect(screen.queryByText(/with Edit judge/)).toBeNull();
+    expect(screen.queryByText(/with Edit to/)).toBeNull();
     expect(screen.getByText(/This version runs no runner judge/).textContent).toContain('Name a model or a panel to calibrate it.');
   });
 });

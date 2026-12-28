@@ -367,7 +367,7 @@ describe('calibrate: the edges', () => {
     renderWithApp({ routes: [overviewRoute('helpful', runner), ...fixtures], hash: '#/judges/helpful' });
     await trust();
     const none = (await screen.findByText('Not run')).closest('.empty') as HTMLElement;
-    expect(within(none).getByRole('button', { name: 'Edit judge' })).toBeTruthy();
+    expect(within(none).getByRole('button', { name: 'Edit' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Calibrate' })).toBeNull();
     expect(screen.queryByText(/calibrate it with Calibrate/)).toBeNull();
   });

@@ -6,7 +6,7 @@
 // shows the status of each version and, for its newest calibration, kappa per criterion against the bar,
 // the confusion matrix, the bias checks, the people's own agreement and the drift. The list edits many judges
 // at once (JudgesBulk.tsx) and creates one with New judge; its toolbar searches it and filters it by status, kind
-// and rubric, in the address; a judge's page edits it with Edit judge (JudgeEditor.tsx) and calibrates it with Calibrate
+// and rubric, in the address; a judge's page edits it with Edit (JudgeEditor.tsx) and calibrates it with Calibrate
 // (Calibrate.tsx).
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
@@ -45,7 +45,7 @@ import { JudgeRecentVerdicts } from './JudgeVerdicts';
 import { JudgeWhatCard } from './JudgeWhat';
 import {
   type Bar, barOf, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, type DriftPoint, driftPoints,
-  fewestLabels, fmtKappa, heldOutWords, type JudgeObject, type JudgeOverview, type JudgeSpec, kappaShort, kappaWords, labelsLine, type RubricObject,
+  fewestLabels, fmtKappa, heldOutWords, type JudgeObject, type JudgeOverview, type JudgeSpec, kappaWords, labelsLine, type RubricObject,
   type RubricSpec, versionStatuses, type VersionStatus, weakestCriterion,
 } from './judges';
 
@@ -115,19 +115,30 @@ function answerOf(j: JudgeObject, index: number, details?: Details): Calibration
   return details ? details.cals.get(j.name) ?? null : undefined;
 }
 
-// distance is the Against the bar cell, on one line: the fewest held-out labels, then the lowest likely agreement of
-// the weakest criterion, which is the number the bar checks, against the rubric's bar. The agreement itself is on
-// hover and on the judge's page. With no calibration it is nothing, and the table draws its dash.
+// distance is the Against the bar cell, on one line: the bar a judge's own page leads with, its fewest held-out
+// labels of the labels the rubric's bar asks, with the number beside it, then the server's reason in the secondary
+// tone, said here once (the status mark holds the state's color). The agreement the bar checks, the lowest likely
+// agreement of the weakest criterion, is on hover with the labels in words, and on the judge's page. A judge past
+// the bar has a full bar. With no calibration there is no bar to draw: the cell is the reason alone, or nothing, and
+// the table then draws its dash. A phone's row says the reason in its Status line (wordColumn), so not here again.
 function distance(a: CalibrationAnswer | null | undefined, rubric?: RubricSpec | null): ReactNode {
-  if (!a?.calibration) return undefined;
+  if (!a) return undefined;
+  const why = a.reason ? <span className="muted jg-why hide-phone" title={a.reason}>{a.reason}</span> : undefined;
+  const fewest = a.calibration ? fewestLabels(a.calibration) : null;
+  if (!a.calibration || fewest === null) return why && <span className="jg-dist">{why}</span>;
   const bar = barOf(rubric);
-  const fewest = fewestLabels(a.calibration);
   const weakest = weakestCriterion(a.calibration);
-  const need = a.min_kappa ?? bar.min_kappa;
+  const need = a.min_labels ?? bar.min_labels;
+  const held = heldOutWords(fewest, need);
+  const agreement = weakest ? `. ${kappaWords(weakest.kappa, weakest.kappa_lower, a.min_kappa ?? bar.min_kappa)}` : '';
   return (
     <span className="jg-dist">
-      {fewest !== null && <span>{heldOutWords(fewest, a.min_labels ?? bar.min_labels)}</span>}
-      {weakest && <span className="muted" title={kappaWords(weakest.kappa, weakest.kappa_lower, need)}>{kappaShort(weakest.kappa_lower, need)}</span>}
+      <span className="jg-track jg-lb" role="progressbar" aria-label="Held-out labels" aria-valuemin={0} aria-valuemax={need}
+        aria-valuenow={Math.min(fewest, need)} aria-valuetext={held}>
+        <i className="jg-fill" style={{ width: `${(need > 0 ? Math.min(1, fewest / need) : 1) * 100}%` }} />
+      </span>
+      <span className="jg-n" title={`${held}${agreement}`}>{`${count(fewest)} of ${count(need)} labels`}</span>
+      {why}
     </span>
   );
 }
@@ -152,20 +163,11 @@ function judgeColumns(order: Map<string, number>, details?: Details): Column<Jud
       },
     },
     {
-      // The name is the row's link (rowHref), cut to make room for what follows it: the version and, on a wide
-      // screen, the server's reason in plain words. A phone has no tooltip and little room: its row says the status
-      // in words on its second line (wordColumn).
+      // The name is the row's link (rowHref), with its version after it and nothing else on its line: the server's
+      // reason is with the bar it explains (distance). A phone has no tooltip and little room: its row says the
+      // status in words on its second line (wordColumn).
       key: 'judge', header: 'Judge', hideable: false, maxWidth: '520px', cell: (j) => j.name,
-      after: (j) => {
-        const a = read(j);
-        return (
-          <>
-            <span className="muted jg-v">v{j.version}</span>
-            {/* Plain text: the row's mark holds the state's color, so the reason is not a second amber thing. */}
-            {a?.reason && <span className="muted jg-why hide-phone" title={a.reason}>{a.reason}</span>}
-          </>
-        );
-      },
+      after: (j) => <span className="muted jg-v">v{j.version}</span>,
     },
     { key: 'kind', header: 'Kind', phone: 'hide', cell: (j) => <span className="muted">{lookup(KIND_WORDS, j.spec.kind) ?? j.spec.kind}</span> },
     // A judge that names no model, panel or runner has nothing here: null, so the table draws its dash.
@@ -521,7 +523,7 @@ function NotCalibrated({ overview, onChanged, slot }: { overview: JudgeOverview;
         <EmptyState icon="scale" title="Not run" link={CALIBRATE_DOCS}
           action={mayCalibrate && <span className="jg-new"><EditJudgeButton name={overview.judge} onSaved={onChanged} /></span>}>
           This version runs no runner judge: a run or calibration that uses it is refused.{' '}
-          {mayCalibrate ? 'Pick a model or a panel with Edit judge to calibrate it.' : (
+          {mayCalibrate ? 'Pick a model or a panel with Edit to calibrate it.' : (
             <>Name a <code className="mono">model</code> or a <code className="mono">panel</code> to calibrate it.</>
           )}
         </EmptyState>
