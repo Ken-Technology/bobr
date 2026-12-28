@@ -13,6 +13,7 @@ import { href } from '../../shell/route';
 import type { Sort } from '../../ui/DataTable';
 import { shortRange } from '../../ui/RangeChip';
 import { BYS, type Filter, measureLabel, OTHER, type QuerySpec, termOf, type Unit } from '../analytics/analytics';
+import { stamp } from '../calls/calls';
 
 type S = components['schemas'];
 export type TraceSummary = S['TraceSummary'];
@@ -129,10 +130,11 @@ export function counted(one: string, many: string, tail: string): [string, strin
 // hours" while more can be loaded. Nothing for all time.
 export const footWords = (tail: string): string => tail && tail[0].toUpperCase() + tail.slice(1);
 
-// timeOf is the address's since or until, left out when Date.parse cannot read it.
+// timeOf is the address's since or until as the API takes it, by the call list's own rule: a date with no time
+// ("2025-03-01") is its UTC midnight. One Date.parse cannot read is left out.
 export function timeOf(query: URLSearchParams, key: 'since' | 'until'): string | undefined {
   const v = query.get(key);
-  return v && !Number.isNaN(Date.parse(v)) ? v : undefined;
+  return v && !Number.isNaN(Date.parse(v)) ? stamp(v) : undefined;
 }
 
 // listQuery is the list request of an address: since and until when it has either, else the range's

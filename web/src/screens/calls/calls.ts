@@ -138,7 +138,7 @@ export function callQuery(view: View): Query {
   if (view.q) q.q = view.q;
   for (const k of ['since', 'until'] as const) {
     const v = view[k];
-    if (v) q[k] = isDate(v) ? `${v}T00:00:00Z` : v;
+    if (v) q[k] = stamp(v);
   }
   if (view.job_id) q.job_id = view.job_id;
   return q;
@@ -214,8 +214,9 @@ export function placeFromUrl(query: URLSearchParams): Place {
   };
 }
 
-// stamp is a since or until as the API takes it: a date is its UTC midnight.
-const stamp = (v: string) => (isDate(v) ? `${v}T00:00:00Z` : v);
+// stamp is a since or until as the API takes it: a date is its UTC midnight. The trace lists read theirs with it too
+// (traces/list.ts).
+export const stamp = (v: string) => (isDate(v) ? `${v}T00:00:00Z` : v);
 
 // placeQuery is the list request of a place at now: the view's own, and the range's start when it has no dates.
 // The sort is not asked for: the API answers a page newest first, and the page orders the calls it has loaded.
