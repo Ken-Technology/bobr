@@ -345,7 +345,7 @@ describe('ViewPicker', () => {
     expect(onSave.mock.calls).toEqual([['my-costs', false, 'replace']]);
   });
 
-  it('says a view was saved under the name since the list was read, and asks to replace it only once the list holds it', async () => {
+  it('says a view was saved under the name since the list was read, and asks to replace it only on a press once the list holds it', async () => {
     const user = userEvent.setup();
     const taken = new ApiError(409, 'conflict', 'view errors-by-vendor exists already: a write with expected_absent only creates; read the view, or pick another name');
     const onSave = vi.fn<(name: string, shared: boolean, how?: SaveHow) => Promise<void>>(async (_name, _shared, how) => {
@@ -373,20 +373,25 @@ describe('ViewPicker', () => {
     await user.click(within(panel).getByRole('checkbox', { name: 'Shared' }));
     expect(within(panel).queryByRole('alert')).toBeNull();
     await user.click(within(panel).getByRole('checkbox', { name: 'Shared' }));
-    // The page read the list again and it holds the view: the form asks, on the same button, which keeps the focus.
+    // The page read the list again and it holds the view. Nothing changes by itself: the button a press may be on
+    // its way to is still Save, and no question is asked yet.
     const save = within(panel).getByRole('button', { name: 'Save' });
-    save.focus();
     rerender(<ViewPicker views={[...VIEWS, { name: 'errors-by-vendor', owner: 'ana' }]} me="ana" canChange onPick={pick} onSave={onSave} />);
-    expect(within(panel).getByText('Replace Errors by vendor?')).toBeTruthy();
+    expect(within(panel).queryByText('Replace Errors by vendor?')).toBeNull();
+    expect(save.textContent).toBe('Save');
     expect(within(panel).getByRole('alert').textContent).toBe(since);
+    // Pressed, it asks, as for any name the list holds, and sends nothing. The sentence stays beside the question.
+    await user.click(save);
+    expect(within(panel).getByText('Replace Errors by vendor?')).toBeTruthy();
     expect(save.textContent).toBe('Replace');
-    expect(document.activeElement).toBe(save);
+    expect(within(panel).getByRole('alert').textContent).toBe(since);
+    expect(onSave).toHaveBeenCalledTimes(2);
     // Cancel takes the question back and keeps the form.
     await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
     expect(within(panel).queryByText('Replace Errors by vendor?')).toBeNull();
-    expect(within(panel).queryByRole('alert')).toBeNull();
     expect((name as HTMLInputElement).value).toBe('Errors by vendor');
-    // Asked the usual way, Replace is the one save that replaces.
+    expect(onSave).toHaveBeenCalledTimes(2);
+    // Asked and agreed, Replace is the one save that replaces.
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
     await user.click(within(panel).getByRole('button', { name: 'Replace' }));
     expect(onSave.mock.calls.at(-1)).toEqual(['errors-by-vendor', false, 'replace']);

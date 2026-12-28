@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
@@ -74,6 +74,8 @@ function viewsRoute(views: SavedView[] = VIEWS): FixtureRoute {
   return { method: 'GET', path: '/admin/v1/views', reply: () => ({ body: { views } }) };
 }
 // viewWrites are the PUT and DELETE of a view as sent: method, path, query and body.
+// viewReads is how often the list of views was read.
+const viewReads = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/views').length;
 const viewWrites = (calls: ApiRequest[]) => calls.filter((c) => c.method !== 'GET' && c.path.startsWith('/admin/v1/views/'))
   .map((c) => [c.method, c.path, c.query.toString(), c.body ? (JSON.parse(c.body) as unknown) : undefined]);
 // settings answers the project's settings: its trace text search on or off. Off is what a new project has.
@@ -1709,6 +1711,7 @@ describe('trace list', () => {
     const form = await screen.findByRole('form', { name: 'Save view' });
     await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'Week errors');
     // The page's list has no Week errors, so the form asks nothing.
+    const read = viewReads(calls);
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     expect((await within(form).findByRole('alert')).textContent).toBe('A view named Week errors was saved since this page read the list: pick another name or replace it.');
     // The write was one that only creates, and the other tab's view is as it was saved.
@@ -1717,8 +1720,14 @@ describe('trace list', () => {
     expect(views.at(-1)!.query.where).toBe('env:staging');
     expect(screen.queryByText(/^Saved the view/)).toBeNull();
     expect(hashQuery().has('view')).toBe(false);
-    // The list is read again and holds that view: the form asks, and only an agreed Replace writes over it.
+    // The list is read again, to word the refusal and for the page, and holds that view. The button is still Save:
+    // the form asks only when it is pressed, and only an agreed Replace writes over the view.
+    await waitFor(() => expect(viewReads(calls)).toBeGreaterThanOrEqual(read + 2));
+    await act(async () => undefined);
+    expect(within(form).queryByText('Replace Week errors?')).toBeNull();
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
     expect(await within(form).findByText('Replace Week errors?')).toBeTruthy();
+    expect(viewWrites(calls)).toHaveLength(1);
     await user.click(within(form).getByRole('button', { name: 'Replace' }));
     expect(await screen.findByText('Saved the view week-errors.')).toBeTruthy();
     expect(viewWrites(calls).at(-1)).toEqual(['PUT', '/admin/v1/views/week-errors', '', mine]);

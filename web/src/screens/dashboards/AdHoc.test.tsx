@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -15,6 +15,8 @@ const routes = (): FixtureRoute[] => [calls, ...analyticsFixtures()];
 const queries = (sent: ApiRequest[]): QuerySpec[] => sent.filter((c) => c.path === '/admin/v1/query').map((c) => JSON.parse(c.body ?? '{}') as QuerySpec);
 // Overview groups by nothing, so the requests by a dimension are the open chart's.
 const own = (sent: ApiRequest[]): QuerySpec[] => queries(sent).filter((q) => q.by?.length);
+// viewReads is how often the list of views was read.
+const viewReads = (sent: ApiRequest[]) => sent.filter((c) => c.method === 'GET' && c.path === '/admin/v1/views').length;
 const writes = (sent: ApiRequest[]) => sent.filter((c) => c.method !== 'GET' && c.path.startsWith('/admin/v1/views/'))
   .map((c) => [c.method, c.path, c.body ? (JSON.parse(c.body) as unknown) : undefined] as const);
 // over answers the views from a list the test keeps, in place of the demo's own: what the test changes there is
@@ -242,6 +244,7 @@ describe('a chart the address describes', () => {
     await user.type(form.getByRole('textbox', { name: 'Name' }), 'My costs');
     await user.click(form.getByRole('checkbox', { name: 'Shared' }));
     // The page's list has no My costs, so the form asks nothing.
+    const read = viewReads(sent);
     await user.click(form.getByRole('button', { name: 'Save' }));
     expect((await form.findByRole('alert')).textContent).toBe('A view named My costs was saved since this page read the list: pick another name or replace it.');
     // The write was one that only creates, and theirs is as they saved it.
@@ -250,8 +253,14 @@ describe('a chart the address describes', () => {
     expect(views[0].query.by).toEqual(['model']);
     expect(screen.queryByText(/^Saved the view/)).toBeNull();
     expect(location.hash).not.toContain('view=');
-    // The list is read again and holds their view: the form asks, and only an agreed Replace writes over it.
+    // The list is read again, to word the refusal and for the page, and holds their view. The button is still Save:
+    // the form asks only when it is pressed, and only an agreed Replace writes over their view.
+    await waitFor(() => expect(viewReads(sent)).toBeGreaterThanOrEqual(read + 2));
+    await act(async () => undefined);
+    expect(form.queryByText('Replace My costs?')).toBeNull();
+    await user.click(form.getByRole('button', { name: 'Save' }));
     expect(await form.findByText('Replace My costs?')).toBeTruthy();
+    expect(writes(sent)).toHaveLength(1);
     await user.click(form.getByRole('button', { name: 'Replace' }));
     expect(await screen.findByText('Saved the view My costs.')).toBeTruthy();
     expect(writes(sent).at(-1)).toEqual(['PUT', '/admin/v1/views/my-costs?shared=true', mine]);

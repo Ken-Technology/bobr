@@ -75,6 +75,8 @@ const viewsRoute = (views: unknown[] = []): FixtureRoute => ({ method: 'GET', pa
 // method, path, query and body.
 const kept = (name: string, owner: string, where: string, at = '2026-11-20T09:00:00Z'): SavedView =>
   ({ project: 'demo', name, owner, page: 'calls', query: { measures: ['calls'], where }, updated_at: at, updated_by: owner || 'bo@example.com' });
+// viewReads is how often the list of views was read.
+const viewReads = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/views').length;
 const viewWrites = (calls: ApiRequest[]) => calls.filter((c) => c.method !== 'GET' && c.path.startsWith('/admin/v1/views/'))
   .map((c) => [c.method, c.path, c.query.toString(), c.body ? (JSON.parse(c.body) as unknown) : undefined]);
 const table = () => screen.getByRole('table', { name: 'Calls' });
@@ -1296,6 +1298,7 @@ describe('calls: the toolbar', () => {
     await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'Errors');
     await user.click(within(form).getByRole('checkbox', { name: 'Shared' }));
     // The page's list has no Errors, so the form asks nothing.
+    const read = viewReads(calls);
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     expect((await within(form).findByRole('alert')).textContent).toBe('A view named Errors was saved since this page read the list: pick another name or replace it.');
     // The write was one that only creates, and theirs is as they saved it.
@@ -1304,8 +1307,14 @@ describe('calls: the toolbar', () => {
     expect(views[0].query.where).toBe('vendor:fake-a');
     expect(screen.queryByText(/^Saved the view/)).toBeNull();
     expect(hashQuery().has('view')).toBe(false);
-    // The list is read again and holds their view: the form asks, and only an agreed Replace writes over it.
+    // The list is read again, to word the refusal and for the page, and holds their view. The button is still Save:
+    // the form asks only when it is pressed, and only an agreed Replace writes over their view.
+    await waitFor(() => expect(viewReads(calls)).toBeGreaterThanOrEqual(read + 2));
+    await act(async () => undefined);
+    expect(within(form).queryByText('Replace Errors?')).toBeNull();
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
     expect(await within(form).findByText('Replace Errors?')).toBeTruthy();
+    expect(viewWrites(calls)).toHaveLength(1);
     await user.click(within(form).getByRole('button', { name: 'Replace' }));
     expect(await screen.findByText('Saved the view errors.')).toBeTruthy();
     expect(viewWrites(calls).at(-1)).toEqual(['PUT', '/admin/v1/views/errors?shared=true', '', mine]);

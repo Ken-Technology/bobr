@@ -21,8 +21,9 @@
 //
 // onSave is told how the person asked (SaveHow), so the page can send the write with what it expects to find
 // stored: a new view only where none is, Save changes only over the view that was read. A new view the server
-// refuses because one was stored under the name since the page read the list (409) is said in a sentence, and once
-// the page's list holds that view the form asks whether to replace it.
+// refuses because one was stored under the name since the page read the list (409) is said in a sentence. Nothing
+// else changes by itself: the next Save, once the page's list holds that view, asks whether to replace it, as it
+// does for any name the list holds.
 import { type FormEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { Button, Field, Icon, IconButton } from './kit';
@@ -103,12 +104,11 @@ function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 
   // there says the list holds a view of this name in the group the save is for: saving replaces that one.
   const there = views.some((v) => v.name === name && (shared ? v.owner === '' : mine(v)));
   // refused is the name and group the server would not store as a new view: one was stored there since the page
-  // read the list. The sentence stays while the form still names it, and once the page's list, read again, holds
-  // that view the form asks at once whether to replace it.
+  // read the list. The sentence stays while the form still names it. The button stays Save: no press of it
+  // replaces that view before the form has asked, which the next Save does once the page's list holds the view.
   const id = `${shared ? 'shared' : 'mine'}:${name}`;
   const [refused, setRefused] = useState<string>();
   const since = refused === id ? `A view named ${words} was saved since this page read the list: pick another name or replace it.` : undefined;
-  const asks = replace || (since !== undefined && there);
   // A name that cannot be kept as typed (a comma, a capital inside it) says how it will read.
   const reads = name !== '' && words.toLowerCase() !== typed.trim().toLowerCase() ? `It will read "${words}".` : undefined;
   const hint = !hides ? reads : shared
@@ -127,7 +127,7 @@ function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 
       return setProblem(why);
     }
     // A name taken in the same group asks before it replaces that view.
-    if (!asks && there) return setReplace(true);
+    if (!replace && there) return setReplace(true);
     // Only a view the list holds is replaced. Any other name is saved as new, which the server stores only if no
     // view has it: one stored since the page read the list is not replaced unseen.
     const how: SaveHow = there ? 'replace' : 'new';
@@ -167,9 +167,9 @@ function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 
       )}
       {(since ?? message) && <p className="views-err" role="alert">{since ?? message}</p>}
       <div className="views-foot">
-        {asks && <span title={words}>Replace {words}?</span>}
-        <Button size="sm" variant="ghost" onClick={asks ? () => { setReplace(false); setRefused(undefined); } : back}>Cancel</Button>
-        <Button size="sm" variant="primary" type="submit" disabled={busy}>{asks ? 'Replace' : 'Save'}</Button>
+        {replace && <span title={words}>Replace {words}?</span>}
+        <Button size="sm" variant="ghost" onClick={replace ? () => setReplace(false) : back}>Cancel</Button>
+        <Button size="sm" variant="primary" type="submit" disabled={busy}>{replace ? 'Replace' : 'Save'}</Button>
       </div>
     </form>
   );
