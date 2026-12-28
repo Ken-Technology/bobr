@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { baseFixtures } from '../../fixtures/base';
 import { dateShort } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
@@ -478,8 +478,8 @@ describe('judges list on the toolbar', () => {
 
 describe('judge page header', () => {
   // Every record page's header reads the same: the name, its version as the outlined chip, its state, then the
-  // actions with the outline buttons first and the page's one filled button last. The graders found the judge's
-  // filled button down in the body, and its state before its version.
+  // actions with the outline buttons first and the page's one filled button last. The judge's filled
+  // button was down in the body, and its state before its version.
   it("heads the page as the kit's header does: the version chip, then the state, then the actions with the filled one last", async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     await screen.findByRole('heading', { name: 'The numbers' });
@@ -508,6 +508,65 @@ describe('judge page header', () => {
     expect(css).not.toContain('--violet');
     // The chart, its colours and its axis are the kit's: the screen's sheet draws none of it.
     expect(css).not.toMatch(/jg-drift|stroke:/);
+  });
+});
+
+describe('judge page header on a phone', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the page's buttons in the header's More, and out of the editor's, when a calibration ends while Edit judge is open", async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    // jsdom lays nothing out: here the actions share the title's line only once the bar folded its plain buttons.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.matches('.hdr-bar > .title')) return new DOMRect(44, 10, 90, 24);
+      if (this.matches('.hdr-bar > .acts')) return new DOMRect(150, this.parentElement!.hasAttribute('data-acts') ? 6 : 42, 200, 32);
+      return new DOMRect(0, 0, 0, 0);
+    });
+    // Only the poll of the calibration run is faked.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { user, calls } = renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
+    const lead = await screen.findByRole('region', { name: 'Whether its scores count' });
+    const bar = document.querySelector<HTMLElement>('header.hdr .hdr-bar')!;
+    await waitFor(() => expect(bar.getAttribute('data-acts')).toBe('more'));
+    const own = () => bar.querySelector<HTMLElement>(':scope > .acts > .hdr-more');
+    const labels = (menu: HTMLElement) => within(menu).getAllByRole('menuitem').map((r) => r.querySelector('.more-t > span')!.textContent);
+    const pick = async (row: string) => {
+      await user.click(within(own()!).getByRole('button', { name: 'More' }));
+      expect(labels(own()!)).toEqual(['Edit judge', 'Calibrate']);
+      await user.click(within(own()!).getByRole('menuitem', { name: row }));
+    };
+
+    // A calibration that takes a while starts, then the editor opens over the page.
+    await pick('Calibrate');
+    await user.click(within(await screen.findByRole('dialog', { name: 'Calibrate tone v1?' })).getByRole('button', { name: 'Calibrate' }));
+    await within(lead).findByText(/^Calibrating in run/);
+    await pick('Edit judge');
+    const sheet = await screen.findByRole('dialog', { name: 'judge tone' });
+    await within(sheet).findByRole('button', { name: 'More' });
+
+    // The run ends: the page reads itself again and its header is drawn again, under the open sheet.
+    const overview = () => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/eval/judges/tone').length;
+    const before = overview();
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        vi.advanceTimersByTime(3000);
+      });
+    }
+    await waitFor(() => expect(overview()).toBe(before + 1));
+    await waitFor(() => expect(within(lead).queryByText(/^Calibrating in run/)).toBeNull());
+    await waitFor(() => expect(within(bar).getByRole('button', { name: 'Calibrate', hidden: true }).hasAttribute('aria-disabled')).toBe(false));
+
+    // The editor's More holds the editor's rows alone, and the header still has its own.
+    expect(screen.getByRole('dialog', { name: 'judge tone' })).toBe(sheet);
+    await user.click(within(sheet).getByRole('button', { name: 'More' }));
+    expect(labels(sheet)).toEqual(['Copy as JSON', 'Delete judge']);
+    expect(screen.queryByRole('dialog', { name: 'Calibrate tone v1?' })).toBeNull();
+    expect(bar.getAttribute('data-acts')).toBe('more');
+    expect(own()).toBeTruthy();
   });
 });
 
@@ -844,7 +903,7 @@ describe('judge page', () => {
     expect(css).toMatch(/\.jg \.jt-go > \.jg-run\{flex-basis:100%;order:1;margin:0;text-align:right\}/);
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     const lead = await screen.findByRole('heading', { name: /^Not trusted yet: / });
-    // Its only children keep a word joined by a hyphen on one line: the graders saw it break inside "held-out".
+    // Its only children keep a word joined by a hyphen on one line: it broke inside "held-out".
     expect([...lead.children].map((c) => [c.className, c.textContent])).toEqual([['jt-nw', 'held-out']]);
     expect(lead.closest('section')!.querySelector('.jt-ic')!.className).toBe('jt-ic warn');
   });
