@@ -5,8 +5,9 @@
 .bt{display:flex;flex:1;min-height:0;flex-direction:column}
 
 /* the kit's table: above a phone's width a target stays on one line because its columns say nowrap and, with
-   eleven columns at 1280px, the cells stand closer, as on Traces */
-.bt .bt-sub{display:block;margin-top:2px;font-size:11.5px;color:var(--muted)}
+   eleven columns at 1280px, the cells stand closer, as on Traces. How often the vendor was busy follows the
+   failure rate on its line, quiet: a row is one line, 44px, as every row of the list is */
+.bt .bt-sub{font-size:11.5px;color:var(--muted)}
 @media (min-width:768px){
   .bt .dtbl[aria-label="Targets"] :is(thead tr,.dtbl-row) > :not(:first-child){padding-left:6px}
   .bt .dtbl[aria-label="Targets"] :is(thead tr,.dtbl-row) > :not(:last-child){padding-right:6px}

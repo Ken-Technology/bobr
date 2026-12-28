@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The batch jobs, newest first, built like the Traces list: one toolbar (Jobs or Targets, the search, the State
-// and Operation filters, the columns and the row height) over ListBody and the kit's table. The server pages the
+// and Operation filters, the columns and the row height, each handed to the kit, which places them; on a phone
+// the search and Filters, with the switch in the Filters sheet) over ListBody and the kit's table. The server pages the
 // jobs and applies the address's exact state and operation; the plain words narrow the jobs loaded so far.
 // Read only: jobs are made by the CLI, the API and the SDKs.
 import { useEffect, useRef, useState } from 'react';
@@ -17,7 +18,6 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { filterHref, filtersFrom } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
-import { Term } from '../../ui/form';
 import { Button, Segmented } from '../../ui/kit';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
 import { Progress } from '../../ui/Progress';
@@ -26,8 +26,9 @@ import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
+import { CostCell, costDigits } from '../calls/CallCost';
 import { SendCall } from '../calls/SendCall';
-import { doneOf, etaOf, type Job, type JobPage, lanesOf, shortId, when } from './batch';
+import { deadline, doneOf, etaOf, type Job, type JobPage, lanesOf, shortId } from './batch';
 
 const LIST = '/admin/v1/batch/jobs';
 const GUIDE = 'https://github.com/Ken-Technology/bobr/blob/main/docs/batch.md';
@@ -61,7 +62,8 @@ const SCOPES = [
   { value: 'targets', label: 'Targets', href: href('batch-targets') },
 ];
 
-// BatchScope is the two parts of Calls > Batch as the toolbar's first control: the jobs and the targets.
+// BatchScope is the two parts of Calls > Batch as the toolbar's scope: the jobs and the targets. The kit places
+// it, first in the row, and on a phone in the Filters sheet under "Show", as every list's scope is.
 export function BatchScope({ on }: { on: 'jobs' | 'targets' }) {
   return (
     <Segmented<string> className="pk-hide" label="Scope" value={on} options={SCOPES}
@@ -104,10 +106,11 @@ function Saving({ usd }: { usd: number }) {
   return usd < 0 ? <span className="bj-loss">{savingText(usd)}</span> : <>{savingText(usd)}</>;
 }
 
-// columnsAt are the table's columns; now is what the deadline and the ETA are read against. A cell with
-// nothing answers null, which the table draws as its dash. On a phone a column's header is the label before its
-// value in the row, so the deadline's is the word alone and the list's footer says the zone: the row keeps two lines.
-function columnsAt(now: Date, phone: boolean): Column<Job>[] {
+// columnsAt are the table's columns; now is what the ETA is read against, and digits how many digits after the
+// point every cost of the column has (costDigits of the jobs shown). A cell with nothing answers null, which the
+// table draws as its dash. On a phone a column's header is the label before its value in the row, so the
+// deadline's is the word alone and the list's footer says the zone: the row keeps two lines.
+function columnsAt(now: Date, phone: boolean, digits: number): Column<Job>[] {
   const columns: Column<Job>[] = [
     // The icon column is as narrow as its mark, so its header is for a screen reader and the columns menu.
     { key: 'state', header: <span role="img" aria-label="State" />, label: 'State', icon: true, hideable: false, cell: (j) => <StatusMark value={j.state} /> },
@@ -115,13 +118,16 @@ function columnsAt(now: Date, phone: boolean): Column<Job>[] {
     { key: 'operation', header: 'Operation', phone: 'line', phoneLabel: false, cell: (j) => <EntityLink kind="operation" name={j.operation} /> },
     { key: 'done', header: 'Done', phone: 'line', cell: (j) => <DoneBar job={j} /> },
     { key: 'lanes', header: 'Lanes', phone: 'hide', cell: (j) => (lanesOf(j).length ? <Lanes job={j} /> : null) },
-    { key: 'cost', header: 'Cost', align: 'right', phone: 'end', phoneLabel: false, cell: (j) => money(j.cost_usd) },
+    // What the job cost is one run's cost: the kit's chip at the right of its column, as a call's cost is on
+    // Calls, every one with the column's digits. What it saved and its hedge tax are plain numbers at the right.
+    { key: 'cost', header: 'Cost', align: 'right', phone: 'end', phoneLabel: false, cell: (j) => <CostCell usd={j.cost_usd} digits={digits} className="bj-cost" /> },
     { key: 'savings', header: 'Savings', align: 'right', phone: 'hide', cell: (j) => <Saving usd={j.savings_usd} /> },
-    { key: 'hedge', header: <Term help={HEDGE}>Hedge tax</Term>, label: 'Hedge tax', align: 'right', phone: 'hide', cell: (j) => money(j.superseded_usd) },
+    // What a short header means is the kit's help mark after it (Column.help), as on Calls.
+    { key: 'hedge', header: 'Hedge tax', help: HEDGE, align: 'right', phone: 'hide', cell: (j) => money(j.superseded_usd) },
     // A phone row holds six columns, counted as the table lists them, so the ninth says it stays. The time is UTC,
-    // as on Calls and Traces, and the header says so.
-    { key: 'deadline', header: phone ? 'Deadline' : 'Deadline (UTC)', label: 'Deadline', phone: 'line', cell: (j) => (j.deadline_at ? when(j.deadline_at, now) : null) },
-    { key: 'eta', header: <Term help={ETA}>ETA</Term>, label: 'ETA', phone: 'hide', cell: (j) => etaOf(j, now, 'short') ?? null },
+    // as on Calls and Traces, and the header says so. Every deadline is the day and the time, today's too.
+    { key: 'deadline', header: phone ? 'Deadline' : 'Deadline (UTC)', label: 'Deadline', phone: 'line', cell: (j) => (j.deadline_at ? deadline(j.deadline_at) : null) },
+    { key: 'eta', header: 'ETA', help: ETA, phone: 'hide', cell: (j) => etaOf(j, now, 'short') ?? null },
   ];
   // Above a phone's width a job stays on one line: every column says so (the kit's nowrap), and the table
   // scrolls sideways when the columns need more than the page.
@@ -188,7 +194,7 @@ export function BatchJobs({ query }: { query: URLSearchParams }) {
   const tools = useListTools({ path: 'batch', rows: current?.jobs, fields: JOB_FIELDS, text: jobText, noun: NOUN });
   const [density, setDensity] = useDensity('batch-jobs');
   const phone = usePhone();
-  const cols = useColumns('batch-jobs', columnsAt(new Date(), phone));
+  const cols = useColumns('batch-jobs', columnsAt(new Date(), phone, costDigits(tools.rows.map((j) => j.cost_usd))));
   const next = !!current?.next;
   // The words hide every loaded job while older ones wait on the server. That is not "nothing matches": the
   // list says so and offers the next page. A state no job can be in is: an older job would not match.
@@ -210,7 +216,7 @@ export function BatchJobs({ query }: { query: URLSearchParams }) {
   return (
     <div className="bj" ref={root}>
       <SectionHeader tab="batch" actions={send ? <SendCall header /> : undefined} />
-      <Toolbar label="Batch jobs" pageSwitch end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+      <Toolbar label="Batch jobs" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         <BatchScope on="jobs" />
         <SearchField {...tools.search} placeholder="Search jobs" help={HELP} />
         <FilterBuilder {...tools.builder} />

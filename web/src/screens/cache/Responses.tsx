@@ -25,6 +25,7 @@ import { RangeChip } from '../../ui/RangeChip';
 import { SearchField } from '../../ui/SearchField';
 import { StatTile } from '../../ui/StatTile';
 import { Toolbar } from '../../ui/Toolbar';
+import { footOf } from '../calls/ListKeys';
 import { SendCall } from '../calls/SendCall';
 import {
   CR_RANGES, type CrRange, type CrRangeName, type CrRow, type CrTotals, crBytes, crHours, crHref, crRange, crRow, crRows, crTotals, notBuilt,
@@ -40,8 +41,10 @@ const SCOPES = [
 ];
 
 // CacheScope is the switch between the two lists, in each one's toolbar: the header's tabs are the page's only
-// row of tabs. The lists have different ranges and filters, so neither is carried over. Beside an open peek it
-// is hidden, as the rest of the toolbar but its search is.
+// row of tabs. The lists have different ranges and filters, so neither is carried over. The kit places it where
+// a list's scope stands: first in the row, and on a phone in the Filters sheet under "Show", so a phone's
+// toolbar is the search and Filters as every list's is. Beside an open peek it is hidden, as the rest of the
+// toolbar but its search is.
 export function CacheScope({ value }: { value: 'responses' | 'prompt' }) {
   return (
     <Segmented<string> className="pk-hide" label="Scope" value={value} options={SCOPES}
@@ -177,7 +180,7 @@ export function Responses({ open, query }: { open?: string; query: URLSearchPara
       onChange={(v) => v !== 'dates' && navigate(to(open, { range: { value: CR_RANGES.find((r) => r.value === v)?.value ?? '7d' } }))} />
   );
   const toolbar = (
-    <Toolbar label="Response cache" pageSwitch end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
+    <Toolbar label="Response cache" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
       summary={`Response cache · ${rangeLabel(picked)}`} onSummary={() => navigate(to())}>
       {rangeChip}
       <CacheScope value="responses" />
@@ -217,7 +220,7 @@ export function Responses({ open, query }: { open?: string; query: URLSearchPara
             {!listed && tiles}
             <ListBody label="Operations" density={density} loading={(!stats.data && !stats.error) || (looking && ever.loading)}
               error={stats.error ?? lookFailed} onRetry={stats.error === undefined && lookFailed !== undefined ? ever.reload : stats.reload}
-              {...tools.body} footer={rangeFoot(picked)} empty={emptyOf(picked, used, (wider) => to(undefined, { range: { value: wider } }))}>
+              {...tools.body} footer={footOf(rangeFoot(picked), at >= 0)} empty={emptyOf(picked, used, (wider) => to(undefined, { range: { value: wider } }))}>
               {tiles}
               <DataTable label="Operations" rows={rows} columns={cols.columns} rowKey={keyOf} stickyHeader density={density}
                 sort={sort} onSort={(next) => navigate(to(open, { sort: next }))} serverSort
