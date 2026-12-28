@@ -67,12 +67,6 @@
 .sd-call .ptrace .idchip{flex:0 1 auto;min-width:0}
 .sd-call .ptrace .link{display:inline-flex;align-items:center;gap:4px;font-size:inherit;white-space:nowrap}
 
-/* the open call's id in the peek's bar is its first letters, so its name and when it started stay in view; the
-   whole id is what a press copies. On a phone the id has a line of its own, and is whole. */
-@media (min-width:768px){
-  .cpanel .calls-id{max-width:96px}
-}
-
 /* the call's attributes and its tokens are the kit's rows, a label and a value each, as a span's step has them */
 .sd-call .pfacts dd > *{vertical-align:middle}
 /* the head over a call's scores, which the datasets screen draws in the call's Feedback section */

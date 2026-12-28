@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ReactElement } from 'react';
-import { costDecimals, money, NONE } from '../../lib/format';
+import { costDecimals, money, NONE, oneCost } from '../../lib/format';
 import { Chip, CostChip } from '../../ui/Chip';
 
 // hasCost says whether a call has a cost to show: any amount above zero, and the zero of one that answered for
@@ -11,18 +11,18 @@ import { Chip, CostChip } from '../../ui/Chip';
 export const hasCost = (usd: number | undefined, status: string | undefined): boolean => !!usd || status === 'ok';
 
 // costDigits is how many decimals a column of costs writes, the same for every row of it: the kit's costDecimals
-// (lib/format.ts) over the column's amounts: two when every amount is a cent or more, else four, never more. A call
-// with no cost recorded counts as none. A list reads it from the rows it shows and hands it to each cell
+// (lib/format.ts) over the column's amounts: four when one of them is under a dollar, else two. A call with no cost
+// recorded (undefined) counts as none. A list reads it from the rows it shows and hands it to each cell
 // (costText, CostCell, CallCost), so the costs of a column line up at their right edge.
 export function costDigits(amounts: readonly (number | undefined)[]): number {
-  return costDecimals(amounts.map((usd) => usd ?? 0));
+  return costDecimals(amounts.filter((usd) => usd !== undefined));
 }
 
-// costText is an amount with that many decimals, as the kit's money writes it: "$0.0100", "$0.0042",
-// "$1,204.5000". An amount the decimals would write as nothing keeps its own two digits, so a small cost never
-// reads as free. Without digits it is money's own text.
+// costText is one cost with that many decimals, as the kit's money writes it: "$0.0100", "$0.0042", "$1,204.5000",
+// and "<$0.0001" for an amount those decimals would write as nothing. Without digits it is the text of a cost with
+// no column around it, by the same rule (the kit's oneCost): "$0.0270", "$1.25".
 export function costText(usd: number, digits?: number): string {
-  return money(usd, digits);
+  return digits === undefined ? oneCost(usd) : money(usd, digits);
 }
 
 // decimalsOf is how many digits after the point money gives an amount of its own: two, and as many as two
@@ -32,19 +32,29 @@ const decimalsOf = (usd: number): number => {
   return whole.length - whole.indexOf('.') - 1;
 };
 
-// costFact is one call's cost among its facts, where no tooltip holds the whole amount: with the column's digits
-// where they say as much of it as money does ("$0.0114" beside a row that reads "$0.0114"), else money's own text.
-// So an amount under a cent is never written as "<$0.01", rounded up to "$0.01" or cut to one digit.
+// wholeOf is the whole amount, as money writes it, of a cost its decimals cut ("$0.000051" of "<$0.0001"): the
+// tooltip of what shows the cost. undefined for one that says its amount.
+const wholeOf = (usd: number, digits?: number): string | undefined => (decimalsOf(usd) > (digits ?? costDigits([usd])) ? money(usd) : undefined);
+
+// costFact is a cost where no tooltip can hold the whole amount, such as a name a screen reader says: costText's
+// words where they say as much of it as money does, else money's own text. So an amount under a cent is never
+// said as "<$0.0001" or cut to one digit there.
 export function costFact(usd: number, digits?: number): string {
-  return digits === undefined || decimalsOf(usd) > digits ? money(usd) : costText(usd, digits);
+  return wholeOf(usd, digits) ?? costText(usd, digits);
 }
 
-// CostCell is one cost of a column: the kit's cost chip with the column's decimals. Where they cut the amount
-// (a call that is no row of the list the decimals were counted over), the whole amount is the chip's tooltip.
+// CostValue is a cost as plain text, in a line of facts or a cell of numbers: costText's words, with the whole
+// amount as the tooltip of one its decimals cut.
+export function CostValue({ usd, digits }: { usd: number; digits?: number }): ReactElement {
+  const whole = wholeOf(usd, digits);
+  return whole ? <span title={whole}>{costText(usd, digits)}</span> : <>{costText(usd, digits)}</>;
+}
+
+// CostCell is one cost as the kit's cost chip, with the column's decimals, or without digits those of a cost with no
+// column around it. Where they cut the amount, the whole amount is the chip's tooltip.
 // className is for a caller that still passes one: it gets a wrapper of that class around the chip.
 export function CostCell({ usd, digits, size, className }: { usd: number; digits?: number; size?: 'md' | 'sm'; className?: string }): ReactElement {
-  const cut = digits !== undefined && decimalsOf(usd) > digits;
-  const chip = <CostChip usd={usd} size={size} digits={digits} title={cut ? money(usd) : undefined} />;
+  const chip = <CostChip usd={usd} size={size} digits={digits ?? costDigits([usd])} title={wholeOf(usd, digits)} />;
   return className ? <span className={className}>{chip}</span> : chip;
 }
 

@@ -6,7 +6,7 @@
 // read; the chunks and events from the explain route, which a server may not have built yet.
 import { useState } from 'react';
 import { ApiError } from '../../api/client';
-import { count, money, utcStamp, utcTime, utcWhen } from '../../lib/format';
+import { count, oneCost, utcStamp, utcTime, utcWhen } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { ChartCard } from '../../ui/ChartCard';
@@ -33,16 +33,16 @@ function missing(e: unknown): boolean {
 }
 
 // MoneyLine is the four figures as tiles, each with what it is under its number, so the row is even. A job that cost
-// more than sync has its Savings in the failing tone (the tile's tone, as bj-loss in the list's row); when the hedge
+// more than sync has its Savings in the failing tone (the tile's tone, as the chip's in the list's row); when the hedge
 // tax did it, a note says why.
 function MoneyLine({ job }: { job: Job }) {
   return (
     <>
       <div className="tiles bj-money" data-testid="money-line">
-        <StatTile label="Cost" value={money(job.cost_usd)} hint="What the rows cost on the lanes they ran" />
-        <StatTile label="Sync equivalent" value={money(job.sync_equivalent_usd)} hint="What every row would have cost on sync" />
+        <StatTile label="Cost" value={oneCost(job.cost_usd)} hint="What the rows cost on the lanes they ran" />
+        <StatTile label="Sync equivalent" value={oneCost(job.sync_equivalent_usd)} hint="What every row would have cost on sync" />
         <StatTile label="Savings" value={savingText(job.savings_usd)} tone={job.savings_usd < 0 ? 'fail' : undefined} hint="Sync equivalent minus cost" />
-        <StatTile label="Hedge tax" value={money(job.superseded_usd)} hint="Paid for late answers that lost to a faster lane" />
+        <StatTile label="Hedge tax" value={oneCost(job.superseded_usd)} hint="Paid for late answers that lost to a faster lane" />
       </div>
       {job.savings_usd < 0 && job.superseded_usd > 0 && (
         <p className="note bj-says"><Icon name="info" size={14} />Escalated to sync, so the hedge tax was paid with no batch discount.</p>
@@ -180,7 +180,9 @@ export function BatchJob({ id }: { id: string }) {
     <div className="bj">
       <PageHeader
         icon="stack"
-        title={gone ? 'Batch job' : shortId(id)}
+        // A job has no name of its own: the operation it runs names the page, as its row does in the list, and the id
+        // after it tells it from the others. Until the job is read the page has its short id.
+        title={gone ? 'Batch job' : j?.operation || shortId(id)}
         label={gone ? 'Batch job' : shortId(id)}
         idChip={gone ? undefined : id}
         status={j && <StatusMark value={j.state} word />}

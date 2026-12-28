@@ -102,7 +102,7 @@ const TAG_NAME: Partial<Record<EntityKind, string>> = {
   dashboard: 'cost-by-operation',
 };
 
-// COSTS are the costs of one column: some are under a cent, so every one has four decimals and none has more. The
+// COSTS are the costs of one column: some are under a dollar, so every one has four decimals and none has more. The
 // embedding call's $0.000051 reads as under the least four decimals say, with the amount in its tooltip, and the
 // free call's zero has the four decimals too.
 const COSTS = [0.03, 0.0042, 0.000051, 0, 1.2];
@@ -384,7 +384,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <It note="in a line of text a status mark with its word, a chip and a chip with an icon sit on the text's baseline">
             <p className="kit-line" style={{ margin: 0, fontSize: 13 }}>The run is <StatusMark value="ok" word /> and took <DurationChip ms={820} /> for <Chip>3 steps</Chip>, the last <StatusMark value="error" word /> after <Chip size="sm" icon="clock">210 ms</Chip>.</p>
           </It>
-          <It note="a column of costs: the cost icon as a duration has its clock, one precision down the column (digits, from costDecimals over its amounts: two decimals, or four with an amount under a cent, never more), an amount under $0.0001 as under it with the whole amount in its tooltip, each chip at the column's right edge">
+          <It note="a column of costs: the cost icon as a duration has its clock, one precision down the column (digits, from costDecimals over its amounts: two decimals, or four with an amount under a dollar, never more), an amount under $0.0001 as under it with the whole amount in its tooltip, each chip at the column's right edge">
             <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
               {COSTS.map((usd) => <CostChip key={usd} usd={usd} digits={costDecimals(COSTS)} />)}
             </span>

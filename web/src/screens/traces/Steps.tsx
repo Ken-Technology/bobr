@@ -7,10 +7,11 @@
 // first. They are totals over the trace, so they are plain numbers at the right, not chips.
 import { type ReactNode, useState } from 'react';
 import type { components } from '../../api/schema';
-import { costDecimals, count, duration, money } from '../../lib/format';
+import { costDecimals, count, duration } from '../../lib/format';
 import { Chip } from '../../ui/Chip';
 import { type Column, DataTable, type Sort } from '../../ui/DataTable';
 import { Button, EmptyState } from '../../ui/kit';
+import { CostValue } from '../calls/CallCost';
 import { kindIcon, TYPE_WORD } from './TreeRow';
 
 type Step = components['schemas']['TraceStep'];
@@ -33,7 +34,7 @@ const columnsAt = (costDigits: number): Column<Step>[] => [
   num('errors', 'Errors', (s) => (s.errors > 0 ? <span className="dtbl-bad">{count(s.errors)}</span> : count(s.errors)), 'line'),
   num('p95_ms', 'p95', (s) => duration(s.p95_ms), 'hide'),
   num('total_ms', 'Total', (s) => duration(s.total_ms), 'end'),
-  num('cost_usd', 'Cost', (s) => money(s.cost_usd, costDigits), 'line'),
+  num('cost_usd', 'Cost', (s) => <CostValue usd={s.cost_usd} digits={costDigits} />, 'line'),
 ];
 
 export function Steps({ steps, onTree }: { steps: Step[]; onTree?(): void }) {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { HTMLAttributes } from 'react';
-import { count, duration, money, tokens, underDecimals } from '../lib/format';
+import { costDecimals, count, duration, money, tokens, underDecimals } from '../lib/format';
 import { Icon, type IconName } from './Icon';
 import type { StatusTone } from './status';
 import '../styles/chip.css';
@@ -58,17 +58,18 @@ export function TokensChip({ n, size, dir }: { n: number; size?: Size; dir?: 'in
 // what it measures. It is red when the cost is the row's problem and amber when warn says it only warns (a
 // budget near its limit); red wins over amber. digits is for a column of costs, which share
 // one precision: the decimals every chip of the column has (costDecimals in lib/format.ts, over the column's
-// amounts: two, or four with an amount under a cent, never more), "$0.0300" over "$0.0042". An amount under the
+// amounts: two, or four with an amount under a dollar, never more), "$0.0300" over "$0.0042". An amount under the
 // least those decimals say reads as under it, "<$0.0001", and the chip's tooltip holds the amount as money
-// writes it, "$0.000051"; a zero is "$0.0000". Without digits the amount is written as money writes one. In a
+// writes it, "$0.000051"; a zero is "$0.0000". Without digits it is one record's cost with no column around it, by
+// the same rule: "$0.0270", as the record's row says, and "$1.25". In a
 // column the chip stands at the right, as a number does: the column says align right. A chip of a column has
 // digits of one width (chip.css's nums), so the decimal points of the column are under one another. title is a
 // tooltip its caller gives in place of that one: the whole amount of one the column's decimals cut.
 export function CostChip({ usd, fail, warn, size, digits, title }: { usd: number; fail?: boolean; warn?: boolean; size?: Size; digits?: number; title?: string }) {
-  const under = digits !== undefined && underDecimals(usd, digits);
+  const to = digits ?? costDecimals([usd]);
   return (
-    <Chip icon="coin" size={size} tone={fail ? 'fail' : warn ? 'warn' : 'neutral'} className={digits === undefined ? undefined : 'nums'} title={title ?? (under ? money(usd) : undefined)}>
-      {money(usd, digits)}
+    <Chip icon="coin" size={size} tone={fail ? 'fail' : warn ? 'warn' : 'neutral'} className={digits === undefined ? undefined : 'nums'} title={title ?? (underDecimals(usd, to) ? money(usd) : undefined)}>
+      {money(usd, to)}
     </Chip>
   );
 }

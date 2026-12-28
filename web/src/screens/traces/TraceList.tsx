@@ -41,6 +41,7 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { splitTerms } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Button, Segmented } from '../../ui/kit';
+import { footOf } from '../../ui/ListKeys';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
 import { PeekLayout } from '../../ui/Peek';
 import { RangeChip } from '../../ui/RangeChip';
@@ -53,7 +54,7 @@ import { isPreset, type ViewList } from '../analytics/analytics';
 import { FIRST_CALL, SendCall } from '../calls/SendCall';
 import { deleteView, saveView, ViewGone } from '../dashboards/store';
 import { hasTextSearch, keyNeedsValue, SEARCH_FIELD, searchOf, searchPlace, startsTerm, TEXT_KEY_MENU, TRACE_FIELDS, TRACE_KEY_MENU, withSearch } from './filterKeys';
-import { ALL_TIME, counted, dayOf, failedIn, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, PAGE, rangeView, sortOf,
+import { ALL_TIME, dayOf, failedIn, footWords, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, PAGE, rangeView, sortOf,
   summaryStatus, type TraceSummary, traceTokens, usePaged, viewParams, viewQuery } from './list';
 import type { TraceLayout } from './TraceBody';
 import { SessionLink, UserLink } from './scopeLinks';
@@ -354,8 +355,8 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   // In the order of time the rows sit under their day, so Started is the time alone; in another order (cost,
   // duration) the days are mixed, and every row has its date.
   const byDay = sortOf(p.order).key === 'started';
-  // Every cost of the column has one precision: the decimals the cheapest trace shown needs (the kit's
-  // costDecimals), so the chips end on one edge.
+  // Every cost of the column has one precision (the kit's costDecimals over the traces shown), so the chips end on
+  // one edge.
   const costDigits = costDecimals(rows.map((t) => t.cost_usd));
   const cells: Column<TraceSummary>[] = [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
@@ -419,7 +420,6 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
     <Toolbar label="Traces"
       end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
       summary={`${viewName} · ${range.label}`} onSummary={() => navigate(listHref(own))}>
-      <ScopeSwitch value="traces" />
       <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={canChange}
         current={view} currentOwner={held.owner} dirty={dirty} defaultLabel={ALL} onDefault={() => navigate(listHref({}))} error={views.error}
         // A name is one view on every page, and the person's own opens before a shared one: a name another
@@ -455,6 +455,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
       <RangeChip label="Time range" value={range.value} options={range.options}
         onCustom={(since, until) => go({ range: undefined, since, until })}
         onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
+      <ScopeSwitch value="traces" />
       <Search q={p.q ?? ''} keyMenu={keyMenu} error={refusedRange ? undefined : refused} onApply={search} />
       {/* The field shows one term of the filter: that one has no chip. Another term of its shape is a chip. */}
       <FilterBuilder label="Add filter" fields={TRACE_FIELDS} value={p.q ?? ''} inSearch={(_term, at) => at === searchPlace(p.q ?? '', SEARCH_FIELD)}
@@ -491,7 +492,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
     <div className="tl" ref={root}>
       <SectionHeader tab="traces" actions={first ? undefined : <SendCall header />} />
       <PeekLayout toolbar={toolbar} peek={peek || undefined}>
-        <ListBody label="Traces" density={density} noun={counted('trace', 'traces', range.tail)}
+        <ListBody label="Traces" density={density} noun={['trace', 'traces']}
           loading={(list.loading && !list.rows.length) || asking}
           // A refused filter is said under the search field, not in the list's place; a refused range, with
           // nothing on screen, is the empty state above.
@@ -499,8 +500,10 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
           // "Clear filters" takes the search and the filters away, and leaves the view, the order and the range.
           count={rows.length} filtered={!!p.q && !refusedRange} onClear={() => go({ q: undefined })}
           empty={empty}
-          // The API gives no total: while more pages wait, the kit counts the rows loaded and this says of what.
-          footer={list.next ? `of the traces ${range.tail}`.trim() : undefined} moreLabel={`Load ${count(PAGE)} more`}
+          // The API gives no total: while more pages wait, the kit counts the rows loaded. The range is after the
+          // count. While a trace of the list is open the keys that walk it have that place: the list is then too
+          // narrow for both on one line, and the line over it (summary) still says the range.
+          footer={footOf(place >= 0 ? '' : footWords(range.tail), place >= 0)} moreLabel={`Load ${count(PAGE)} more`}
           onMore={list.next ? () => {
             moreFrom.current = list.rows.length;
             list.more();

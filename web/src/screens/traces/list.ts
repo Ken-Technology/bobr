@@ -118,11 +118,16 @@ export function rangeView(p: { range?: string | null; since?: string; until?: st
   return { dated: true, value: 'dates', options: [...RANGE_OPTIONS, { value: 'dates', label: dates, since: p.since, until: p.until }], label: short, tail };
 }
 
-// counted is a list's rows in words for its footer, as [one, many]: "trace in the last 24 hours", "traces in the
-// last 24 hours". The kit writes the number before it.
+// counted is a list's rows with its range in words, as [one, many]: "trace in the last 24 hours", "traces in the last
+// 24 hours".
 export function counted(one: string, many: string, tail: string): [string, string] {
   return [`${one} ${tail}`.trim(), `${many} ${tail}`.trim()];
 }
+
+// footWords is what a list's footer says after its count, the range as a sentence: "In the last 24 hours", as the call
+// list's footer has it, so every list reads "30 traces · In the last 24 hours", and "50 loaded · In the last 24
+// hours" while more can be loaded. Nothing for all time.
+export const footWords = (tail: string): string => tail && tail[0].toUpperCase() + tail.slice(1);
 
 // timeOf is the address's since or until, left out when Date.parse cannot read it.
 export function timeOf(query: URLSearchParams, key: 'since' | 'until'): string | undefined {

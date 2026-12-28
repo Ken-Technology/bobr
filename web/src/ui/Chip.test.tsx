@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { costDecimals } from '../lib/format';
 import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
 import { Icon } from './Icon';
@@ -152,11 +152,11 @@ describe('the measure chips', () => {
 
   it('writes the costs of a column at one precision when told the column\'s decimals', () => {
     // A column says how many decimals its amounts share (costDecimals in lib/format.ts): with an amount under a
-    // cent in it, every chip has that amount's decimals, so the digits line up at the column's right edge.
+    // dollar in it, every chip has that amount's decimals, so the digits line up at the column's right edge.
     const usd = [0.03, 0.0042, 0.012];
     const digits = costDecimals(usd);
     render(<>{usd.map((v) => <CostChip key={v} usd={v} digits={digits} />)}<CostChip usd={0.03} /></>);
-    expect([...document.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['$0.0300', '$0.0042', '$0.0120', '$0.03']);
+    expect([...document.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['$0.0300', '$0.0042', '$0.0120', '$0.0300']);
     // A chip of a column has digits of one width, so the decimal points are under one another; a chip alone is as it was.
     expect([...document.querySelectorAll('.chip')].map((c) => c.className)).toEqual(['chip nums', 'chip nums', 'chip nums', 'chip']);
   });
@@ -176,18 +176,22 @@ describe('the measure chips', () => {
     const digits = costDecimals(usd);
     render(<>{usd.map((v) => <CostChip key={v} usd={v} digits={digits} />)}<CostChip usd={0.000051} /></>);
     const chips = [...document.querySelectorAll('.chip')];
-    expect(chips.map((c) => c.textContent)).toEqual(['$0.0114', '$0.6804', '<$0.0001', '$0.0000', '$0.000051']);
-    // Only the chip that does not say its amount has a tooltip, and it holds the amount as money writes it. A
-    // chip with no column beside it says the whole amount itself.
-    expect(chips.map((c) => c.getAttribute('title'))).toEqual([null, null, '$0.000051', null, null]);
+    expect(chips.map((c) => c.textContent)).toEqual(['$0.0114', '$0.6804', '<$0.0001', '$0.0000', '<$0.0001']);
+    // Only a chip that does not say its amount has a tooltip, and it holds the amount as money writes it. A chip
+    // with no column beside it is written by the same rule, so a record reads the same alone and in its row.
+    expect(chips.map((c) => c.getAttribute('title'))).toEqual([null, null, '$0.000051', null, '$0.000051']);
     expect(chips.map((c) => c.className)).toEqual(['chip nums', 'chip nums', 'chip nums', 'chip nums', 'chip']);
   });
 
-  it('writes a column of amounts of a cent or more with two decimals', () => {
-    const usd = [0.68, 12, 0.01, 0];
+  it('writes a column of amounts of a dollar or more with two decimals, and one with an amount under a dollar with four', () => {
+    const usd = [1.68, 12, 1];
     render(<>{usd.map((v) => <CostChip key={v} usd={v} digits={costDecimals(usd)} />)}</>);
-    expect([...document.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['$0.68', '$12.00', '$0.01', '$0.00']);
-    expect([...document.querySelectorAll('.chip')].map((c) => c.getAttribute('title'))).toEqual([null, null, null, null]);
+    expect([...document.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['$1.68', '$12.00', '$1.00']);
+    expect([...document.querySelectorAll('.chip')].map((c) => c.getAttribute('title'))).toEqual([null, null, null]);
+    cleanup();
+    const mixed = [12, 0.68];
+    render(<>{mixed.map((v) => <CostChip key={v} usd={v} digits={costDecimals(mixed)} />)}</>);
+    expect([...document.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['$12.0000', '$0.6800']);
   });
 
   it('takes a warn tone on a duration and a cost as it takes the failing one, and failing wins', () => {
