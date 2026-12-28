@@ -116,6 +116,25 @@ function usePriceVendor(s: ModelState | undefined): string | undefined {
   return (ask && inbox.data?.items.find((it) => it.id === s.item_id)?.vendor) || undefined;
 }
 
+// MARK is a mark that ends a name's piece: the sentence's period, a comma, a colon.
+const MARK = /^[.,:;]/;
+
+// Whole draws a notice's sentence (noticeText) with each name and id one piece that goes to the next line whole
+// (rg-whole, registry.css): a hyphen is a place a line may break, and a phone read "large-" over "1". The mark
+// that ends a piece is in it, so no period starts a line alone. Each piece is ChangeLine's own: a name in the
+// text face, linked as links says, an id in the code font.
+function Whole({ text, names, links }: { text: string; names: ReadonlyMap<string, EntityKind>; links(name: string): boolean }): ReactElement {
+  const parts = text.split('`');
+  return (
+    <>
+      {parts.map((part, i) => {
+        if (i % 2 === 0) return i > 0 ? part.replace(MARK, '') : part;
+        return <span key={i} className="rg-whole"><ChangeLine text={`\`${part}\``} names={names} links={links} />{MARK.exec(parts[i + 1] ?? '')?.[0]}</span>;
+      })}
+    </>
+  );
+}
+
 // UpstreamNotice is the model page's upstream state when it needs a look: one amber line above the Price card, the
 // kit's warning note, a sentence that names who did what ("fake-a changed the price of large-1."), with Review
 // switch on a newer version for a person who may change the registry (Replace needs it), and Open in inbox while an
@@ -137,7 +156,7 @@ export function UpstreamNotice({ name }: { name: string }): ReactElement | null 
     <p className="note warn rg-upn">
       <Icon name="warn" size={14} />
       <span>
-        <ChangeLine text={noticeText(name, s, new Date(), priceVendor)} names={names} links={(n) => n !== name} />
+        <Whole text={noticeText(name, s, new Date(), priceVendor)} names={names} links={(n) => n !== name} />
         {review && <a className="link rg-upn-a" href={switchHref(name, s)}>Review switch</a>}
         {inbox && <a className="link rg-upn-a" href={inboxHref({ group: 'models', kind: INBOX_KIND[s.state] })}>Open in inbox</a>}
       </span>

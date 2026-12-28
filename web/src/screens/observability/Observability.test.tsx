@@ -448,6 +448,104 @@ describe('observability', () => {
     expect(within(await sheet('Save the trace link?')).queryByText('trace_url: not a URL')).toBeNull();
   });
 
+  it("puts the focus on the trace link's field when the header's Save changes goes", async () => {
+    const s = server();
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
+    const link = await traceLink();
+    await user.type(link, '?x=1');
+    await user.click(await inHeader('Save changes'));
+    await user.click(within(await sheet('Save the trace link?')).getByRole('button', { name: 'Save trace link' }));
+    // The dialog gives the focus back to Save changes, which the header draws no more once the save has landed:
+    // the focus is not left on the page's body, it goes to the field the two buttons were about.
+    await waitFor(() => expect([...document.querySelectorAll('header.hdr .btn')].map((x) => x.textContent)).toEqual(['New exporter']));
+    await waitFor(() => expect(document.activeElement).toBe(link));
+    expect(link.value).toBe('http://localhost:16686/trace/{trace_id}?x=1');
+  });
+
+  it("puts the focus on the trace link's field when the header's Discard goes", async () => {
+    const { user } = renderWithApp({ routes: routes(server()), hash: '#/observability' });
+    const link = await traceLink();
+    await user.type(link, '?x=1');
+    const discard = await inHeader('Discard');
+    await user.click(discard);
+    expect(discard.isConnected).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(link));
+    expect(link.value).toBe('http://localhost:16686/trace/{trace_id}');
+  });
+
+  it('keeps the typed trace link, in the field and in the dialog, when the save meets a conflict', async () => {
+    const s = server();
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
+    const link = await traceLink();
+    await user.clear(link);
+    await user.type(link, 'https://tempo.example.com/trace/{{trace_id}');
+    await user.click(await inHeader('Save changes'));
+    const ask = await sheet('Save the trace link?');
+    // Someone else saved another trace link, and an exporter, while the dialog was open.
+    const theirs = 'https://other.example.com/t/{trace_id}';
+    s.version = 5;
+    s.spec = { observability: { ...SEED.observability, trace_url: theirs, exporters: { ...SEED.observability.exporters, zipkin: { endpoint: 'http://zipkin:9411/v1/traces' } } } };
+    await user.click(within(ask).getByRole('button', { name: 'Save trace link' }));
+    expect(await within(ask).findByText('The settings changed meanwhile. They have been reloaded; try again.')).toBeTruthy();
+    // The reload is back: the page behind the dialog lists their exporter.
+    await waitFor(() => expect(document.querySelector('.obs')!.textContent).toContain('zipkin'));
+    // The dialog still asks about the link it was opened with, and the field still holds it.
+    expect(ask.querySelector('.obs-ask')!.textContent).toBe('Sets the trace link to https://tempo.example.com/trace/{trace_id}.');
+    expect(link.value).toBe('https://tempo.example.com/trace/{trace_id}');
+    // Trying again saves the typed link over theirs, and keeps their exporter.
+    await user.click(within(ask).getByRole('button', { name: 'Save trace link' }));
+    await waitFor(() => expect(s.puts).toHaveLength(2));
+    expect(putBody(s, 1).expected_version).toBe(5);
+    expect(putBody(s, 1).spec.observability.trace_url).toBe('https://tempo.example.com/trace/{trace_id}');
+    expect(Object.keys(putBody(s, 1).spec.observability.exporters)).toContain('zipkin');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(link.value).toBe('https://tempo.example.com/trace/{trace_id}');
+  });
+
+  it('a reload that brings another trace link leaves a changed field alone, and Discard then takes the new one', async () => {
+    const s = server();
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
+    const link = await traceLink();
+    await user.type(link, '?mine=1');
+    // Someone else saves another link; a write of this page meets the conflict, which reloads the settings.
+    const theirs = 'https://other.example.com/t/{trace_id}';
+    s.version = 5;
+    s.spec = { observability: { ...SEED.observability, trace_url: theirs, exporters: { ...SEED.observability.exporters, zipkin: { endpoint: 'http://zipkin:9411/v1/traces' } } } };
+    await pick(user, 'exporter', 'local', 'Edit');
+    const form = await sheet('Edit exporter local');
+    await user.click(within(form).getByRole('button', { name: 'Save exporter' }));
+    expect(await within(form).findByText('The settings changed meanwhile. They have been reloaded; try again.')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('.obs')!.textContent).toContain('zipkin'));
+    await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+    // The field is changed, so the reload did not take it: the stored link is theirs now, and Discard puts it there.
+    expect(link.value).toBe('http://localhost:16686/trace/{trace_id}?mine=1');
+    await user.click(await inHeader('Discard'));
+    expect(link.value).toBe(theirs);
+  });
+
+  it('a save that went through ends the edit: the field takes what is stored, also when that is a later save of someone else', async () => {
+    const s = server();
+    const theirs = 'https://other.example.com/t/{trace_id}';
+    const all = routes(s);
+    const put = all.find((r) => r.method === 'PUT' && r.path === SETTINGS)!;
+    const store = put.reply;
+    // Right after this page's save, someone else saves another link: the reload brings theirs.
+    put.reply = (req, m) => {
+      const answer = store(req, m);
+      s.version++;
+      s.spec = { observability: { ...SEED.observability, trace_url: theirs } };
+      return answer;
+    };
+    const { user } = renderWithApp({ routes: all, hash: '#/observability' });
+    const link = await traceLink();
+    await user.type(link, '?mine=1');
+    await user.click(await inHeader('Save changes'));
+    await user.click(within(await sheet('Save the trace link?')).getByRole('button', { name: 'Save trace link' }));
+    await waitFor(() => expect(link.value).toBe(theirs));
+    // Nothing of this page's is unsaved: the header's two buttons are gone.
+    await waitFor(() => expect([...document.querySelectorAll('header.hdr .btn')].map((x) => x.textContent)).toEqual(['New exporter']));
+  });
+
   it('a second save before the reload is back builds on the first', async () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });

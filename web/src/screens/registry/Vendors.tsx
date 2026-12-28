@@ -210,8 +210,9 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
     {
       // The last change and, on its line, what became of one that is decided. One that waits on a person is the
       // row's state, which its mark and the words after its name say: here the change itself is the way to the
-      // inbox, with no "Needs you" run into its time. Newest first on the first press; a vendor bobr saw nothing at
-      // comes last.
+      // inbox, with no "Needs you" run into its time. A row whose reason is another (a refused key, a failing list
+      // check) says the wait here, as the change's state: nothing else a sighted person reads in the row would.
+      // Newest first on the first press; a vendor bobr saw nothing at comes last.
       key: 'seen', header: 'Last change', width: TIGHT, phone: 'line', phoneLabel: false, sortFirst: 'desc',
       sort: (a, b) => (seen.get(a.name)?.last_change_at ?? '').localeCompare(seen.get(b.name)?.last_change_at ?? '') || tie(a, b),
       cell: (o) => {
@@ -220,12 +221,15 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
         const open = seen.get(o.name)?.last_change_state === 'open';
         if (!w) return <span className="muted vb-nw">Nothing seen yet</span>;
         const kind = seen.get(o.name)?.last_change_kind ?? '';
+        // said: the words after the vendor's name already say this change waits.
+        const said = open && statusOf(o.name).inbox;
         return (
           <span className="vb-one" title={w.title || undefined}>
             {open
               ? <a className="ent" href={inboxHref({ group: KIND_GROUP[kind], kind })} aria-label={`${w.text}: ${w.state}, open it in the inbox`}>{w.text}</a>
               : <span>{w.text}</span>}
-            {w.state && !open && <span className="muted">{w.state}</span>}
+            {/* The link's name says the state of a change that waits, so a screen reader is not told it twice. */}
+            {w.state && !said && <span className="muted" aria-hidden={open || undefined}>{w.state}</span>}
           </span>
         );
       },

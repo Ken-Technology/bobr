@@ -207,8 +207,23 @@ describe('users', () => {
       await user.click(within(bar).getByRole('button', { name: 'Filters, 1 set' }));
       const sheet = screen.getByRole('dialog', { name: 'Filters' });
       expect(sheet.querySelector('.tbs-l')!.textContent).toBe('Show');
+      // No filter text: Clear filters has nothing to take away. The scope is the switch's to change.
+      expect(within(sheet).getByRole('button', { name: 'Clear filters' })).toHaveProperty('disabled', true);
       await user.click(within(within(sheet).getByRole('group', { name: 'Scope' })).getByRole('button', { name: 'All' }));
       expect(location.hash).toBe('#/traces');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('on a phone Clear filters takes the filter away and stays on the users, in their range', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const { user } = renderWithApp({ routes, hash: '#/traces/users?range=7d&q=traces%3A%3E0' });
+      await screen.findByRole('table', { name: 'Users' });
+      await user.click(await screen.findByRole('button', { name: 'Filters, 2 set' }));
+      await user.click(within(screen.getByRole('dialog', { name: 'Filters' })).getByRole('button', { name: 'Clear filters' }));
+      expect(location.hash).toBe('#/traces/users?range=7d');
     } finally {
       vi.unstubAllGlobals();
     }

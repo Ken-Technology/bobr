@@ -62,6 +62,9 @@
 .ch-legend i.ch-thr-k.warn{background:repeating-linear-gradient(90deg,var(--amber-dot) 0 5px,transparent 5px 9px)}
 /* the dashed step of a chart told by its colors: the swatch is no series' color, as every line has the step */
 .ch-legend i.ch-any{--c:var(--muted)}
+/* the bar of a bucket that still runs, named in a bar chart's legend: a bar as light as that one, in the one series'
+   color or in no series' color */
+.ch-legend li > i.ch-open-k{width:6px;height:10px;margin-top:4px;border-radius:1px;opacity:.6}
 .ch-legend i.ch-rib-k{width:12px;height:8px;border-radius:2px;background:var(--series-other);opacity:.4}
 /* a flagged point: an amber ring around it, over the color under the chart, so the line shows through no ring */
 .ch-flag{fill:var(--ch-ground,var(--surface));stroke:var(--amber-dot);stroke-width:2;pointer-events:none}
@@ -128,6 +131,7 @@
 
 /* dark: a filled bar is not the brightest thing on the page, and its legend dot is the same tone */
 .dark .ch-b .ch-bars:not(.ch-fail):not(.ch-other),.dark .ch-b .ch-legend i:not(.ch-fail):not(.ch-other),.dark .hb-t:not(.fail){opacity:.85}
+.dark .ch-b .ch-legend i.ch-open-k:not(.ch-fail):not(.ch-other){opacity:.5}
 .dark .ch-b .ch-bars.ch-other{fill:color-mix(in srgb,var(--text) 35%,transparent)}
 .dark .ch-b .ch-legend i.ch-other,.dark .ch-b .ch-tip i.ch-other,.dark .ch-b .ch-pin i.ch-other{background:color-mix(in srgb,var(--text) 35%,transparent)}
 

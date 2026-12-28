@@ -51,7 +51,11 @@ describe('where used in the demo, beyond models', () => {
   });
 
   it('lists what binds a prompt and what scores with a judge', async () => {
-    expect(await refs('prompt', 'support/reply-system')).toEqual(['operation/support.reply#/settings/prompt/name prompt_binding']);
+    // The three operations the prompts fixtures list as its bindings.
+    expect(await refs('prompt', 'support/reply-system')).toEqual([
+      'operation/agents.plan#/settings/prompt/name prompt_binding', 'operation/support.draft#/settings/prompt/name prompt_binding',
+      'operation/support.reply#/settings/prompt/name prompt_binding',
+    ]);
     expect(await refs('judge', 'helpful')).toEqual(['suite/support-quality#/scorers/1/judge suite_judge']);
     expect(await refs('judge', 'helpful-pair')).toEqual(['suite/support-pairwise#/scorers/0/judge suite_judge']);
     expect(await refs('judge', 'tone')).toEqual([]);
@@ -90,10 +94,11 @@ describe('the Used by card on each page', () => {
     await user.click(await screen.findByRole('link', { name: 'Used by' }));
     expect(location.hash).toBe('#/prompts/support%2Freply-system?tab=bindings');
     const card = await findUsedBy();
-    expect(await within(card).findByText('1 place names this prompt')).toBeTruthy();
+    expect(await within(card).findByText('3 places name this prompt')).toBeTruthy();
     const ops = within(card).getByRole('list', { name: 'Operations' });
     expect(within(ops).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
-    expect(within(ops).getByText('starts its calls from it')).toBeTruthy();
+    expect(within(ops).getAllByText('starts its calls from it')).toHaveLength(3);
+    expect(within(ops).getAllByRole('link').map((a) => a.textContent)).toEqual(['agents.plan', 'support.draft', 'support.reply']);
   });
 
   it("shows last on a judge's page", async () => {

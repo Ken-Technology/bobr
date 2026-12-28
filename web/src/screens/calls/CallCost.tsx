@@ -33,6 +33,15 @@ export function costText(usd: number, digits?: number): string {
   return (usd < 0 ? '-' : '') + cents + (digits > 2 ? String(steps % past).padStart(digits - 2, '0') : '');
 }
 
+// costFact is one call's cost among its facts, where no tooltip holds the whole amount: with the column's digits
+// where they say as much of it as money does ("$0.0114" beside a row that reads "$0.0114"), else money's own text.
+// So an amount under a cent is never written as "<$0.01", rounded up to "$0.01" or cut to one digit.
+export function costFact(usd: number, digits?: number): string {
+  const whole = money(usd);
+  const said = whole.length - whole.indexOf('.') - 1; // the digits after the point money gives the amount
+  return digits === undefined || said > digits ? whole : costText(usd, digits);
+}
+
 // CostCell is one cost of a column as the kit's chip: the amount with the column's digits, and the whole amount
 // in its tooltip when the digits cut it.
 export function CostCell({ usd, digits, size, className }: { usd: number; digits?: number; size?: 'md' | 'sm'; className?: string }): ReactElement {

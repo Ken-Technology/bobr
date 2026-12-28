@@ -82,6 +82,19 @@ describe('vendorStatus', () => {
     expect(vendorStatus(good, true, NOW, { waiting: 'Price change', holds: [hold('tk_1')] }).word).toBe('1 tenant key has no money');
   });
 
+  it('says a change waits on a red vendor too: the red reason leads, and the mark says both', () => {
+    // The operator key is held: the reason is the hold, and the row's words open the vendor, not the inbox.
+    const held = vendorStatus(good, true, NOW, { waiting: 'Price change', holds: [hold('')] });
+    expect([held.tone, held.why, held.inbox]).toEqual(['fail', 'Account has no money', undefined]);
+    expect(held.label).toBe('fake-a said its account has no money 2\u00a0min\u00a0ago. Calls skip it for 8 more minutes. Price change needs you, in the inbox.');
+    // The model list check is failing.
+    const failing = vendorStatus(check({ failures: 3, last_error: 'GET https://fake-c.example.com/v1/models: HTTP 401' }), true, NOW, { waiting: 'Price change' });
+    expect([failing.tone, failing.why, failing.inbox]).toEqual(['fail', 'Model list check failing', undefined]);
+    expect(failing.label).toBe('Failed: the key was refused (HTTP 401). Price change needs you, in the inbox.');
+    // With no change waiting, neither label says one.
+    expect(vendorStatus(good, true, NOW, { holds: [hold('')] }).label).not.toContain('needs you');
+  });
+
   it('gives a green or an empty status no reason', () => {
     expect(vendorStatus(good, true, NOW).why).toBe('');
     expect(vendorStatus(undefined, true, NOW).why).toBe('');
