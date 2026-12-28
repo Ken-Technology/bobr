@@ -38,6 +38,17 @@ describe("an object's History card", () => {
     expect(within(created).getByRole('link', { name: 'catalog' }).getAttribute('href')).toBe('#/upstream');
   });
 
+  it('says what the card would hold when the object has no change', async () => {
+    const none: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [], next_cursor: '' } }) };
+    await renderSettled({ routes: [none, ...demo], hash: '#/operations/agents.plan/changes' });
+    const title = await screen.findByText('No changes yet');
+    const box = title.closest('.empty') as HTMLElement; // the kit's empty state, not a bare line
+    expect(box).toBeTruthy();
+    expect(box.querySelector('.empty-b')!.textContent).toBe('Each change shows here with who made it, what it changed and a way to revert it.');
+    expect(within(box).queryByRole('button')).toBeNull();
+    expect(screen.queryByText('No changes yet.')).toBeNull();
+  });
+
   it("sets a group's name and the name a rename left behind in the text face: the group is its link, the former name is none", async () => {
     const renamed: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [
       change(3, 3, { group: 'search' }, { group: 'search' }, { renamed_from: 'agents.draft' }),

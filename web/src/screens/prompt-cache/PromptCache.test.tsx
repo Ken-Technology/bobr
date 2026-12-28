@@ -446,6 +446,19 @@ describe('prompt cache', () => {
     expect(window.location.hash).toBe('#/prompt-cache');
   });
 
+  it('says what the levers of a plan with no lever would hold', async () => {
+    const bare: FixtureRoute = { method: 'GET', path: '/admin/v1/cache/plans', reply: () => ({ body: { plans: [plan(9, 'support.reply', 'a')] } }) };
+    renderWithApp({ routes: [bare, ...ALL], hash: '#/prompt-cache/support.reply/a/fake-a' });
+    const peek = await screen.findByRole('complementary', { name: 'support.reply' });
+    const region = within(peek).getByRole('region', { name: 'Levers' });
+    await waitFor(() => expect(region.querySelector('.empty')).toBeTruthy());
+    expect([...region.querySelectorAll('.empty-t, .empty-b')].map((el) => el.textContent)).toEqual([
+      'No lever tried yet',
+      "The plan in force names no lever. Each lever bobr's planner tries shows here with its read share and its saving a day.",
+    ]);
+    expect(region.querySelector('.pc-none')).toBeNull(); // the bare line it was
+  });
+
   it('says what the levers and the history of an operation with no plan would hold', async () => {
     const none = (path: string): FixtureRoute => ({ method: 'GET', path, reply: () => ({ body: { plans: [] } }) });
     renderWithApp({ routes: [none('/admin/v1/cache/plans'), none('/admin/v1/cache/plans/history'), ...ALL], hash: '#/prompt-cache/support.reply/a/fake-a' });

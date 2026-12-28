@@ -18,7 +18,7 @@ import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { ENTITY_KINDS, type EntityKind } from '../../ui/EntityLink';
-import { Button, Card, CardHeader, ErrorState, Field, Icon, Mark, Pill } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Field, Icon, Mark, Pill } from '../../ui/kit';
 import { useBehalf } from '../../ui/ObjectEditor';
 import { RouteLanes } from '../../ui/RouteView';
 import { toast } from '../../ui/Toast';
@@ -335,7 +335,14 @@ export function Changes({ kind, name, title, version, onReverted }: {
   let body;
   if (!current) body = null;
   else if (current.error) body = <ErrorState error={current.error} onRetry={() => setTick((t) => t + 1)} />;
-  else if (!current.changes.length) body = <p className="rg-note">No changes yet.</p>;
+  else if (!current.changes.length) {
+    // Nothing a person presses here makes a change: an edit of the object does, so the empty state names no step.
+    body = (
+      <EmptyState className="sm" icon="hist" title="No changes yet">
+        Each change shows here with who made it, what it changed and a way to revert it.
+      </EmptyState>
+    );
+  }
   else {
     body = (
       <>
