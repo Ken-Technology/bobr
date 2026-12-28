@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { ApiObject } from '../../api/types';
@@ -115,8 +115,12 @@ const row = async (name: string) => (await screen.findByRole('rowheader', { name
 const noRow = (name: string) => screen.queryByRole('rowheader', { name });
 // under is the line a row says under itself, across the table: its last error, a failed test.
 const under = (r: HTMLElement) => (r.nextElementSibling?.classList.contains('dtbl-sub') ? r.nextElementSibling as HTMLElement : null);
-// said is a header as a person reads it: a word the kit explains (a Term) without its explanation.
-const said = (el: Element | null | undefined) => (el?.querySelector('.term') ?? el)?.textContent?.trim();
+// said is a header as a person reads it: its name without the kit's help mark after it.
+const said = (el: Element | null | undefined) => {
+  const c = el?.cloneNode(true) as Element | undefined;
+  c?.querySelector('.dtbl-help')?.remove();
+  return c?.textContent?.trim();
+};
 // cell is what a row says in the column of that header.
 const cell = (r: HTMLElement, header: string) =>
   [...r.querySelectorAll('td')].find((td) => said(td.querySelector('.dtbl-lbl')) === header)?.querySelector('.dtbl-v')?.textContent ?? undefined;
@@ -193,10 +197,12 @@ describe('observability', () => {
     expect([...table.querySelectorAll('thead .dtbl-hd th')].map((th) => said(th))).toEqual([
       'State', 'Name', 'Endpoint', 'Protocol', 'Content', 'Sample', 'Sent', 'Dropped', 'Failed', 'Last success', '',
     ]);
-    // The three counts stand under one header that says which day they are of, and Sample is a word the kit
-    // explains to a pointer and to the keyboard alike.
+    // The three counts stand under one header that says which day they are of, and Sample has the kit's help mark
+    // after it, as a header that needs a sentence has on every list, and no dotted underline.
     expect(table.querySelector('thead .dtbl-grp th')!.textContent).toBe('Today, UTC');
     expect(within(table.querySelector('thead .dtbl-hd') as HTMLElement).getByRole('tooltip', { hidden: true }).textContent).toBe('The share of clean calls kept.');
+    expect(table.querySelector('.dtbl-help')!.closest('th')!.textContent).toMatch(/^Sample/);
+    expect([...table.querySelectorAll('.term')].filter((x) => !x.closest('.dtbl-help'))).toEqual([]);
     const local = await row('local');
     expect(cell(local, 'Endpoint')).toBe('http://collector:4318/v1/traces');
     expect(cell(local, 'Protocol')).toBe('http/protobuf');
@@ -213,10 +219,10 @@ describe('observability', () => {
     expect(local.querySelector('.chip')).toBeNull();
     const tempo = await row('tempo');
     expect(within(tempo).getByRole('img', { name: 'Failing' }).getAttribute('data-tone')).toBe('fail');
-    // The state is written beside the name too, since the mark alone would be a tooltip: as a plain word, not a red
-    // chip. The red mark is the one place that says failing in red.
+    // The state is written beside the name too, since the mark alone would be a tooltip: as a plain word, not a
+    // chip. The one chip of the row is the count that failed, red while the exporter is failing.
     expect([...tempo.querySelectorAll('th .obs-state')].map((c) => [c.textContent, c.className, c.getAttribute('aria-hidden')])).toEqual([['Failing', 'obs-state', 'true']]);
-    expect(tempo.querySelector('.chip')).toBeNull();
+    expect([...tempo.querySelectorAll('.chip')].map((c) => [c.textContent, c.className])).toEqual([['12', 'chip fail']]);
     // The last error is one line under the row, with when it was: in the text color while the exporter is failing,
     // never a second red line.
     expect(under(tempo)!.textContent).toBe('Last error 3\u00a0min\u00a0ago: the endpoint answered HTTP 401');
@@ -233,6 +239,39 @@ describe('observability', () => {
     await user.click(screen.getByRole('button', { name: 'More for exporter tempo' }));
     expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Edit', 'Send test', 'Delete']);
     expect(screen.getByLabelText('Trace link')).toHaveProperty('value', 'http://localhost:16686/trace/{trace_id}');
+  });
+
+  it('moves the columns a narrow window has no room for to a line under the row, and none on a phone', async () => {
+    // The window is width px wide for the queries a list reads: (max-width: Npx) matches up to N.
+    const at = (width: number) => vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: width <= Number(/^\(max-width: (\d+)px\)$/.exec(query)?.[1] ?? 0), addEventListener: () => {}, removeEventListener: () => {},
+    }));
+    const heads = (table: string) => [...screen.getByRole('table', { name: table }).querySelectorAll('thead .dtbl-hd th')].map((th) => said(th)).filter(Boolean);
+    const open = async (width: number, hash: string, name: string) => {
+      cleanup();
+      at(width);
+      renderWithApp({ routes: routes(server()), hash });
+      return row(name);
+    };
+    try {
+      const all = ['State', 'Name', 'Endpoint', 'Protocol', 'Content', 'Sample', 'Sent', 'Dropped', 'Failed', 'Last success'];
+      expect(under(await open(1280, '#/observability', 'local'))).toBeNull();
+      expect(heads('Exporters')).toEqual(all);
+      expect(under(await open(1279, '#/observability', 'local'))!.textContent).toBe('Protocol http/protobuf \u00b7 Content Link');
+      expect(heads('Exporters')).toEqual(all.filter((h) => h !== 'Protocol' && h !== 'Content'));
+      expect(under(await open(1024, '#/observability', 'local'))!.textContent).toBe('Protocol http/protobuf \u00b7 Content Link \u00b7 Sample 100%');
+      expect(heads('Exporters')).toEqual(['State', 'Name', 'Endpoint', 'Sent', 'Dropped', 'Failed', 'Last success']);
+      expect(under(await open(899, '#/observability', 'local'))!.textContent).toMatch(/ \u00b7 Last success 1\u00a0min\u00a0ago$/);
+      expect(under(await open(767, '#/observability', 'local'))).toBeNull();
+      expect(heads('Exporters')).toEqual(all);
+      expect(under(await open(1110, '#/channels', 'ops-hook'))).toBeNull();
+      expect(heads('Channels')).toEqual(['State', 'Name', 'Type', 'Sends to', 'Signed with', 'Used by']);
+      expect(under(await open(1109, '#/channels', 'ops-hook'))!.textContent).toBe('Signed with secret hook-secret');
+      expect(under(await open(952, '#/channels', 'ops-hook'))!.textContent).toBe('Type Webhook \u00b7 Signed with secret hook-secret');
+      expect(heads('Channels')).toEqual(['State', 'Name', 'Sends to', 'Used by']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('says a sent test in a toast, and a failed one in its row', async () => {

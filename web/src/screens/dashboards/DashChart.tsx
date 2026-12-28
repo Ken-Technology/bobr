@@ -107,11 +107,14 @@ export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, 
       });
     }
     const Plot = stacked ? BarChart : LineChart;
+    // While its last bucket still runs the legend names the dashed step, and so the one line too, beside it.
+    const open = lastOpen(buckets, scope.until, scope.interval, now);
+    const named = legend ?? (shape.by !== undefined || series.length > 1 || open);
     return (
       <Plot label={c.title} height={height} series={series} buckets={buckets} format={format} axis={(v) => axisText(v, shape.unit)}
-        tick={(b) => tick(b, scope.interval)} when={(b) => when(b, scope.interval)} open={lastOpen(buckets, scope.until, scope.interval, now)} now={now}
-        // A chart with no names to draw still says what its dashed step, or its lighter bar, is: the day that runs.
-        legend={(legend ?? (shape.by !== undefined || series.length > 1)) || 'running'} selected={selected} links={links}
+        tick={(b) => tick(b, scope.interval)} when={(b) => when(b, scope.interval)} open={open} now={now}
+        // A chart whose names a table draws still says what its dashed step, or its lighter bar, is: the day that runs.
+        legend={named || 'running'} selected={selected} links={links}
         tooltipHref={(p) => drillFor(c, shape, scope, { bucket: p.bucket })}
         tooltipLabel={() => (traceMeasure(measures[0] ?? '') ? 'View traces' : listsFailed(measures[0] ?? '') ? `View ${FAILED_CALLS}` : 'View calls')}
         onPoint={links ? (key, bucket) => navigate(drillFor(c, shape, scope, { key, bucket })) : undefined} />

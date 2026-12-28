@@ -14,6 +14,7 @@ import { count, money } from '../../lib/format';
 import { howMany } from '../../lib/changeSets';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -31,6 +32,7 @@ import { Toolbar } from '../../ui/Toolbar';
 import { SendCall } from '../calls/SendCall';
 import { type Quota, QuotaCell, useQuotas } from '../keys/quota';
 import { quotaAction, removeQuotaAction } from '../keys/QuotaDrawer';
+import { useMedia } from '../registry/useMedia';
 import {
   isNotBuilt, type Pick, refusal, since30, SPEND_WORD, STATE_WORD, summarize, type TenantKeyItem, type TenantRow, type TenantState, tenantState, useAll, useStale,
 } from './tenants';
@@ -56,7 +58,7 @@ const WHY: Partial<Record<TenantState['state'], string>> = {
 const PICKS_HELP = "Stored picks: the models chosen for this tenant on an operation or a group, in place of the operation's own.";
 
 // reason is why a tenant's mark is red or amber, in words beside its name ("1 key failing", "1 stale pick"): the
-// state's own words, in the color of the text, since the mark has the color. The mark shows the worst thing; what
+// state's own words, small and in the secondary tone as "Muted" beside an alert's name, since the mark has the color. The mark shows the worst thing; what
 // else is wrong follows it ("1 key failing, 1 stale pick"), so no failing key and no stale pick goes unsaid now
 // that Keys and Picks are plain counts. A tenant with nothing wrong has none.
 function reason(r: Listed) {
@@ -114,6 +116,13 @@ const FIELDS: ListField<Listed>[] = [
 ];
 const tenantText = (r: Listed) => r.tenant;
 
+// The widths under which the list leaves columns out, so it never scrolls sideways: the spend its own keys paid
+// under 1140px, the spend the operator's keys paid under 1000px, and the counts of keys and picks under 880px. A
+// tenant's page says all four.
+const NO_PAID = '(max-width: 1139px)';
+const NO_OPERATOR = '(max-width: 999px)';
+const NO_COUNTS = '(max-width: 879px)';
+
 export function Tenants() {
   // Computed once, so the queries stay the same and do not read again on each render.
   const [since] = useState(() => since30());
@@ -126,6 +135,11 @@ export function Tenants() {
   const admin = can(useSession(), 'admin');
   const quotas = useQuotas();
   const [density, setDensity] = useDensity('tenants');
+  // A phone draws its own row, so nothing is left out by width for it.
+  const phone = usePhone();
+  const noPaid = useMedia(NO_PAID) && !phone;
+  const noOperator = useMedia(NO_OPERATOR) && !phone;
+  const noCounts = useMedia(NO_COUNTS) && !phone;
 
   const keysStub = isNotBuilt(keys.error);
   const picksStub = isNotBuilt(picks.error);
@@ -162,7 +176,10 @@ export function Tenants() {
     }).map((r) => ({ ...r, quota: byTenant.get(r.tenant), quotas: !!quotas.data, state: tenantState(r, byTenant.get(r.tenant)) }));
   }, [ready, spend.error, spend.data, paid.error, paid.data, keys.items, picks.items, overrides.data, stale, quotas.data]);
   const tools = useListTools({ path: 'tenants', rows, fields: FIELDS, text: tenantText, noun: NOUN });
-  const table = useMemo(() => columns({ keysKnown: !keys.error, picksKnown: !picks.error }), [keys.error, picks.error]);
+  const table = useMemo(() => {
+    const out = [noPaid && 'paid', noOperator && 'operator', noCounts && 'keys', noCounts && 'picks'];
+    return columns({ keysKnown: !keys.error, picksKnown: !picks.error }).filter((c) => !out.includes(c.key));
+  }, [keys.error, picks.error, noPaid, noOperator, noCounts]);
   const cols = useColumns('tenants', table);
   // none: every read answered and no tenant is known. The empty state then stands in for the toolbar and the list.
   const none = !!rows && rows.length === 0;

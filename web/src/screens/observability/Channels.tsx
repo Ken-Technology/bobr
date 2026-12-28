@@ -13,6 +13,7 @@
 import { type ReactNode, useId, useMemo, useState } from 'react';
 import type { ApiObject, SettingsSpec } from '../../api/types';
 import { useObjects } from '../../lib/objects';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
@@ -23,12 +24,18 @@ import { Button, Card, EmptyState, Field } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { SecretField } from '../../ui/pickers';
 import { StatusIcon } from '../../ui/StatusIcon';
+import { useMedia } from '../registry/useMedia';
 import { BAD_NAME, channelForm, type ChannelForm, type ChannelSpec, channelSpec, NAME, type Obs } from './observability';
 import { DeletePanel, FormDialog, FormSheet, Held, type Open, TestLine, useSendTests } from './parts';
 
 // TYPES are the kinds of channel, in the words the list and the form write.
 const TYPES = [{ value: 'webhook', label: 'Webhook' }, { value: 'slack', label: 'Slack' }];
 const TYPE_WORD: Record<string, string> = Object.fromEntries(TYPES.map((t) => [t.value, t.label]));
+
+// The widths under which the list leaves a column out, so it is never wider than its card: the secret a channel signs
+// with under 1110px, and its type under 953px. A row then says them in a line under itself.
+const NO_SIGNED = '(max-width: 1109px)';
+const NO_TYPE = '(max-width: 952px)';
 
 interface Row { name: string; spec: ChannelSpec }
 
@@ -102,6 +109,10 @@ export function Channels({ o, edit, onEdit, editHref }: {
     );
   };
 
+  // The window's room: a phone draws its own row from every column, so nothing is left out for it here.
+  const phone = usePhone();
+  const noSigned = useMedia(NO_SIGNED) && !phone;
+  const noType = useMedia(NO_TYPE) && !phone;
   const columns: Column<Row>[] = [
     // The icon column is as narrow as its icon, so its header is for a screen reader.
     { key: 'state', header: <span className="sr">State</span>, label: 'State', icon: true,
@@ -133,10 +144,20 @@ export function Channels({ o, edit, onEdit, editHref }: {
     });
   }
 
-  // A test that failed stays under its row, across the table.
+  // A test that failed stays under its row, across the table, and after it what the left out columns would say, in
+  // their words: a person who may not edit a channel has no sheet to read them in.
   const under = (r: Row) => {
     const test = tests.of(r.name);
-    return test.text ? <div className="obs-under"><TestLine ok={test.ok} text={test.text} /></div> : undefined;
+    const rest = [
+      noType && `Type ${TYPE_WORD[r.spec.type] ?? r.spec.type}`, noSigned && r.spec.secret_ref && `Signed with secret ${r.spec.secret_ref}`,
+    ].filter(Boolean).join(' \u00b7 ');
+    if (!test.text && !rest) return undefined;
+    return (
+      <div className="obs-under">
+        <TestLine ok={test.ok} text={test.text} />
+        {rest && <p className="obs-quiet">{rest}</p>}
+      </div>
+    );
   };
 
   return (
@@ -151,7 +172,7 @@ export function Channels({ o, edit, onEdit, editHref }: {
                   {' '}
                   <a className="link" href={href('alerts')}>Open Alerts</a>
                 </p>
-                <DataTable label="Channels" rows={rows} columns={columns} rowKey={(r) => r.name} subRows={under} rowClass={off}
+                <DataTable label="Channels" rows={rows} columns={columns.filter((c) => !(c.key === 'signed' && noSigned) && !(c.key === 'type' && noType))} rowKey={(r) => r.name} subRows={under} rowClass={off}
                   rowHref={admin && editHref ? (r) => editHref(r.name) : undefined} />
               </>
             ) : (

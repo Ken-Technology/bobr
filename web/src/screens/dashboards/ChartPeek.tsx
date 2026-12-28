@@ -7,7 +7,7 @@
 // the most one answer names.
 import { type ReactElement, type ReactNode, useState } from 'react';
 import type { CallList } from '../../api/types';
-import { count, percent } from '../../lib/format';
+import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
 import { ChartCard } from '../../ui/ChartCard';
@@ -22,6 +22,7 @@ import { callColumns, callDay, callId } from '../calls/columns';
 import { DashChart, opensFailed } from './DashChart';
 import { byWord, emptyOf, subtitleOf } from './DashGrid';
 import { against, behind, type Open, peekRequests, type SeriesRow, seriesRows } from './peek';
+import { shareText } from '../spend/data';
 import { type Scope, shapeOf } from './plan';
 import { type ChartDef, type Dashboard, EVERY } from './presets';
 import { headTotal } from './total';
@@ -97,11 +98,12 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
     // value has an empty cell, which the table draws as its dash.
     { key: 'value', header: 'Total', align: 'right', phone: 'end',
       cell: (r) => (r.value === null ? null : r.all ? <b className="dash-pk-all">{format(r.value)}</b> : format(r.value)) },
-    { key: 'share', header: 'Share', align: 'right', phone: 'line', phoneLabel: true, cell: (r) => (r.share === null ? null : percent(r.share)) },
+    { key: 'share', header: 'Share', align: 'right', phone: 'line', phoneLabel: true, cell: (r) => (r.share === null ? null : shareText(r.share, 1)) },
     { key: 'previous', header: 'Before', align: 'right', phone: 'hide', cell: (r) => (r.previous === undefined ? null : format(r.previous)) },
     { key: 'change', header: against(scope, open), align: 'right', phone: 'line', phoneLabel: true, cell: (r) => r.change || null },
   ];
-  // A ratio, a percentile and a chart of several measures have no share of a whole.
+  // A ratio, a percentile and a chart of several measures have no share of a whole. A share that rounds to nothing
+  // reads "<0.1%", as on Spend.
   const columns = every.filter((col) => col.key !== 'share' || rows.some((r) => r.share !== null));
 
   return (

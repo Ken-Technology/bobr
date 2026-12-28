@@ -41,26 +41,30 @@ export interface AdHoc {
   actions?: ReactNode;
 }
 
-const VS: Record<string, string> = { '24h': 'vs the 24 hours before', '7d': 'vs the 7 days before', '30d': 'vs the 30 days before' };
+// The window before a range, in words: "vs the 7 days before" beside a change, "Compared with the 7 days before" in a
+// tooltip. A fixed window's, and any other range's, is "the window before".
+const EARLIER: Record<string, string> = { '24h': 'the 24 hours before', '7d': 'the 7 days before', '30d': 'the 30 days before' };
 
 // The measures that count the calls that ended failed or refused. Their link, the call list, filters attempts, so it
 // lists every call with an attempt that failed, also one the next vendor then answered.
 const ENDED_FAILED = new Set(['error_rate', 'failed_calls']);
 
 // DashTile is one tile over the grid, a link to the calls behind its number (drill). before is the tile's value in
-// the window before, in words ("13,040 before"): its note line, so every tile of the row has the same lines. An
-// error rate also says how many calls its link lists, since those are more than the rate counts: "96 calls with a
-// failed attempt", the tooltip of that line and a part of the tile's name. The count is asked with the dashboard's
+// the window before, in words ("13,040 before"): its note, which the row draws on the change's line (dashboards.css,
+// dash-noted), so a tile says its comparison once. Which window that is (against) is the note's tooltip and a part of
+// the tile's name. An error rate also says there how many calls its link lists, since those are more than the rate
+// counts: "Opens 96 calls with a failed attempt". The count is asked with the dashboard's
 // own questions and the tile waits for it, so the row does not grow after it is drawn. A row where a tile has no
 // window before to name gets no before, and then only the error rate has a note line, the count itself: its link
 // lists more calls than its rate counts whatever the window before held.
-function DashTile({ measure, drill, before, ...tile }: Omit<Parameters<typeof StatTile>[0], 'href' | 'note'> & {
-  measure: string; drill: { q: string; since: string; until: string }; before?: string;
+function DashTile({ measure, drill, before, against, ...tile }: Omit<Parameters<typeof StatTile>[0], 'href' | 'note'> & {
+  measure: string; drill: { q: string; since: string; until: string }; before?: string; against: string;
 }) {
   const listed = useFailedAttempts(ENDED_FAILED.has(measure) ? drill : null);
   if (tile.value === NONE || tile.loading) return <StatTile {...tile} loading={tile.loading || listed.loading} href={callsHref(drill)} />;
   const count = listed.n ? listed.words : undefined;
-  return <StatTile {...tile} loading={listed.loading} note={before ?? count} noteTitle={before === undefined ? undefined : count} href={callsHref(drill)} />;
+  return <StatTile {...tile} loading={listed.loading} note={before ?? count}
+    noteTitle={before === undefined ? undefined : `Compared with ${against}${count ? `. Opens ${count}` : ''}`} href={callsHref(drill)} />;
 }
 // How a comparison names the range and the window before it in a chart's legend. A fixed window has no such words.
 const WORDS: Record<string, [string, string]> = {
@@ -147,9 +151,10 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
     const res = c ? answerOf(plan.of[c.key]) : undefined;
     return { m, c, res, t: res?.data && totalOf(res.data, m) };
   });
-  // Every tile of the row has the same lines: the value before is said under the change only when each tile has a
-  // window before to name there. What the error rate's link lists is said either way (DashTile).
+  // Every tile of the row has the same lines: the value before is said beside the change only when each tile has a
+  // window before to name there, and the change then says no "vs" of its own. What the error rate's link lists is said either way (DashTile).
   const noted = tiles.every((x) => x.t && x.t.value !== null && x.t.previous !== undefined);
+  const against = a.since && a.until ? 'the window before' : (EARLIER[a.range] ?? 'the window before');
   const words = a.since && a.until ? undefined : WORDS[a.range];
   // A change of range, grouping or filter keeps an open chart open.
   const go = (patch: Partial<DashAddress>) => navigate((adhoc ? adhoc.href : dashHref)({ ...a, ...patch }));
@@ -193,7 +198,7 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
           : (
             <>
               {d.tiles.length > 0 && (
-                <div className="tiles dash-tiles">
+                <div className={noted ? 'tiles dash-tiles dash-noted' : 'tiles dash-tiles'}>
                   {tiles.map(({ m, c, res, t }) => {
                     const unit = res?.data ? columnOf(res.data, m).unit : undefined;
                     // The change against the window before, when that window had a value to compare with. Without
@@ -204,7 +209,7 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
                         value={t && unit ? formatValue(t.value, unit) : NONE}
                         before={noted && t && unit ? `${formatValue(t.previous!, unit)} before` : undefined}
                         delta={change ? { text: change, tone: 'neutral' } : undefined}
-                        hint={!change ? undefined : a.since && a.until ? 'vs the window before' : (VS[a.range] ?? 'vs the window before')}
+                        hint={change && !noted ? `vs ${against}` : undefined} against={against}
                         drill={drillQuery({ where, by: [], keys: [], measure: m, since: scope.since, until: scope.until })} />
                     );
                   })}

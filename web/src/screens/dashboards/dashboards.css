@@ -29,6 +29,13 @@
    refused) sits in the middle of the room that is left */
 .dash-body{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;padding:6px 20px 56px}
 .dash-tiles{flex:none;margin-bottom:14px}
+/* a tile's change and the value before it are one line, "−4.1% · 13,040 before": the tile's last two lines share a
+   row, with the dot between them, and the value before takes the next one only in a tile too narrow for both. A tile
+   is its name, its number, its change and that value, in this order (ui/StatTile.tsx). */
+.dash-tiles.dash-noted > *{flex-flow:row wrap;align-content:flex-start;gap:2px 5px}
+.dash-tiles.dash-noted > * > :nth-child(-n+2){flex:0 0 100%}
+.dash-tiles.dash-noted > * > :nth-child(n+3){flex-wrap:nowrap;white-space:nowrap}
+.dash-tiles.dash-noted > * > :nth-child(3):not(:last-child)::after{content:"\00b7"}
 .dash-grid{flex:none}
 /* Under the cards of a dashboard whose every card is empty: when calls show up, and the way to ask again. */
 .dash-again{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 12px;flex:none;margin:18px 0 0;color:var(--muted);font-size:13px;line-height:1.5}
@@ -43,6 +50,9 @@
   .dash-tab{position:relative;height:32px}
   .dash-tab::after{content:"";position:absolute;inset:-7px -4px}
   .dash-body{padding:6px 16px 40px}
+  /* two tiles across: the line is a little smaller, so an amount in dollars keeps its line whole */
+  .dash-tiles.dash-noted > *{column-gap:4px}
+  .dash-tiles.dash-noted > * > :nth-child(n+3){gap:0 4px;font-size:12px}
 }
 
 /* a chart opened large: the plot's card, its series, the calls behind it. The peek's body pads itself. */

@@ -172,11 +172,14 @@ function deletePickPath(p: Pick): string {
   return '/admin/v1/picks?' + q.toString();
 }
 
-// STALE_WHY is what a stale pick means, as its mark says on hover.
+// STALE_WHY is what a stale pick means, as its mark says on hover, and STALE_ROW the same beside the pick's model,
+// where a person reads it without a pointer.
 const STALE_WHY = "The operation no longer allows this model: calls run on the operation's model";
+const STALE_ROW = "No longer allowed, so calls run on the operation's model";
 
 // pickColumns are a stored pick's cells, its state first: amber when stale, an empty ring when nothing checked it.
-// The mark says the state, once: no column repeats "Stale" in words beside it.
+// The mark says the state, once: no column repeats "Stale" in words, and beside a stale pick's model the row says
+// why it is not used. A row's one action is in its menu.
 function pickColumns(stale: Map<string, boolean | undefined>, del: ((p: Pick) => void) | undefined): Column<Pick>[] {
   return [
     { key: 'state', header: <span className="sr">Status</span>, label: 'Status', icon: true, cell: (p) => {
@@ -184,11 +187,16 @@ function pickColumns(stale: Map<string, boolean | undefined>, del: ((p: Pick) =>
       return s ? <StatusMark value="stale" title={STALE_WHY} /> : s === false ? <StatusMark tone="ok" label="In use" /> : <StatusMark tone="none" label="Not checked" />;
     } },
     { key: 'scope', header: 'Scope', phone: 'title', cell: (p) => <Target operation={p.operation} group={p.group} entity={p.entity} /> },
-    { key: 'model', header: 'Model', phone: 'line', cell: (p) => <EntityLink kind="model" name={p.model} /> },
+    { key: 'model', header: 'Model', phone: 'line', cell: (p) => (
+      <span className="tn-pick">
+        <EntityLink kind="model" name={p.model} variant="tag" />
+        {stale.get(pickId(p)) && <span className="tn-stale">{STALE_ROW}</span>}
+      </span>
+    ) },
     { key: 'set', header: 'Set', phone: 'line', cell: (p) => `by ${p.set_by}, ${ago(p.set_at)}` },
     ...(del ? [{
-      key: 'acts', header: '', label: 'Actions', align: 'right' as const, phone: 'line' as const,
-      cell: (p: Pick) => <Button size="xs" aria-label={`Delete pick ${scopeText(p)}`} onClick={() => del(p)}>Delete</Button>,
+      key: 'acts', header: '', label: 'Actions', width: '56px', align: 'right' as const, phone: 'end' as const,
+      cell: (p: Pick) => <MoreMenu label={`More for pick ${scopeText(p)}`} items={[{ key: 'delete', label: 'Delete', danger: true, run: () => del(p) }]} />,
     }] : []),
   ];
 }

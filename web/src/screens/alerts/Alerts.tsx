@@ -41,6 +41,7 @@ import { PeekLayout } from '../../ui/Peek';
 import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
+import { useMedia } from '../registry/useMedia';
 import { AlertEditor } from './AlertForm';
 import { AlertPanel } from './AlertPanel';
 import { AlertTemplates } from './AlertTemplates';
@@ -67,10 +68,20 @@ const KEEP = [STATUS];
 // withParam adds one parameter to an address that may hold others.
 const withParam = (at: string, param: string) => `${at}${at.includes('?') ? '&' : '?'}${param}`;
 
+// The widths under which the list leaves a column out, so it never scrolls sideways: Channels under 1240px, Last
+// change under 1100px and Scope under 940px. The open alert says all three. In between the rule gives way (alerts.css).
+const NO_CHANNELS = '(max-width: 1239px)';
+const NO_LAST = '(max-width: 1099px)';
+const NO_SCOPE = '(max-width: 939px)';
+
 export function Alerts({ openName }: { openName?: string }) {
   const list = useApi<AlertList>('/admin/v1/alerts');
   const may = can(useSession(), editRole('alert'));
   const phone = usePhone();
+  // A phone draws its own row from every column, so nothing is left out for it here.
+  const noChannels = useMedia(NO_CHANNELS) && !phone;
+  const noLast = useMedia(NO_LAST) && !phone;
+  const noScope = useMedia(NO_SCOPE) && !phone;
   const types = useChannelTypes();
   // new on the list's address is the template page, and new=<key> the sheet from that template ("custom" from
   // the starting rule), for the role that may edit alerts. A key with no rule behind it is the template page: the
@@ -139,8 +150,9 @@ export function Alerts({ openName }: { openName?: string }) {
     // The rule is one line: the table cuts a long one and keeps all of it in the cell's tooltip.
     { key: 'rule', header: 'Rule', phone: 'line', phoneLabel: false, cut: true, maxWidth: '340px', cell: (a) => sentence(a.spec) },
     { key: 'scope', header: 'Scope', phone: 'line', phoneLabel: false, cell: (a) => <Scope where={a.spec.where} /> },
-    // A number of a list that is not a list of calls: plain, right-aligned, in the text color. The mark says it fires.
-    { key: 'value', header: 'Value', align: 'right', phone: 'line', phoneLabel: true, cell: (a) => <Value a={a} /> },
+    // The value is the kit's measure chip, which says what it is by its unit: on a phone it ends the scope's line
+    // with no word before it (alerts.css).
+    { key: 'value', header: 'Value', align: 'right', phone: 'line', phoneLabel: false, cell: (a) => <Value a={a} /> },
     // On a wide screen the chips stay on the row's one line; on a phone they wrap inside the row's second line.
     { key: 'notify', header: 'Channels', phone: 'line', phoneLabel: false, cell: (a) => <Channels names={a.spec.notify ?? []} types={types} wrap={phone} /> },
     {
@@ -151,7 +163,8 @@ export function Alerts({ openName }: { openName?: string }) {
       },
     },
   ];
-  const cols = useColumns('alerts', columns);
+  const fits = columns.filter((c) => !(c.key === 'notify' && noChannels) && !(c.key === 'last' && noLast) && !(c.key === 'scope' && noScope));
+  const cols = useColumns('alerts', fits);
 
   // A project with no alert has no toolbar and no button in its header: the empty state holds the one button.
   // Until the list has answered the page cannot tell which, so the header waits: a button drawn there and then
