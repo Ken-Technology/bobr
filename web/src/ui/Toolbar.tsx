@@ -41,7 +41,9 @@ import '../styles/toolbar.css';
 // Filters, and the sheet holds the rest. It folds only when the sheet would hold two parts or more: one part
 // beside the kept one wraps under it as before. The sheet of such a bar sorts a table only when the table has
 // the toolbar's label: the one table beside a dashboard's bar is a chart's. Beside an open peek on a wide
-// screen a row still folds only around a search.
+// screen a row still folds only around a search. phoneFold "all" keeps no part: the row is Filters alone and the
+// sheet holds every part, also when it is one, for a bar whose first part is itself too wide for a phone (the
+// inbox's switch of six groups, which wraps in the sheet).
 //
 // Beside an open peek, which is under any ancestor marked data-peek, the search stays: the end box and
 // every part with the class pk-hide are gone (the view picker, the range chip, the search field's picker and
@@ -113,15 +115,17 @@ function placed(parts: Part[], slots: Record<string, Slot>): Placed[] {
 }
 
 // Fold is where a row folds: narrow is a phone or the list side of an open peek, and lead is a phone's row that
-// was asked to fold without a search (phoneFold).
-interface Fold { narrow: boolean; lead: boolean }
+// was asked to fold without a search (phoneFold): around its first part, or whole ("all").
+interface Fold { narrow: boolean; lead: boolean | 'all' }
 
 // keptOf is what a folded row keeps on the page, or nothing for a row that does not fold: the search, and with
-// no search a phone's first part that is not the filter, when the sheet would hold two parts or more.
+// no search a phone's first part that is not the filter, when the sheet would hold two parts or more. A row
+// folded whole keeps no part, and folds when it has one.
 function keptOf(order: Placed[], { narrow, lead }: Fold): Placed[] | undefined {
   if (!narrow) return undefined;
   const search = order.filter((p) => p.slot === 'search');
   if (search.length > 0) return search;
+  if (lead === 'all') return order.length > 0 ? [] : undefined;
   const first = lead ? order.find((p) => p.slot !== 'filter' && p.slot !== 'group') : undefined;
   return first && order.length > 2 ? [first] : undefined;
 }
@@ -147,7 +151,7 @@ function partsOf(children: ReactNode, under = ''): Part[] {
 
 export function Toolbar({ label, children, end, summary, onSummary, filters, onClear, canClear, phoneFold = false, className, ...rest }: {
   label: string; children: ReactNode; end?: ReactNode; summary?: ReactNode; onSummary?(): void;
-  phoneFold?: boolean; // a phone's row with no search folds too: its first part, then Filters with the rest
+  phoneFold?: boolean | 'all'; // a phone's row with no search folds too: its first part, then Filters with the rest; "all": Filters alone
   filters?: number; // what narrows the list besides the filter's chips, for the phone's count: a scope off its default
   onClear?(): void; // what the sheet's Clear filters does; without it, what the filter's own Clear all does
   canClear?: boolean; // whether Clear filters has something to take away; without it, whether anything is set

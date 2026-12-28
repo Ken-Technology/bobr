@@ -41,6 +41,26 @@ describe('a list in a card', () => {
     expect(phoneOf(table)).toContain('.dtbl th:first-child,.dtbl td:first-child{padding-left:16px}');
   });
 
+  it('centres an empty state in the card\'s table: the empty row\'s own rule outranks the padding of a card\'s first cell', async () => {
+    const css = await sheet('datatable.css');
+    const EMPTY = '.dtbl tr.dtbl-empty > td:has(> .empty)';
+    const FIRST = '.card .dtbl td:first-child';
+    expect(css).toContain(`${EMPTY}{padding:0}`);
+    expect(css).toContain(`.card .dtbl th:first-child,${FIRST}{padding-left:16px}`);
+    // Both reach the one cell of an empty row in a card.
+    document.body.innerHTML = '<div class="card"><table class="dtbl"><tbody><tr class="dtbl-empty"><td id="cell"><div class="empty"></div></td></tr></tbody></table></div>';
+    expect([document.querySelector(EMPTY)?.id, document.querySelector(FIRST)?.id]).toEqual(['cell', 'cell']);
+    // The weight of a rule: its classes and pseudo-classes (:has weighs what it holds), then its tags. With the
+    // same weight the card's rule, which comes later, won: the state sat 8px right of the card's middle.
+    const weight = (sel: string) => [
+      (sel.replace(/:has\(/g, '(').match(/[.:][\w-]+/g) ?? []).length,
+      (sel.replace(/[.:][\w-]+/g, '').match(/[a-z]+/g) ?? []).length,
+    ];
+    expect([weight(EMPTY), weight(FIRST)]).toEqual([[3, 2], [3, 1]]);
+    // No screen repeats the fix for its own cards.
+    expect(await sheet('../screens/registry/registry.css')).not.toContain('.dtbl-empty');
+  });
+
   it('spaces the dot after the footer\'s count as a dot inside the footer\'s own words is spaced', async () => {
     // Two spaces of the footer's text, kept, and the footer's 12px gap taken back: no width of the kit's own.
     expect(await sheet('listbody.css')).toContain(
@@ -76,6 +96,29 @@ describe('a note over an editor\'s first section', () => {
 describe('small parts on a line', () => {
   it('draws a key hint in a filled button in the button\'s own text color', async () => {
     expect(await sheet('kit.css')).toContain('.btn.pri .kbd{border-color:color-mix(in srgb,currentColor 40%,transparent);color:inherit}');
+    // The rule is the kit's alone: the label queue's footer, which had it first, repeats nothing.
+    const labels = await sheet('../screens/labels/labels.css');
+    expect(labels).not.toMatch(/\.pri \.kbd/);
+    // Its own spacing of the key stays.
+    expect(labels).toContain('.lb-foot .btn .kbd{margin-left:2px}');
+  });
+
+  it('wraps a switch inside a sheet where its options are wider than the sheet, and keeps one row where they fit', async () => {
+    const css = await sheet('sheet.css');
+    // It may shrink to the sheet's width and wrap; nothing scrolls sideways or runs out of the rim. The corner
+    // is a single row's (half its height, 16px for a 32px row and 18px for a phone's 36px), so one row is the
+    // pill it is everywhere and two rows are a box with that row's corner.
+    expect(css).toContain('.sht .seg{flex:0 1 auto;flex-wrap:wrap;min-width:0;max-width:100%;border-radius:16px;overflow:visible}');
+    expect(phoneOf(css)).toContain('.sht .seg{border-radius:18px}');
+    // Elsewhere a switch is one row: it never wraps, and on a phone it scrolls sideways inside itself.
+    const kit = await sheet('kit.css');
+    expect(kit).toMatch(/\.seg\{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:999px;[^}]*flex:none\}/);
+    expect(phoneOf(kit)).toContain('.tabs,.seg{max-width:100%;overflow-x:auto;scrollbar-width:none}');
+    // A sheet's rule reaches the switch in a toolbar's Filters sheet and in a form's field alike.
+    document.body.innerHTML = '<div class="panel sht tbs"><div class="tbs-row"><div class="tb-p"><div class="seg" id="scope"></div></div></div><div class="field"><div class="seg" id="field"></div></div></div><div class="tb"><div class="tb-p"><div class="seg" id="row"></div></div></div>';
+    expect([...document.querySelectorAll('.sht .seg')].map((el) => el.id)).toEqual(['scope', 'field']);
+    // No screen wraps a sheet's switch for itself any more.
+    expect(await sheet('../screens/inbox/inbox.css')).not.toMatch(/\.seg\b/);
   });
 
   it('ends a boxed header button on a phone where the content under the header ends', async () => {
@@ -115,5 +158,63 @@ describe('small parts on a line', () => {
     // The multi-select: the box's 4px and, with no chip before the text, 6px of its own.
     expect(css).toContain('.combo-multi{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:32px;padding:3px 6px 3px 4px;');
     expect(css).toContain('.combo-multi > .combo-multi-in:first-child{padding-left:6px}');
+  });
+});
+
+describe('an add button under or beside its fields', () => {
+  it('starts the editor\'s "Add who this change is for" at the note\'s left edge: the ghost button\'s padding hangs outside', async () => {
+    const css = await sheet('object-editor.css');
+    // A ghost button is 10px of padding before its icon, and 12px on a phone (kit.css), as a row list's add is.
+    expect(css).toContain('.oe-add{align-self:flex-start;margin-left:-10px}');
+    expect(phoneOf(css)).toContain('.oe-add{margin-left:-12px}');
+    expect(await sheet('form.css')).toContain('.kvr-add,.rowlist-add{align-self:flex-start;margin-left:-10px}');
+  });
+
+  it('ends the button beside a picker where the fields end, and starts it where they start when it has a line of its own', async () => {
+    const css = await sheet('pickers.css');
+    // The row is 10px wider than the fields on each side, and everything but the button keeps the fields' own
+    // edges: so the button's padding is what hangs outside, at the end of the picker's line and at the start of
+    // its own (a 340px dialog, a narrow phone).
+    expect(css).toContain('.secf{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0;margin:0 -10px}');
+    expect(css).toContain('.secf > :not(.secf-add){margin-left:10px;max-width:calc(100% - 20px)}');
+    expect(css).toContain('.secf-err{flex-basis:calc(100% - 20px)}');
+    const phone = phoneOf(css);
+    expect(phone).toContain('.secf{margin:0 -12px}');
+    expect(phone).toContain('.secf > :not(.secf-add){margin-left:12px;max-width:calc(100% - 24px)}');
+    expect(phone).toContain('.secf-err{flex-basis:calc(100% - 24px)}');
+    // What is not the button: the picker and the line that says a name was refused.
+    document.body.innerHTML = '<div class="secf"><div class="combo" id="picker"></div><button class="btn gh sm secf-add" id="add"></button><div class="field-err secf-err" id="err"></div></div>';
+    expect([...document.querySelectorAll('.secf > :not(.secf-add)')].map((el) => el.id)).toEqual(['picker', 'err']);
+  });
+});
+
+describe('a name in running text', () => {
+  const RULE = ':where(p,.empty-b,.oe-lines,.bulk-lines) .nm-whole';
+  it('is one piece with the mark that ends it: it goes to the next line whole, and one longer than the line wraps inside', async () => {
+    const css = await sheet('kit.css');
+    // The piece breaks its own long word: a paragraph that says nothing about long words let a name wider than
+    // the line run out of it, as a block that fits its words does.
+    expect(css).toContain(`${RULE}{display:inline-block;max-width:100%;overflow-wrap:break-word}`);
+    // A note is no paragraph on every page (a div, a section): its sheet says the same for it.
+    const NOTE = '.note .nm-whole';
+    expect(await sheet('kit-more.css')).toContain(`${NOTE}{display:inline-block;max-width:100%;overflow-wrap:break-word}`);
+    // Running text is a paragraph, a note, an empty state's words and the kit's lists of change lines. A cell, a
+    // header or a chip is a line that is cut: there the piece stays inline, so the line keeps its ellipsis.
+    document.body.innerHTML = [
+      '<p><span class="nm-whole" id="in-p"></span></p>',
+      '<div class="note"><span><span class="nm-whole" id="in-note"></span></span></div>',
+      '<ul class="oe-lines"><li><span class="nm-whole" id="in-lines"></span></li></ul>',
+      '<table><tbody><tr><td><span class="nm-whole" id="in-cell"></span></td></tr></tbody></table>',
+      '<div class="empty-b"><span class="nm-whole" id="in-empty"></span></div>',
+      '<span class="chip"><span class="nm-whole" id="in-chip"></span></span>',
+      '<h1 class="title"><span class="nm-whole" id="in-title"></span></h1>',
+    ].join('');
+    expect([...document.querySelectorAll(`${RULE},${NOTE}`)].map((el) => el.id)).toEqual(['in-p', 'in-note', 'in-lines', 'in-empty']);
+    // The page title may break anywhere (PageHeader's two lines) and holds no piece: this rule is not its.
+    expect(css).toContain('.hdr-bar[data-lines="2"] > .title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.25}');
+  });
+
+  it('is one piece in the inbox\'s own sentences, which are no paragraphs', async () => {
+    expect(await sheet('../screens/inbox/inbox.css')).toContain('.ib .nm-whole{display:inline-block;max-width:100%;overflow-wrap:break-word}');
   });
 });

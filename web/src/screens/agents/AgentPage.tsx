@@ -16,7 +16,7 @@ import { type ReactElement, type ReactNode, useCallback, useEffect, useMemo, use
 import type { APIKey, CallRow, Change, SpendReport } from '../../api/types';
 import type { BulkResult } from '../../lib/changeSets';
 import { code } from '../../lib/describeChange';
-import { ago, count, dateTime, money, NONE, percent, stampFull } from '../../lib/format';
+import { ago, costDecimals, count, dateTime, money, NONE, percent, stampFull } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, replaceHash } from '../../shell/route';
@@ -150,14 +150,15 @@ function Charts({ name, former, since, now }: { name: string; former: string[]; 
 
 // The traces table: the status first, the name, three chips, and when it started. A name is text: the table
 // makes it the row's link to the trace's page. On a phone the name and the start are the first line and the
-// chips the second; a chip says what it is, so it takes no label.
-function traceColumns(now: Date): Column<TraceSummary>[] {
+// chips the second; a chip says what it is, so it takes no label. costDigits is the decimals every cost of the
+// column has (the kit's costDecimals over the traces listed), so the column has one precision.
+function traceColumns(now: Date, costDigits: number): Column<TraceSummary>[] {
   return [
     { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false, cell: (t) => <StatusMark value={t.status} /> },
     { key: 'name', header: 'Trace', phone: 'title', cell: (t) => t.name || t.trace_id },
     { key: 'duration', header: 'Duration', phone: 'line', phoneLabel: false, cell: (t) => <DurationChip ms={t.duration_ms} /> },
     { key: 'tokens', header: 'Tokens', phone: 'line', phoneLabel: false, cell: (t) => <TokensChip n={traceTokens(t)} /> },
-    { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, cell: (t) => <CostChip usd={t.cost_usd} /> },
+    { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, cell: (t) => <CostChip usd={t.cost_usd} digits={costDigits} /> },
     { key: 'started', header: 'Started', align: 'right', phone: 'end', cell: (t) => <time dateTime={t.started_at} title={dateTime(t.started_at)}>{ago(t.started_at, now)}</time> },
   ];
 }
@@ -213,7 +214,7 @@ function RecentTraces({ name, former, now, recent, kind, unused, rows: most = RE
   name: string; former: string[]; now: Date; recent: Recent; kind: 'agent' | 'key'; unused: boolean; rows?: number;
 }) {
   const { made, rows, error, loading, again, listed } = recent;
-  const columns = useMemo(() => traceColumns(now), [now]);
+  const columns = useMemo(() => traceColumns(now, costDecimals(rows.map((t) => t.cost_usd))), [now, rows]);
   const all = callsHref(name, former, now);
   const asTraces = listsTraces(recent, kind);
   const title = asTraces ? 'Recent traces' : 'Recent calls';

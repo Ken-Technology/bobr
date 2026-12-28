@@ -236,9 +236,6 @@ const PATHS: Path[] = [
   { screen: 'experiments', name: 'start a draft', route: '#/experiments/classify-small', open: (u) => pressThen(u, 'Start', /^Start classify-small/) },
   { screen: 'experiments', name: 'replay a phase', route: '#/experiments/reply-thinking', open: (u) => pressThen(u, 'Replay', /^Replay phase \d+ of reply-thinking/) },
 
-  // The Inbox: web/src/screens/inbox (InboxBar). Its one bare Sheet is a phone's Filters.
-  { screen: 'inbox', name: 'the filters, on a phone', route: '#/inbox', phone: true, open: (u) => pressThen(u, /^Filters/, 'Filters') },
-
   // Settings > History: web/src/screens/history (RevertChangeDialog), once its dry run has drawn the review.
   { screen: 'history', name: 'revert a change made alone', route: '#/history',
     open: async (u) => {

@@ -402,7 +402,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     ),
   },
   {
-    title: 'BarList: ranked keys, rows that lead to their calls and rows that do not, a failing one, one with nothing, a long name',
+    title: 'BarList: ranked keys, rows that lead to their calls and rows that do not, a failing one, one with nothing, a long name; a name in the text face, a raw id in the code font',
     render: () => (
       <div className="cgrid">
         <ChartCard title="Spend by vendor" subtitle="Dollars, last 7 days" total={money(2853.02)}>
@@ -418,6 +418,15 @@ export const kit: { title: string; render(): ReactNode }[] = [
             { key: 'large-1', label: 'large-1', value: 412, tone: 'fail', href: HERE },
             { key: 'small-2', label: 'small-2', value: 131, tone: 'fail', href: HERE },
             { key: 'embed-1', label: 'embed-1', value: 31, tone: 'fail', href: HERE },
+          ]} />
+        </ChartCard>
+        {/* A vendor and a model are names, in the text face. Only a raw id is in the code font: a session has no
+            name, so its rows say mono. */}
+        <ChartCard title="Cost by session" subtitle="Dollars, last 7 days" total={money(21.94)}>
+          <BarList label="Cost by session" format={money} rows={[
+            { key: 'sess-7f3a91c2', label: 'sess-7f3a91c2', value: 12.4, mono: true, href: HERE },
+            { key: 'sess-0b44e8d1', label: 'sess-0b44e8d1', value: 6.18, mono: true, href: HERE },
+            { key: 'sess-c19d5e07', label: 'sess-c19d5e07', value: 3.36, mono: true, href: HERE },
           ]} />
         </ChartCard>
       </div>

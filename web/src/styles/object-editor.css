@@ -37,7 +37,8 @@
 .oe-note{margin:0;padding:10px 12px;border-radius:8px;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 .oe-note.err{background:var(--red-bg);color:var(--red)}
 .oe-note.muted{background:var(--well);color:var(--muted)}
-.oe-add{align-self:flex-start}
+/* the add button's icon starts at the note's left edge: the ghost button's padding hangs outside (12px on a phone) */
+.oe-add{align-self:flex-start;margin-left:-10px}
 .oe-foot{display:flex;flex:none;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
 /* The editor itself is drawn on a sheet (ui/Sheet.tsx), marked oe-sheet: a class of this sheet's own, as a first
    sheet names no class of a newer one. The sheet scrolls its own body and holds its bar and footer in place, so
@@ -100,6 +101,7 @@
 .oe-checks{font-weight:400}
 
 @media (max-width:767px){
+  .oe-add{margin-left:-12px}
   .oe-foot{flex-wrap:wrap;justify-content:flex-end}
   .oe-foot .oe-status{flex-basis:100%;order:-1}
   .oe-foot .oe-status:empty{display:none}

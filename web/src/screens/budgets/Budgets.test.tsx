@@ -321,6 +321,12 @@ describe('budgets screen', () => {
     // The bar with what was spent has a line of its own in every row, so "of" and the limit are never cut.
     expect(phone).toMatch(/\.bud \.bud-used\{width:640px;max-width:100%\}/);
     expect(phone).not.toMatch(/dtbl-cut|100vw/);
+    // The line under the bar has the space above it that it has in the table. There it is the gap of the cell's
+    // column; the kit draws what a card's cell with a meter holds as a block (styles/datatable.css), which has no
+    // gap, so on a phone the line brings the same 5px itself.
+    expect(await cssOf('budgets.css')).toMatch(/\.bud \.bud-used\{display:flex;flex-direction:column;gap:5px;width:330px\}/);
+    expect(phone).toMatch(/\.bud \.bud-used > \.bud-line\{margin-top:5px\}/);
+    expect(await cssOf('../../styles/datatable.css')).toContain('.dtbl:is(:not(.brief),.two) .dtbl-row > td:has([role="meter"]) > .dtbl-v > *{display:block');
   });
 
   it('tints a bar by the state of its row, so a budget exactly at its alert mark has an amber end beside its amber mark', async () => {

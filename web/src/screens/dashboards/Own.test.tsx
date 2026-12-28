@@ -514,6 +514,36 @@ describe("the project's own dashboards", () => {
     expect(screen.queryByText('Clear the filter to see every call in the range.')).toBeNull();
   });
 
+
+  it('writes the names of a bar list in the text face, a model\'s as an operation\'s, and only a raw id in the code font', async () => {
+    // One answer for every split: two keys of the dimension asked for, and the rest folded by the page.
+    const KEYS: Record<string, string[]> = {
+      model: ['large-1', 'small-1'], operation: ['support.reply', 'support.classify'], vendor: ['fake-a', 'fake-b'], group: ['support', 'search'],
+      caller: ['support-bot', 'ci-bot'], session_id: ['sess-7f3a91c2', 'sess-0b44e8d1'], run: ['run-0193a1b2', 'run-0193a1b3'], vendor_model: ['fake-a/large-1', 'fake-b/large-1-b'],
+    };
+    const spend: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query',
+      reply: (req) => {
+        const dim = (JSON.parse(req.body ?? '{}') as QuerySpec).by?.[0] ?? 'model';
+        return { body: {
+          columns: [{ name: dim, kind: 'key' }, { name: 'cost_usd', kind: 'measure', unit: 'usd', additive: true }],
+          rows: KEYS[dim].map((key, n) => ({ keys: [key], values: [4 - n] })), totals: { keys: [], values: [7] }, filters: [], source: 'raw', approximate: false,
+        } };
+      },
+    };
+    const dims = Object.keys(KEYS);
+    await renderSettled({
+      routes: [spend, ...withViews(shared('team', dims.map((dim) => ({ title: `By ${dim}`, type: 'bar' as const, span: 1 as const, query: { measures: ['cost_usd'], by: [dim] } }))))],
+      hash: '#/dashboards/team',
+    });
+    const faces = (dim: string) => [...within(box(`By ${dim}`)).getByRole('list', { name: `By ${dim}` }).querySelectorAll('.hb-l')].map((l) => [l.textContent, l.className]);
+    // A model, an operation, a vendor, a group and an agent are names: the text face, as on an agent's page.
+    expect(faces('model')).toEqual([['large-1', 'hb-l'], ['small-1', 'hb-l']]);
+    for (const dim of ['operation', 'vendor', 'group', 'caller']) expect(faces(dim), dim).toEqual(KEYS[dim].map((key) => [key, 'hb-l']));
+    // A session's id, a run's and a vendor's own id for a model are ids: the code font.
+    for (const dim of ['session_id', 'run', 'vendor_model']) expect(faces(dim), dim).toEqual(KEYS[dim].map((key) => [key, 'hb-l mono']));
+  });
+
   it('draw a key with no value as the dash, after the keys that have one, in the bar list, the table and the open chart', async () => {
     // A model that streams nothing has no time to first token: the server answers null for it, ranked first.
     const ttft: FixtureRoute = {
@@ -1147,6 +1177,17 @@ describe("the project's own dashboards", () => {
     expect(await screen.findByText('No charts yet')).toBeTruthy();
     expect(screen.getByText('Whoever owns this dashboard has not added a chart yet.')).toBeTruthy();
     expect(filled()).toEqual([]);
+  });
+
+  it("say in the Add chart sheet over the project's dashboard that everyone sees the chart, and not over the person's own", async () => {
+    const WHO = 'Everyone in the project sees this chart.';
+    const { user } = await renderSettled({ routes: withViews(shared('team', [calls1])), hash: '#/dashboards/team' });
+    await user.click(screen.getByRole('button', { name: 'Add chart' }));
+    expect(within(await screen.findByRole('dialog', { name: 'Add a chart to Team' })).getByText(WHO)).toBeTruthy();
+    cleanup();
+    await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs?add' });
+    expect(screen.getByRole('dialog', { name: 'Add a chart to Support costs' })).toBeTruthy();
+    expect(screen.queryByText(WHO)).toBeNull();
   });
 
   it('ask before deleting a dashboard everyone sees, and hold Add chart at 24 charts', async () => {

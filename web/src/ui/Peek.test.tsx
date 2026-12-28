@@ -272,7 +272,7 @@ describe('Peek', () => {
     expect(document.querySelector('.peek .ph .pk-meta')).toBeNull();
   });
 
-  it('gives way in order when the bar is narrow: the id chip to its first letters, the keys, the facts last first, the position, action labels, and the title last', async () => {
+  it('gives way in order when the bar is narrow: the keys, the id chip to its copy icon, the facts last first, the position, action labels, and the title last', async () => {
     const css = await sheet('peek.css');
     // The title's place is a size container: what goes follows the peek's own width, not the window's.
     expect(css).toMatch(/\.peek \.ph-t\{display:flex;align-items:center;gap:2px;flex:1 1 0;min-width:min\(240px,50%\);[^}]*container-type:inline-size/);
@@ -292,23 +292,46 @@ describe('Peek', () => {
     ].join('\n'));
     expect(css).not.toMatch(/@container[^{]*\{\s*\.pk-keys/);
     // A key is whole or gone, as a fact is: its box is 1px wider than the key, so the bar's rounding does not take
-    // it. It gives way once the id chip is down to its first letters, a million times before a fact does and
-    // long before the title: the list's footer says the keys too, and a fact (whose trace, when) is said nowhere
-    // else on the bar. So no fact goes while a key shows, and the title is never cut while one does.
-    expect(css).toContain('.pk-keys{flex:0 1000000000000000000 23px;font-weight:400}');
-    expect(css).toContain('.pk-keys > *{width:20px;padding:0;margin:0 4px 0 -2px}');
+    // it. The keys give way first, a million times before the id chip does and long before a fact or the title:
+    // the list's footer says the keys too, and an id or a fact (whose trace, when) is said nowhere else on the
+    // bar. So the id is never cut while a key shows, and no fact goes while one does.
+    expect(css).toContain('.pk-keys{flex:0 1000000000000000000000000 25px;margin-left:-2px;font-weight:400}');
+    expect(css).toContain('.pk-keys > *{width:20px;padding:0;margin:0 4px 0 0}');
+    // A key that is gone leaves no gap behind: its box takes back the bar's 2px gap before it, so Previous and
+    // Next stand 2px apart, not 4px, and the facts have those 4px.
+    const [keys] = /\.pk-keys\{[^}]*\}/.exec(css)!;
+    const [bar] = /\.peek \.ph-t\{[^}]*\}/.exec(css)!;
+    expect([/margin-left:(-?\d+)px/.exec(keys)![1], /[{;]gap:(\d+)px/.exec(bar)![1]]).toEqual(['-2', '2']);
     expect(css).not.toContain('@container (max-width:439px)');
     // The facts are parts of one line that wraps what does not fit onto a line that is not shown: each is whole
     // or gone, the last first, so the time (the first) is the last to go.
     expect(css).toContain('.pk-go{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;flex:0 1 auto;height:28px;min-width:0;overflow:hidden}');
-    expect(css).toContain('.pk-meta{flex-shrink:1000000000000}');
     expect(css).toContain('.pk-meta > span{display:contents;font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap}');
     expect(css).toContain('.pk-meta > span > *{flex:none;margin-left:8px}');
-    // The id chip is cut down to 56px before a fact goes: a million times before the facts' box gives way, so
-    // the Session and the time stay beside a short id; then the keys, then the facts. The title is cut last,
-    // and may be cut to nothing.
-    expect(css).toContain('.pk-id > *{flex:0 1000000000000000000000000 auto;min-width:56px;margin-left:8px}');
-    expect(css).toContain('.pk-t{flex:0 1 auto;min-width:0;margin-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
+    // The id chip is cut before a fact goes, a million times before the facts' box gives way: down to 56px it
+    // keeps its first letters, and under that it is its copy icon alone, 25px, so three facts stand beside a
+    // title at 1280px. The title is cut last, and may be cut to nothing.
+    expect(css).toContain('.pk-id > *{flex:0 1000000000000000000 auto;min-width:25px;margin-left:6px}');
+    // Its letters are whole or gone as a fact is: the value is the second part of a line that wraps it away once
+    // the chip has no room for the icon, the gap and 26px of letters (two and the ellipsis), which is 56px. The
+    // icon is first in the line and drawn at its end, as tall as the chip, so it stays in the middle of the chip.
+    // The line is the chip's 22px, not the bar's taller line (28px, 40px on a phone), which put the letters under
+    // the chip's middle and half out of it on a phone.
+    expect(css).toContain('.pk-id > .idchip{flex-flow:row-reverse wrap;justify-content:center;align-content:flex-start;overflow:hidden;line-height:22px}');
+    expect(css).toContain('.pk-id > .idchip::before{content:"";order:-2;width:0;height:22px;margin-left:-5px}');
+    expect(css).toContain('.pk-id > .idchip > svg{order:-1}');
+    expect(css).toContain('.pk-id > .idchip > .idchip-v{flex:1 1 26px}');
+    const chip = /\.idchip\{[^}]*\}/.exec(await sheet('kit.css'))![0];
+    // 56px: the chip's own padding (7px and 6px), the 12px icon, its 5px gap and the 26px of letters.
+    expect(chip).toMatch(/gap:5px;height:22px;[^}]*padding:0 6px 0 7px;/);
+    expect(7 + 26 + 5 + 12 + 6).toBe(56);
+    // The parts of the bar stand 8px apart: the status after the position, the id after the title, the first
+    // fact after the id. The bar's own 2px gap is part of each.
+    expect(css).toContain('.pk-st{display:inline-flex;align-items:center;flex:none;margin:0 -2px 0 6px}');
+    expect(css).toContain('.pk-meta{flex-shrink:1000000000000;margin-left:-2px}');
+    // The title stands 6px after its status mark, as a mark's word does, and the position 4px after Next.
+    expect(css).toContain('.pk-t{flex:0 1 auto;min-width:0;margin-left:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
+    expect(css).toContain('.pk-pos > span{margin-left:4px;font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap}');
     // The position is never cut: it is whole until the rule above takes it.
     expect(css).toContain('.pk-pos{flex:none}');
     // A text button among the actions shrinks with an ellipsis, and keeps 36px.

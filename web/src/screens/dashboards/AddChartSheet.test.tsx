@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { type ApiRequest, setTransport } from '../../api/client';
@@ -37,6 +37,29 @@ describe('the sheet that adds a chart', () => {
     expect(screen.getByRole('dialog', { name: 'Add chart' })).toBeTruthy();
     open({ dashboard: 'Support costs', editing: COST });
     expect(screen.getByRole('dialog', { name: 'Edit chart' })).toBeTruthy();
+  });
+
+  it("says who gets the chart over the project's dashboard, in one quiet line, and nothing over the person's own", () => {
+    const WHO = 'Everyone in the project sees this chart.';
+    open({ dashboard: 'Team', shared: true });
+    const line = within(screen.getByRole('dialog', { name: 'Add a chart to Team' })).getByText(WHO);
+    expect(line.classList.contains('muted')).toBe(true);
+    expect(line.getAttribute('role')).toBeNull();     // a note, not an alert
+    cleanup();
+    // The same is true of a chart changed there.
+    open({ dashboard: 'Team', shared: true, editing: COST });
+    expect(within(screen.getByRole('dialog', { name: 'Edit chart' })).getByText(WHO)).toBeTruthy();
+    cleanup();
+    open({ dashboard: 'Support costs' });
+    expect(screen.queryByText(WHO)).toBeNull();
+  });
+
+  it("keeps a refused save's message in view, in place of the line", async () => {
+    const { user } = open({ dashboard: 'Team', shared: true, editing: COST, onSave: () => Promise.reject(new Error('The dashboard changed.')) });
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), ' today');
+    await user.click(screen.getByRole('button', { name: 'Save chart' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('The dashboard changed.');
+    expect(screen.queryByText('Everyone in the project sees this chart.')).toBeNull();
   });
 
   it('shows the card with the kit\'s empty state in it until a metric is picked, and asks nothing', async () => {

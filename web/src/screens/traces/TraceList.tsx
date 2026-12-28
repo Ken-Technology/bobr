@@ -29,7 +29,7 @@
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { ApiObject, SettingsSpec } from '../../api/types';
-import { count, utcStamp, utcTime } from '../../lib/format';
+import { costDecimals, count, utcStamp, utcTime } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
@@ -354,6 +354,9 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   // In the order of time the rows sit under their day, so Started is the time alone; in another order (cost,
   // duration) the days are mixed, and every row has its date.
   const byDay = sortOf(p.order).key === 'started';
+  // Every cost of the column has one precision: the decimals the cheapest trace shown needs (the kit's
+  // costDecimals), so the chips end on one edge.
+  const costDigits = costDecimals(rows.map((t) => t.cost_usd));
   const cells: Column<TraceSummary>[] = [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
     { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
@@ -376,7 +379,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
     // one edge whatever their length.
     { key: 'duration', header: 'Duration', align: 'right', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <DurationChip ms={t.duration_ms} slowMs={SLOW_MS} /> },
     { key: 'tokens', header: 'Tokens', align: 'right', phone: 'line', phoneLabel: false, cell: (t) => <TokensChip n={traceTokens(t)} /> },
-    { key: 'cost', header: 'Cost', align: 'right', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <CostChip usd={t.cost_usd} /> },
+    { key: 'cost', header: 'Cost', align: 'right', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <CostChip usd={t.cost_usd} digits={costDigits} /> },
     // How many steps of the trace failed: a plain number, as the sessions and users lists write it, and nothing
     // for none, which the table draws as its dash. The row's mark says that it failed and the chip after its name
     // where; a red count would say it a third time. Its header orders the list by it: the column is shown from

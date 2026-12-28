@@ -133,9 +133,10 @@ function Preview({ chart, address, onPick }: { chart?: DashboardChart; address: 
   );
 }
 
-export function AddChart({ editing, dashboard, address, views, onSave, onClose }: {
+export function AddChart({ editing, dashboard, shared, address, views, onSave, onClose }: {
   editing?: DashboardChart; // the chart being changed; none adds one
   dashboard?: string; // the dashboard's name as a person reads it, for the title of a new chart's sheet
+  shared?: boolean; // the dashboard is the project's, not the person's own: the sheet says who gets the chart
   address: DashAddress; // the dashboard's range and filter, which the preview draws with
   views: SavedView[]; // every saved view, for "From a saved view"
   onSave(chart: DashboardChart): Promise<void>;
@@ -187,8 +188,10 @@ export function AddChart({ editing, dashboard, address, views, onSave, onClose }
   return (
     <Sheet title={editing ? 'Edit chart' : dashboard ? `Add a chart to ${dashboard}` : 'Add chart'} onClose={onClose}
       preview={<Preview chart={d.measure ? chartOf(d, editing) : undefined} address={address} onPick={() => document.getElementById(metric)?.focus()} />}
-      // A save the server refused: its message stays in view under the form.
-      footer={error ? <span className="dash-err" role="alert">{error}</span> : undefined}
+      // A save the server refused: its message stays in view under the form. Over the project's dashboard the
+      // same place says, quietly, who gets the chart: the person's own dashboard needs no such line.
+      footer={error ? <span className="dash-err" role="alert">{error}</span>
+        : shared ? <span className="muted dash-who">Everyone in the project sees this chart.</span> : undefined}
       primary={(
         <Button variant="primary" disabled={waits} title={problem || (unchanged ? 'Nothing has changed yet.' : undefined)} held={busy} onClick={save}>
           {editing ? 'Save chart' : 'Add chart'}

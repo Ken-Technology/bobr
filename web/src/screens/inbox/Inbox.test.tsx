@@ -180,10 +180,19 @@ describe('inbox', () => {
       const { user } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
       await screen.findByRole('table', { name: 'Inbox' });
       const bar = screen.getByRole('toolbar', { name: 'Inbox' });
-      expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Filters']);
-      expect(screen.queryByRole('group', { name: 'Show' })).toBeNull();
+      // The fold is the kit's toolbar's (phoneFold "all"): Filters alone is drawn, and the two parts wait in the
+      // row, drawn by nothing (styles/toolbar.css), until the sheet opens.
+      expect(bar.className).toBe('tb fold');
+      const parts = () => [...bar.children].map((c) => (c as HTMLElement).dataset.slot ?? c.className);
+      expect(parts()).toEqual(['btn out tb-f', 'scope', 'filter']);
+      expect(bar.querySelector('.tb-k')).toBeNull();
       await user.click(within(bar).getByRole('button', { name: 'Filters' }));
       const sheet = await screen.findByRole('dialog', { name: 'Filters' });
+      // The sheet is the kit's, with the same two parts under the same names, in the same order.
+      expect(sheet.className).toContain('tbs');
+      expect(sheet.className).not.toContain('ib-fs');
+      expect(parts()).toEqual(['btn out tb-f']);
+      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent)).toEqual(['Show', 'Filters']);
       const show = within(sheet).getByRole('group', { name: 'Show' });
       expect(within(show).getAllByRole('button').map((b) => b.textContent)).toEqual(
         ['All 13', 'Models 5', 'Vendors 2', 'Spend 1', 'Quality 4', 'Config 1']);
@@ -194,7 +203,7 @@ describe('inbox', () => {
       // The sheet stays open over the list it just narrowed, and the button counts the group.
       expect(screen.getByRole('dialog', { name: 'Filters' })).toBeTruthy();
       expect(within(table()).getAllByRole('row')).toHaveLength(5);
-      expect(bar.querySelector('button')!.getAttribute('aria-label')).toBe('Filters, 1 set');
+      expect(bar.querySelector('.tb-f')!.getAttribute('aria-label')).toBe('Filters, 1 set');
       await user.click(within(sheet).getByRole('button', { name: 'Clear filters' }));
       await waitFor(() => expect(location.hash).toBe('#/inbox'));
       await user.click(within(sheet).getByRole('button', { name: 'Done' }));

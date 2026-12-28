@@ -3,17 +3,13 @@
 
 // Settings > Integrations > Observability, #/observability: the exporters and the ingest. Its channels
 // page, #/channels, is Settings > Notifications > Channels. An address under either that names no page, such as
-// #/observability/exporters/x, says so (NothingHere.tsx).
+// #/observability/exporters/x, is the shell's "Nothing here" (shell/claims.ts), as under every page.
 import './observability.css';
 import type { ScreenDef } from '../../shell/screens';
 import { ChannelsPage } from './ChannelsPage';
-import { NothingHere } from './NothingHere';
 import { Observability } from './Observability';
 
-const TABS = ['exporters', 'ingest'];
-const isTab = (rest: string[]) => rest.length === 0 || (rest.length === 1 && TABS.includes(rest[0]));
-
 export const screens: ScreenDef[] = [
-  { path: 'observability', render: (rest, query) => (isTab(rest) ? <Observability tab={rest[0]} query={query} /> : <NothingHere />) },
-  { path: 'channels', render: (rest, query) => (rest.length ? <NothingHere /> : <ChannelsPage query={query} />) },
+  { path: 'observability', render: (rest, query) => <Observability tab={rest[0]} query={query} /> },
+  { path: 'channels', render: (_rest, query) => <ChannelsPage query={query} /> },
 ];

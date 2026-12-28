@@ -96,7 +96,13 @@ describe('budget form', () => {
     const { user } = renderWithApp({ hash: '#/budgets', routes: routes() });
     const drawer = await openNew(user);
     expectFormFirst(drawer);
-    expect(within(drawer).getByText(/How the CLI, the API and alerts refer to it/)).toBeTruthy();
+    // The help beside Name is one line under its label, short enough for the label's column; the rest of what
+    // there is to say of a name stands under the field, where a line is as wide as the field. The field is
+    // described by both.
+    const name = within(drawer).getByLabelText('Name');
+    const said = (name.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent);
+    expect(said).toEqual(["It can't change later.", 'Lowercase letters, digits, dots, dashes and underscores. The CLI, the API and alerts use it.']);
+    expect(drawer.querySelector('.oe-name .field-t .field-hint')?.textContent).toBe("It can't change later.");
     expect(within(drawer).getByText('No condition: every call counts.')).toBeTruthy();
     expect(within(drawer).getByRole('heading', { name: 'What it counts' })).toBeTruthy();
   });

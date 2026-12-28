@@ -138,9 +138,10 @@ export function SourcesCard({ canCheck, noVendors }: { canCheck: boolean; noVend
   const sourceCols: Column<Source>[] = [
     {
       key: 'source', header: 'Source', width: '180px',
-      // A file source's name is its catalog_source object's, so it is mono; a built-in source shows its label.
+      // A file source's name is its catalog_source object's: a name, in the text face as a built-in source's label
+      // is. The file it reads is a path, in the code font.
       cell: (s) => s.kind === 'file'
-        ? <><span className="mono">{s.name}</span>{s.location && <div className="mono muted up-note">{s.location}</div>}</>
+        ? <>{s.name}{s.location && <div className="mono muted up-note">{s.location}</div>}</>
         : sourceLabel(s),
     },
     { key: 'gives', header: 'What it gives', hidePhone: true, cell: (s) => sourceGives(s) },

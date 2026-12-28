@@ -4,7 +4,7 @@
 // One user's page, #/traces/users/<user_id>: their totals as tiles, their facts, a link to their traces,
 // and their sessions as a table in a card. The user's status and each session's are the worst of their traces,
 // as the trace list marks them: the user's failing traces are read for it (scopeStatus.tsx).
-import { count, money } from '../../lib/format';
+import { costDecimals, count, money } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { termOf } from '../../ui/filter';
 import { Button, Card, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
@@ -52,7 +52,7 @@ export function User({ id }: { id: string }) {
               <EmptyState icon="hist" title="No sessions for this user" action={<Button size="sm" href={traces()}>Traces of this user</Button>}>
                 Their traces were sent without a session id.
               </EmptyState>
-            )} columns={sessionColumns(now, (s) => inSessions({ id: s.session_id, errors: s.errors })).filter((c) => c.key !== 'user')} />
+            )} columns={sessionColumns(now, (s) => inSessions({ id: s.session_id, errors: s.errors }), costDecimals(data.sessions.map((s) => s.cost_usd))).filter((c) => c.key !== 'user')} />
           </Card>
         </div>
       </div>

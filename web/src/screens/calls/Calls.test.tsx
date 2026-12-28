@@ -14,6 +14,7 @@ import { viewFixtures } from '../analytics/fixtures';
 import { CallPanel, CallStep } from './CallPanel';
 import { StepHolder } from './CallParts';
 import { parseRequest, parseResponse } from './capture';
+import { fixtures as callsDemo } from './fixtures';
 
 // The parsers run as they are; the spies count the runs.
 vi.mock('./capture', async (importOriginal) => {
@@ -372,13 +373,13 @@ describe('calls', () => {
   });
 
   it("the open call's panel says its cost with the digits its row has: one rule for the column and the panel beside it", async () => {
-    // One cost of the list is under a cent, so the column writes four digits (costDigits): the dearer call's row
-    // reads $0.0114, and the panel that opens beside it says the same, in its chip and among its facts.
+    // One cost of the list is under a cent, so the column writes its four decimals (the kit's costDecimals): the
+    // dearer call's row reads $0.0114, and the panel that opens beside it says the same, in its chip and its facts.
     const call = (n: number, operation: string, cost_usd: number) => {
       const id = `0193a1b2-0000-7000-8000-0000000007${n}0`;
       return row({ id, call_id: id, operation, cost_usd });
     };
-    const [dear, cheap] = [call(1, 'cost.dear', 0.0114), call(2, 'cost.cheap', 0.0004)];
+    const [dear, cheap] = [call(1, 'cost.dear', 0.0114), call(2, 'cost.cheap', 0.0042)];
     const detailOf = (c: ReturnType<typeof row>, attempts = [c]): FixtureRoute => (
       { method: 'GET', path: `/admin/v1/calls/${c.call_id}`, reply: () => ({ body: { call_id: c.call_id, attempts } }) });
     const list = (rows: ReturnType<typeof row>[]): FixtureRoute => ({ method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: rows, next_cursor: '' } }) });
@@ -386,6 +387,10 @@ describe('calls', () => {
     const { user } = renderWithApp({ routes: [list([dear, cheap]), detailOf(dear), detailOf(cheap)], hash: '#/calls' });
     const line = await rowOf(/cost\.dear/);
     expect(cell(line, 'Cost').textContent).toBe('$0.0114');
+    expect(cell(await rowOf(/cost\.cheap/), 'Cost').textContent).toBe('$0.0042');
+    // Each is the kit's cost chip with the column's decimals: the cost icon, digits of one width.
+    expect(cell(line, 'Cost').querySelector('.chip')!.className).toBe('chip nums');
+    expect(cell(line, 'Cost').querySelector('.chip svg')).not.toBeNull();
     await user.click(line);
     await waitFor(() => expect(document.querySelector('.cpanel .sd-meta')).not.toBeNull());
     expect(chips().getByText('$0.0114')).toBeTruthy();
@@ -401,6 +406,33 @@ describe('calls', () => {
     await waitFor(() => expect(document.querySelector('.cpanel .sd-meta')).not.toBeNull());
     expect(chips().getByText('$0.01')).toBeTruthy();
     expect(fact('Cost').textContent).toBe('$0.01');
+    cleanup();
+    // Never more than four: a call of $0.000059 does not give the column six. It reads as under the least four
+    // decimals say, with the amount in its chip's tooltip.
+    const tiny = call(4, 'cost.tiny', 0.000059);
+    renderWithApp({ routes: [list([dear, tiny])], hash: '#/calls' });
+    expect(cell(await rowOf(/cost\.dear/), 'Cost').textContent).toBe('$0.0114');
+    const least = cell(await rowOf(/cost\.tiny/), 'Cost');
+    expect(least.textContent).toBe('<$0.0001');
+    expect(least.querySelector('.chip')!.getAttribute('title')).toBe('$0.000059');
+  });
+
+  it("the demo's calls have four decimals down the Cost column, and an embedding call reads as under $0.0001", async () => {
+    // The demo's embedding calls cost a few thousandths of a cent. The column has one precision, four decimals,
+    // and never the six such a call's own two digits take: no "$0.011400" over "$0.000000".
+    renderWithApp({ routes: callsDemo, hash: '#/calls' });
+    const rows = (await screen.findAllByRole('link', { name: /search\.embed/ })).map((a) => a.closest('tr')!);
+    const costs = [...rows[0].closest('tbody')!.querySelectorAll<HTMLElement>('tr')].filter((tr) => tr.children.length === rows[0].children.length).map((tr) => cell(tr, 'Cost').textContent!);
+    expect(costs.length).toBeGreaterThan(20);
+    expect(costs.filter((c) => !/^(\$[\d,]+\.\d{4}|<\$0\.0001|–)$/.test(c))).toEqual([]);
+    expect(costs.some((c) => /^\$\d+\.\d{4}$/.test(c))).toBe(true);
+    // An embedding that was not a cache hit cost something, under $0.0001: its chip says so, and its tooltip the amount.
+    const embeds = rows.map((tr) => cell(tr, 'Cost')).filter((c) => c.textContent !== '$0.0000' && c.textContent !== '–');
+    expect(embeds.length).toBeGreaterThan(0);
+    for (const c of embeds) {
+      expect(c.textContent).toBe('<$0.0001');
+      expect(c.querySelector('.chip')!.getAttribute('title')).toMatch(/^\$0\.0000\d\d$/);
+    }
   });
 
   it('a call that is no row of the list keeps its own cost: the column\'s digits are for the rows', async () => {

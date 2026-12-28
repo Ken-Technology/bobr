@@ -3,7 +3,9 @@
 
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { CallCost, costDigits, costFact, costText, hasCost } from './CallCost';
+import { costDecimals, money } from '../../lib/format';
+import { CostChip } from '../../ui/Chip';
+import { CallCost, CostCell, costDigits, costFact, costText, hasCost } from './CallCost';
 
 const said = (usd: number | undefined, status: string) => render(<CallCost usd={usd} status={status} />).container.querySelector('.chip')!;
 
@@ -22,22 +24,39 @@ describe('one call\'s cost', () => {
 });
 
 describe('a column of costs', () => {
-  it('has four digits after the point when a cost of it is under a cent, else two', () => {
+  it("has the decimals the kit's costDecimals gives its amounts: two, or four with an amount under a cent, never more", () => {
     expect(costDigits([0.01, 0.68, 0.42])).toBe(2);
+    expect(costDigits([0.01, 0.0042, 0.68])).toBe(4);
     expect(costDigits([0.01, 0.000059, 0.68])).toBe(4);
     expect(costDigits([0, undefined, 1.5])).toBe(2);     // a free call and a call with no cost need no more
     expect(costDigits([0.00996])).toBe(2);               // what two decimals write as a cent is one
     expect(costDigits([])).toBe(2);
+    const column = [0.01, undefined, 0.0042, 0.000059];
+    expect(costDigits(column)).toBe(costDecimals(column.map((usd) => usd ?? 0)));
   });
 
-  it('writes every cost with the same digits, so the cheapest call has no longer a chip than the dearest', () => {
-    const column = [0.01, 0.68, 0.000059, 0.003, 0.00096, 0.0051, 0.0123, 1204.5, 0];
-    expect(column.map((usd) => costText(usd, 4))).toEqual(['$0.0100', '$0.6800', '$0.0001', '$0.0030', '$0.0010', '$0.0051', '$0.0123', '$1,204.5000', '$0.0000']);
+  it("writes every cost with the same decimals, as the kit's money does", () => {
+    const column = [0.01, 0.68, 0.003, 0.00096, 0.0051, 0.0123, 1204.5, 0];
+    expect(column.map((usd) => costText(usd, 4))).toEqual(['$0.0100', '$0.6800', '$0.0030', '$0.0010', '$0.0051', '$0.0123', '$1,204.5000', '$0.0000']);
+    expect(column.map((usd) => costText(usd, 4))).toEqual(column.map((usd) => money(usd, 4)));
     expect([0.01, 0.68, 12, 0].map((usd) => costText(usd, 2))).toEqual(['$0.01', '$0.68', '$12.00', '$0.00']);
-    // An amount the digits would write as nothing is said to be under the smallest one they write.
+    // An amount under the least the decimals say reads as under it: a cost never reads as zero, and never gets
+    // more decimals than its column has.
     expect(costText(0.00002, 4)).toBe('<$0.0001');
     // Without digits it is money's own.
     expect(costText(0.000059)).toBe('$0.000059');
+  });
+
+  it("is the kit's cost chip, with the column's decimals and digits of one width", () => {
+    const one = render(<CallCost usd={0.01} status="ok" digits={4} />).container.querySelector('.chip')!;
+    expect(one.textContent).toBe('$0.0100');
+    expect(one.classList.contains('nums')).toBe(true);
+    expect(one.querySelector('svg')).not.toBeNull();     // the cost icon, as on every cost chip
+    const cell = render(<CostCell usd={0.0042} digits={4} />).container.querySelector('.chip')!;
+    expect(cell.textContent).toBe('$0.0042');
+    expect(cell.className).toBe(render(<CostChip usd={0.0042} digits={4} />).container.querySelector('.chip')!.className);
+    // The dash of a call with no cost stays the dash.
+    expect(render(<CallCost usd={0} status="error" digits={4} />).container.querySelector('.chip')!.textContent).toBe('–');
   });
 
   it('a fact has no tooltip, so it never rounds an amount away: money\'s own text where the digits would', () => {
@@ -59,11 +78,12 @@ describe('a column of costs', () => {
 
   it('keeps the whole amount in the chip\'s tooltip when the digits cut it', () => {
     const cut = render(<CallCost usd={0.000059} status="ok" digits={4} />).container.querySelector('.chip')!;
-    expect(cut.textContent).toBe('$0.0001');
-    expect(cut.getAttribute('title')).toBe('$0.000059');
+    expect(cut.textContent).toBe('<$0.0001');
+    // The kit's cost chip takes no tooltip of its own: the cell's wrapper holds it.
+    expect(cut.closest('[title]')!.getAttribute('title')).toBe('$0.000059');
     const whole = render(<CallCost usd={0.01} status="ok" digits={4} />).container.querySelector('.chip')!;
     expect(whole.textContent).toBe('$0.0100');
-    expect(whole.getAttribute('title')).toBeNull();
+    expect(whole.closest('[title]')).toBeNull();
     // The dash of a call with no cost stays the dash.
     expect(render(<CallCost usd={0} status="error" digits={4} />).container.querySelector('.chip')!.textContent).toBe('–');
   });

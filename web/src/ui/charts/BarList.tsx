@@ -12,8 +12,11 @@ import '../../styles/charts.css';
 // hover: it leads to what is behind the number (the calls). A value of 0 or less has no bar. A value of null
 // is no value (a key the measure cannot be read for): no bar, and the faint dash in place of a number, never
 // format's word for 0. title is the link's tooltip, for a list behind it that is not what the number counts. tone
-// fail draws the bar in the failing red, mono writes the name in the code face (a model's id), and tall gives the
-// rows more height, for a card with a few rows beside a plot.
+// fail draws the bar in the failing red, and tall gives the rows more height, for a card with a few rows beside a
+// plot.
+// A row's name is written as a name, in the text face: a model, an operation, a vendor, an agent, a group, in
+// every bar list ("large-1" as "support.reply"). mono is only for a row whose label is a raw id (a trace's, a
+// session's, a run's, a vendor's own id for a model), which is set in the code font as an id is everywhere.
 export function BarList({ rows, format, label, tall }: {
   rows: { key: string; label: string; value: number | null; href?: string; title?: string; tone?: 'fail'; mono?: boolean }[];
   format(v: number): string;

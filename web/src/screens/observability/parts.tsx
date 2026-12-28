@@ -265,7 +265,7 @@ export function DeletePanel({ o, what, name, field, onClose }: {
         }, note);
       }}
     >
-      <p>This removes the {what} <span className="mono">{name}</span> from the settings. A revert of the change brings it back.</p>
+      <p>This removes the {what} <span className="nm">{name}</span> from the settings. A revert of the change brings it back.</p>
     </ConfirmDialog>
   );
 }

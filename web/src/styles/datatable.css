@@ -118,8 +118,9 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
 
 /* nothing to show, the next rows, the footer */
 .dtbl .dtbl-empty td{height:auto;padding:40px 16px;text-align:center;color:var(--muted)}
-/* an EmptyState brings its own padding */
-.dtbl .dtbl-empty td:has(> .empty){padding:0}
+/* an EmptyState brings its own padding, in a card too: the rule names the row by its tag as well, so it outranks
+   the 16px a card gives its first cell (below), which put the state 8px right of the card's middle */
+.dtbl tr.dtbl-empty > td:has(> .empty){padding:0}
 /* and in a table it is the compact one, on the page as in a card: 56px above and below made a 135px empty row */
 .dtbl .dtbl-empty .empty{padding:28px 16px}
 .dtbl .dtbl-more td{height:auto;padding:12px 16px}

@@ -28,6 +28,7 @@ type PG struct {
 	locks locks         // TryLock's own connection (locks.go)
 
 	budgets budgetCount // budgets: the count hook and its order, in budget_count.go
+	rescan  summaryPass // trace summaries: this process's one more pass over them, in observability_trace_summaries.go
 }
 
 var _ core.Store = (*PG)(nil)

@@ -168,6 +168,11 @@ describe('upstream rules', () => {
     expect(within(a).queryByText(/^Project's: /)).toBeNull();
     await user.click(within(b).getByRole('button', { name: 'Edit rules for fake-b' }));
     const dialog = screen.getByRole('dialog', { name: 'Rules for fake-b' });
+    // The vendor is a name: in the text face, not the code font.
+    const said = within(dialog).getByText(/^A rule set here wins/);
+    expect(said.textContent).toBe("A rule set here wins over the project's for fake-b.");
+    expect(said.querySelector('.nm')!.textContent).toBe('fake-b');
+    expect(said.querySelector('.mono')).toBeNull();
     expect(within(dialog).getByRole('option', { name: "Project's rule (Ignore)" })).toBeTruthy(); // new models
     await user.selectOptions(within(dialog).getByLabelText('Price changes'), '');
     await user.selectOptions(within(dialog).getByLabelText('New versions'), 'ask');

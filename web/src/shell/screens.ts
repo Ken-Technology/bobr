@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 import type { Route } from './route';
 
 export interface ScreenDef {
-  path: string; // the route's first segment: "spend" for #/spend and #/spend/...
+  path: string; // the route's first segment: "spend" for #/spend; how deep the page reads past it is in ./claims.ts
   // The tab to light, a path in web/src/shell/sections.ts; defaults to path. A screen whose tab depends on the
   // address gives a function of the route: a sheet with an address of its own lights the page it stands over.
   nav?: string | ((route: Route) => string);

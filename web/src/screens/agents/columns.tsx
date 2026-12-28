@@ -8,7 +8,7 @@ import type { APIKey, Change } from '../../api/types';
 import { ago, count, money, percent } from '../../lib/format';
 import { href } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
-import { EntityLink, entityHref, LastFailure } from '../../ui/EntityLink';
+import { EntityLink, entityHref } from '../../ui/EntityLink';
 import { HoverCard, type HoverCardRow } from '../../ui/HoverCard';
 import { statusOf, type StatusTone } from '../../ui/status';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
@@ -16,7 +16,7 @@ import { grantWords } from '../keys/grants';
 import { ROLES, roleLabel } from '../keys/NewKey';
 import { atLimitWords, limitText, perWindow, type Quota, QuotaBar, quotaClass } from '../keys/quota';
 import type { Spender } from '../keys/spenders';
-import { callsHref, formerByKey } from './agent';
+import { formerByKey } from './agent';
 
 export type KeyStateName = 'active' | 'idle' | 'stale' | 'blocked' | 'unused' | 'revoked';
 export interface KeyState { state: KeyStateName; tone: StatusTone; label: string }
@@ -160,29 +160,13 @@ export function QuotaLine({ q }: { q: Quota }): ReactElement {
   );
 }
 
-// AgentLink is a key's name in a list: the link to its page, and on hover or keyboard focus a card with what the
-// row does not say: its state in words (the row has the icon), its quota with the bar and the amounts behind the
-// row's percent, what the quota does at its limit, and its last failed attempt with its time, the kit's
-// LastFailure, as the kit's own agent card draws it: read when the card opens and not before. What the row's own
-// cells say (the client, the role, the calls, the spend, the error rate) is not said again. Then the ways on.
-// former are the names a renamed key had: its calls open under them too, and its last failed attempt is looked
-// for under them.
-// quota is the caller's quota, when the list read one for it. rate is no longer drawn: the row's cell has it.
-export function AgentLink({ row, state, now, former = [], quota }: { row: Spender; state: KeyState; rate?: ErrorRate; now: Date; former?: string[]; quota?: Quota }): ReactElement {
-  const to = href('agents', row.name);
+// AgentLink is a key's name in a list: the link to its page, and on hover or keyboard focus the kit's card of an
+// agent (ui/EntityLink.tsx's AgentCard), the one every list that names an agent opens: its quota as what it spent
+// of its limit with the bar, and its last failed attempt of the 24 hours every card counts, with its time, looked
+// for under the names a renamed key had too. What the row's own cells say (its state, the client, the role, the
+// calls, the spend, the error rate) is not said again. state, rate, now, former and quota are no longer drawn:
+// the card reads what it shows itself, when it opens.
+export function AgentLink({ row }: { row: Spender; state: KeyState; rate?: ErrorRate; now: Date; former?: string[]; quota?: Quota }): ReactElement {
   const k = row.key;
-  const rows: HoverCardRow[] = [
-    // The label says the quota's window, so the amounts under the bar keep to one line of the card.
-    [quota ? (quota.window === 'day' ? 'Daily quota' : 'Monthly quota') : 'Quota', quota
-      ? <span className="ky-cq"><QuotaBar q={quota} /><span>{money(quota.spent_usd)} of {limitText(quota.limit_usd)}</span></span>
-      : k?.revoked_at ? 'None' : 'None: it may spend without a limit of its own'],
-    ...(quota ? [['At the limit', `${atLimitWords(quota)[0].toUpperCase()}${atLimitWords(quota).slice(1)}`] as HoverCardRow] : []),
-    ['Last failed attempt', <LastFailure caller={row.name} former={former} now={now} />],
-  ];
-  return (
-    <HoverCard title={row.name} icon="bot" note={state.label} rows={rows}
-      links={[{ label: 'Open agent', href: to }, { label: 'Open its calls', href: callsHref(row.name, former, now) }]}>
-      <a className="ent ky-ell" href={to} title={k ? `${row.name}, ${k.prefix}…` : row.name}>{row.name}</a>
-    </HoverCard>
-  );
+  return <EntityLink kind="agent" name={row.name} className="ky-ell" title={k ? `${row.name}, ${k.prefix}…` : row.name} />;
 }

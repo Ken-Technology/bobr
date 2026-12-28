@@ -36,27 +36,48 @@ describe('format', () => {
     expect(money(-3.5)).toBe('-$3.50');
   });
 
-  it('writes the amounts of a column at one precision: the decimals its smallest amount needs, for every row', () => {
-    // Cents, unless an amount under a cent is in the column: then the decimals its two significant digits take.
+  it('writes the amounts of a column at one precision: two decimals, four when an amount is under a cent, never more', () => {
+    // Cents when every amount is a cent or more; four decimals with an amount under a cent in the column.
     expect(costDecimals([0.03, 1.2, 18.5])).toBe(2);
     expect(costDecimals([0.03, 0.0042, 0.012])).toBe(4);
-    expect(costDecimals([0.00042, 3])).toBe(5);
     expect(costDecimals([0, 0.5])).toBe(2);
     expect(costDecimals([])).toBe(2);
-    // Never more than six: a column is not widened for one stray amount.
-    expect(costDecimals([0.0000001, 3])).toBe(6);
+    // What two decimals write as a cent is one.
+    expect(costDecimals([0.00996, 3])).toBe(2);
+    // Never more than four: one embedding call of $0.000051 does not give every row six decimals.
+    expect(costDecimals([0.00042, 3])).toBe(4);
+    expect(costDecimals([0.0114, 0.6804, 0.000051, 0])).toBe(4);
+    expect(costDecimals([0.0000001, 3])).toBe(4);
+    expect(costDecimals([-0.0042, 3])).toBe(4);
     expect(money(0.03, 4)).toBe('$0.0300');
     expect(money(0.0042, 4)).toBe('$0.0042');
     expect(money(0.012, 4)).toBe('$0.0120');
     expect(money(-0.012, 4)).toBe('-$0.0120');
     expect(money(1204.5, 4)).toBe('$1,204.5000');
     expect(money(18.5, 2)).toBe('$18.50');
+    // A zero has the column's decimals too.
     expect(money(0, 4)).toBe('$0.0000');
-    // An amount the column's decimals would round to nothing keeps its own digits: a cost never reads as zero.
-    expect(money(0.0000001, 6)).toBe('$0.00000010');
+    expect(money(0, 2)).toBe('$0.00');
     // With no decimals given an amount is written as it always was.
     expect(money(0.0042)).toBe('$0.0042');
     expect(money(0.03)).toBe('$0.03');
+    expect(money(0.000051)).toBe('$0.000051');
+  });
+
+  it('writes an amount under the least its column can say as under that, never as nothing and never with more decimals', () => {
+    const column = [0.0114, 0.6804, 0.000051, 0];
+    expect(column.map((usd) => money(usd, costDecimals(column)))).toEqual(['$0.0114', '$0.6804', '<$0.0001', '$0.0000']);
+    // Under the last decimal's one, whatever it would round to: $0.00006 is under $0.0001 too.
+    expect(money(0.00006, 4)).toBe('<$0.0001');
+    expect(money(0.0000999, 4)).toBe('<$0.0001');
+    expect(money(0.0001, 4)).toBe('$0.0001');
+    expect(money(0.00014, 4)).toBe('$0.0001');
+    expect(money(0.0000001, 6)).toBe('<$0.000001');
+    // The same in a column of cents, for an amount its decimals were not counted over.
+    expect(money(0.0034, 2)).toBe('<$0.01');
+    expect(money(0.01, 2)).toBe('$0.01');
+    // A refund that small is under the same amount, with its sign.
+    expect(money(-0.000051, 4)).toBe('-<$0.0001');
   });
 
   it('has one helper for amounts, and one for where a whole amount has no room', async () => {

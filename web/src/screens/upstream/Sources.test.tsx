@@ -163,8 +163,11 @@ describe('where bobr looks', () => {
     expect(within(md).getByRole('button', { name: 'Check models.dev now' })).toBeTruthy();
     expect(within(within(catalogs).getByText('OpenRouter').closest('tr') as HTMLElement).queryByRole('button', { name: /^Check/ })).toBeNull();
     expect(within(within(catalogs).getByText('Built-in snapshot').closest('tr') as HTMLElement).queryByRole('button')).toBeNull();
-    // A file source goes by its catalog_source object's name, in mono like every object's name; a built-in one by its label.
-    expect(within(catalogs).getByText('demo').classList.contains('mono')).toBe(true);
+    // A file source goes by its catalog_source object's name, in the text face as every object's name is and as a
+    // built-in one's label beside it; the file it reads is a path, in the code font.
+    const demo = within(catalogs).getByText('demo');
+    expect(demo.closest('.mono')).toBeNull();
+    expect([...demo.closest('tr')!.querySelectorAll('.mono')].map((m) => m.textContent)).toEqual(['demo.yaml']);
     expect(md.querySelector('.mono')).toBeNull();
   });
 
