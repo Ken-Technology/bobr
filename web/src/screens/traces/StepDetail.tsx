@@ -288,8 +288,9 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, item
       {...headOf(row, { agent, operation: span.operation, model: span.model, provider: providerOf(span) }, below)}
       lead={<>
         {d.error !== undefined && <ErrorState error={d.error} onRetry={d.error instanceof ApiError && d.error.status === 404 ? undefined : d.reload} />}
-        {s?.status === 'error' && (s.error_type || err) && (
-          <div className="tv-err">{s.error_type && <b className="mono">{s.error_type}</b>}{err && <div>{err}</div>}</div>
+        {/* The box is for the message. A kind with no message is said once, by the red chip in the step's header. */}
+        {s?.status === 'error' && err && (
+          <div className="tv-err">{s.error_type && <b className="mono">{s.error_type}</b>}<div>{err}</div></div>
         )}
       </>}>
       <TextSection tab="input" parsed={request} sent={call && typeof data.input === 'string' ? data.input : undefined} value={own ? data.input : undefined} tool={span.tool} wait={wait} empty={empty} />

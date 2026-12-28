@@ -202,7 +202,7 @@ Calls > Traces (`#/traces`) lists the traces of the range, the last 24 hours unl
 
 **A trace beside the list** (`#/traces?peek=<trace_id>`) keeps the list in view. Its steps are at the left, as a tree, a timeline or a graph. A step opens at the right under four tabs, Input, Output, Attributes and Feedback, which show one panel at a time; the input and the output read as rendered text or as JSON. The picked tab stays while you pick another step, and while J and K move through the traces. The bar starts with the previous and next trace and the row's place ("2 of 14"), then the trace's status, name and id, then its session, its user and its start. At the right are a menu to open its user or its session, Copy link, the button for the full page and Close.
 
-**The trace page** (`#/traces/t/<trace_id>`) is the same trace with the whole width: its totals in one line, then its steps as Tree, Timeline, Step totals or Graph, with a step open beside them. The address keeps the view, the step and the tab, so a link opens the same step. Its header has Copy link, Add trace to dataset and Send to labels. A sensitive trace has only Copy link, and a Sensitive chip in the line of totals says why.
+**The trace page** (`#/traces/t/<trace_id>`) is the same trace with the whole width: its totals in one line, then its steps as Tree, Timeline, Step totals or Graph, with a step open beside them. The address keeps the view, the step and the tab, so a link opens the same step. Its header has Copy link and, from the `change` role, Add trace to dataset and Send to labels. A sensitive trace has only Copy link, and a Sensitive chip in the line of totals says why.
 
 A session's page (`#/traces/sessions/<id>`) and a user's page (`#/traces/users/<id>`) list their traces. [Traces](../traces.md) covers what a trace holds and how to send one.
 
@@ -244,7 +244,7 @@ The header has See its calls, a More menu and one filled button: Set quota, or C
 
 ## Roles
 
-The app calls the same admin API as the CLI, so your role decides what succeeds. The app hides the buttons your role cannot use, with one exception: a trace and a session show Add trace to dataset (Add session to dataset on a session) and Send to labels to `read`, and the server refuses them. What each role does:
+The app calls the same admin API as the CLI, so your role decides what succeeds. The app hides the buttons your role cannot use. What each role does:
 
 - `read` reads every screen but the API keys and People tabs and an agent's page, captured text included. On Agents it sees every caller and its spend.
 - `change` also edits operations, groups, overrides, models, families, prompts, experiments and alerts, and reverts their changes. It acts on inbox items, starts and stops eval runs, creates and edits eval suites, judges, rubrics and datasets, calibrates judges, checks upstream sources, registers an operation ingest saw, shares a saved view and undoes a change set.
