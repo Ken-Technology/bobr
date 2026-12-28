@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { fillSnippet } from '../../ui/Snippet';
-import { CLIENT_LABEL, clientIcon, clientLabel, clientOf, CLIENTS, ENV_TAB, JUST_A_KEY, suggestName } from './clients';
+import { CLIENT_LABEL, clientIcon, clientLabel, clientOf, CLIENTS, ENV_TAB, firstTab, JUST_A_KEY, suggestName } from './clients';
 
 describe('clients', () => {
   it('names the six clients a key can be made for', () => {
@@ -32,6 +32,13 @@ describe('the clients of the connect flow', () => {
     for (const c of CLIENTS) expect(c.icon).toBe(clientIcon(c.slug));
   });
 
+  it('give each card of the grid a mark of its own: no two clients share an icon, and none has the plug of an unknown one but the MCP client', () => {
+    const icons = [...CLIENTS, JUST_A_KEY].map((c) => c.icon);
+    expect(new Set(icons).size).toBe(icons.length);
+    expect(icons).toEqual(['terminal', 'code', 'cursor', 'bot', 'plug', 'braces', 'key']);
+    expect(clientIcon('my-runner')).toBe('plug');
+  });
+
   it('start an MCP client on change with its skills, and an SDK on call without', () => {
     expect(CLIENTS.filter((c) => c.role === 'change').map((c) => c.slug)).toEqual(['claude-code', 'codex', 'cursor', 'opencode', 'mcp']);
     expect(CLIENTS.map((c) => c.skills)).toEqual(['claude', 'codex', 'cursor', 'opencode', 'claude', undefined]);
@@ -55,17 +62,19 @@ describe('the clients of the connect flow', () => {
   it("give Claude Code its one command, which reads the key from BOBR_KEY and never holds it", () => {
     const values = { mcp: 'https://bobr.example/mcp', base: 'https://bobr.example', key: 'bobr_secret' };
     // Project scope: the command writes the .mcp.json entry the file tab shows, where Claude Code expands
-    // ${BOBR_KEY} itself. The single quotes keep the shell from expanding it onto the command line. Short lines,
-    // the address on one of its own: a line that wraps in the sheet breaks before its backslash, also on a phone,
-    // where 46 characters fit.
-    const lines = fillSnippet(clientOf('claude-code')!.command!, values).split('\n');
-    expect(Math.max(...lines.map((l) => l.length))).toBeLessThanOrEqual(46);
-    expect(lines).toEqual([
-      'claude mcp add --transport http \\',
-      '  --scope project \\',
-      '  bobr https://bobr.example/mcp \\',
-      "  --header 'Authorization: Bearer ${BOBR_KEY}'",
+    // ${BOBR_KEY} itself. The single quotes keep the shell from expanding it onto the command line. It is one
+    // line, with no backslash to break at.
+    expect(fillSnippet(clientOf('claude-code')!.command!, values)).toBe("claude mcp add --transport http --scope project bobr https://bobr.example/mcp --header 'Authorization: Bearer ${BOBR_KEY}'");
+    // The tab to copy is one command of two lines: the line that sets the key, then, after its &&, the command.
+    // The key is in the first line alone.
+    const tab = firstTab(clientOf('claude-code')!);
+    expect([tab.value, tab.label]).toEqual([ENV_TAB.value, 'Command']);
+    expect(fillSnippet(tab.code, values).split('\n')).toEqual([
+      'export BOBR_KEY=bobr_secret &&',
+      "  claude mcp add --transport http --scope project bobr https://bobr.example/mcp --header 'Authorization: Bearer ${BOBR_KEY}'",
     ]);
+    // A client with no command of its own has the line that sets the key alone.
+    expect(firstTab(clientOf('codex')!)).toBe(ENV_TAB);
     // What the command writes is what the file tab holds: the same server name, address and header.
     const file = JSON.parse(fillSnippet(clientOf('claude-code')!.tabs[0].code, values)) as { mcpServers: { bobr: { url: string; headers: { Authorization: string } } } };
     expect(file.mcpServers.bobr).toEqual({ type: 'http', url: 'https://bobr.example/mcp', headers: { Authorization: 'Bearer ${BOBR_KEY}' } });

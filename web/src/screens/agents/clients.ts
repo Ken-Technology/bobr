@@ -24,8 +24,11 @@ export function clientLabel(client: string | undefined): string | undefined {
 }
 
 // CLIENT_ICON is the icon before a client's words; a client bobr does not know has the plug of any connection.
+// Each client has a mark of its own from the kit's set, so no two cards of the grid and no two rows of the list
+// tell their clients apart by words alone: the terminal is Claude Code's, the one client connected by a command,
+// and opencode, an agent with no one place it runs in, has the agent's mark.
 const CLIENT_ICON: Record<string, IconName> = {
-  'claude-code': 'terminal', codex: 'code', cursor: 'cursor', opencode: 'terminal', mcp: 'plug', 'openai-sdk': 'braces',
+  'claude-code': 'terminal', codex: 'code', cursor: 'cursor', opencode: 'bot', mcp: 'plug', 'openai-sdk': 'braces',
 };
 
 export function clientIcon(client: string): IconName {
@@ -45,8 +48,9 @@ export interface ConnectClient {
   role: Role4Key; // the role the sheet starts on
   where?: string; // the sentence over the config; a client without one has no Config section
   tabs: { value: string; label: string; filename?: string; code: string }[]; // after the first tab
-  // The client's own command that adds the server, for a client that has one. The first tab is then "Command":
-  // the line that sets the key, then this, so one copy connects the client. It never holds the key.
+  // The client's own command that adds the server, on one line, for a client that has one. The first tab is then
+  // "Command": the line that sets the key, then this, joined as one command, so one copy connects the client. It
+  // never holds the key.
   command?: string;
   skills?: Preset; // a client that speaks MCP installs the skills with this preset
   start: string; // the sentence over the wait
@@ -57,11 +61,13 @@ export interface ConnectClient {
 // client keeps (docs/mcp.md).
 export const ENV_TAB = { value: 'env', label: 'Shell', code: 'export BOBR_KEY={{key}}' } as const;
 
-// firstTab is the first tab of a client's config. With a command of its own it is "Command": the line that sets
-// the key, then the command, which reads the key from BOBR_KEY. The tab keeps the Shell tab's value, so it is
-// still the one tab that holds the key.
+// firstTab is the first tab of a client's config. With a command of its own it is "Command": one command of two
+// lines to copy, the line that sets the key and, after its &&, the client's command, which reads the key from
+// BOBR_KEY. The second line is indented as the rest of the first, and neither ends in a backslash: where the
+// sheet is too narrow for a line it wraps it, and the copy still has two. The tab keeps the Shell tab's value, so
+// it is still the one tab that holds the key.
 export function firstTab(c: Pick<ConnectClient, 'command'>): { value: string; label: string; code: string } {
-  return c.command ? { value: ENV_TAB.value, label: 'Command', code: `${ENV_TAB.code}\n${c.command}` } : ENV_TAB;
+  return c.command ? { value: ENV_TAB.value, label: 'Command', code: `${ENV_TAB.code} &&\n  ${c.command}` } : ENV_TAB;
 }
 
 const json = (o: unknown) => JSON.stringify(o, null, 2);
@@ -73,14 +79,12 @@ export const CLIENTS: ConnectClient[] = [
   // https://code.claude.com/docs/en/mcp. Not `claude mcp add --header "Authorization: Bearer <key>"`: that puts
   // the key on the command line and in ~/.claude.json in plain text (docs/mcp.md). The command here is the
   // project-scope form, which writes the .mcp.json entry of the file tab: the header holds ${BOBR_KEY} as
-  // written (the single quotes keep the shell from expanding it), and Claude Code expands it itself. Its
-  // lines are short and the address has one of its own, so the sheet wraps none of them after its backslash, on a
-  // phone either.
+  // written (the single quotes keep the shell from expanding it), and Claude Code expands it itself.
   {
     slug: 'claude-code', title: 'Claude Code', sheet: 'Connect Claude Code', icon: clientIcon('claude-code'), role: 'change', skills: 'claude',
     hint: 'A key and the MCP server, as one command or in .mcp.json.',
     where: 'Run the command at the project root, or put the file there. The address and the key are filled in.',
-    command: "claude mcp add --transport http \\\n  --scope project \\\n  bobr {{mcp}} \\\n  --header 'Authorization: Bearer ${BOBR_KEY}'",
+    command: "claude mcp add --transport http --scope project bobr {{mcp}} --header 'Authorization: Bearer ${BOBR_KEY}'",
     tabs: [{ value: 'file', label: '.mcp.json', filename: '.mcp.json', code: json({ mcpServers: { bobr: { type: 'http', url: '{{mcp}}', headers: { Authorization: 'Bearer ${BOBR_KEY}' } } } }) }],
     start: ask('Claude Code'),
   },

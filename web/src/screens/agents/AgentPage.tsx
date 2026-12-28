@@ -10,8 +10,9 @@
 // takes, and last the page's one filled button, Set quota, or Connect for a key that is not in use (never used,
 // or revoked). The tabs are the page's sections (agent.ts, AGENT_TABS): the overview holds all of them, as the
 // first screen of a record does, Traces lists more of its traces or calls, and Access holds what the key may do,
-// its quota and the key alone. A card also has the buttons of what it shows. Each tile has the week before under
-// its number (agent.ts, tilesOf) and opens the calls behind it, and the cards of a row are one height.
+// its quota and the key alone. A card also has the buttons of what it shows, but the filled one: Set quota is on
+// the page once. Each tile has the week before under its number (agent.ts, tilesOf) and opens the calls behind
+// it. The chart cards of a row are one height, and the cards of facts each as tall as what it holds.
 import { type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIKey, CallRow, Change, SpendReport } from '../../api/types';
 import type { BulkResult } from '../../lib/changeSets';
@@ -55,8 +56,8 @@ import { callerLink } from '../spend/data';
 import { useAll } from '../tenants/tenants';
 import { type TraceSummary, traceTokens } from '../traces/list';
 import {
-  AGENT_TABS, type AgentTab, agentHref, attemptsSpec, callerTerm, callsByOperation, callsHref, chartHref, dailySpend, dayLabel, errorsSpec, failingVendors,
-  formerNames, OPS_LIMIT, recentTraceIds, renamedTo, tabOf, tileSpec, tilesOf, twoWeeksStart,
+  AGENT_TABS, type AgentTab, agentHref, attemptsSpec, callerTerm, callsByOperation, callsHref, chartHref, dailySpend, dayLabel, errorsSpec, FAILING_SHARE,
+  failingVendors, formerNames, OPS_LIMIT, recentTraceIds, renamedTo, tabOf, tileSpec, tilesOf, twoWeeksStart,
 } from './agent';
 import { clientLabel } from './clients';
 import { keyState } from './columns';
@@ -141,10 +142,14 @@ function Charts({ name, former, since, now }: { name: string; former: string[]; 
       {/* Named for what it counts: the attempts that failed, more than the calls the Error rate tile counts, since a
           call the next vendor answered still had one. Its total opens those attempts in the call list. A bar is the
           neutral fill, as the operations' beside it: red is for a vendor that is failing for this caller, more
-          than a twentieth of its attempts (agent.ts, failingVendors), not for every vendor the card lists. */}
+          than a twentieth of its attempts (agent.ts, failingVendors), not for every vendor the card lists. The
+          card says so under its bars whenever one of them is red: the red swatch, then the rule in a line. */}
       <ChartCard title="Failed attempts by vendor" subtitle="Last 7 days" total={errors.data ? count(sum(failed.map((r) => r.value))) : undefined}
         totalHref={callsHref(name, former, now, { week: true, failed: true })} expandHref={chartHref(name, former, now, 'errors')}
-        loading={errors.loading && !errors.data} error={errors.error} onRetry={errors.reload} empty={!failed.length && 'No failed attempts in the last 7 days'}>
+        loading={errors.loading && !errors.data} error={errors.error} onRetry={errors.reload} empty={!failed.length && 'No failed attempts in the last 7 days'}
+        legend={failed.some((r) => failing.has(r.key)) && (
+          <span className="agp-key"><i className="ch-sw ch-fail" aria-hidden="true" />Over {percent(FAILING_SHARE)} of the vendor's attempts failed</span>
+        )}>
         <BarList tall label="Failed attempts by vendor" format={count}
           rows={failed.map((r) => ({ key: r.key, label: r.key, value: r.value, tone: failing.has(r.key) ? 'fail' as const : undefined, href: entityHref('vendor', r.key) }))} />
       </ChartCard>
@@ -246,8 +251,8 @@ function RecentTraces({ name, former, now, recent, kind, unused, rows: most = RE
 
 // FactCard is one of the page's three cards: an icon and a title, its facts, and its buttons under them. The
 // buttons are the actions on what the card shows, and the page has them nowhere else. end is what the head says
-// after the title: the role's tag, when the quota starts again. The three are one row of one height, each card's
-// buttons at its foot (agent.css).
+// after the title: the role's tag, when the quota starts again. The three are one row, each card as tall as what
+// it holds, its buttons under its last fact (agent.css).
 function FactCard({ title, icon, end, children, actions }: { title: string; icon: IconName; end?: ReactNode; children: ReactNode; actions?: ReactNode }) {
   return (
     <Card className="agp-card" role="group" aria-label={title}>
@@ -296,13 +301,15 @@ function QuotaCard({ q, quotas, budgets, revoked, actions }: { q?: Quota; quotas
   );
 }
 
-// KeyCard is the key's own facts. Who made and who revoked it come from the key change rows (changes), as the list
-// reads them; without them the lines only lose their "by". called says the key has calls: with no last use beside
-// them, the server has not written it yet, which is not never.
+// KeyCard is the key's own facts, first the client it was made for, when it was made for one: that is a fact of
+// the key, and nothing the key may do. Who made and who revoked it come from the key change rows (changes), as the
+// list reads them; without them the lines only lose their "by". called says the key has calls: with no last use
+// beside them, the server has not written it yet, which is not never.
 function KeyCard({ k, changes, called, actions }: { k: APIKey; changes: Change[]; called?: boolean; actions?: ReactNode }) {
   const who = useMemo(() => authors(changes).get(k.name), [changes, k.name]);
   const by = (name?: string) => (name ? ` by ${name}` : '');
   const facts: Facts = [
+    ...(k.client ? [['Client', clientLabel(k.client)] as Facts[number]] : []),
     ['Prefix', <span className="mono">{k.prefix}…</span>],
     ['Last used', k.last_used_at ? stampFull(k.last_used_at) : called ? 'Not recorded yet' : 'Never'],
     ['Created', `${stampFull(k.created_at)}${by(who?.created)}`],
@@ -439,9 +446,10 @@ function KeyPage({ name, tab, onMove }: { name: string; tab: AgentTab; onMove(fr
     setDone(undefined);
     setOpen({ action, picked: [row] });
   };
-  const button = (k: string, danger = false) => {
+  // A card's button for an action: named as the action is, or by label where the card says it in its own words.
+  const button = (k: string, danger = false, label?: string) => {
     const a = act(k);
-    return a && <Button size="sm" variant={danger ? 'danger' : 'outline'} onClick={() => start(a)}>{a.label}</Button>;
+    return a && <Button size="sm" variant={danger ? 'danger' : 'outline'} onClick={() => start(a)}>{label ?? a.label}</Button>;
   };
 
   // The caller's newest calls, under its former names too, read once the page has a key to show: the calls block
@@ -497,11 +505,9 @@ function KeyPage({ name, tab, onMove }: { name: string; tab: AgentTab; onMove(fr
       </EmptyState>
     );
   } else {
-    // What else binds the key, beside what it may do: the client it was made for and the tenant it is bound to.
-    const bound: Facts = [
-      ...(key.client ? [['Client', clientLabel(key.client)] as Facts[number]] : []),
-      ...(key.tenant ? [['Tenant', <EntityLink kind="tenant" name={key.tenant} variant="tag" />] as Facts[number]] : []),
-    ];
+    // What else binds what the key may do: the tenant it is bound to. The client it was made for is the key's own
+    // fact (KeyCard).
+    const bound: Facts = key.tenant ? [['Tenant', <EntityLink kind="tenant" name={key.tenant} variant="tag" />]] : [];
     const rank = ROLES.findIndex((r) => r.role === key.role);
     // The checklist: one line a permission, in the roles' order. The roles build on each other, so a key may do
     // its own role's line and those above it (a check); the lines below are a dash, in the secondary tone, and a
@@ -519,14 +525,20 @@ function KeyPage({ name, tab, onMove }: { name: string; tab: AgentTab; onMove(fr
     const traces = (
       <RecentTraces name={name} former={former} now={now} recent={recent} kind={kind} unused={live && !key.last_used_at} rows={most} />
     );
+    // Set quota is on the page once: where the header's filled button is it, the card of a key with no quota has
+    // no button, and the card of a key with one opens the same drawer as Change quota, beside Remove quota. A key
+    // whose filled button is Connect has Set quota in its card.
+    const quotaActions = !act('quota') ? undefined
+      : quota ? <>{button('quota', false, 'Change quota')}{button('unquota')}</>
+        : !quotaSet && button('quota');
     const access = (
-      <div className="agp-three">
+      <div className="agp-three agp-cards">
         {/* The role is the kit's soft tag, as in the lists: a ring would read as a button over "Change role". */}
         <FactCard title="What it may do" icon="shield" end={<Chip size="sm">Role: {roleLabel(key.role)}</Chip>} actions={button('role')}>
           {may}
           {bound.length > 0 && <KeyValues plain rows={bound} />}
         </FactCard>
-        <QuotaCard q={quota} quotas={quotas} budgets={budgets.data} revoked={!!key.revoked_at} actions={(act('quota') || act('unquota')) && <>{button('quota')}{button('unquota')}</>} />
+        <QuotaCard q={quota} quotas={quotas} budgets={budgets.data} revoked={!!key.revoked_at} actions={quotaActions} />
         <KeyCard k={key} changes={changes.items} called={!!callCount} actions={act('rename') && <>{button('rename')}{button('revoke', true)}</>} />
       </div>
     );

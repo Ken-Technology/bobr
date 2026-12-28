@@ -250,22 +250,22 @@ describe('the three tabs', () => {
     expect(counted()).toBe('4 people');
   });
 
-  it('fills one button a tab, last: Connect an agent on Agents, New key on API keys, none on People', async () => {
+  it('keeps New key and Connect an agent in one order on every tab, and fills the last one on Agents and on API keys', async () => {
     const header = () => document.querySelector('header.hdr') as HTMLElement;
     const filled = () => [...header().querySelectorAll('.btn.pri')].map((b) => b.textContent);
-    await renderSettled({ routes: all(), hash: '#/agents' });
-    expect(filled()).toEqual(['Connect an agent']);
-    expect(within(header()).getByRole('link', { name: 'Connect an agent' }).className).toBe('btn pri sm');
-    expect([...header().querySelectorAll('.btn')].map((b) => b.textContent)).toEqual(['New key', 'Connect an agent']);
-    cleanup();
-    await renderSettled({ routes: all(), hash: '#/keys' });
-    expect(filled()).toEqual(['New key']);
-    expect(within(header()).getByRole('link', { name: 'Connect an agent' }).className).toBe('btn out sm');
-    expect([...header().querySelectorAll('.btn')].map((b) => b.textContent)).toEqual(['Connect an agent', 'New key']);
-    cleanup();
+    const order = () => [...header().querySelectorAll('.btn')].map((b) => b.textContent);
+    for (const tab of ['agents', 'keys']) {
+      await renderSettled({ routes: all(), hash: `#/${tab}` });
+      expect([tab, order()]).toEqual([tab, ['New key', 'Connect an agent']]);
+      expect([tab, filled()]).toEqual([tab, ['Connect an agent']]);
+      expect(within(header()).getByRole('link', { name: 'Connect an agent' }).className).toBe('btn pri sm');
+      expect(within(header()).getByRole('button', { name: 'New key' }).className).toBe('btn out sm');
+      cleanup();
+    }
+    // Nobody is made on People: the same two buttons in the same places, and none filled.
     await renderSettled({ routes: all(), hash: '#/people' });
     expect(filled()).toEqual([]);
-    expect([...header().querySelectorAll('.btn')].map((b) => b.textContent)).toEqual(['Connect an agent', 'New key']);
+    expect(order()).toEqual(['New key', 'Connect an agent']);
   });
 
   it('is one toolbar: the scope, the search, Add filter, then Columns and Row height', async () => {
@@ -528,16 +528,16 @@ describe('the header, the first action and the New key sheet', () => {
   const buttons = () => [...header().querySelectorAll('.btn')].map((b) => [b.textContent, b.classList.contains('pri'), b.querySelector('svg') !== null]);
   const empty = () => document.querySelector('.empty') as HTMLElement;
 
-  it('puts the outline button first and the tab\'s filled one last, with its plus', async () => {
+  it('puts the outline button first and the filled one last, with its plus, in the same places on each tab', async () => {
     await renderSettled({ routes: all(), hash: '#/agents' });
     expect(buttons()).toEqual([['New key', false, false], ['Connect an agent', true, true]]);
     cleanup();
     await renderSettled({ routes: all(), hash: '#/keys' });
-    expect(buttons()).toEqual([['Connect an agent', false, false], ['New key', true, true]]);
+    expect(buttons()).toEqual([['New key', false, false], ['Connect an agent', true, true]]);
     cleanup();
     // Nobody is made on People: no filled button there.
     await renderSettled({ routes: all(), hash: '#/people' });
-    expect(buttons()).toEqual([['Connect an agent', false, false], ['New key', false, false]]);
+    expect(buttons()).toEqual([['New key', false, false], ['Connect an agent', false, false]]);
   });
 
   it('fills the first action in the empty state of a tab with no rows, and not again in the header', async () => {

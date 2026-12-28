@@ -92,6 +92,13 @@ export function renamedTo(changes: Change[], former: string): string | undefined
 // for them.
 export interface TileCalls { failed?: boolean; slow?: number; ended?: 'failed'; sort?: string }
 
+// shareWritten is a share as percent rounds it: to a tenth of a point under 10%, to the point from there.
+const shareWritten = (share: number): number => (Math.abs(share * 100) < 9.95 ? Math.round(share * 1000) / 1000 : Math.round(share * 100) / 100);
+
+// timeWritten is a time in milliseconds as duration rounds it: to the millisecond under a second, to a tenth of a
+// second under ten, to the second from there.
+const timeWritten = (ms: number): number => (Math.round(ms) < 1000 ? Math.round(ms) : ms / 1000 < 9.95 ? Math.round(ms / 100) * 100 : Math.round(ms / 1000) * 1000);
+
 // The tiles in their order. change is how a tile writes what moved: a share of the value before (spend, calls),
 // or the difference itself, in points for a rate and in seconds for a time, as Home's tiles write theirs. worseUp:
 // more of it is bad news, so a rise is red and a fall green. Spend and calls are neither. Error rate is of calls:
@@ -105,11 +112,18 @@ export interface TileCalls { failed?: boolean; slow?: number; ended?: 'failed'; 
 // a call that passed the p95 only over several attempts is not listed; each call listed took the p95 or longer.
 // The value is cut to whole milliseconds, so the slowest call is never left out. With no time (a week with no
 // call) the tile opens the week's calls.
-const TILES: { measure: string; label: string; write(v: number): string; change?: 'pts' | 's'; worseUp: boolean; list(v: number | null): TileCalls }[] = [
+// written is a value as write rounds it, for a tile whose change is a difference: the difference of two values as
+// they are written is the change a person reads off the tile (tilesOf).
+const TILES: {
+  measure: string; label: string; write(v: number): string; change?: 'pts' | 's'; written?(v: number): number; worseUp: boolean; list(v: number | null): TileCalls;
+}[] = [
   { measure: 'cost_usd', label: 'Spend, 7 days', write: money, worseUp: false, list: () => ({}) },
   { measure: 'calls', label: 'Calls, 7 days', write: count, worseUp: false, list: () => ({}) },
-  { measure: 'error_rate', label: 'Error rate, 7 days', write: percent, change: 'pts', worseUp: true, list: () => ({ failed: true }) },
-  { measure: 'call_latency_p95_ms', label: 'p95 latency, 7 days', write: duration, change: 's', worseUp: true, list: (v) => (v !== null && v >= 1 ? { slow: Math.floor(v) } : {}) },
+  { measure: 'error_rate', label: 'Error rate, 7 days', write: percent, change: 'pts', written: shareWritten, worseUp: true, list: () => ({ failed: true }) },
+  {
+    measure: 'call_latency_p95_ms', label: 'p95 latency, 7 days', write: duration, change: 's', written: timeWritten, worseUp: true,
+    list: (v) => (v !== null && v >= 1 ? { slow: Math.floor(v) } : {}),
+  },
 ];
 
 // tileSpec is the four tiles in one query. error_rate and call_latency_p95_ms read calls, so the grain is calls.
@@ -158,24 +172,38 @@ export interface Tile { label: string; value: string; delta?: { text: string; to
 // before it, whenever the answer has one: the change and the earlier value ("+20.0% vs $100.00"), or the earlier
 // value alone where there is no change to write. Spend and calls of a week before that had none read "vs $0.00"
 // and "vs 0", with no share to take; a rate or a time whose week before had no call reads "vs no calls".
+// The line never writes a change of nothing ("0.0 s vs 3.9 s"). A value written as the week before is reads "No
+// change vs 3.9 s", with no color. Two values written apart whose change is under its one decimal (3.96 s after
+// 3.94 s, written 4.0 s and 3.9 s) have the change between them as written, "+0.1 s", so the line agrees with its
+// tile; where even that is nothing to write (two times under a second, a spend a cent apart) the line is the
+// earlier value alone.
 export function tilesOf(r: QueryResult | undefined): Tile[] {
   const measures = r?.columns.filter((c) => c.kind === 'measure').map((c) => c.name) ?? [];
   const at = (list: (number | null)[] | undefined, measure: string) => list?.[measures.indexOf(measure)] ?? null;
   const calls = at(r?.totals.values, 'calls') ?? 0;
   const compared = !!r?.totals.previous;
   const callsBefore = at(r?.totals.previous, 'calls') ?? 0;
+  // A change that rounds to nothing is written without a sign.
+  const nothing = (text: string) => /^\d/.test(text);
   return TILES.map((t): Tile => {
     const v = at(r?.totals.values, t.measure);
     const before = at(r?.totals.previous, t.measure);
     if (v === null || (t.change && calls <= 0)) return { label: t.label, value: NONE, list: t.list(null) };
     const list = t.list(v);
-    if (!compared) return { label: t.label, value: t.write(v), list };
-    if (before === null || (t.change ? callsBefore <= 0 : before <= 0)) return { label: t.label, value: t.write(v), hint: t.change ? 'vs no calls' : `vs ${t.write(0)}`, list };
-    const text = t.change ? delta(v - before, t.change) : delta((v - before) / before);
-    // A change that rounds to nothing is written without a sign, and has no color either.
-    const moved = /^\d/.test(text) ? 0 : v - before;
-    const tone = !t.worseUp || moved === 0 ? 'neutral' : moved > 0 ? 'fail' : 'ok';
-    return { label: t.label, value: t.write(v), delta: { text, tone }, hint: `vs ${t.write(before)}`, list };
+    const value = t.write(v);
+    if (!compared) return { label: t.label, value, list };
+    if (before === null || (t.change ? callsBefore <= 0 : before <= 0)) return { label: t.label, value, hint: t.change ? 'vs no calls' : `vs ${t.write(0)}`, list };
+    const was = t.write(before);
+    let moved = v - before;
+    let text = t.change ? delta(moved, t.change) : delta(moved / before);
+    if (nothing(text)) {
+      if (value === was) return { label: t.label, value, hint: `No change vs ${was}`, list };
+      moved = t.written ? t.written(v) - t.written(before) : 0;
+      text = t.change ? delta(moved, t.change) : text;
+      if (nothing(text)) return { label: t.label, value, hint: `vs ${was}`, list };
+    }
+    const tone = !t.worseUp ? 'neutral' : moved > 0 ? 'fail' : 'ok';
+    return { label: t.label, value, delta: { text, tone }, hint: `vs ${was}`, list };
   });
 }
 
