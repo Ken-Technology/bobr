@@ -35,14 +35,17 @@ export function useSideScroll(row: RefObject<HTMLElement | null>, on: string, ke
   // row and on are fixed for a row's life, so the first draw's show serves every later one.
   const show = useRef(() => {
     const el = row.current;
-    const item = el?.querySelector(on);
-    if (!el || !item) return;
-    const fade = el.scrollWidth > el.clientWidth ? FADE : 0;
-    const r = el.getBoundingClientRect();
-    const t = item.getBoundingClientRect();
-    if (t.right > r.right - fade) el.scrollLeft += t.right - r.right + fade;
-    else if (t.left < r.left + fade) el.scrollLeft -= r.left + fade - t.left;
+    if (!el) return;
+    // A row with no item on has nothing to show, and still says its words were read and which ends hold more.
     said.current = el.textContent;
+    const item = el.querySelector(on);
+    if (item) {
+      const fade = el.scrollWidth > el.clientWidth ? FADE : 0;
+      const r = el.getBoundingClientRect();
+      const t = item.getBoundingClientRect();
+      if (t.right > r.right - fade) el.scrollLeft += t.right - r.right + fade;
+      else if (t.left < r.left + fade) el.scrollLeft -= r.left + fade - t.left;
+    }
     setMore(moreOf(el));
   }).current;
   useLayoutEffect(() => {
