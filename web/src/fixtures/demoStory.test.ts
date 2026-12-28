@@ -409,11 +409,14 @@ describe('the demo is one project on every page', () => {
     for (const row of byModel.rows) expect(models, row.keys[0]).toContain(row.keys[0]);
     const vendors = (await api.get<ApiObject[]>('/admin/v1/objects/vendor')).map((v) => v.name);
     for (const vendor of await names('vendor')) expect(vendors, vendor).toContain(vendor);
-    // A call through the gateway runs an operation of the registry, or a batch job's.
+    // A batch job runs an operation of the registry, so its link opens that operation, and so does every call
+    // through the gateway, a job's rows among them.
     const operations = (await api.get<ApiObject[]>('/admin/v1/objects/operation')).map((o) => o.name);
     const jobs = (await api.get<{ jobs: Job[] }>('/admin/v1/batch/jobs', { operation: '' })).jobs.map((j) => j.operation);
+    expect(jobs.length).toBeGreaterThan(0);
+    for (const operation of jobs) expect(operations, `a batch job's operation ${operation}`).toContain(operation);
     const gateway = await query({ measures: ['calls'], by: ['operation'], where: 'source:gateway', since, limit: 50 });
-    for (const row of gateway.rows) expect([...operations, ...jobs, 'catalog.tag', 'docs.summarize'], row.keys[0]).toContain(row.keys[0]);
+    for (const row of gateway.rows) expect(operations, row.keys[0]).toContain(row.keys[0]);
   });
 });
 

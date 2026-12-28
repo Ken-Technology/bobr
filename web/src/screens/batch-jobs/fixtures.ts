@@ -96,15 +96,17 @@ export function batchData(now: Date, ledger = false): { jobs: Job[]; running: Ex
   const reply = opNamed('support.reply');
   const own: Partial<Job> = ledger ? { created_by: callerOf(reply) } : {};
   const replyModel: Partial<Chunk> = ledger ? { model: reply.model, vendor_model: reply.route[0][1] } : {};
+  // The demo's jobs run operations of its registry, so a job's operation opens that operation's page.
+  const [tagging, summaries] = ledger ? ['support.classify', 'support.draft'] : ['catalog.tag', 'docs.summarize'];
 
   // Running: 38 of 100 rows done after 10 minutes, 70 rows in a vendor batch and 30 on sync.
   const runningId = '019ab7c4-1f00-7a3c-9d41-6e2b8c0f5a17';
   const began = ledger ? 25 : 10; // minutes ago
   const running = job({
     id: runningId,
-    operation: 'catalog.tag',
+    operation: tagging,
     state: 'running',
-    spec: { operation: 'catalog.tag', within: '3h' },
+    spec: { operation: tagging, within: '3h' },
     created_at: ago(began + 1),
     started_at: ago(began),
     deadline_at: ago(began - 180),
@@ -194,9 +196,9 @@ export function batchData(now: Date, ledger = false): { jobs: Job[]; running: Ex
   const start = 2 * 24 * 60;
   const completed = job({
     id: completedId,
-    operation: 'docs.summarize',
+    operation: summaries,
     state: 'completed',
-    spec: { operation: 'docs.summarize', within: '24h' },
+    spec: { operation: summaries, within: '24h' },
     created_by: 'nightly',
     created_at: ago(start + 1),
     started_at: ago(start),
