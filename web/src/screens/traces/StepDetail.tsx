@@ -5,7 +5,8 @@
 // step that went through bobr. Its header is its tree row's: the same name, status and measures, then the
 // records it ran for as linked tags (agent, operation, model, vendor) and "Open call" when a call of
 // bobr's is behind it. A model step names its vendor: the one that answered a call of bobr's, after the one it
-// fell back from when there is one, and for a step the app made itself the vendor its span names (SpanVendor).
+// fell back from when there is one, and for a step the app made itself the vendor of its ledger row (LedgerVendor),
+// or with no such row the one registry vendor its span names (SpanVendor).
 // A span shows its error first when it failed, then four tabs that show one panel at a
 // time, as an open call's do (the frame and its parts are the call panel's): its input and its output in the
 // format the server answers, its facts, media, attributes and events as rows, and its scores and comments. No
@@ -35,7 +36,7 @@ import { StepFrame, type StepHeld, StepHolder, StepSection, type StepTab, TextSe
 import { parseRequest, parseResponse } from '../calls/capture';
 import { Feedback } from './Feedback';
 import { ALL_TIME, listHref } from './list';
-import { type CallNode, fetchMedia, providerOf, type SpanDetail, splitPrompt, type TraceDetail, type TraceSpan, vendorNamed } from './traces';
+import { type CallNode, fetchMedia, providerOf, type SpanDetail, splitPrompt, type TraceDetail, type TraceSpan, vendorOf } from './traces';
 import { fellWords, kindIcon, kindWords, rowOf, StepChips, type StepItem, StepKind, StepName, type StepRow, stepStatus, TYPE_WORD } from './TreeRow';
 import './traces.css';
 
@@ -185,19 +186,27 @@ function agentTag(agent: string): ReactElement {
   );
 }
 
-// SpanVendor is the vendor a model step of the app's own names, as a tag. The span holds the name its
-// instrumentation wrote ("fakesdk", "cloud.fake"); the tag is the registry's vendor for it, found as the server
-// finds it for the step's ledger row (vendorNamed), so it opens the vendor the Calls list names. It waits for the
-// registry's vendors, which every vendor card on the page shares; when they cannot be read it is the name as
-// written.
-function SpanVendor({ provider }: { provider: string }): ReactElement | null {
-  const vendors = useObjects('vendor');
-  if (vendors.data === undefined && vendors.error === undefined) return null;
-  return <EntityLink kind="vendor" name={vendorNamed(provider, vendors.data)} variant="tag" />;
+// LedgerVendor is the vendor of a step the app made itself that has a ledger row (the span's call_id), as a tag:
+// the vendor that row holds, which is the one the Calls list names. The server chose it when it wrote the row, by
+// the provider the span names and the model's route; the span's own name for it is not read here. No tag while the
+// row is read, and none when it cannot be read or holds no vendor.
+function LedgerVendor({ call }: { call: string }): ReactElement | null {
+  const vendor = useCall(call).last?.vendor;
+  return vendor ? <EntityLink kind="vendor" name={vendor} variant="tag" /> : null;
 }
 
-// provider is the vendor a span names itself, for a step that has no call of bobr's behind it.
-type Ran = { agent?: string; operation?: string; model?: string; vendor?: string; provider?: string };
+// SpanVendor is the vendor a model step with no ledger row names, as a tag. The span holds the name its
+// instrumentation wrote ("fakesdk", "cloud.fake"); the tag is the registry's one vendor for it (vendorOf). It
+// waits for the registry's vendors, which every vendor card on the page shares. No tag when the registry has no
+// vendor for the name or more than one, or cannot be read: a tag never guesses.
+function SpanVendor({ provider }: { provider: string }): ReactElement | null {
+  const name = vendorOf(provider, useObjects('vendor').data);
+  return name ? <EntityLink kind="vendor" name={name} variant="tag" /> : null;
+}
+
+// call is the id of the ledger row of a step the app made itself, and provider the vendor its span names, for a
+// model step that has no such row.
+type Ran = { agent?: string; operation?: string; model?: string; vendor?: string; call?: string; provider?: string };
 
 // headOf is the two lines under a step's name. meta: its status in a word, then its row's measures, which go to
 // the next line together when they do not fit beside a long status, so no chip is left alone on it. tags: the
@@ -209,7 +218,7 @@ type Ran = { agent?: string; operation?: string; model?: string; vendor?: string
 // so there. A call that fell back to another vendor draws both: the one tried first, an arrow, the one that
 // answered, as one group named by the sentence ("Fell back from fake-a to fake-b").
 function headOf(row: StepRow, o: Ran, below?: number): { meta: ReactNode; tags?: ReactNode } {
-  const tagged = !!(o.agent || o.operation || o.model || o.vendor || o.provider);
+  const tagged = !!(o.agent || o.operation || o.model || o.vendor || o.call || o.provider);
   const fell = fellWords(row);
   return {
     meta: (
@@ -232,7 +241,8 @@ function headOf(row: StepRow, o: Ran, below?: number): { meta: ReactNode; tags?:
             <Icon name="arrow" size={12} />
             <EntityLink kind="vendor" name={row.fellTo!} variant="tag" />
           </span>
-        ) : o.vendor ? <EntityLink kind="vendor" name={o.vendor} variant="tag" /> : o.provider && <SpanVendor provider={o.provider} />}
+        ) : o.vendor ? <EntityLink kind="vendor" name={o.vendor} variant="tag" />
+          : o.call ? <LedgerVendor call={o.call} /> : o.provider && <SpanVendor provider={o.provider} />}
         <StepKind row={row} />
       </>
     ),
@@ -285,7 +295,9 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, item
   return (
     <StepFrame icon={kindIcon(span.type)} kind={kindWords(row)} title={<StepName row={row} />} idChip={span.span_id} idLabel="span id" header={header} tab={tab} onTab={onTab}
       actions={span.call_id && <Button size="sm" href={href('calls', span.call_id)}>Open call</Button>}
-      {...headOf(row, { agent, operation: span.operation, model: span.model, provider: providerOf(span) }, below)}
+      // Its vendor is its ledger row's when it has one; else, for a model step alone, the one its span names.
+      {...headOf(row, { agent, operation: span.operation, model: span.model, call: span.call_id || undefined,
+        provider: span.type === 'generation' ? providerOf(span) : undefined }, below)}
       lead={<>
         {d.error !== undefined && <ErrorState error={d.error} onRetry={d.error instanceof ApiError && d.error.status === 404 ? undefined : d.reload} />}
         {/* The box is for the message. A kind with no message is said once, by the red chip in the step's header. */}

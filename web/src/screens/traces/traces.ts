@@ -134,7 +134,8 @@ export function buildTree(detail: Pick<TraceDetail, 'spans' | 'calls'>, open: Se
 const PROVIDER_KEYS = ['bobr.vendor', 'gen_ai.provider.name', 'gen_ai.system', 'llm.provider', 'llm.system', 'llm.vendor', 'ai.model.provider'];
 
 // providerOf is the vendor a span names, as its instrumentation wrote it ("fakesdk", "cloud.fake"), or undefined
-// when it names none. Only a model step has one.
+// when it names none. Any span may carry one: only a model step's is its vendor (StepDetail.tsx reads it for a
+// generation span alone).
 export function providerOf(span: Pick<TraceSpan, 'attributes'>): string | undefined {
   for (const k of PROVIDER_KEYS) {
     const v = span.attributes?.[k]?.trim();
@@ -143,19 +144,36 @@ export function providerOf(span: Pick<TraceSpan, 'attributes'>): string | undefi
   return undefined;
 }
 
-// vendorNamed is the registry's vendor for a provider a span names, as the server finds it for the ledger row of
-// that span (internal/otlp/resolve.go): the vendor with that name, or the one whose spans carry it (its
-// otel_provider, else its adapter), by the whole name or by its part before the first dot, in any case. One
-// match is the vendor. With several, the one named as the provider is; with none, or with several and none so
-// named, the answer is the provider as written: the ledger may still name it, and its card says the registry
-// does not.
-export function vendorNamed(provider: string, vendors: readonly { name: string; spec?: unknown }[] | undefined): string {
+type Registered = { name: string; spec?: unknown };
+
+// vendorsNamed are the registry's vendors a provider name means, as the server lists them before it writes a
+// span's ledger row (vendorsFor, internal/otlp/resolve.go): the vendor with that name, or the one whose spans carry
+// it (its otel_provider, else its adapter), by the whole name or by its part before the first dot, in any case.
+// With several, the server chooses by the model's route, which the browser does not read: only one match is an
+// answer here (vendorOf).
+function vendorsNamed(provider: string, vendors: readonly Registered[] | undefined): { names: string[]; found: Registered[] } {
   const names = [provider, provider.split('.')[0]].filter(Boolean).map((n) => n.toLowerCase());
   const is = (v?: unknown) => typeof v === 'string' && names.includes(v.toLowerCase());
   const found = (vendors ?? []).filter((v) => {
     const spec = (v.spec ?? {}) as { otel_provider?: string; adapter?: string };
     return is(v.name) || is(spec.otel_provider || spec.adapter);
   });
+  return { names, found };
+}
+
+// vendorOf is the registry's one vendor for a provider a span names, or undefined when the registry has none or
+// more than one for it: a step with no ledger row shows a vendor only when the name leaves no choice.
+export function vendorOf(provider: string, vendors: readonly Registered[] | undefined): string | undefined {
+  const { found } = vendorsNamed(provider, vendors);
+  return found.length === 1 ? found[0].name : undefined;
+}
+
+// vendorNamed is a name for a provider a span names, never empty: the one vendor the registry has for it; with
+// several, the one named as the provider; with none, or with several and none so named, the provider as written.
+// That last name may be no vendor of the registry, and with several the server may have stored another, so a
+// step's vendor tag does not read this: it reads the step's ledger row, else vendorOf.
+export function vendorNamed(provider: string, vendors: readonly Registered[] | undefined): string {
+  const { names, found } = vendorsNamed(provider, vendors);
   if (found.length === 1) return found[0].name;
   return found.find((v) => v.name.toLowerCase() === names[0])?.name ?? provider;
 }
