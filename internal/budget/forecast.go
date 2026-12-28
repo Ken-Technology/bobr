@@ -13,18 +13,18 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// The forecast job: once a minute, in one process at a time, it alerts on each bucket that runs out at its
-// recent rate before its window ends. The store's BudgetForecast does the sums, so budget show reads the
-// same numbers.
+// The forecast job: every 10 minutes, in one process at a time, it alerts on each bucket that runs out at its
+// recent rate before its window ends. A rate over days moves little in 10 minutes, and each round reads the
+// ledger rows of those days. The store's BudgetForecast does the sums, so budget show reads the same numbers.
 
 func init() {
-	register("forecast", time.Minute, false, func(ctx context.Context, s *Service, a *api.API) error {
+	register("forecast", 10*time.Minute, false, func(ctx context.Context, s *Service, a *api.API) error {
 		return s.forecastRound(ctx)
 	})
 }
 
-// forecastTimeout is how long one forecast round may run, inside its one-minute period, so a hung query
-// cannot keep the job's lock from the other processes.
+// forecastTimeout is how long one forecast round may run, well inside its period, so a hung query cannot
+// keep the job's lock from the other processes.
 const forecastTimeout = 50 * time.Second
 
 // forecastRound fires one forecast alert per bucket and window that runs out before its window ends. Fire

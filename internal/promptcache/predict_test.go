@@ -771,7 +771,7 @@ func TestJobDayPasses(t *testing.T) {
 	e.store.usage = []core.DailyCacheUsage{{Operation: "support.reply", Variant: core.DefaultVariant, Vendor: "fake-a",
 		VendorModel: "small-1", Lane: core.LaneSync, Day: empty, Calls: 3, InputTokens: 300}}
 	job := e.r.Job()
-	if job.Name != "cache.predict" || job.Every != 10*time.Minute || job.PerProcess {
+	if job.Name != "cache.predict" || job.Every != time.Hour || job.PerProcess {
 		t.Fatalf("job %+v", job)
 	}
 	run := func() {
