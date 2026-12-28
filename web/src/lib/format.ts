@@ -25,42 +25,50 @@ function signed(n: number, body: string): string {
   return (n < 0 ? '-' : '') + body;
 }
 
+// least is the smallest amount that many decimals write: 0.0001 for four.
+const least = (decimals: number): number => Number(`1e-${decimals}`);
+
 // money is an amount in dollars: a dollar sign, thousands separators and two decimals, "$18,426.40", "$0.50",
 // "$8,000.00". An amount under a cent has two significant digits, so a small cost never reads as $0.00: "$0.0042",
 // "$0.000022", "$0.000010"; 0 is "$0.00". The bound holds for the value as two significant digits round it, so
 // $0.009999 is "$0.01", as $0.01 is. A price per 1M tokens or per unit is priceUsd's (lib/objects.ts), which keeps
 // the decimals it was set with.
 // decimals is for an amount in a column of amounts, which share one precision (costDecimals says which): the
-// amount has exactly that many decimals, "$0.0300" over "$0.0042". An amount those decimals would round to
-// nothing keeps its own two significant digits: a cost never reads as zero.
+// amount has exactly that many decimals, "$0.0300" over "$0.0042", and a zero has them too, "$0.0000". An amount
+// under the least those decimals say, and not zero, reads as under it: "<$0.0001" in a column of four decimals,
+// "<$0.01" in one of two, and "-<$0.0001" for a refund that small. So a cost never reads as zero and never gets
+// decimals the column has not; what shows it (the kit's CostChip) keeps the amount, as money alone writes it, in
+// a tooltip.
 export function money(usd: number, decimals?: number): string {
   const a = Math.abs(usd);
   if (decimals !== undefined) {
     let to = byDecimals.get(decimals);
     if (!to) byDecimals.set(decimals, (to = fixed(decimals)));
-    const body = to.format(a);
-    if (a === 0 || /[1-9]/.test(body)) return signed(usd, '$' + body);
+    return signed(usd, underDecimals(usd, decimals) ? '<$' + to.format(least(decimals)) : '$' + to.format(a));
   }
   const small = a > 0 && Number(usdSmall.format(a).replace(/,/g, '')) < 0.01;
   return signed(usd, '$' + (small ? usdSmall : usd2).format(a));
 }
 
-// MOST_DECIMALS is the most decimals a column of amounts shares: one stray amount of a millionth of a cent does
-// not widen every row.
-const MOST_DECIMALS = 6;
+// underDecimals says whether money writes an amount with those decimals as under their least ("<$0.0001"): the
+// amount is not zero and is smaller than it. What shows such an amount says the whole of it elsewhere.
+export function underDecimals(usd: number, decimals: number): boolean {
+  return usd !== 0 && Math.abs(usd) < least(decimals);
+}
+
+// MOST_DECIMALS is the most decimals a column of amounts shares: one call of a few thousandths of a cent does
+// not give every row six decimals, "$0.011400" over "$0.000000".
+const MOST_DECIMALS = 4;
 
 // costDecimals is how many decimals the amounts of one column share, for money's second argument: two, cents,
-// unless an amount is under a cent, and then as many as the smallest such amount's two significant digits take
-// ("$0.0042" is four), six at most. So every row of a column of costs has the same precision, and the digits
-// line up at the column's right edge.
+// when every amount is a cent or more (or zero), else four, and never more. An amount is a cent when its two
+// significant digits round to one, as money has it. So every row of a column of costs has the same precision,
+// and the digits line up at the column's right edge; an amount under $0.0001 reads "<$0.0001" there.
 export function costDecimals(amounts: readonly number[]): number {
-  let most = 2;
   for (const usd of amounts) {
-    const text = usdSmall.format(Math.abs(usd));
-    if (usd === 0 || Number(text.replace(/,/g, '')) >= 0.01) continue;
-    most = Math.max(most, text.length - text.indexOf('.') - 1);
+    if (usd !== 0 && Number(usdSmall.format(Math.abs(usd)).replace(/,/g, '')) < 0.01) return MOST_DECIMALS;
   }
-  return Math.min(most, MOST_DECIMALS);
+  return 2;
 }
 
 // count is "1,204".

@@ -161,6 +161,26 @@ describe('the measure chips', () => {
     expect([...document.querySelectorAll('.chip')].map((c) => c.className)).toEqual(['chip nums', 'chip nums', 'chip nums', 'chip']);
   });
 
+  it('never writes a column\'s cost with more than four decimals: an amount under $0.0001 reads as under it, whole in the tooltip', () => {
+    // One embedding call of $0.000051 in a column: four decimals down it, not six with zeros after every amount.
+    const usd = [0.0114, 0.6804, 0.000051, 0];
+    const digits = costDecimals(usd);
+    render(<>{usd.map((v) => <CostChip key={v} usd={v} digits={digits} />)}<CostChip usd={0.000051} /></>);
+    const chips = [...document.querySelectorAll('.chip')];
+    expect(chips.map((c) => c.textContent)).toEqual(['$0.0114', '$0.6804', '<$0.0001', '$0.0000', '$0.000051']);
+    // Only the chip that does not say its amount has a tooltip, and it holds the amount as money writes it. A
+    // chip with no column beside it says the whole amount itself.
+    expect(chips.map((c) => c.getAttribute('title'))).toEqual([null, null, '$0.000051', null, null]);
+    expect(chips.map((c) => c.className)).toEqual(['chip nums', 'chip nums', 'chip nums', 'chip nums', 'chip']);
+  });
+
+  it('writes a column of amounts of a cent or more with two decimals', () => {
+    const usd = [0.68, 12, 0.01, 0];
+    render(<>{usd.map((v) => <CostChip key={v} usd={v} digits={costDecimals(usd)} />)}</>);
+    expect([...document.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['$0.68', '$12.00', '$0.01', '$0.00']);
+    expect([...document.querySelectorAll('.chip')].map((c) => c.getAttribute('title'))).toEqual([null, null, null, null]);
+  });
+
   it('takes a warn tone on a duration and a cost as it takes the failing one, and failing wins', () => {
     const { rerender } = render(<><DurationChip ms={4200} warn /><CostChip usd={18.5} warn /></>);
     expect(screen.getByText('4.2 s').className).toBe('chip warn');
