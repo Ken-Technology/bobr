@@ -445,16 +445,17 @@ describe('vendor list: the columns a window has room for', () => {
   const named = () => heads().filter((h) => h && h !== 'Status' && h !== 'Select').map((h) => h.replace(' and host', ''));
   const WHOLE = ['Vendor', 'Adapter', 'Key and headers', 'Privacy', 'On a price change', 'Last change', 'Your models'];
 
-  // A row says why its mark is not green after the vendor's name, so the least needed columns leave one step
-  // earlier than they did: the reason and the privacy claim are read whole in a 1280px window.
-  it('shows every column from 1440px up', async () => {
-    windowOf(1440);
+  // A row says why its mark is not green after the vendor's name and what waits at the vendor in its last change,
+  // so the least needed column leaves earlier than it did: the reason and the first privacy claim are read whole
+  // from a 1280px window up.
+  it('shows every column from 1600px up', async () => {
+    windowOf(1600);
     await renderSettled({ routes: all, hash: '#/vendors' });
     expect(named()).toEqual(WHOLE);
   });
 
-  it('leaves out Key and headers under 1440px, and On a price change too under 1280px, so the list does not scroll sideways', async () => {
-    const w = windowOf(1439);
+  it('leaves out Key and headers under 1600px, and On a price change too under 1280px, so the list does not scroll sideways', async () => {
+    const w = windowOf(1599);
     await renderSettled({ routes: all, hash: '#/vendors' });
     expect(named()).toEqual(WHOLE.filter((h) => h !== 'Key and headers'));
     w.resize(1280);
@@ -465,7 +466,7 @@ describe('vendor list: the columns a window has room for', () => {
     expect(named()).toEqual(['Vendor', 'Adapter', 'Privacy', 'Last change', 'Your models']);
     // The row's menu stays at every width, and the columns come back with the room.
     expect(within(table()).getByRole('button', { name: 'More for vendor fake-a' })).toBeTruthy();
-    w.resize(1440);
+    w.resize(1600);
     expect(named()).toEqual(WHOLE);
   });
 

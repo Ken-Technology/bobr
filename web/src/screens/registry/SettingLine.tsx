@@ -110,8 +110,9 @@ export function FormRow({ label, hint, more, error, below, children, ...rest }: 
 // where its value comes from. In a section of a sheet (SheetSection) the line of what it is stands behind the help
 // mark after the label. field is the wrapper's data-field, the
 // full dot path a problem names: "settings.picks", "settings.cache.buckets". A control that shows the error
-// points aria-describedby at `${id}-err`.
-export function SettingLine({ field, id, label, what, group, source, error, notes, children }: {
+// points aria-describedby at `${id}-err`. quiet keeps the line of where the value comes from for a screen reader
+// alone: a note of the field already says what a person reads there.
+export function SettingLine({ field, id, label, what, group, source, error, notes, quiet, children }: {
   field: string;
   id: string;
   label: string;
@@ -120,6 +121,7 @@ export function SettingLine({ field, id, label, what, group, source, error, note
   source?: ReactNode;
   error?: string;
   notes?: ReactNode;
+  quiet?: boolean;
   children: ReactNode;
 }): ReactElement {
   const section = useSheetSection();
@@ -154,7 +156,7 @@ export function SettingLine({ field, id, label, what, group, source, error, note
         {notes}
         {/* A plain "Set here" is on the label's row, as SettingsForm's own fields say it: the line stays for a
             screen reader, whose control it describes. */}
-        {source !== undefined && <div className={source === 'Set here' ? 'sf-src sr' : 'sf-src'} id={`${id}-src`}>{unsetShown(source)}</div>}
+        {source !== undefined && <div className={quiet || source === 'Set here' ? 'sf-src sr' : 'sf-src'} id={`${id}-src`}>{unsetShown(source)}</div>}
       </div>
     </div>
   );

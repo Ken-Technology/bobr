@@ -241,8 +241,8 @@ export type TenantKeyUse = Schemas['TenantKeyUse'];
 export type PrivacyCheck = Schemas['PrivacyCheck'];
 export type TenantKeyList = Schemas['TenantKeyList'];
 
-// short is the claim alone ("Zero retention" for "Zero retention on request"), set where it differs from text: for a
-// list's one line, which says the rest in the badge's tooltip.
+// short is the claim alone ("Zero retention" for "Zero retention on request", "eu-west-1" for "Region eu-west-1"),
+// set where it differs from text: for a list's one line, which says the rest in the badge's tooltip.
 export interface Badge { text: string; title?: string; short?: string }
 
 const ON_REQUEST = 'Asked for on each call that needs it';
@@ -259,7 +259,7 @@ export function claimBadges(p: VendorPrivacy | undefined): Badge[] {
   };
   claim('zdr', 'Zero retention');
   claim('no_training', 'No training');
-  for (const r of p.regions ?? []) out.push({ text: `Region ${r}`, title: `regions: ${r}` });
+  for (const r of p.regions ?? []) out.push({ text: `Region ${r}`, title: `regions: ${r}`, short: r });
   return out;
 }
 

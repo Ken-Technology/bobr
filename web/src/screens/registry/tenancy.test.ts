@@ -21,14 +21,18 @@ describe('claimBadges', () => {
     expect(claimBadges({ zdr: 'account', no_training: 'account', regions: ['eu-west-1'], evidence: 'test DPA' })).toEqual([
       { text: 'Zero retention', title: 'zdr: account. Evidence: test DPA' },
       { text: 'No training', title: 'no_training: account. Evidence: test DPA' },
-      { text: 'Region eu-west-1', title: 'regions: eu-west-1' },
+      { text: 'Region eu-west-1', short: 'eu-west-1', title: 'regions: eu-west-1' },
     ]);
   });
 
-  it('says on request for a request claim, and nothing for none', () => {
-    expect(claimBadges({ zdr: 'request' })).toEqual([{ text: 'Zero retention on request', title: 'zdr: request. Asked for on each call that needs it' }]);
+  // A claim asked for on each call has a short form too, the claim without "on request", for a cell of a list
+  // too narrow for the whole of it.
+  it('says on request for a request claim, with the claim alone as its short form, and nothing for none', () => {
+    expect(claimBadges({ zdr: 'request' }))
+      .toEqual([{ text: 'Zero retention on request', short: 'Zero retention', title: 'zdr: request. Asked for on each call that needs it' }]);
     expect(claimBadges({ no_training: 'request', zdr: '' }))
-      .toEqual([{ text: 'No training on request', title: 'no_training: request. Asked for on each call that needs it' }]);
+      .toEqual([{ text: 'No training on request', short: 'No training', title: 'no_training: request. Asked for on each call that needs it' }]);
+    expect(claimBadges({ zdr: 'account' }).map((b) => b.short)).toEqual([undefined]);
     expect(claimBadges({})).toEqual([]);
     expect(claimBadges(undefined)).toEqual([]);
   });

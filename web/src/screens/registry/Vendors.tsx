@@ -10,7 +10,7 @@
 // one fills the vendor form (VendorForm.tsx), which Edit and Privacy in a row's More menu open too; Mapping in
 // the menu opens the Mapping drawer (VendorMapping.tsx). Ticked rows get the bulk actions of VendorsBulk.tsx.
 // A row is one line: a long value is cut and whole in its tooltip, and the privacy claims past the first are a
-// count. Under 1440px the least needed columns are left out by width, so the list does not scroll sideways. The
+// count. Under 1600px the least needed columns are left out by width, so the list does not scroll sideways. The
 // order is in the address (?order=-models), as the filter is, and a created vendor opens its page.
 import { useEffect, useMemo, useState } from 'react';
 import type { ApiObject, VendorSpec } from '../../api/types';
@@ -78,13 +78,14 @@ const KEEP = ['order'];
 // Privacy, the column that gives way.
 const TIGHT = '1%';
 const byName = (a: ApiObject, b: ApiObject) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-// The widths under which the list leaves a column out: Key and headers under 1440px, On a price change under 1280px.
-// The reason after a vendor's name takes the room one of them had, so a 1280px window reads the reason and the
-// privacy claim whole. With both gone the row fits a 1024px window with the sidebar beside it, where the reason
-// is left to the mark's tooltip under 1152px (vendors-bulk.css).
+// The widths under which the list leaves a column out: Key and headers under 1600px, On a price change under 1280px.
+// The reason after a vendor's name and what waits at the vendor take the room one of them had, so a window from
+// 1280px up reads the reason and the first privacy claim whole (the claim's short form: PrivacyBadges). With both
+// gone the row fits a 1024px window with the sidebar beside it, where the reason is left to the mark's tooltip
+// under 1152px (vendors-bulk.css).
 // The holds of every vendor: the same filter on every draw, so useCapacity asks once and then every 30 seconds.
 const ALL_HOLDS = {};
-const NO_KEY = '(max-width: 1439px)';
+const NO_KEY = '(max-width: 1599px)';
 const NO_PRICES = '(max-width: 1279px)';
 
 // The list reads its filter from the address itself (useListTools); query is still passed by the screen.
@@ -128,10 +129,11 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
   const holds = useCapacity(ALL_HOLDS).data?.holds;
   const statusOf = (name: string): VendorStatus =>
     vendorStatus(checks.of(name), checks.loaded, now, { vendor: name, holds, waiting: waitingKind(seen.get(name)) });
-  // What a window narrower than the whole row leaves out, by width, as it already leaves out the host under
-  // 1440px (vendors-bulk.css). What a vendor is set up with goes first, since its page says it: the key's secret
-  // and headers (its Connection card), then what bobr does with its price changes (its Prices card). Privacy, the
-  // last change and the count of the project's models stay at every width, with the row's menu.
+  // What a window narrower than the whole row leaves out, by width, as it already leaves out the host, and whose
+  // models the count is of, under 1440px (vendors-bulk.css). What a vendor is set up with goes first, since its
+  // page says it: the key's secret and headers (its Connection card), then what bobr does with its price changes
+  // (its Prices card). Privacy, the last change and the count of the project's models stay at every width, with
+  // the row's menu.
   const noKey = useMedia(NO_KEY);
   const noPrices = useMedia(NO_PRICES);
 
@@ -242,7 +244,7 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
     {
       // How many of the project's models route to the vendor, in any tier and lane. A phone leaves it to the
       // vendor's page, so its row stays two lines.
-      key: 'models', header: 'Your models', width: TIGHT, align: 'right', phone: 'hide', sortFirst: 'desc',
+      key: 'models', header: <span><span className="vb-your">Your</span>{' '}<span className="vb-m">models</span></span>, label: 'Your models', width: TIGHT, align: 'right', phone: 'hide', sortFirst: 'desc',
       sort: (a, b) => modelCount(r.models, a.name) - modelCount(r.models, b.name) || tie(a, b),
       cell: (o) => {
         const n = modelCount(r.models, o.name);

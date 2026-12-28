@@ -3,8 +3,8 @@
 
 // The Models list says who uses a model and what it did: the operations that run it, and its calls and their cost of
 // the last 24 hours, the range every list of stored things says.
-import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
@@ -120,5 +120,32 @@ describe('the models list: who uses a model, and its last 24 hours', () => {
     await waitFor(() => expect(within(cell('large-1', 'Used by')).getByRole('link', { name: 'agents.plan' })).toBeTruthy());
     expect(value('large-1', 'Calls, 24 hours')).not.toMatch(/\d/);
     expect(value('large-1', 'Cost, 24 hours')).not.toContain('$');
+  });
+
+  // A window narrower than the columns leaves the route out, as a phone row does: the model's page says it. Who
+  // uses the model, its calls, their cost and what waits upstream stay.
+  describe('on a window too narrow for every column', () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const heads = () => within(table()).getAllByRole('columnheader').map((h) => h.textContent?.trim()).filter(Boolean);
+
+    it('leaves the route to the model\'s page under 1500px and shows it from there up', async () => {
+      const state = { width: 1280, listeners: new Set<() => void>() };
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        get matches() {
+          const max = /^\(max-width: (\d+)px\)$/.exec(query);
+          return max ? state.width <= Number(max[1]) : false;
+        },
+        addEventListener: (_: string, fn: () => void) => state.listeners.add(fn),
+        removeEventListener: (_: string, fn: () => void) => state.listeners.delete(fn),
+      }));
+      renderWithApp({ routes: serve([]), hash: '#/models' });
+      await screen.findByRole('link', { name: 'large-1' });
+      expect(heads()).toEqual(['Select', 'Status', 'Model', 'Types', 'In, per 1M', 'Out, per 1M', 'Used by', 'Calls, 24 hours', 'Cost, 24 hours', 'Upstream']);
+      for (const width of [1499, 1500]) {
+        state.width = width;
+        act(() => state.listeners.forEach((fn) => fn()));
+        expect(heads().includes('Route')).toBe(width === 1500);
+      }
+    });
   });
 });
