@@ -154,8 +154,8 @@ function unpasteable(text: string): boolean {
   });
 }
 
-// A name any code takes as it is, wherever it stands: an object's name, a key, an address.
-const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.:/@+-]*$/;
+// Text any code takes as it is, wherever it stands: an object's name, a key, an address.
+const BARE = /^[A-Za-z0-9_][A-Za-z0-9_.:/@+-]*$/;
 // What a shell reads as one word and nothing more.
 const WORD = /^[A-Za-z0-9_@%+:,./-]+$/;
 const inSingle = (text: string) => text.replace(/'/g, "'\\''");
@@ -164,7 +164,7 @@ const inSingle = (text: string) => text.replace(/'/g, "'\\''");
 function written(value: string, place: Place): string | undefined {
   if (unpasteable(value)) return undefined;
   if (place.in === 'raw') return value;
-  if (place.in === 'plain') return NAME.test(value) ? value : undefined;
+  if (place.in === 'plain') return BARE.test(value) ? value : undefined;
   if (place.in === 'str') return value.replace(/[\\"']/g, '\\$&');
   if (place.first && value.startsWith('-')) return undefined;
   if (place.in === 'word') return WORD.test(value) ? value : `'${inSingle(value)}'`;
