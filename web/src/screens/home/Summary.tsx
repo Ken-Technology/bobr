@@ -193,25 +193,38 @@ function part(reads: Read<unknown>[], rows: number, empty: { icon: IconName; tit
   );
 }
 
+// SummaryReads is what the four tables are drawn from. A person who is no admin has no Agents table.
+export interface SummaryReads {
+  admin: boolean; now: Date; keys: Read<APIKey[]>; budgets: Read<BudgetList>;
+  callers: Read<SpendReport>; operations: Read<QueryResult>; traces: Read<TraceList>;
+}
+
+// nothingToList says no table has a row, so one block stands in the place of all four; undefined until every read
+// has answered once. A read that failed is no empty table: its own card says what failed.
+export function nothingToList({ admin, now, keys, budgets, callers, operations, traces }: SummaryReads): boolean | undefined {
+  const reads: Read<unknown>[] = [operations, traces, budgets, ...(admin ? [keys, callers] : [])];
+  if (reads.some((r) => r.loading && r.data === undefined)) return undefined;
+  if (reads.some((r) => r.error !== undefined)) return false;
+  return !(admin && agentRows(keys.data, callers.data, budgets.data, now).length) && !operationRows(operations.data).length
+    && !traces.data?.traces?.length && !budgetRows(budgets.data).length;
+}
+
 // Summary draws nothing until every read has answered once, so the one block of a new project does not flash
 // before the tables. A row opens what its name links to, from anywhere in it and by Enter: the row is the tab stop,
 // and the right arrow goes on to the name's link, where the card opens. started says the
 // get-started row stands above: it marks the next step as the page's one filled thing, so the block of a new
 // project offers its next step, "Send a call", as an outline button beside the link to the written quickstart.
 // Without the row the block's button is the page's filled one.
-export function Summary({ admin, now, keys, budgets, callers, operations, traces, started }: {
-  admin: boolean; now: Date; keys: Read<APIKey[]>; budgets: Read<BudgetList>;
-  callers: Read<SpendReport>; operations: Read<QueryResult>; traces: Read<TraceList>; started?: boolean;
-}): ReactElement | null {
-  const reads: Read<unknown>[] = [operations, traces, budgets, ...(admin ? [keys, callers] : [])];
-  if (reads.some((r) => r.loading && r.data === undefined)) return null;
+export function Summary({ admin, now, keys, budgets, callers, operations, traces, started }: SummaryReads & { started?: boolean }): ReactElement | null {
+  const empty = nothingToList({ admin, now, keys, budgets, callers, operations, traces });
+  if (empty === undefined) return null;
 
   const rows = admin ? agentRows(keys.data, callers.data, budgets.data, now) : [];
   const ops = operationRows(operations.data);
   const recent = (traces.data?.traces ?? []).slice(0, ROWS);
   const caps = budgetRows(budgets.data);
 
-  if (!reads.some((r) => r.error !== undefined) && rows.length + ops.length + recent.length + caps.length === 0) {
+  if (empty) {
     return (
       <Card>
         <EmptyState className="sm" icon="table" title="Nothing to list yet"

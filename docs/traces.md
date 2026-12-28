@@ -17,7 +17,7 @@ Each command on this page is in [the CLI](cli.md). Except for `bobr traces expor
   - its duration: from the first start to the last end;
   - its step, call and token counts.
 
-  A job builds the summaries every 5 seconds, so a trace reaches the list a few seconds after its spans. After an upgrade that adds a fact to the summary, such as whether the trace's top step failed itself, the same job rebuilds the summaries stored before it: 200 at a time, in the time its round has left once no trace coming in waits. Until a trace's turn, its row in the list shows what its stored summary holds.
+  A job builds the summaries every 5 seconds, so a trace reaches the list a few seconds after its spans. After an upgrade that adds a fact to the summary, such as whether the trace's top step failed itself, the same job rebuilds the summaries stored before it: 200 at a time, in the time its round has left once no trace coming in waits. Until a trace's turn, its row in the list shows what its stored summary holds. The rebuild keeps an old trace made only of calls in the list, also when the project has lowered its sample rate or turned tracing off since.
 - **Span, or step:** one unit of the work. Its type is one of `span`, `generation`, `embedding`, `agent`, `tool`, `retriever`, `chain`, `evaluator`, `guardrail` and `event`. bobr decides the type in this order:
   1. an explicit `bobr.span.type` or `langfuse.observation.type`;
   2. the span's family (the `gen_ai.operation.name`, `openinference.span.kind`, `traceloop.span.kind` and Vercel `ai.*` span names);

@@ -489,6 +489,34 @@ describe('playground', () => {
     expect(runs(calls)).toHaveLength(0);
   });
 
+  it('keeps Run off, with the reason as its tooltip, while a column has no operation and no model: the server refuses that call', async () => {
+    const { user, calls } = renderWithApp({ routes: playgroundFixtures(), hash: '#/playground' });
+    await screen.findByRole('region', { name: 'Column 1' });
+    const why = 'Pick an operation or a model first';
+    await waitFor(() => expect(field<HTMLSelectElement>('Model', column(1)).options.length).toBeGreaterThan(1));
+    expect([button('Run').disabled, button('Run').title]).toEqual([true, why]);
+    // The reason is text beside the button too, as every other is: a phone and a keyboard have no tooltip.
+    const line = document.getElementById(button('Run').getAttribute('aria-describedby')!)!;
+    expect(line.textContent).toBe(`Column 1: ${why}`);
+    // No field is wrong: either one of the two would do.
+    expect(column(1).querySelector('[aria-invalid="true"], .field-err')).toBeNull();
+    field('Message 1').focus();
+    await user.keyboard('{Control>}{Enter}{/Control}{Meta>}{Enter}{/Meta}');
+    expect(runs(calls)).toHaveLength(0);
+    // A model alone is enough.
+    const model = field<HTMLSelectElement>('Model', column(1));
+    const pick = [...model.options].find((o) => o.value)!.value;
+    await user.selectOptions(model, pick);
+    expect([button('Run').disabled, button('Run').title, button('Run').getAttribute('aria-describedby')]).toEqual([false, '', null]);
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await waitFor(() => expect(runs(calls)).toHaveLength(1));
+    // A second column copies the first; with its model taken off, the tooltip names the column.
+    await waitFor(() => expect(button('Run').disabled).toBe(false));
+    await user.click(button('Add column'));
+    await user.selectOptions(field<HTMLSelectElement>('Model', column(2)), '');
+    expect([button('Run').disabled, button('Run').title]).toEqual([true, `Column 2: ${why}`]);
+  });
+
   it('leaves Ctrl+Enter to a dialog that is open over the page', async () => {
     const { user, calls } = await opened(playgroundFixtures());
     await fillVariables(user);
@@ -678,7 +706,8 @@ describe('playground', () => {
     expect(why()!.textContent).toBe('Column 1: Set a version');
     expect(why()!.closest('.acts')).toBe(button('Run').closest('.acts'));
     expect(button('Run').getAttribute('aria-describedby')).toBe(why()!.id);
-    expect(button('Run').title).toBe('');
+    // The button's tooltip is the reason alone while the page has one column.
+    expect(button('Run').title).toBe('Set a version');
     await setVersion(user, 1, '2');
     expect(within(col).queryByText('Set a version')).toBeNull();
     expect(button('Run').disabled).toBe(false);
@@ -968,13 +997,13 @@ describe('playground', () => {
   it('shows a bad run', async () => {
     const bad: FixtureRoute = {
       method: 'POST', path: '/admin/v1/playground/runs',
-      reply: () => ({ status: 400, body: { error: { code: 'invalid', message: 'column 1 names no operation and no model' } } }),
+      reply: () => ({ status: 400, body: { error: { code: 'invalid', message: 'message 1 has role tool; use system, user or assistant' } } }),
     };
-    const { user } = renderWithApp({ routes: [bad, ...playgroundFixtures()], hash: '#/playground' });
+    const { user } = renderWithApp({ routes: [bad, ...playgroundFixtures()], hash: '#/playground?op=support.reply' });
     await screen.findByRole('region', { name: 'Column 1' });
     await waitFor(() => expect(button('Run').disabled).toBe(false));
     await user.click(button('Run'));
-    expect((await screen.findByRole('alert')).textContent).toBe('column 1 names no operation and no model');
+    expect((await screen.findByRole('alert')).textContent).toBe('message 1 has role tool; use system, user or assistant');
   });
 });
 
