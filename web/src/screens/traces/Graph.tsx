@@ -24,15 +24,16 @@
 // A legend at the end of the bar, the graph's top right corner, says what the lines mean: a sample of each kind
 // the graph draws (solid, dashed, red), drawn by the edges' own rules, and its word. It is in the bar and not on
 // the drawing, so it lies on no node at any zoom.
-import { type KeyboardEvent, type PointerEvent, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { components } from '../../api/schema';
-import { count, duration, money, NONE, tokens } from '../../lib/format';
+import { count, duration, NONE, oneCost, tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { Section } from '../../ui/form';
 import { Button, ErrorState, Icon, Kbd, Panel, Segmented } from '../../ui/kit';
 import { countText } from '../../ui/listTools';
 import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues } from '../../ui/ValueRows';
+import { costFact, CostValue } from '../calls/CallCost';
 import { type Layout, layoutGraph, NODE_H, NODE_W, type PlacedNode, type Point, type TraceGraph } from './graphLayout';
 import { buildTree, type TraceDetail } from './traces';
 import { kindIcon, rowOf, type StepRow, stepStatus } from './TreeRow';
@@ -155,8 +156,9 @@ export function saidOf(v: GraphNode, rows?: Map<string, StepRow>): Said {
   return { name, none, cost: v.subtree_cost_usd > 0 || found.some((r) => r.priced) ? v.subtree_cost_usd : undefined };
 }
 
+// labelOf is a node's name for a screen reader. No tooltip reaches one, so the cost is said whole (costFact).
 const labelOf = (v: GraphNode, said: Said) =>
-  `${said.name}, ${runs(v.count)}, ${errors(v.errors)}, ${duration(v.total_ms)} total${said.cost === undefined ? '' : `, ${money(said.cost)}`}${v.loop ? ', loop' : ''}`;
+  `${said.name}, ${runs(v.count)}, ${errors(v.errors)}, ${duration(v.total_ms)} total${said.cost === undefined ? '' : `, ${costFact(said.cost)}`}${v.loop ? ', loop' : ''}`;
 
 type Mark = ReturnType<typeof statusOfNode>;
 
@@ -166,6 +168,11 @@ function Node({ v, said, mark, at, selected, onSelect }: { v: GraphNode; said: S
     e.preventDefault();
     onSelect();
   };
+  // How often it ran is said from two runs on: a step that ran once is every other step.
+  const sub = [
+    ...(v.count > 1 ? [`×${count(v.count)}`] : []), ...(v.errors > 0 ? [`${count(v.errors)} err`] : []), duration(v.total_ms),
+    ...(said.cost === undefined ? [] : [oneCost(said.cost)]),
+  ];
   return (
     <g className="graph-node" transform={`translate(${at.x} ${at.y})`} role="button" tabIndex={0} aria-label={labelOf(v, said)}
       aria-pressed={selected} onClick={onSelect} onKeyDown={key}>
@@ -178,9 +185,9 @@ function Node({ v, said, mark, at, selected, onSelect }: { v: GraphNode; said: S
         {cut(said.name, NAME_CHARS)}
       </text>
       <text className="graph-sub" x={10} y={43}>
-        <tspan>{`×${count(v.count)}`}</tspan>
-        {v.errors > 0 && <tspan>{` · ${count(v.errors)} err`}</tspan>}
-        <tspan>{` · ${duration(v.total_ms)}${said.cost === undefined ? '' : ` · ${money(said.cost)}`}`}</tspan>
+        {/* The whole amount of a cost its decimals cut, as a cost chip's tooltip has it. */}
+        {said.cost !== undefined && costFact(said.cost) !== oneCost(said.cost) && <title>{costFact(said.cost)}</title>}
+        {sub.map((part, i) => <tspan key={i}>{i ? ` · ${part}` : part}</tspan>)}
       </text>
       {v.loop && (
         <g className="graph-loop" transform={`translate(${NODE_W - 10} -10)`}>
@@ -197,9 +204,9 @@ function Node({ v, said, mark, at, selected, onSelect }: { v: GraphNode; said: S
 // values, the runs under a section's title. Cost is what the node's box says; "Own cost" leaves out the steps
 // under it.
 function NodePanel({ v, said, onClose, onOpenStep }: { v: GraphNode; said: Said; onClose(): void; onOpenStep(id: string): void }) {
-  const rows: [string, string][] = [
+  const rows: [string, ReactNode][] = [
     ['Type', v.type], ['Runs', count(v.count)], ['Errors', count(v.errors)], ['Total time', duration(v.total_ms)],
-    ['p95 time', duration(v.p95_ms)], ['Cost', said.none ? NONE : money(said.cost ?? v.subtree_cost_usd)], ['Own cost', said.none ? NONE : money(v.cost_usd)],
+    ['p95 time', duration(v.p95_ms)], ['Cost', said.none ? NONE : <CostValue usd={said.cost ?? v.subtree_cost_usd} />], ['Own cost', said.none ? NONE : <CostValue usd={v.cost_usd} />],
     ['Input tokens', tokens(v.input_tokens)], ['Output tokens', tokens(v.output_tokens)],
     ['Most runs under one parent', count(v.max_in_parent)], ['Most in a row', count(v.max_in_a_row)], ['Loop', v.loop ? 'Yes' : 'No'],
   ];

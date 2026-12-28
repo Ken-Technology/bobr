@@ -30,6 +30,7 @@ import { Term } from '../../ui/form';
 import { Icon, IconButton, Segmented } from '../../ui/kit';
 import { StatusIcon, StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
+import { costDigits } from '../calls/CallCost';
 import type { StepTab } from '../calls/CallParts';
 import '../calls/calls.css';
 import { Graph } from './Graph';
@@ -67,20 +68,28 @@ export function copyLink() {
 // TraceFlag is one thing to know about a trace, as a chip of the line it sits in: a word or two, and the
 // sentence behind it as the kit's Term shows one, on hover, on keyboard focus and on a press. The chip is a
 // tab stop, so the sentence is reached without a pointer, and a screen reader reads it as the chip's description.
-export function TraceFlag({ label, help, icon, tone }: { label: string; help: string; icon?: 'warn' | 'lock'; tone?: 'warn' }): ReactElement {
-  return <Term help={help} className="tv-flag"><Chip icon={icon} tone={tone}>{label}</Chip></Term>;
+// status is for a state the trace is in: the kit's status mark, its icon and the label, in place of the chip. tag is
+// one of the trace's own tags: the small outlined chip a tag is.
+export function TraceFlag({ label, help, icon, tone, status, tag }: {
+  label: string; help: string; icon?: 'warn' | 'lock'; tone?: 'warn'; status?: string; tag?: boolean;
+}): ReactElement {
+  return (
+    <Term help={help} className="tv-flag">
+      {status ? <StatusMark value={status} word={label} /> : <Chip icon={icon} tone={tone} size={tag ? 'sm' : undefined} outline={tag}>{label}</Chip>}
+    </Term>
+  );
 }
 
 // TraceNotes says what to know before trusting a trace's numbers: its summary was built on the read, because the
 // summary job has not reached it yet, or the trace was cut at the most steps the project keeps. Each is a chip
-// (TraceFlag), not a line of the page. A summary that is on its way is work in progress, not a warning, so its
-// chip is plain; a trace that was cut is amber. Nothing for a trace that is whole and summarised.
+// (TraceFlag), not a line of the page. A summary that is on its way is a state, the kit's amber "pending"; a trace
+// that was cut is an amber chip. Nothing for a trace that is whole and summarised.
 export function TraceNotes({ t }: { t: Pick<TraceDetail['trace'], 'stale' | 'truncated' | 'spans'> }): ReactElement | null {
   if (!t.stale && !t.truncated) return null;
   return (
     <>
-      {t.stale && <TraceFlag label="Summary pending" help="Summary not built yet; numbers may still change" />}
-      {t.truncated && <TraceFlag tone="warn" label={`First ${count(t.spans)} steps`} help={`Only the first ${count(t.spans)} steps are kept`} />}
+      {t.stale && <TraceFlag status="pending" label="Summary pending" help="The summary of this trace is not built yet, so its numbers may still change." />}
+      {t.truncated && <TraceFlag tone="warn" label={`First ${count(t.spans)} steps`} help={`Only the first ${count(t.spans)} steps of this trace are kept.`} />}
     </>
   );
 }
@@ -154,6 +163,14 @@ export function traceStatus(detail: TraceDetail): { value: string; ended: boolea
   const below = rows.filter((r) => r.depth && r.row.failed).length;
   if (!tops.length || !below || tops.some((r) => r.row.failed)) return { value: detail.trace.status, ended: true };
   return stepStatus(tops[0].row, below);
+}
+
+// digitsOf is the digits after the point of every cost in the step tree: the kit's rule for a column of costs
+// (costDigits) over all of the trace's steps, folded ones too, so a fold changes no number. A step that shows no cost
+// counts as none.
+function digitsOf(detail: TraceDetail): number {
+  const rows = buildTree(detail, new Set(['', ...detail.spans.map((s) => s.span_id)])).filter((i): i is StepItem => i.kind !== 'more').map(rowOf);
+  return costDigits(rows.map((r) => (r.priced ? r.costUsd : undefined)));
 }
 
 // placesOf is where each row on screen is in the tree, for a screen reader: its level, from 1, and for a step
@@ -244,6 +261,7 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
   const all = useMemo(() => buildTree(detail, open), [detail, open]);
   const rows = useMemo(() => shown(all, shut), [all, shut]);
   const around = useMemo(() => aroundOf(detail), [detail]);
+  const digits = useMemo(() => digitsOf(detail), [detail]);
   const first = all[0];
   const sel = picked ?? (phone && failedStep ? failedStep.sel : first ? selectionOf(first) : null);
   const span = sel?.kind === 'span' ? detail.spans.find((s) => s.span_id === sel.spanId) : undefined;
@@ -362,6 +380,7 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
             stop={i === stop}
             folded={r.kind === 'more' && shut.has(r.parent)}
             place={places[i]}
+            costDigits={digits}
           />
         ))}
       </ul>
@@ -417,7 +436,7 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
         <div className="trb-steps" id={stepsId}>{why()}{head}{steps}</div>
         {!whole && step && (
           <section ref={box} className="trb-detail" aria-label="Step">
-            <StepDetail key={stepKey} step={step} tab={tab} onTab={onTab} open={sections} />
+            <StepDetail key={stepKey} step={step} tab={tab} onTab={onTab} open={sections} costDigits={digits} />
           </section>
         )}
       </div>

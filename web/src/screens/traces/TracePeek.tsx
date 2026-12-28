@@ -4,16 +4,11 @@
 // TracePeek is one trace beside the trace list: its steps at the left, as a tree, a timeline or the
 // agent graph, and the picked step at the right. The list's address holds the trace (peek), the step
 // (span) and the step's tab; the peek only says what was pressed. Its header keeps what the list's row
-// said about the trace (its id to copy, when it started, its user and session), moves through the list's
+// said about the trace (its id to copy, its user and session, when it started), moves through the list's
 // rows, copies a link to the trace and links to its full page. Its status is the trace's one status, the
 // root step's (traceStatus). The user, the session and when it started are three facts of the bar, in that
-// order, the one the trace's own page has them in: a full bar drops the last first, so the time goes before the
-// session and the user. The row beside the peek says the time; nothing else on screen names the session. The
-// user and the session are said as the page says them, a word and the link ("User user-7", "Session sess-42"):
-// links with their cards (scopeLinks.tsx). One the bar dropped is a row of the bar's More menu, so it is a press
-// away; one the bar shows is not listed there too, and with both shown the bar has no More menu (inBar measures
-// which the bar shows, and again when the bar's width changes). A phone draws the facts on lines of their own,
-// all of them, and its More menu is the kit's.
+// order. The user and the session are the records' chips, as on the trace's page, with their cards
+// (scopeLinks.tsx).
 // After the steps' title the peek says, as the trace's page does in its line of totals, when the trace is cut at
 // the most steps the project keeps or its summary is not built yet (TraceNotes, as chips): the row that opened
 // it said neither, and neither takes a line from the steps.
@@ -27,13 +22,11 @@
 // the list. Asking again
 // would answer the same, and the trace has no page and no link worth copying, so the bar offers neither. Any
 // other error says what the server said and offers "Try again".
-import { type FocusEvent, type ReactElement, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { utcWhen } from '../../lib/format';
-import { usePhone } from '../../lib/usePhone';
-import { href, navigate, replaceHash, useRoute } from '../../shell/route';
+import { href, replaceHash, useRoute } from '../../shell/route';
 import { Button, EmptyState, ErrorState, IdChip } from '../../ui/kit';
-import { type MoreItem, MoreMenu } from '../../ui/MoreMenu';
 import { Peek } from '../../ui/Peek';
 import { StatusMark } from '../../ui/StatusIcon';
 import { type StepTab, stepTabOf } from '../calls/CallParts';
@@ -42,24 +35,6 @@ import { SessionLink, UserLink } from './scopeLinks';
 import { NO_STEPS, TraceBody, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
 import { getTrace, type TraceDetail } from './traces';
 import './traces.css';
-
-// A fact the bar dropped is on a line of the bar that is not shown. The focus still reaches its link and brings
-// that line into view; when the focus leaves, the first line is back.
-const firstLine = (e: FocusEvent<HTMLElement>) => {
-  const line = e.currentTarget.closest<HTMLElement>('.pk-meta');
-  if (line) line.scrollTop = 0;
-};
-
-// inBar reports whether the bar shows a fact. The facts are parts of one line that wraps what does not fit onto a
-// line the bar cuts off (styles/peek.css), and a narrow bar draws none: a fact is shown when it has a box and
-// the box is on the line. A page that lays nothing out shows none, so More lists them all.
-function inBar(fact: HTMLElement | null): boolean {
-  const line = fact?.closest('.pk-meta');
-  if (!fact || !line) return false;
-  const box = fact.getBoundingClientRect();
-  // The focus on a dropped fact's link scrolls its line into view (firstLine): the place is the one at rest.
-  return box.width > 0 && (box.top + box.bottom) / 2 + line.scrollTop < line.getBoundingClientRect().bottom;
-}
 
 const LAYOUTS: TraceLayout[] = ['tree', 'timeline', 'graph'];
 
@@ -143,43 +118,18 @@ export function TracePeek({ traceId, span, tab, view: asked, position, onPrev, o
   const full = `${href('traces', 't', traceId)}${named ? `?span=${encodeURIComponent(span)}` : ''}`;
   const t = detail?.trace;
   const status = useMemo(() => detail && traceStatus(detail), [detail]);
-  const phone = usePhone();
-  const user = t?.user_id ? href('traces', 'users', t.user_id) : undefined;
-  const session = t?.session_id ? href('traces', 'sessions', t.session_id) : undefined;
-  // Which of the two links the bar shows now: More lists only the other, so no record is offered twice.
-  const userFact = useRef<HTMLSpanElement>(null);
-  const sessionFact = useRef<HTMLSpanElement>(null);
-  const [shown, setShown] = useState({ user: false, session: false });
-  useLayoutEffect(() => {
-    const measure = () => {
-      const now = { user: inBar(userFact.current), session: inBar(sessionFact.current) };
-      setShown((was) => (was.user === now.user && was.session === now.session ? was : now));
-    };
-    measure();
-    // The line of facts takes what the bar has left: its box changes with the peek's width and the title's.
-    const line = (userFact.current ?? sessionFact.current)?.closest('.pk-meta');
-    if (!line || typeof ResizeObserver !== 'function') return;
-    const watch = new ResizeObserver(measure);
-    watch.observe(line);
-    return () => watch.disconnect();
-  }, [t?.user_id, t?.session_id, t?.started_at, phone]);
-  const more: MoreItem[] = [
-    ...(user && !shown.user ? [{ key: 'user', label: 'Open user', hint: t!.user_id, icon: 'user' as const, run: () => navigate(user) }] : []),
-    ...(session && !shown.session ? [{ key: 'session', label: 'Open session', hint: t!.session_id, icon: 'hist' as const, run: () => navigate(session) }] : []),
-  ];
   return (
     <Peek className="flush trp" size="wide" title={missing ? 'Trace not found' : t?.name || traceId} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose}
       expandHref={missing ? undefined : full}
       status={status && <StatusMark {...status} />}
-      idChip={<IdChip className="trp-id" value={traceId} label="trace id" />}
+      idChip={<IdChip value={traceId} label="trace id" />}
       meta={t && (
         <>
-          {t.user_id && <span ref={userFact} className="trp-fact trp-k">User <UserLink id={t.user_id} onBlur={firstLine} /></span>}
-          {t.session_id && <span ref={sessionFact} className="trp-fact trp-k">Session <SessionLink id={t.session_id} onBlur={firstLine} /></span>}
-          <span className="trp-fact" title="Started, UTC">{utcWhen(t.started_at, new Date())}</span>
+          {t.user_id && <UserLink id={t.user_id} variant="tag" />}
+          {t.session_id && <SessionLink id={t.session_id} variant="tag" />}
+          <span title="Started, UTC">{utcWhen(t.started_at, new Date())}</span>
         </>
       )}
-      actions={!phone && more.length > 0 && <MoreMenu items={more} />}
       link={!missing}>
       <div className="trp-col">{body}</div>
     </Peek>

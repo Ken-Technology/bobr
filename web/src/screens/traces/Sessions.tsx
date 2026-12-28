@@ -19,7 +19,7 @@
 // both too.
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 import { ApiError, type Query } from '../../api/client';
-import { ago, costDecimals, count, utcStamp } from '../../lib/format';
+import { ago, costDecimals, count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
@@ -40,7 +40,7 @@ import { ViewPicker } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
 import { FIRST_CALL, SendCall } from '../calls/SendCall';
 import { SESSION_FIELDS } from './filterKeys';
-import { ALL_TIME, at, counted, listHref, PAGE, RANGE_OPTIONS, rangeSince, rangeView, type SessionSummary, timeOf, usePaged, viewParams } from './list';
+import { ALL_TIME, at, footWords, listHref, PAGE, RANGE_OPTIONS, rangeSince, rangeView, type SessionSummary, timeOf, usePaged, viewParams } from './list';
 import { UserLink } from './scopeLinks';
 import { ErrorsMark, type Failing, useFailing } from './scopeStatus';
 import { SCOPED, ScopeSwitch, useNow } from './TraceList';
@@ -203,6 +203,8 @@ export function useScopeList<T extends { errors: number }>(kind: Kind, query: UR
   };
   const search = {
     value: typed,
+    // The keys the field takes typed (user:, cost:), as its key menu lists them: the ones Add filter offers.
+    keyMenu: o.fields.filter((f) => !f.typed).map(({ key, label }) => ({ key, label })),
     error: bad ?? (typed.trim() === read.search && read.errors.length ? read.errors.join(' ') : undefined),
     onChange: (value: string) => {
       setTyped(value);
@@ -257,13 +259,13 @@ export function useScopeList<T extends { errors: number }>(kind: Kind, query: UR
       // While the pages that are left load for a filter that matched none so far, the list waits.
       loading: (list.loading && !list.rows.length) || (rest && !rows.length) || asking,
       error: refusedRange ? undefined : list.error, onRetry: list.retry, errorTitle: refused ? 'This filter was refused' : undefined,
-      count: rows.length, total: inBrowser && !next ? list.rows.length : undefined, noun: counted(one, many, range.tail),
+      count: rows.length, total: inBrowser && !next ? list.rows.length : undefined, noun: [one, many] as [string, string],
       // "Clear filters" takes the search and the filters away, and leaves the range.
       filtered: !!place.q && !refusedRange, onClear: () => go({ q: undefined }),
       empty: refusedRange ? refusedEmpty(sent, (list.error as ApiError).message, hrefOf({ range: undefined, since: undefined, until: undefined }))
         : first ? firstRun(kind) : emptyOf(kind, place.range ?? '24h', place),
-      // The API gives no total: while more pages wait, the kit counts the rows loaded and this says of what.
-      footer: next ? `of the ${many} ${range.tail}`.trim() : undefined, moreLabel: `Load ${count(PAGE)} more`,
+      // The API gives no total: while more pages wait, the kit counts the rows loaded. The range is after the count.
+      footer: footWords(range.tail) || undefined, moreLabel: `Load ${count(PAGE)} more`,
       onMore: next ? list.more : undefined, busy: list.loading,
     },
   };
@@ -277,7 +279,7 @@ export const SCOPE_HELP = 'Plain words look in the ids on the rows that are load
 
 // failing answers a row's failing traces (useFailing), for its status: without it a session with errors is an
 // error, as the server counts it. costDigits is the decimals every cost of the column has (the kit's costDecimals
-// over the sessions shown), so the column has one precision: without it each cost is money's own.
+// over the sessions shown), so the column has one precision: without it each cost has its own.
 export function sessionColumns(now: Date, failing?: (s: SessionSummary) => ReturnType<Failing>, costDigits?: number): Column<SessionSummary>[] {
   return [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
@@ -286,7 +288,8 @@ export function sessionColumns(now: Date, failing?: (s: SessionSummary) => Retur
     // The title: an id, so in the code font. rowHref makes it the link.
     { key: 'session', header: 'Session', mono: true, hideable: false, cell: (s) => s.session_id },
     { key: 'user', header: 'User', phone: 'hide', cell: (s) => (s.user_id ? <UserLink id={s.user_id} /> : null) },
-    { key: 'first', header: 'First (UTC)', label: 'First', phone: 'hide', cell: (s) => utcStamp(s.first_at) },
+    // Both ends of a session are said one way: how long ago, with the time itself in the tooltip.
+    { key: 'first', header: 'First', phone: 'hide', cell: (s) => <span className="tl-muted" title={at(s.first_at)}>{ago(s.first_at, now)}</span> },
     { key: 'last', header: 'Last', phone: 'end', cell: (s) => <span className="tl-muted" title={at(s.last_at)}>{ago(s.last_at, now)}</span> },
     // Counts over the session are plain right-aligned numbers, the errors too. Its cost is a measure: the kit's
     // chip, as a call's and a trace's cost are in their lists, at the right of its column and neutral, since no
@@ -319,9 +322,9 @@ export function Sessions({ query }: { query: URLSearchParams }): ReactElement {
     <div className="tl">
       <SectionHeader tab="traces" actions={l.send ? <SendCall header /> : undefined} />
       <Toolbar label="Sessions" {...l.scope} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
-        <ScopeSwitch value="sessions" />
         <TraceViews />
         <RangeChip label="Time range" {...l.chip} />
+        <ScopeSwitch value="sessions" />
         <SearchField {...l.search} placeholder="Search sessions" help={SCOPE_HELP} />
         <FilterBuilder label="Add filter" {...l.builder} />
       </Toolbar>

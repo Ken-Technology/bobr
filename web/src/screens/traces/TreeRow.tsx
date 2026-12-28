@@ -107,8 +107,9 @@ export const fellWords = (row: Pick<StepRow, 'fellFrom' | 'fellTo'>): string | u
 // hovered, and the step's header draws the two as tags (StepDetail.tsx). What bobr did on the way follows:
 // the budget, through bobr, the cache; a narrow row drops those. With all, a step's own header, the budget and
 // the cache always show and "through bobr" is left out: the header says it with its tags (StepKind), so the
-// measures keep their line. size sm is the tree row's 20px chip.
-export function StepChips({ row, size, all }: { row: StepRow; size?: 'md' | 'sm'; all?: boolean }): ReactElement {
+// measures keep their line. size sm is the tree row's 20px chip. costDigits is the digits after the point of every
+// cost in the tree, for a row of it and for the step it opens, so a step's cost reads the same in both.
+export function StepChips({ row, size, all, costDigits }: { row: StepRow; size?: 'md' | 'sm'; all?: boolean; costDigits?: number }): ReactElement {
   const node = row.node;
   const budget = typeof node?.budget_action === 'string' ? node.budget_action : '';
   const extra = all ? undefined : 'tv-x';
@@ -118,7 +119,7 @@ export function StepChips({ row, size, all }: { row: StepRow; size?: 'md' | 'sm'
       {row.reason && <Chip size={size} tone="fail" className="tv-why" title={row.reason}>{row.reason}</Chip>}
       {row.again && <Chip tone="warn" size={size} title={fellWords(row)}>{row.again}</Chip>}
       {row.tokens > 0 && <TokensChip n={row.tokens} size={size} />}
-      {(row.priced || node) && <CallCost usd={row.costUsd} status={node?.status} size={size} />}
+      {(row.priced || node) && <CallCost usd={row.costUsd} status={node?.status} size={size} digits={costDigits} />}
       {budget && <Chip tone="warn" size={size} className={extra} title={typeof node!.budget_name === 'string' ? node!.budget_name : undefined}>{`budget ${budget}`}</Chip>}
       {row.span && node && !all && <Chip size={size} className={extra}>through bobr</Chip>}
       {node?.cache_status && node.cache_status !== 'off' && <Chip size={size} className={extra}>{`cache ${node.cache_status}`}</Chip>}
@@ -152,8 +153,9 @@ const depthOf = (depth: number) => ({ '--depth': depth }) as CSSProperties;
 // under it and open that they show (Left and Right fold and unfold them, TraceBody); stop makes it the
 // tree's one tab stop. On a "more" row, folded says the person folded the steps away, so it offers all of
 // them back. place is where the row is in the tree, for a screen reader: its level, from 1, and its place among
-// the steps under its parent with how many they are; a "more" row has a level only.
-export function TreeRow({ item, selected, onSelect, onMore, below, kids, open, stop, folded, place }: {
+// the steps under its parent with how many they are; a "more" row has a level only. costDigits is the tree's
+// (StepChips).
+export function TreeRow({ item, selected, onSelect, onMore, below, kids, open, stop, folded, place, costDigits }: {
   item: TreeItem;
   selected: boolean;
   onSelect(): void;
@@ -164,6 +166,7 @@ export function TreeRow({ item, selected, onSelect, onMore, below, kids, open, s
   stop?: boolean;
   folded?: boolean;
   place?: { level: number; pos?: number; size?: number };
+  costDigits?: number;
 }) {
   if (item.kind === 'more') {
     return (
@@ -184,7 +187,7 @@ export function TreeRow({ item, selected, onSelect, onMore, below, kids, open, s
         <span className="tv-kind" role="img" aria-label={kind} title={kind}><Icon name={kindIcon(row.type)} size={12} /></span>
         <span className="tv-t">
           <b className="tv-name"><StepName row={row} /></b>
-          <span className="chips one tv-chips"><StepChips row={row} size="sm" /></span>
+          <span className="chips one tv-chips"><StepChips row={row} size="sm" costDigits={costDigits} /></span>
         </span>
       </button>
     </li>

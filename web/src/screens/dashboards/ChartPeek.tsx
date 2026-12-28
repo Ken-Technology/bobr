@@ -18,7 +18,7 @@ import { ListBody } from '../../ui/ListBody';
 import { Peek } from '../../ui/Peek';
 import { FAILED_CALLS, formatValue, OTHER } from '../analytics/analytics';
 import { groupCalls } from '../calls/calls';
-import { callColumns, callDay, callId } from '../calls/columns';
+import { callColumns, callDay, callId, digitsOf } from '../calls/columns';
 import { DashChart, opensFailed } from './DashChart';
 import { byWord, emptyOf, subtitleOf } from './DashGrid';
 import { against, behind, type Open, peekRequests, type SeriesRow, seriesRows } from './peek';
@@ -157,7 +157,7 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
                       is its own link (the column's), so a press on the row opens the call. */}
                   <DataTable label="Calls behind this chart" rows={found} rowKey={(g) => callId(g) || String(found.indexOf(g))}
                     groupBy={(g) => callDay(g, now)} onRowClick={(g) => { if (callId(g)) navigate(callHref(callId(g))); }}
-                    columns={callColumns({ now, href: callHref, days: true }).filter((col) => CALL_COLUMNS.includes(col.key))} />
+                    columns={callColumns({ now, href: callHref, days: true, costDigits: digitsOf(found) }).filter((col) => CALL_COLUMNS.includes(col.key))} />
                 </ListBody>
               </div>
             )}

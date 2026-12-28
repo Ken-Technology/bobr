@@ -15,7 +15,7 @@
 // caller of the project, in the tabs' own nouns and never as "callers".
 import { Fragment, type ReactElement, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIKey, Change, SpendReport } from '../../api/types';
-import { costDecimals, count, money, stamp, stampFull, utcStamp } from '../../lib/format';
+import { count, money, stamp, stampFull, totalDecimals, utcStamp } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
@@ -403,7 +403,7 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, forme
   const tools = useListTools({ path: tab, rows: listed, fields, text: TEXT, noun: nouns, keep: KEEP });
   const phone = usePhone();
   // Every spend of the column has the decimals the smallest one under a cent needs, so the digits end on one edge.
-  const spendDigits = useMemo(() => costDecimals(tools.rows.map((r) => r.month_usd ?? 0)), [tools.rows]);
+  const spendDigits = useMemo(() => totalDecimals(tools.rows.map((r) => r.month_usd ?? 0)), [tools.rows]);
   const columns = useMemo(
     () => SPENDER_COLUMNS({ tab, admin, who, mine, revoked: revokedShown, quotas: byCaller, rates, former, now, phone, spendDigits }),
     [tab, admin, who, mine, revokedShown, byCaller, rates, former, now, phone, spendDigits],

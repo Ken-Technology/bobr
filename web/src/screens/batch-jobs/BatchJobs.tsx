@@ -8,11 +8,11 @@
 // Read only: jobs are made by the CLI, the API and the SDKs.
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
-import { costDecimals, count, money } from '../../lib/format';
+import { costDecimals, count } from '../../lib/format';
 import { usePhone } from '../../lib/usePhone';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { CostChip } from '../../ui/Chip';
+import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -27,6 +27,7 @@ import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
+import { CostCell, costFact, costText } from '../calls/CallCost';
 import { SendCall } from '../calls/SendCall';
 import { deadline, doneOf, etaOf, type Job, type JobPage, lanesOf, shortId } from './batch';
 
@@ -97,14 +98,17 @@ export function Lanes({ job }: { job: Job }) {
   return <span className="bj-lanes">{lanes.map((l) => `${l.lane} ${count(l.rows)}`).join(' · ')}</span>;
 }
 
-// savingText is what a job saved against sync, "$0.84"; one that cost more than sync has a loss, "−$0.11", with a
-// true minus sign, which is as wide as a digit and does not read as a dash.
+// savingText is what a job saved against sync, "$0.8400", written as what it cost is (costText); one that cost more
+// than sync has a loss, "−$0.1100", with a true minus sign, which is as wide as a digit and does not read as a dash.
 // digits is for a column of savings, which share one precision (the kit's costDecimals over them).
-export const savingText = (usd: number, digits?: number): string => (usd < 0 ? `−${money(-usd, digits)}` : money(usd, digits));
+export const savingText = (usd: number, digits?: number): string => (usd < 0 ? `−${costText(-usd, digits)}` : costText(usd, digits));
 
-// Saving is that amount in a row, a loss in the failing tone.
+// Saving is that amount in a row, as the cost chip its cost is; a loss is the same chip in the failing tone.
 function Saving({ usd, digits }: { usd: number; digits?: number }) {
-  return usd < 0 ? <span className="bj-loss">{savingText(usd, digits)}</span> : <>{savingText(usd, digits)}</>;
+  if (usd >= 0) return <CostCell usd={usd} digits={digits} />;
+  const text = savingText(usd, digits);
+  const whole = `−${costFact(-usd, digits)}`;
+  return <Chip icon="coin" tone="fail" className="nums" title={whole === text ? undefined : whole}>{text}</Chip>;
 }
 
 // Digits are the decimals each column of amounts shares: the kit's costDecimals over that column's amounts in
@@ -128,13 +132,12 @@ function columnsAt(now: Date, phone: boolean, digits: Digits): Column<Job>[] {
     { key: 'operation', header: 'Operation', phone: 'line', phoneLabel: false, cell: (j) => <EntityLink kind="operation" name={j.operation} /> },
     { key: 'done', header: 'Done', phone: 'line', cell: (j) => <DoneBar job={j} /> },
     { key: 'lanes', header: 'Lanes', phone: 'hide', cell: (j) => (lanesOf(j).length ? <Lanes job={j} /> : null) },
-    // What the job cost is one run's cost: the kit's chip at the right of its column, as a call's cost is on
-    // Calls, every one with the column's decimals. What it saved and its hedge tax are plain numbers at the right,
-    // each column with its own.
-    { key: 'cost', header: 'Cost', align: 'right', phone: 'end', phoneLabel: false, cell: (j) => <CostChip usd={j.cost_usd} digits={digits.cost} /> },
+    // What the job cost, what it saved and its hedge tax are one job's amounts: each is the kit's cost chip at the
+    // right of its column, as a call's cost is on Calls, with the decimals of its own column.
+    { key: 'cost', header: 'Cost', align: 'right', phone: 'end', phoneLabel: false, cell: (j) => <CostCell usd={j.cost_usd} digits={digits.cost} /> },
     { key: 'savings', header: 'Savings', align: 'right', phone: 'hide', cell: (j) => <Saving usd={j.savings_usd} digits={digits.savings} /> },
     // What a short header means is the kit's help mark after it (Column.help), as on Calls.
-    { key: 'hedge', header: 'Hedge tax', help: HEDGE, align: 'right', phone: 'hide', cell: (j) => money(j.superseded_usd, digits.hedge) },
+    { key: 'hedge', header: 'Hedge tax', help: HEDGE, align: 'right', phone: 'hide', cell: (j) => <CostCell usd={j.superseded_usd} digits={digits.hedge} /> },
     // A phone row holds six columns, counted as the table lists them, so the ninth says it stays. The time is UTC,
     // as on Calls and Traces, and the header says so. Every deadline is the day and the time, today's too.
     { key: 'deadline', header: phone ? 'Deadline' : 'Deadline (UTC)', label: 'Deadline', phone: 'line', cell: (j) => (j.deadline_at ? deadline(j.deadline_at) : null) },
@@ -229,7 +232,7 @@ export function BatchJobs({ query }: { query: URLSearchParams }) {
       <SectionHeader tab="batch" actions={send ? <SendCall header /> : undefined} />
       <Toolbar label="Batch jobs" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         <BatchScope on="jobs" />
-        <SearchField {...tools.search} placeholder="Search jobs" help={HELP} />
+        <SearchField {...tools.search} keyMenu={JOB_FIELDS} placeholder="Search jobs" help={HELP} />
         <FilterBuilder {...tools.builder} />
       </Toolbar>
       <ListBody label="Batch jobs" density={density} loading={!current}

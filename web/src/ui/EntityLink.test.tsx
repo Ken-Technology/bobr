@@ -1023,7 +1023,7 @@ describe('EntityLink: the cards of an agent, a trace, a budget, a user and a ses
     await waitFor(() => expect(card.querySelector('.hc-h b')!.textContent).toBe('support.answer'));
     // The trace went on after its failed step: amber "Recovered", as its row in the trace list says.
     expect([card.querySelector('.hc-as')!.textContent, card.querySelector('.hc-as [data-tone]')!.getAttribute('data-tone')]).toEqual(['Recovered', 'warn']);
-    expect([...card.querySelectorAll('.hc-chips .chip')].map((c) => c.textContent)).toEqual(['3.2\u00a0s', '$0.04', '7 steps']);
+    expect([...card.querySelectorAll('.hc-chips .chip')].map((c) => c.textContent)).toEqual(['3.2\u00a0s', '$0.0412', '7 steps']);
     expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual([`Trace id${TRACE.trace_id}`, 'Failed steprefund_order', 'StartedDec 20, 10:00 UTC']);
     expect(within(card).getByRole('link', { name: 'Open trace' }).getAttribute('href')).toBe(`#/traces/t/${TRACE.trace_id}`);
     expect(calls.map((c) => [c.path, c.query.get('limit')])).toEqual([['/admin/v1/traces', '1']]);

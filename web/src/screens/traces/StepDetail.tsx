@@ -21,7 +21,7 @@ import { useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
-import { Chip, CostChip, DurationChip } from '../../ui/Chip';
+import { Chip, DurationChip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { quote } from '../../ui/filter';
 import { Section } from '../../ui/form';
@@ -32,7 +32,8 @@ import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues } from '../../ui/ValueRows';
 import { errorWords } from '../calls/calls';
 import { CallStep, CallView, useCall } from '../calls/CallPanel';
-import { StepFrame, type StepHeld, StepHolder, StepSection, type StepTab, TextSection, useStepReveal } from '../calls/CallParts';
+import { CostCell } from '../calls/CallCost';
+import { AttemptModel, StepFrame, type StepHeld, StepHolder, StepSection, type StepTab, TextSection, useStepReveal } from '../calls/CallParts';
 import { parseRequest, parseResponse } from '../calls/capture';
 import { Feedback } from './Feedback';
 import { ALL_TIME, listHref } from './list';
@@ -217,7 +218,7 @@ type Ran = { agent?: string; operation?: string; model?: string; vendor?: string
 // An operation, a model and a vendor open their own cards (EntityLink); a name the registry does not have says
 // so there. A call that fell back to another vendor draws both: the one tried first, an arrow, the one that
 // answered, as one group named by the sentence ("Fell back from fake-a to fake-b").
-function headOf(row: StepRow, o: Ran, below?: number): { meta: ReactNode; tags?: ReactNode } {
+function headOf(row: StepRow, o: Ran, below?: number, costDigits?: number): { meta: ReactNode; tags?: ReactNode } {
   const tagged = !!(o.agent || o.operation || o.model || o.vendor || o.call || o.provider);
   const fell = fellWords(row);
   return {
@@ -225,7 +226,7 @@ function headOf(row: StepRow, o: Ran, below?: number): { meta: ReactNode; tags?:
       <>
         <StatusMark {...stepStatus(row, below)} word className="sd-st" />
         <span className="chips">
-          <StepChips row={row} all />
+          <StepChips row={row} all costDigits={costDigits} />
           {!tagged && <StepKind row={row} />}
         </span>
       </>
@@ -252,9 +253,10 @@ function headOf(row: StepRow, o: Ran, below?: number): { meta: ReactNode; tags?:
 // SpanStep is one span. span is the tree's row, so the chips draw at once; the detail (text, attributes,
 // events, media) is read here. The scores and comments have reads of their own, so they show while the
 // detail loads or when it fails. item is the span's row in the tree, agent the agent it ran for and below
-// how many steps under it failed: with them the header says what the row says. That a step kept no text is
-// said once, in the text's place under Input and under Output, as an open call says it.
-export function SpanStep({ traceId, trace, span, tab, onTab, header = true, item, agent, below }: {
+// how many steps under it failed: with them the header says what the row says, and costDigits, the tree's, has its
+// cost say it too. That a step kept no text is said once, in the text's place under Input and under Output, as an
+// open call says it.
+export function SpanStep({ traceId, trace, span, tab, onTab, header = true, item, agent, below, costDigits }: {
   traceId: string;
   trace: TraceDetail['trace'];
   span: TraceSpan;
@@ -265,6 +267,7 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, item
   item?: StepItem;
   agent?: string;
   below?: number;
+  costDigits?: number;
 }): ReactElement {
   const d = useApi<SpanDetail>(`/admin/v1/traces/${encodeURIComponent(traceId)}/spans/${encodeURIComponent(span.span_id)}`);
   const data = d.data;
@@ -297,7 +300,7 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, item
       actions={span.call_id && <Button size="sm" href={href('calls', span.call_id)}>Open call</Button>}
       // Its vendor is its ledger row's when it has one; else, for a model step alone, the one its span names.
       {...headOf(row, { agent, operation: span.operation, model: span.model, call: span.call_id || undefined,
-        provider: span.type === 'generation' ? providerOf(span) : undefined }, below)}
+        provider: span.type === 'generation' ? providerOf(span) : undefined }, below, costDigits)}
       lead={<>
         {d.error !== undefined && <ErrorState error={d.error} onRetry={d.error instanceof ApiError && d.error.status === 404 ? undefined : d.reload} />}
         {/* The box is for the message. A kind with no message is said once, by the red chip in the step's header. */}
@@ -324,20 +327,19 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, item
 // them), how long it took and what it cost, and the prompt version the call used. It folds: the line beside
 // its title says how many there were, and it starts open only on a call that failed, where the attempts are
 // what the step is opened for.
-function Attempts({ node, ms }: { node: CallNode; ms: number }): ReactElement {
+function Attempts({ node, ms, costDigits }: { node: CallNode; ms: number; costDigits?: number }): ReactElement {
   const prompt = splitPrompt(node.prompt);
   const n = node.attempts.length;
   const rows: [string, ReactNode][] = node.attempts.map((a, i) => [
     `Attempt ${count(i + 1)}, tier ${a.tier}`,
     <span className="sd-at">
       <StatusMark value={a.status} ended word />
-      {a.vendor && <EntityLink kind="vendor" name={a.vendor} />}
-      <span className="mono muted">{a.vendor_model}</span>
+      <AttemptModel vendor={a.vendor} model={a.vendor_model} />
       <span className="chips">
         {/* Why the attempt failed is red, as the step's own reason is; its time is plain. */}
         <DurationChip ms={a.latency_ms} />
         {a.error_kind && <Chip tone="fail" title={a.error_kind}>{errorWords(a.error_kind)}</Chip>}
-        {a.cost_usd > 0 && <CostChip usd={a.cost_usd} />}
+        {a.cost_usd > 0 && <CostCell usd={a.cost_usd} digits={costDigits} />}
       </span>
     </span>,
   ]);
@@ -359,18 +361,19 @@ export type Step =
   | { kind: 'call'; callId: string; traceUrl?: string; item?: StepItem; agent?: string };
 
 // open was the sections that start open, when they folded down one page: it is not read any more.
-type FrameProps = { tab?: StepTab; onTab?(tab: StepTab): void; header?: boolean; open?: StepTab[] };
+// costDigits is the digits after the point of the costs in the tree the step was picked in (StepChips).
+type FrameProps = { tab?: StepTab; onTab?(tab: StepTab): void; header?: boolean; open?: StepTab[]; costDigits?: number };
 
 // heldOf is what the trace knows about a step that went through bobr, for the call's frame to draw in
 // place of its own: the row's name, measures and tags, "Open call" and the attempts.
-function heldOf(id: string, item: StepItem, agent?: string): StepHeld {
+function heldOf(id: string, item: StepItem, agent?: string, costDigits?: number): StepHeld {
   const row = rowOf(item);
   const node = row.node;
   return {
     icon: kindIcon(row.type), kind: kindWords(row), title: <StepName row={row} />, idChip: id, idLabel: 'call id',
     actions: <Button size="sm" href={href('calls', id)}>Open call</Button>,
-    ...headOf(row, { agent, operation: node?.operation, model: node?.model, vendor: node?.attempts.at(-1)?.vendor }),
-    lead: node && <Attempts node={node} ms={row.ms} />,
+    ...headOf(row, { agent, operation: node?.operation, model: node?.model, vendor: node?.attempts.at(-1)?.vendor }, undefined, costDigits),
+    lead: node && <Attempts node={node} ms={row.ms} costDigits={costDigits} />,
   };
 }
 
@@ -379,7 +382,7 @@ function heldOf(id: string, item: StepItem, agent?: string): StepHeld {
 // over the call's answer, so a step never loses its name.
 function HeldCall({ id, traceUrl, item, agent, ...frame }: { id: string; traceUrl?: string; item: StepItem; agent?: string } & Omit<FrameProps, 'open'>): ReactElement {
   const call = useCall(id);
-  const held = heldOf(id, item, agent);
+  const held = heldOf(id, item, agent, frame.costDigits);
   const wait = !call.last && !call.missing && !call.error;
   return (
     <StepHolder.Provider value={held}>

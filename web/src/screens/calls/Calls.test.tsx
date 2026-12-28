@@ -171,7 +171,7 @@ describe('calls', () => {
     expect(name.getAttribute('href')).toBe(`#/calls/${A}`);
     expect(cell(a, 'Started (UTC)').textContent).toBe('11:58:00');
     expect(cell(a, 'Duration').textContent).toBe('1.7\u00a0s');                    // the whole call: 200 ms + 1530 ms
-    expect(cell(a, 'Cost').textContent).toBe('$0.02');                        // both attempts: 0.004 + 0.0123
+    expect(cell(a, 'Cost').textContent).toBe('$0.0163');                      // both attempts: 0.004 + 0.0123
     expect(within(cell(a, 'Tokens')).getByTitle('2,510 tokens')).toBeTruthy(); // 1200 + 800 + 300 + 210
     const model = within(cell(a, 'Model')).getByRole('link', { name: 'large-1' });
     expect([model.getAttribute('href'), model.classList.contains('chip')]).toEqual(['#/models/large-1', true]);   // a tag
@@ -373,8 +373,8 @@ describe('calls', () => {
   });
 
   it("the open call's panel says its cost with the digits its row has: one rule for the column and the panel beside it", async () => {
-    // One cost of the list is under a cent, so the column writes its four decimals (the kit's costDecimals): the
-    // dearer call's row reads $0.0114, and the panel that opens beside it says the same, in its chip and its facts.
+    // A cost under a dollar has four decimals (the kit's costDecimals): the dearer call's row reads $0.0114, and
+    // the panel that opens beside it says the same, in its chip and its facts.
     const call = (n: number, operation: string, cost_usd: number) => {
       const id = `0193a1b2-0000-7000-8000-0000000007${n}0`;
       return row({ id, call_id: id, operation, cost_usd });
@@ -397,15 +397,24 @@ describe('calls', () => {
     expect(chips().queryByText('$0.01')).toBeNull();
     expect(fact('Cost').textContent).toBe('$0.0114');
     cleanup();
-    // A column with no cost under a cent writes two digits, and so does the panel beside it.
-    const round = call(3, 'cost.round', 0.25);
-    const again = renderWithApp({ routes: [list([dear, round]), detailOf(dear), detailOf(round)], hash: '#/calls' });
-    const two = await rowOf(/cost\.dear/);
-    expect(cell(two, 'Cost').textContent).toBe('$0.01');
+    // A column with no cost under a dollar writes two digits, and so does the panel beside it. A cost under a dollar
+    // beside them gives the whole column four, and the panel of the dearer call too.
+    const [large, round] = [call(3, 'cost.large', 2.5), call(5, 'cost.round', 1.75)];
+    const again = renderWithApp({ routes: [list([large, round]), detailOf(large), detailOf(round)], hash: '#/calls' });
+    const two = await rowOf(/cost\.large/);
+    expect(cell(two, 'Cost').textContent).toBe('$2.50');
     await again.user.click(two);
     await waitFor(() => expect(document.querySelector('.cpanel .sd-meta')).not.toBeNull());
-    expect(chips().getByText('$0.01')).toBeTruthy();
-    expect(fact('Cost').textContent).toBe('$0.01');
+    expect(chips().getByText('$2.50')).toBeTruthy();
+    expect(fact('Cost').textContent).toBe('$2.50');
+    cleanup();
+    const mixed = renderWithApp({ routes: [list([large, dear]), detailOf(large), detailOf(dear)], hash: '#/calls' });
+    const four = await rowOf(/cost\.large/);
+    expect(cell(four, 'Cost').textContent).toBe('$2.5000');
+    await mixed.user.click(four);
+    await waitFor(() => expect(document.querySelector('.cpanel .sd-meta')).not.toBeNull());
+    expect(chips().getByText('$2.5000')).toBeTruthy();
+    expect(fact('Cost').textContent).toBe('$2.5000');
     cleanup();
     // Never more than four: a call of $0.000059 does not give the column six. It reads as under the least four
     // decimals say, with the amount in its chip's tooltip.
@@ -435,10 +444,28 @@ describe('calls', () => {
     }
   });
 
+  it("the attempt of an open call says the cost and the vendor's model once each: the cost as the call's own chip has it", async () => {
+    const id = '0193a1b2-0000-7000-8000-000000000910';
+    const only = row({ id, call_id: id, operation: 'cost.once', vendor_model: 'fake-a/large-1', cost_usd: 0.0114 });
+    renderWithApp({ routes: [
+      { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [only], next_cursor: '' } }) },
+      { method: 'GET', path: `/admin/v1/calls/${id}`, reply: () => ({ body: { call_id: id, attempts: [only] } }) },
+    ], hash: `#/calls/${id}` });
+    const ledger = within(await screen.findByRole('region', { name: 'Attempts' }));
+    const attempt = ledger.getByText('Attempt 1, tier 0').nextElementSibling as HTMLElement;
+    const top = document.querySelector<HTMLElement>('.cpanel .sd-meta')!;
+    expect(within(top).getByText('$0.0114')).toBeTruthy();
+    expect(within(attempt).getByText('$0.0114')).toBeTruthy();
+    // The vendor's name for the model starts with the vendor, so it is the vendor's link and the vendor is not said
+    // before it.
+    expect(within(attempt).getByRole('link', { name: 'fake-a/large-1' }).getAttribute('href')).toBe('#/vendors/fake-a');
+    expect(attempt.textContent!.split('fake-a')).toHaveLength(2);
+  });
+
   it('a call that is no row of the list keeps its own cost: the column\'s digits are for the rows', async () => {
     // A call opened from a trace's step, a typed id or a link is often no row of the list under it: older than the
-    // range, filtered out, or the list holds nothing. The column's two digits would write $0.0034 as "<$0.01" and
-    // $0.0074 as "$0.01"; the panel says the amount as money writes it, in its chip and among its facts.
+    // range, filtered out, or the list holds nothing. A column of two digits would write $0.0034 as "<$0.01" and
+    // $0.0074 as "$0.01"; the panel says the amount as one cost is written, in its chip and among its facts.
     const call = (n: number, operation: string, cost_usd: number) => {
       const id = `0193a1b2-0000-7000-8000-0000000008${n}0`;
       return row({ id, call_id: id, operation, cost_usd });
@@ -447,7 +474,7 @@ describe('calls', () => {
       { method: 'GET', path: `/admin/v1/calls/${c.call_id}`, reply: () => ({ body: { call_id: c.call_id, attempts: [c] } }) });
     const list = (rows: ReturnType<typeof row>[]): FixtureRoute => ({ method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: rows, next_cursor: '' } }) });
     const chips = () => within(document.querySelector<HTMLElement>('.cpanel .sd-meta')!);
-    const [small, under, round] = [call(1, 'cost.small', 0.0034), call(2, 'cost.under', 0.0074), call(3, 'cost.round', 0.25)];
+    const [small, under, round] = [call(1, 'cost.small', 0.0034), call(2, 'cost.under', 0.0074), call(3, 'cost.round', 2.5)];
     // Over a list that holds nothing.
     renderWithApp({ routes: [list([]), detailOf(small)], hash: `#/calls/${small.call_id}` });
     await waitFor(() => expect(document.querySelector('.cpanel .sd-meta')).not.toBeNull());
@@ -456,7 +483,7 @@ describe('calls', () => {
     cleanup();
     // Over a list of one dearer call, whose column writes two digits.
     renderWithApp({ routes: [list([round]), detailOf(under), detailOf(round)], hash: `#/calls/${under.call_id}` });
-    expect(cell(await rowOf(/cost\.round/), 'Cost').textContent).toBe('$0.25');
+    expect(cell(await rowOf(/cost\.round/), 'Cost').textContent).toBe('$2.50');
     await waitFor(() => expect(document.querySelector('.cpanel .sd-meta')).not.toBeNull());
     expect(chips().getByText('$0.0074')).toBeTruthy();
     expect(chips().queryByText('$0.01')).toBeNull();
@@ -475,7 +502,7 @@ describe('calls', () => {
     expect(rows()).toHaveLength(3);
     expect(said()).toBe('3 loaded');                                              // the server has more
     expect(more()).toBe('In the last 24 hours');                                  // the range, beside a count that is not its total
-    expect(cell(a, 'Cost').textContent).toBe('$0.01');
+    expect(cell(a, 'Cost').textContent).toBe('$0.0123');
     expect(screen.queryByRole('button', { name: /show attempts$/ })).toBeNull();   // call A has one row loaded
 
     await user.click(screen.getByRole('button', { name: 'Load more' }));
@@ -1983,7 +2010,7 @@ describe('call panel details', () => {
     const rowsOf = (list: Element) => [...list.querySelectorAll(':scope > dt')].map((t) => [t.textContent, t.nextElementSibling!.textContent]);
     expect(rowsOf(pane('attributes').querySelector('.pfacts')!)).toEqual([
       ['Started', 'Nov 23, 11:58:00 UTC'], ['Call id', D], ['Duration', '1.5\u00a0s'],   // 400 ms to the second attempt, then 1.1 s
-      ['Cost', '$0.02'], ['Variant', 'b'], ['Prompt', 'reply v8'], ['Tenant', 'tenant-a'], ['Entity', 'ticket-7'], ['Paid by', 'Operator'],
+      ['Cost', '$0.0200'], ['Variant', 'b'], ['Prompt', 'reply v8'], ['Tenant', 'tenant-a'], ['Entity', 'ticket-7'], ['Paid by', 'Operator'],
     ]);
     // A record in a row is its link, as everywhere.
     expect(within(fact('Prompt')).getByRole('link', { name: 'reply' }).getAttribute('href')).toBe('#/prompts/reply');

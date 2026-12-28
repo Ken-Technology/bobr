@@ -4,7 +4,7 @@
 // The batch jobs screen's pure parts: rows done, rows per lane, a projected finish, the timeline of a
 // job's chunks, and an event's detail in plain words.
 import type { components } from '../../api/schema';
-import { count, money, utcStamp, utcTime } from '../../lib/format';
+import { count, oneCost, utcStamp, utcTime } from '../../lib/format';
 import { valueLine } from '../../lib/valueWords';
 import { countText } from '../../ui/listTools';
 
@@ -179,7 +179,7 @@ function shown(v: unknown): unknown {
 
 function value(key: string, v: unknown): string {
   if (typeof v === 'number') {
-    if (key.endsWith('_usd')) return money(v);
+    if (key.endsWith('_usd')) return oneCost(v);
     return Number.isInteger(v) ? count(v) : String(v);
   }
   if (typeof v === 'string') return v.length > MAX_VALUE ? v.slice(0, MAX_VALUE) + '...' : v;
@@ -198,8 +198,8 @@ const WORDS = new Map<string, (v: unknown, now: Date) => string | undefined>([
   ['chunks', (v) => (Array.isArray(v) ? plural(v.length, 'chunk') : num(v) ? plural(v, 'chunk') : undefined)],
   ['chunk', (v) => (str(v) ? `Chunk ${shortId(v)}` : undefined)],
   ['deadline_at', (v) => (str(v) && !Number.isNaN(Date.parse(v)) ? `Deadline ${deadline(v)} UTC` : undefined)],
-  ['est_usd', (v) => (num(v) ? `Estimate ${money(v)}` : undefined)],
-  ['usd', (v) => (num(v) ? `Cost ${money(v)}` : undefined)],
+  ['est_usd', (v) => (num(v) ? `Estimate ${oneCost(v)}` : undefined)],
+  ['usd', (v) => (num(v) ? `Cost ${oneCost(v)}` : undefined)],
   ['vendor_batch_id', (v) => (str(v) ? `Vendor batch ${v}` : undefined)],
   ['source', (v) => (str(v) ? `Source ${v}` : undefined)],
   ['reason', (v) => (str(v) ? `Reason ${v}` : undefined)],
@@ -211,7 +211,7 @@ const WORDS = new Map<string, (v: unknown, now: Date) => string | undefined>([
 
 // eventWords is an event's detail in words joined by " · ": a known key as a phrase ("Deadline Nov 23, 17:13 UTC",
 // "Estimate $0.84", "Vendor batch batch_0001"), any other as "key: value", whole numbers with count,
-// money (a key ending in _usd) with money, and a nested value in words (valueLine), cut at 200 characters. Rows
+// money (a key ending in _usd) with oneCost, and a nested value in words (valueLine), cut at 200 characters. Rows
 // and a chunk the event's own columns show already are left out.
 export function eventWords(e: JobEvent, now: Date = new Date()): string {
   const detail = e.detail as Record<string, unknown> | undefined;

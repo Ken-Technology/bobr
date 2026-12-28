@@ -76,7 +76,7 @@ describe('sessions', () => {
     const { calls, user } = renderWithApp({ routes: [list, detail], hash: '#/traces/sessions' });
     const table = await screen.findByRole('table', { name: 'Sessions' });
     expect(within(table).getAllByRole('columnheader').map((th) => th.textContent))
-      .toEqual(['Status', 'Session', 'User', 'First (UTC)', 'Last', 'Traces', 'Calls', 'Cost', 'Errors']);
+      .toEqual(['Status', 'Session', 'User', 'First', 'Last', 'Traces', 'Calls', 'Cost', 'Errors']);
     const rows = rowsOf(table);
     expect(rows).toHaveLength(3);
     // One status: the mark. Its failing traces could not be read here (the fixture has no trace route), so a
@@ -87,7 +87,7 @@ describe('sessions', () => {
     // that already says it failed. No errors is the table's dash, not a 0. The cost is a measure, so it is the
     // kit's chip, as a call's and a trace's are, at the right of its column like the numbers beside it.
     const chips = [...table.querySelectorAll('td .chip')];
-    // One session cost under a cent, so every cost of the column has its four decimals (the kit's costDecimals).
+    // The sessions cost under a dollar, so every cost of the column has four decimals (the kit's costDecimals).
     expect(chips.map((c) => c.textContent)).toEqual(['$0.0123', '$0.0021', '$0.0123']);
     expect(chips.map((c) => c.className)).toEqual(['chip nums', 'chip nums', 'chip nums']);
     for (const c of chips) expect(c.closest('td')!.classList.contains('r')).toBe(true);
@@ -103,8 +103,9 @@ describe('sessions', () => {
     const shown = cells(rows[0]);
     expect(shown[0]).toBe(''); // the status mark
     expect(shown[1]).toBe('user-7');
-    expect(shown[2]).toMatch(/^Nov 24, \d\d:\d\d$/);
-    expect(shown.slice(3)).toEqual(['15\u00a0min\u00a0ago', '2', '3', '$0.0123', '1']);
+    // Its first and its last call are said one way: how long ago, with the time itself in the tooltip.
+    expect(shown.slice(2)).toEqual([expect.stringMatching(/ago$/), '15\u00a0min\u00a0ago', '2', '3', '$0.0123', '1']);
+    for (const i of [3, 4]) expect(within(rows[0]).getAllByRole('cell')[i - 1].querySelector('[title]')!.getAttribute('title')).toMatch(/^Nov 24, \d\d:\d\d(:\d\d)?( UTC)?$/);
     expect(cells(rows[2])[1]).toBe(NONE); // a session with no user
     expect(within(rows[0]).getByRole('link', { name: 'sess-42' }).getAttribute('href')).toBe('#/traces/sessions/sess-42');
     expect(within(rows[0]).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
@@ -280,7 +281,20 @@ describe('sessions', () => {
     expect(cellOf('Last').classList.contains('dtbl-aside')).toBe(true); // at the end of the first line
     for (const h of ['Traces', 'Calls', 'Cost', 'Errors']) expect(cellOf(h).className, h).not.toMatch(/hide-phone|dtbl-aside/);
     for (const h of ['Traces', 'Calls', 'Cost', 'Errors']) expect(cellOf(h).classList.contains('dtbl-named'), h).toBe(true); // "Traces 2"
-    for (const h of ['User', 'First (UTC)']) expect(cellOf(h).classList.contains('hide-phone'), h).toBe(true);
+    for (const h of ['User', 'First']) expect(cellOf(h).classList.contains('hide-phone'), h).toBe(true);
+  });
+
+  it('has the field picker in its search, with the keys Add filter offers', async () => {
+    const { calls, user } = renderWithApp({ routes: [list, detail], hash: '#/traces/sessions' });
+    await screen.findByRole('table', { name: 'Sessions' });
+    await user.click(screen.getByRole('button', { name: 'Filter by a field' }));
+    const menu = screen.getByRole('menu', { name: 'Filter by a field' });
+    expect(within(menu).getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['Useruser:', 'Environmentenvironment:', 'Tagtag:', 'Costcost:']);
+    await user.click(within(menu).getByRole('menuitem', { name: /^User/ }));
+    const search = screen.getByRole<HTMLInputElement>('textbox', { name: 'Search sessions' });
+    expect([search.value, document.activeElement]).toEqual(['user:', search]);
+    await user.type(search, 'user-7{Enter}');
+    await waitFor(() => expect(sent(calls).at(-1)!.query.get('q')).toBe('user:user-7'));
   });
 
   it('Add filter writes the session filter into the address and sends it', async () => {
@@ -312,8 +326,8 @@ describe('sessions', () => {
     await user.click(screen.getByRole('button', { name: 'Columns' }));
     expect((await screen.findByRole('checkbox', { name: 'Status' }) as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole('checkbox', { name: 'Session' }) as HTMLInputElement).disabled).toBe(true);
-    await user.click(screen.getByRole('checkbox', { name: 'First' })); // its menu name, without the unit
-    await waitFor(() => expect(within(table).queryByRole('columnheader', { name: 'First (UTC)' })).toBeNull());
+    await user.click(screen.getByRole('checkbox', { name: 'First' }));
+    await waitFor(() => expect(within(table).queryByRole('columnheader', { name: 'First' })).toBeNull());
     expect(localStorage.getItem('bobr-cols:traces-sessions')).toContain('first');
     expect(screen.getByRole('button', { name: 'Columns, 1 hidden' })).toBeTruthy();
     await user.keyboard('{Escape}');
@@ -558,15 +572,16 @@ describe('sessions', () => {
     const { calls, user } = renderWithApp({ routes: [paged, detail], hash: '#/traces/sessions' });
     const table = await screen.findByRole('table', { name: 'Sessions' });
     const said = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
-    // The API gives no total: the rows loaded so far, of what, and a button that names its page.
+    // The API gives no total: the rows loaded so far, the range, and a button that names its page.
     expect(said()).toBe('2 loaded');
-    expect(document.querySelector('.lbody-foot .lbody-more')?.textContent).toBe('of the sessions in the last 24 hours');
+    const range = () => document.querySelector('.lbody-foot .lbody-more')?.textContent;
+    expect(range()).toBe('In the last 24 hours');
     screen.getByRole('button', { name: 'Load 50 more' }).focus();
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(said()).toBe('3 sessions in the last 24 hours')); // every page is here: one sentence, with the range
+    await waitFor(() => expect(said()).toBe('3 sessions')); // every page is here, and the range is still beside the count
+    expect(range()).toBe('In the last 24 hours');
     expect(sent(calls).at(-1)!.query.get('cursor')).toBe('2');
     expect(screen.queryByRole('button', { name: /^Load/ })).toBeNull();
-    expect(document.querySelector('.lbody-foot .lbody-more')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(within(rowsOf(table)[2]).getByRole('link', { name: 'sess 4/2' })));
   });
 
@@ -582,7 +597,7 @@ describe('sessions', () => {
     expect(location.hash).toBe('#/traces/sessions?range=7d&q=4%2F2'); // as it is typed, in place of the address
     expect(history.length).toBe(before);
     expect(sent(calls).map((c) => [c.query.get('q'), c.query.get('cursor')])).toEqual([[null, null], [null, '2']]);
-    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('1 of 3 sessions in the last 7 days');
+    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('1 of 3 sessions');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(history.length).toBe(before + 1)); // settled: one step of the history
 
@@ -624,7 +639,8 @@ describe('sessions', () => {
     const { calls, user } = renderWithApp({ routes: [list, detail], hash: '#/traces/sessions?since=2026-11-21T00%3A00%3A00Z&until=2026-11-28T00%3A00%3A00Z&q=user%3Auser-7' });
     await screen.findByRole('table', { name: 'Sessions' });
     expect([sent(calls)[0].query.get('since'), sent(calls)[0].query.get('until')]).toEqual(['2026-11-21T00:00:00Z', '2026-11-28T00:00:00Z']);
-    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('3 sessions from Nov 21 to 27');
+    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('3 sessions');
+    expect(document.querySelector('.lbody-foot .lbody-more')?.textContent).toBe('From Nov 21 to 27');
     // The closed chip says the dates short; the whole stamps are its name.
     const chip = screen.getByRole('button', { name: 'Time range: Nov 21, 00:00 - Nov 28, 00:00 UTC' });
     expect(chip.textContent).toContain('Nov 21 to 27');
@@ -639,7 +655,8 @@ describe('sessions', () => {
     await user.click(screen.getByRole('button', { name: 'Apply' }));
     await waitFor(() => expect(location.hash).toBe('#/traces/sessions?since=2026-11-21T00%3A00%3A00Z&until=2026-11-23T00%3A00%3A00Z&q=user%3Auser-7'));
     await waitFor(() => expect(sent(calls).at(-1)!.query.get('until')).toBe('2026-11-23T00:00:00Z'));
-    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('3 sessions from Nov 21 to 22');
+    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('3 sessions');
+    expect(document.querySelector('.lbody-foot .lbody-more')?.textContent).toBe('From Nov 21 to 22');
     await user.click(screen.getByRole('button', { name: /^Time range: / }));
     await user.click(await screen.findByRole('menuitemradio', { name: 'All time' }));
     await waitFor(() => expect(location.hash).toBe('#/traces/sessions?range=all&q=user%3Auser-7')); // the filter stays
@@ -664,7 +681,7 @@ describe('sessions', () => {
     expect(screen.getByRole('link', { name: 'Traces, 2' }).getAttribute('href')).toMatch(/^#\/traces\?/);
     expect([asked('Traces, 2').get('q'), asked('Traces, 2').get('since')]).toEqual(['session:sess-42', '2026-11-24T08:00:00Z']);
     expect(asked('Errors, 1').get('q')).toBe('session:sess-42 status:error');
-    for (const name of ['Calls, 3', 'Cost, $0.01']) expect(screen.getByRole('group', { name })).toBeTruthy();
+    for (const name of ['Calls, 3', 'Cost, $0.0123']) expect(screen.getByRole('group', { name })).toBeTruthy();
     expect(within(fact('User')).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
     expect(fact('First').textContent).toMatch(/^Nov 24, \d\d:\d\d UTC$/);
     expect(fact('Last').textContent).toMatch(/^Nov 24, \d\d:\d\d UTC$/);
@@ -702,15 +719,15 @@ describe('sessions', () => {
   });
 
   it('the calls outside traces write their costs with one precision', async () => {
-    // One call cost under a cent: every cost of the column has its four decimals (the kit's costDecimals).
+    // One call cost under a dollar: every cost of the column has four decimals (the kit's costDecimals).
     const cheap: CallRow = { ...CALL, id: '019b7680-0064-7000-8000-0000000000c2', call_id: '019b7680-0064-7000-8000-0000000000c2', cost_usd: 0.0042 };
-    const dear: CallRow = { ...CALL, cost_usd: 0.25 };
+    const dear: CallRow = { ...CALL, cost_usd: 1.25 };
     renderWithApp({
       routes: [{ method: 'GET', path: /^\/admin\/v1\/sessions\/(.+)$/, reply: () => ({ body: { session: session('sess-99', { traces: 0, calls: 2, errors: 0 }), traces: [], calls: [dear, cheap] } }) }],
       hash: '#/traces/sessions/sess-99',
     });
     const chips = [...(await screen.findByRole('table', { name: 'Calls outside traces' })).querySelectorAll('td.r .chip')];
-    expect(chips.map((c) => c.textContent)).toEqual(['$0.2500', '$0.0042']);
+    expect(chips.map((c) => c.textContent)).toEqual(['$1.2500', '$0.0042']);
     expect(chips.map((c) => c.className)).toEqual(['chip nums', 'chip nums']);
   });
 
@@ -807,7 +824,7 @@ describe('sessions: eval actions', () => {
     // not drawn, and no banner stands over the tiles.
     const chip = await within(header).findByText('Sensitive', { selector: '.chip' });
     expect(document.getElementById(chip.closest('[tabindex="0"]')!.getAttribute('aria-describedby')!)!.textContent)
-      .toBe('Sensitive session: no dataset or label keeps its text');
+      .toBe('This session is sensitive, so no dataset or label keeps its text.');
     expect(document.querySelector('.note')).toBeNull();
     expect(within(header).queryByRole('button')).toBeNull();
   });

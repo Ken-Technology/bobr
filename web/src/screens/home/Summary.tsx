@@ -108,7 +108,7 @@ const OPERATIONS: Column<OperationRow>[] = [
 // list's own rows open: the link goes there by itself, so a new tab opens the same place. The trace's own page is
 // a link of its card.
 // The costs of the table's traces share one precision (digits: costDecimals over them), so their digits line up
-// at the column's right edge; a trace's card writes its cost as money does.
+// at the column's right edge; a trace's card writes its cost alone.
 const traceColumns = (digits: number): Column<TraceSummary>[] => [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (t) => <StatusMark value={summaryStatus(t)} /> },
   { key: 'name', header: 'Trace', after: (t) => failed(t.failed_steps),
