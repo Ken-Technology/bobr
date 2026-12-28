@@ -30,6 +30,9 @@
   .al .al-chans > :nth-child(n+2):not(.al-rest){display:none}
   .al .al-chans > .al-rest{display:inline-flex}
 }
+/* an alert that tells no channel: "Inbox only" as plain words in the secondary tone, on the line of the tags
+   beside it in the column. No outline: that is the mark of a link to a record. */
+.al .al-inbox{color:var(--muted);white-space:nowrap}
 /* the bulk drawers */
 .al-bulk-hint{margin:0;font-size:13px;color:var(--muted)}
 .al-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
@@ -69,6 +72,9 @@
    the plot draws the line. The legend's list and its other swatches are the kit's. */
 .al .al-chart i.al-thr-k{width:14px;height:2px;margin-top:8px;border-radius:0;background:repeating-linear-gradient(90deg,var(--series-fail) 0 4px,transparent 4px 7px)}
 .al .al-chart i.al-thr-k.al-thr-warn{background:repeating-linear-gradient(90deg,var(--amber-dot) 0 4px,transparent 4px 7px)}
+/* The dashed last step of a line, the hour that still runs, is named in the legend too ("This hour so far"): a
+   dashed swatch in the one line's color, or in the secondary tone where every line has the step. */
+.al .al-chart i.al-step-k{width:14px;height:2px;margin-top:8px;border-radius:0;background:repeating-linear-gradient(90deg,var(--c,var(--muted)) 0 4px,transparent 4px 7px)}
 /* under the preview's card: how often the rule would have fired, in the sheet's own heading and line */
 .al .al-fired-h{margin-top:20px}
 .al .al-fired-l{display:inline-flex;margin:0}

@@ -19,7 +19,7 @@
    the sentence and their messages take a line each under it. The words before a field stay with it when the line
    wraps. To keep the line: a select is as wide as the choice it shows (AlertForm's asWide) with the chevron close
    to its words, the value's field is as wide as its unit needs, and the window's number and unit are one field. */
-.al .al-sent{display:flex;flex-wrap:wrap;align-items:center;gap:8px 6px;min-width:0;font-size:14px}
+.al .al-sent{display:flex;flex-wrap:wrap;align-items:center;gap:8px 6px;min-width:0;font-size:13px}
 .al .al-cond,.al .al-win{display:contents}
 .al .al-grp{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .al .al-sent-w{white-space:nowrap}
@@ -27,7 +27,6 @@
 .al .al-val{flex:0 1 76px;min-width:0}
 .al .al-val[data-unit="count"]{flex-basis:64px}
 .al .al-val[data-unit="ms"]{flex-basis:100px}
-.al .al-val[data-unit="change"]{flex-basis:132px}
 .al .al-val .numf input,.al .al-span .numf input{padding:0 8px}
 .al .al-val .numf-u{padding:0 8px}
 /* the window: the number, then its unit joined to it, the two one field */

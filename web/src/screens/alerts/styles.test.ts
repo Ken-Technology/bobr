@@ -31,6 +31,14 @@ describe('alerts stylesheet', () => {
     expect(css).not.toMatch(/\.al-muted\{[^}]*background/);
   });
 
+  it('writes "Inbox only" as plain words in the secondary tone, with no outline', () => {
+    expect(css).toMatch(/\.al \.al-inbox\{color:var\(--muted\);white-space:nowrap\}/);
+  });
+
+  it('gives the dashed step of the hour that still runs a dashed swatch: the line\'s color, or the secondary tone', () => {
+    expect(css).toMatch(/\.al \.al-chart i\.al-step-k\{[^}]*background:repeating-linear-gradient\(90deg,var\(--c,var\(--muted\)\) 0 4px,transparent 4px 7px\)\}/);
+  });
+
   it("gives the threshold's entry of the legend the dashed red swatch of its line", () => {
     expect(css).toMatch(/\.al \.al-chart i\.al-thr-k\{[^}]*background:repeating-linear-gradient\(90deg,var\(--series-fail\) 0 4px,transparent 4px 7px\)\}/);
   });
@@ -66,6 +74,10 @@ describe('alerts stylesheet', () => {
   it('keeps the rule on one line beside the preview: selects as wide as their choice, the window one joined field', () => {
     expect(form).toMatch(/\.al \.al-sent \.sel-in\{flex:none;width:calc\(var\(--al-w,8\) \* 1ch \+ 28px\);/);
     expect(form).toMatch(/\.al \.al-span > \.sel-in\{margin-left:-1px;border-radius:0 8px 8px 0\}/);
+    // A change is a percent, in a field as wide as any percent's: no rule widens it for words after the number.
+    expect(form).not.toContain('data-unit="change"');
+    // The sentence's words are the size of its fields' text.
+    expect(form).toMatch(/\.al \.al-sent\{[^}]*font-size:13px\}/);
     // A phone's letters are larger: there a select is as wide as its options.
     const phone = form.slice(form.indexOf('@media (max-width:767px)'));
     expect(phone).toMatch(/\.al \.al-sent \.sel-in\{width:auto\}/);

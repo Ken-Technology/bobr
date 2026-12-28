@@ -26,7 +26,7 @@ import { BYS, MEASURES } from '../analytics/analytics';
 import { type ChannelTest, messageOf, testAnswer } from '../observability/observability';
 import { bysOf, TRACE_MEASURES } from '../traces/list';
 import { Preview } from './AlertChart';
-import { type AlertSpec, measureTitle, MIN_CALLS, minutesOf, OVER, scopeOne, seconds, sentence, type Unit, unitOf } from './alerts';
+import { type AlertSpec, countWords, measureTitle, MIN_CALLS, minutesOf, OVER, scopeOne, seconds, sentence, type Unit, unitOf } from './alerts';
 import type { AlertTemplate } from './templates';
 import './alert-form.css';
 
@@ -74,10 +74,18 @@ const COMPARE_OPTIONS: { value: Compare; label: string }[] = [
 ];
 const DUR_OPTIONS: { value: DurUnit; label: string }[] = [{ value: 's', label: 'seconds' }, { value: 'm', label: 'minutes' }, { value: 'h', label: 'hours' }];
 const DUR_WORDS: Record<DurUnit, string> = { s: 'second', m: 'minute', h: 'hour' };
-// The window is minutes or hours: it runs from 1 minute to 24 hours.
-const WIN_OPTIONS: { value: WinUnit; label: string }[] = [{ value: 'm', label: 'minutes' }, { value: 'h', label: 'hours' }];
+// The window is minutes or hours: it runs from 1 minute to 24 hours. In the sentence its unit is the short word the
+// app writes a time with ("3 min ago", "2 h ago"), so the rule stays on one line beside the preview; the line that
+// reads the rule back under it says the unit whole, and so does the select's tooltip.
+const WIN_OPTIONS: { value: WinUnit; label: string }[] = [{ value: 'm', label: 'min' }, { value: 'h', label: 'h' }];
+const WIN_WORDS: Record<WinUnit, string> = { m: 'minutes', h: 'hours' };
+// How wide the unit's select is, in letters (asWide): a letter more than the word has, as "m" is a wide one.
+const WIN_WIDE: Record<WinUnit, string> = { m: 'min ', h: 'h ' };
 // The unit after the number. An amount has none: its "$" is before the number (NumberField's prefix).
 const UNIT_TEXT: Partial<Record<Unit, string>> = { ratio: '%', ms: 'ms' };
+// A value and its unit stay on one line where the rule is read back: "10 minutes" and "5.0 s" never break in two.
+const UNITS = /(\d) (?=(?:ms|s|min|h|seconds?|minutes?|hours?)(?![\w]))/g;
+const tied = (text: string) => text.replace(UNITS, '$1\u00a0');
 
 // fix drops the float noise of a unit change: 0.07 * 100 is 7, not 7.000000000000001.
 const fix = (n: number) => Number(n.toPrecision(12));
@@ -169,7 +177,8 @@ export function alertProblem(d: AlertSpec, channels?: string[], measures?: strin
   const w = seconds(d.window);
   if (w === undefined || w < 60 || w > 86_400) add('window', 'Enter a window from 1 minute to 24 hours.');
   if (d.for !== undefined && d.for !== '' && seconds(d.for) === undefined) add('for', 'Enter how long it must hold, or leave it empty.');
-  if (d.min_calls !== undefined && !(Number.isInteger(d.min_calls) && d.min_calls >= 0)) add('min_calls', 'Enter a whole number of calls, 0 or more.');
+  // The minimum counts what the measure is of: calls, or the traces or the spans of a measure of theirs.
+  if (d.min_calls !== undefined && !(Number.isInteger(d.min_calls) && d.min_calls >= 0)) add('min_calls', `Enter a whole number of ${countWords(d.measure ?? '')}, 0 or more.`);
   const missing = channels && (d.notify ?? []).find((n) => !channels.includes(n));
   if (missing) add('notify', `No channel named ${missing}. Add it on Notifications, under Channels, first.`);
   if (d.repeat !== undefined && d.repeat !== '' && seconds(d.repeat) === undefined) add('repeat', 'Enter how often to remind, or leave it empty.');
@@ -193,7 +202,7 @@ function ReadBack({ s, fired }: { s: AlertSpec; fired?: string }) {
   const each = s.by ? `, for each ${s.by.replace(/_/g, ' ')}` : '';
   return (
     <p className="al-live">
-      <b>{sentence(s)}</b>{hold}{scope}{each}. Checked every minute.
+      <b>{tied(sentence(s))}</b>{tied(hold)}{scope}{each}. Checked every minute.
       {fired && <span className="al-live-f">{fired} in the last 24 hours.</span>}
     </p>
   );
@@ -253,6 +262,7 @@ function AlertForm({ draft, set, ctx, channels, chartWhere, onChartWhere, fired 
   const phone = usePhone();
   const picked = MEASURE_NAMES.includes(draft.measure ?? '');
   const compare = compareOf(draft);
+  const things = countWords(draft.measure ?? '');
   const bys = useMemo(() => (picked ? byOptions(draft.measure) : []), [picked, draft.measure]);
   // More is on from the start for a measure the switch does not hold, and stays on until one of the five is picked.
   const [more, setMore] = useState(() => !isFive(draft.measure));
@@ -295,9 +305,10 @@ function AlertForm({ draft, set, ctx, channels, chartWhere, onChartWhere, fired 
         <Field label="For at least" data-field="for" error={errorFor('for')} hint="How long it must hold before it fires. Empty fires at once.">
           <DurationField unitLabel="For at least, unit" value={draft.for} placeholder="at once" onChange={(v) => set(patch(draft, { for: v }))} />
         </Field>
+        {/* The minimum counts what the measure is of, and says so: calls, or the traces or the spans of a measure of theirs. */}
         <Field label="Only with at least" data-field="min_calls" error={errorFor('min_calls')}
-          hint="With fewer calls in the window it decides nothing. 0 always decides.">
-          <NumberField value={draft.min_calls ?? null} integer min={0} unit="calls" placeholder={`${MIN_CALLS} (default)`}
+          hint={`With fewer ${things} in the window it decides nothing. 0 always decides.`}>
+          <NumberField value={draft.min_calls ?? null} integer min={0} unit={things} placeholder={`${MIN_CALLS} (default)`}
             onChange={(n) => set(patch(draft, { min_calls: n ?? undefined }))} />
         </Field>
       </Section>
@@ -380,9 +391,13 @@ function WhereInput({ value, onChange, onApply, ...rest }: {
   );
 }
 
-// RuleSentence is the rule as a sentence with its fields in it: "Cost is [over] [$ 5] in the last [2] [hours]".
-// A ratio shows as a percent and a change as a percent change; the window is a number and its unit, minutes or
-// hours, and is written as <n>m or <n>h.
+// RuleSentence is the rule as a sentence with its fields in it: "Cost is [over] [$ 5] in [2] [h]", and for a change
+// "Cost change is [over] [50 %] in [2] [h]". A ratio shows as a percent and a change as a percent change; the
+// window is a number and its unit, minutes or hours, and is written as <n>m or <n>h.
+// Its words are short enough for one line beside the preview at 1280px, for the five metrics of the switch and with
+// room for another font: the window's unit is "min" or "h", and only "in" stands before the window. That the
+// window is the last one, and what a change is against (the window before, or the same window a week ago, the
+// Compare field's choice), is said whole by the line that reads the rule back under the sentence.
 // Each control's wrapper carries its path (condition.op, condition.value, window), so a problem focuses the control
 // it is about; the condition's message and the window's each sit in their own wrapper, on a line under the sentence.
 // The sentence is one line beside the preview where its words allow: a select is as wide as the choice it shows
@@ -400,7 +415,7 @@ function RuleSentence({ draft, set, compare, errorFor }: {
   const condition = draft.condition;
   const title = draft.measure ? measureTitle(draft.measure) : 'The metric';
   const lead = compare === 'value' ? `${title} ${title.endsWith('s') ? 'are' : 'is'}` : `${title} change is`;
-  const tail = compare === 'value' ? 'in the last' : compare === 'week' ? 'against a week ago, over' : 'against the window before, over';
+  const tail = 'in';
   const opError = errorFor('condition.op');
   const valueError = errorFor('condition.value');
   const windowError = errorFor('window');
@@ -420,7 +435,7 @@ function RuleSentence({ draft, set, compare, errorFor }: {
           </span>
           <div className="al-val" data-field="condition.value" data-unit={compare !== 'value' ? 'change' : unit}>
             <NumberField aria-label="Value" prefix={compare === 'value' && unit === 'usd' ? '$' : undefined}
-              unit={compare === 'value' ? UNIT_TEXT[unit] : '% change'}
+              unit={compare === 'value' ? UNIT_TEXT[unit] : '%'}
               value={hasValue(condition) ? (ratio ? fix(condition.value * 100) : condition.value) : null}
               aria-describedby={valueError ? `${id}-c` : undefined} aria-invalid={valueError ? true : undefined}
               onChange={(n) => set(patch(draft, { condition: withValue(condition, n === null ? null : ratio ? fix(n / 100) : n) }))} />
@@ -461,7 +476,7 @@ function WindowField({ value, onChange, describedBy, invalid }: { value?: string
     <span className="al-span">
       <NumberField aria-label="Over the last" min={0} value={shown.n} aria-describedby={describedBy} aria-invalid={invalid ? true : undefined}
         onChange={(n) => put({ n, u: shown.u })} />
-      <Select<WinUnit> aria-label="Over the last, unit" value={shown.u} options={WIN_OPTIONS} style={asWide(shown.u === 'h' ? 'hours' : 'minutes')}
+      <Select<WinUnit> aria-label="Over the last, unit" title={WIN_WORDS[shown.u]} value={shown.u} options={WIN_OPTIONS} style={asWide(WIN_WIDE[shown.u])}
         onChange={(u) => put({ n: shown.n, u })} />
     </span>
   );
