@@ -91,18 +91,18 @@ An old address still opens the right place, so a link in a mail or a chat keeps 
 
 Home (`#/home`) is one page of what to look at first:
 
-- **Needs you** has the first three open items of the inbox, each with the buttons it has there, and a link to the rest.
+- **Needs you** has the first three open items of the inbox, each with the buttons it has there, and a link to the rest. What fails now, such as a firing alert, is listed before what only waits for a decision.
 - **Get started** is a checklist for a new project: Add a vendor key, Add a model, Send your first call, Connect an agent (for an admin), Set a budget and Run your first eval. A step that is done shows what was found, such as how many vendors the project has, and the others each open the place where the step is done. Once the project has calls the list folds to one row. Dismiss hides it, with an Undo, and it goes by itself when every step is done.
-- **Last 24 hours** has four figures, Spend, Calls, Error rate and p95 latency, each against the 24 hours before. A figure opens its chart by operation on the dashboards.
-- Four short lists of at most five rows, each with a link to the whole list: the agents and the operations by spend this week, the recent traces, and the budgets nearest their limit. Only an admin sees the agents.
+- **Last 24 hours** has four figures, Spend, Calls, Error rate and p95 latency, each against the 24 hours before. A figure opens its chart by operation on the dashboards. With no call in the window each figure is a dash, and the heading says No calls yet, or No calls in a project that has older ones.
+- Four short lists of at most five rows, each with a link to the whole list: the agents and the operations by spend this week, the recent traces, and the budgets nearest their limit. Only an admin sees the agents. A project with nothing to list yet has one block in their place, with Send a call and a link to the written quickstart.
 
 ## Send your first call
 
-Send your first call is a sheet (`#/quickstart`) over the page it was opened from: Home when its step opened it, and the Calls page from anywhere else or from the address alone. It opens from the step on Home and from the link beside Last 24 hours there (Send a call, or Send another call once the project has calls), from Send a call in the header of Calls, Traces, Batch and Cache, from the same button in an empty Calls, Traces or Tenants list and on a dashboard with no calls yet, and from Send your first call on an empty Spend page. In a project that already has calls the sheet is titled Send a call, and its last step is The call.
+Send your first call is a sheet (`#/quickstart`) over the page it was opened from: Home when its step opened it, and the Calls page from anywhere else or from the address alone. It opens from the step on Home, from the link beside Last 24 hours there (Send a call, or Send another call once the project has calls) and from Send a call in the block of a project with nothing to list yet, from Send a call in the header of Calls, Traces, Batch and Cache, from the same button in an empty Calls, Traces or Tenants list and on a dashboard with no calls yet, and from Send your first call on an empty Spend page. In a project that already has calls the sheet is titled Send a call, and its last step is The call.
 
 1. **How you call**: curl, an SDK or a framework, or an agent. An agent goes to Connect an agent instead.
 2. **Key**: an admin makes a key here (Create a key), and sees it once to copy. Anyone else is told to ask an admin for one and set it as `$BOBR_KEY`.
-3. **Snippet**: the call, with the server's address, one of the project's models and the key filled in. Copy snippet copies it.
+3. **Snippet**: the call, with the server's address, one of the project's models and the key filled in. Copy snippet copies it. A project with no chat model is told so over the snippet, with a button to add one.
 4. **First call**: the sheet checks every 3 seconds for a call. When one arrives it says so, and the button becomes Open the call.
 
 [Quickstart](../quickstart.md) does the same from a terminal.

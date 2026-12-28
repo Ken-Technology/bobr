@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
+import { clientIcon } from '../agents/clients';
 import type { ApiObject } from '../../api/types';
 import { fillSnippet } from '../../ui/Snippet';
 import { type How, howOf, HOWS, snippetTabs, snippetValues, targetOf } from './snippets';
@@ -30,8 +31,10 @@ describe('the quickstart snippets', () => {
     expect(HOWS.map((h) => [h.value, h.title])).toEqual([
       ['curl', 'curl'], ['openai', 'OpenAI SDK'], ['anthropic', 'Anthropic SDK'], ['langchain', 'LangChain'], ['vercel', 'Vercel AI SDK'],
     ]);
-    // Every way has an icon, never only some: the shell's, then the libraries'.
-    expect(HOWS.map((h) => h.icon)).toEqual(['terminal', 'code', 'code', 'code', 'code']);
+    // Every way has an icon of its own, never one for the four libraries: the shell's, the OpenAI SDK's as the
+    // Agents list draws that client, then one each.
+    expect(HOWS.map((h) => h.icon)).toEqual(['terminal', clientIcon('openai-sdk'), 'code', 'link', 'globe']);
+    expect(new Set(HOWS.map((h) => h.icon)).size).toBe(HOWS.length);
     expect(ALL.map((how) => snippetTabs(how, {}).map((t) => t.label))).toEqual([['curl'], ['Python', 'TypeScript'], ['Python', 'TypeScript'], ['Python'], ['TypeScript']]);
   });
 
