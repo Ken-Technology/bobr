@@ -114,8 +114,8 @@
 /* a level's line of what each vendor gets is under the level and its operations, the row's whole width */
 .rg .rg-levels li{flex-wrap:wrap;row-gap:2px}
 .rg .rg-levels li > .rg-level-sent{order:1;flex:0 0 100%}
-.rg .rg-levels a:not(.chip){color:inherit}
-.rg .rg-levels a:not(.chip):hover{text-decoration:underline;text-underline-offset:3px}
+.rg .rg-levels a.rg-level-more{color:inherit}
+.rg .rg-levels a.rg-level-more:hover{text-decoration:underline;text-underline-offset:3px}
 .rg .rg-retry{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 /* the catalog's facts on a model's page: as many columns as its half-page card fits, so it stays near its neighbour's height */
 .rg .ct-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px 20px;margin:0;padding:4px 16px 0;font-size:13.5px}

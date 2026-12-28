@@ -111,7 +111,7 @@ function WeekButton({ week, open, panel, onToggle }: { week: Week; open: boolean
     <Button variant="ghost" className="ct-week-b" aria-label={WEEK_TITLE} aria-expanded={open} aria-controls={open ? panel : undefined}
       aria-describedby={n ? id : undefined} onClick={onToggle}>
       {WEEK_TITLE}
-      {n > 0 && <Chip size="sm" id={id}>{howMany(n)}</Chip>}
+      {n > 0 && <Chip size="sm" id={id} className="ct-week-n">{howMany(n)}</Chip>}
     </Button>
   );
 }

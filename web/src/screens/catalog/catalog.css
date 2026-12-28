@@ -23,7 +23,7 @@
 .ct .ct-week-open{padding:10px 20px 12px;font-size:13px}
 .ct .ct-week-open .ct-note{margin-top:6px}
 .ct .ct-week-b{gap:8px}
-.ct .ct-week-b .chip{pointer-events:none}
+.ct .ct-week-n{pointer-events:none}
 
 /* the list (ListBody's ct-list). An identity keeps the normal weight on a phone too, where a row's title is medium,
    which the code font draws as bold; the chip after it (a status that is not Available) is a word, in the text font */

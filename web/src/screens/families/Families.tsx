@@ -173,7 +173,7 @@ export function FamilyList() {
       </Toolbar>
       {/* A project with no family says so whatever filter the address holds: nothing is there to match, and the
           empty state holds New family, which the header then leaves out. */}
-      <ListBody label="Families" density={density} loading={list.loading && !list.data} error={list.error} onRetry={list.reload}
+      <ListBody label="Families" className="fm-list" density={density} loading={list.loading && !list.data} error={list.error} onRetry={list.reload}
         {...tools.body} filtered={tools.body.filtered && !none}
         empty={{
           icon: 'graph',

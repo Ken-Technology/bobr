@@ -65,20 +65,21 @@
 .sf .sf-pick > .swt-row{flex:0 1 auto}
 .sf .sf-f > .rowlist,.sf .sf-f > .sf-flex{margin-top:6px}
 
-/* In a sheet a field stands in the sheet's two columns: its label and its one line of help where a section's
-   title and hint stand, its control where a section's fields stand. The section's own title and hint then go over
-   its fields, across the sheet. A fold that is closed stays the kit's one line. */
+/* In an editor's sheet (the kit's object editor, oe-sheet) a field stands in the sheet's two columns: its label and
+   its one line of help where a section's title and hint stand, its control where a section's fields stand. The
+   section's own title and hint then go over its fields, across the sheet. A fold that is closed stays the kit's
+   one line. */
 @media (min-width:768px){
-  .panel.sht .fsec.sf-sec:not(.closed){display:flex;flex-direction:column}
-  .panel.sht .fsec.sf-sec:not(.closed) > .fsec-d{margin-top:2px}
-  .panel.sht .fsec.sf-sec:not(.closed) > .fsec-body{margin-top:16px;gap:18px}
-  .panel.sht .fsec.sf-sec > .fsec-body .sf-f{flex-direction:row;align-items:flex-start;gap:0 32px}
-  .panel.sht .fsec.sf-sec > .fsec-body .sf-f > .sf-fl{flex:0 0 200px}
-  .panel.sht .fsec.sf-sec > .fsec-body .sf-f > .sf-fc{flex:1 1 0}
-  .panel.sht.split .fsec.sf-sec > .fsec-body .sf-f{column-gap:24px}
-  .panel.sht.split .fsec.sf-sec > .fsec-body .sf-f > .sf-fl{flex-basis:176px}
+  .oe-sheet .fsec.sf-sec:not(.closed){display:flex;flex-direction:column}
+  .oe-sheet .fsec.sf-sec:not(.closed) > .fsec-d{margin-top:2px}
+  .oe-sheet .fsec.sf-sec:not(.closed) > .fsec-body{margin-top:16px;gap:18px}
+  .oe-sheet .fsec.sf-sec > .fsec-body .sf-f{flex-direction:row;align-items:flex-start;gap:0 32px}
+  .oe-sheet .fsec.sf-sec > .fsec-body .sf-f > .sf-fl{flex:0 0 200px}
+  .oe-sheet .fsec.sf-sec > .fsec-body .sf-f > .sf-fc{flex:1 1 0}
+  .oe-sheet.split .fsec.sf-sec > .fsec-body .sf-f{column-gap:24px}
+  .oe-sheet.split .fsec.sf-sec > .fsec-body .sf-f > .sf-fl{flex-basis:176px}
   /* the label's line is as high as a control, so the two share a middle */
-  .panel.sht .fsec.sf-sec > .fsec-body .sf-f > .sf-fl{padding-top:6px}
+  .oe-sheet .fsec.sf-sec > .fsec-body .sf-f > .sf-fl{padding-top:6px}
 }
 
 @media (max-width:767px){

@@ -61,9 +61,8 @@
 }
 
 /* No gutter before the status mark: the list of families has no bulk action, so no checkbox, and its rows open on the mark at the
-   row's inset, the name 10px after it. The kit keeps a checkbox's room on every list of the page
-   (styles/listbody.css); this is its own selector under .fm, so it outranks it. The loading rows start there too. */
+   row's inset, the name 10px after it. The kit keeps a checkbox's room before the mark on every list of the page
+   (styles/listbody.css), with a rule this one has to outrank: so the list's own class and the cell's stand twice. */
 @media (min-width:768px){
-  .fm .lbody:not(.panel *,.card *,[data-peek] .peek-list *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic:first-child{width:42px;min-width:42px;padding-left:20px !important;padding-right:6px !important}
-  .fm .lbody:not(.panel *,.card *) > .lbody-sk > .lbody-skr{padding-left:20px}
+  .fm .fm-list.fm-list > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic.dtbl-ic:first-child{width:42px;min-width:42px;padding-left:20px !important;padding-right:6px !important}
 }

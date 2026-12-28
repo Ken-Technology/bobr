@@ -758,8 +758,8 @@ describe('FoldSection', () => {
     expect(own).not.toMatch(/\.sf-sec:first-child/);
     // What is here is a field's own shape in a sheet: its label and help in the sheet's left column, its control in
     // the right, under the section's title, and only while the fold is open.
-    expect(own).toContain('.panel.sht .fsec.sf-sec:not(.closed){display:flex;flex-direction:column}');
-    expect(own).toContain('.panel.sht .fsec.sf-sec > .fsec-body .sf-f > .sf-fl{flex:0 0 200px}');
+    expect(own).toContain('.oe-sheet .fsec.sf-sec:not(.closed){display:flex;flex-direction:column}');
+    expect(own).toContain('.oe-sheet .fsec.sf-sec > .fsec-body .sf-f > .sf-fl{flex:0 0 200px}');
     const read = (name: string) => fs.readFileSync(`${dir}/../../styles/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(read('sheet.css')).toContain('.panel.sht .fsec.fold.closed{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;padding:8px 0}');
     expect(read('form.css')).toContain('.fsec:first-child:not(:where(.fsec ~ * > .fsec)){padding-top:4px;border-top:0}');
