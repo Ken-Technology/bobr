@@ -66,7 +66,7 @@ const fact = (label: string, value: ReactNode, title?: string) => <Chip title={t
 // so it is outlined as every chip that links is), the project models that route to it, its former names and who
 // changed it last. Its version is the chip after its name.
 function VendorFacts({ o, name, models }: { o: ApiObject; name: string; models: number }) {
-  const day = useDayUse('vendor', name);
+  const day = useDayUse('vendor', name, o.former_names);
   return (
     <>
       {day.error ? fact(`Calls and spend, ${RANGE}`, 'Could not be read') : day.use && (

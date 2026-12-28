@@ -178,7 +178,7 @@ export function FamilyPage({ name }: { name: string }) {
           {state && (
             <span className="fm-state">
               <StatusIcon tone={state.tone} label={state.label} />
-              <span className="fm-state-w" aria-hidden="true">{state.label}</span>
+              <span aria-hidden="true">{state.label}</span>
             </span>
           )}
         </>

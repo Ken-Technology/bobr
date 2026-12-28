@@ -172,6 +172,12 @@ type CallsRead = ReturnType<typeof useApi<{ calls: CallRow[] }>>;
 // trace id of its own and is in no trace list, since a trace lists once a span was sent for it. calls is the page's
 // read of the caller's newest calls. listed says both reads have answered, and traces the traces they found,
 // newest first. The page reads it once, for the block and for the tab that is named for what the block lists.
+//
+// A read for more of them (the tab that lists 25 where the overview lists five) or for other names (the key
+// renamed) is a new request, and its answer is not there yet. While it is out the hook answers what the last
+// answer said, cut to most: the block keeps its title and its rows and the tab its name, with no skeleton over
+// rows the page has. traced is whether the last answer listed a trace, undefined before the first one: a read
+// that failed keeps the name too, over its error.
 function useRecent(calls: CallsRead, most: number) {
   const made = calls.data?.calls;
   const ids = useMemo(() => recentTraceIds(made ?? [], most), [made, most]);
@@ -179,19 +185,24 @@ function useRecent(calls: CallsRead, most: number) {
   const error = calls.data ? traces.data ? undefined : traces.error : calls.error;
   const loading = error === undefined && (!calls.data || (ids.length > 0 && !traces.data));
   const rows = useMemo(() => [...(traces.data?.traces ?? [])].sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at)), [traces.data]);
+  const listed = !loading && error === undefined;
+  // Set while drawing, as an answer arrives: made and rows are the same lists from draw to draw.
+  const [last, setLast] = useState<{ made?: CallRow[]; rows: TraceSummary[] }>();
+  if (listed && (last?.made !== made || last?.rows !== rows)) setLast({ made, rows });
   const again = () => {
     calls.reload();
     traces.reload();
   };
-  return { made, rows, error, loading, again, listed: !loading && error === undefined };
+  if (loading && last) return { made: last.made, rows: last.rows.slice(0, most), error, loading: false, again, listed: true, traced: last.rows.length > 0 };
+  return { made, rows, error, loading, again, listed, traced: listed ? rows.length > 0 : last && last.rows.length > 0 };
 }
 
 type Recent = ReturnType<typeof useRecent>;
 
 // listsTraces says what the block lists, and so what it and its tab are named for: traces when a call of the key
-// has a listed trace, else its calls. Until both reads have answered it is what its key most likely lists: an
-// agent's traces, a key's calls.
-const listsTraces = (recent: Recent, kind: 'agent' | 'key'): boolean => (recent.listed ? recent.rows.length > 0 : kind === 'agent');
+// has a listed trace, else its calls, as the last answer said (useRecent, traced). Before the first answer it is
+// what its key most likely lists: an agent's traces, a key's calls.
+const listsTraces = (recent: Recent, kind: 'agent' | 'key'): boolean => recent.traced ?? (kind === 'agent');
 
 // RecentTraces is the block of those traces (useRecent). When the key has calls and none of them a listed trace,
 // the block is Recent calls and lists its latest calls instead. It never says there are no traces of a key that

@@ -49,3 +49,19 @@ describe('a case opened while its run is going', () => {
     expect(screen.getByRole('region', { name: 'Case c12' })).toBe(d);
   });
 });
+
+describe("a case's answers", () => {
+  it('writes what each answer cost with one precision, so the sides read against each other', async () => {
+    const costs = [0.03, 0.0042];
+    const data: CaseExplain = { ...SCORED, results: SCORED.results.map((r, i) => ({ ...r, cost_usd: costs[i % costs.length] })) };
+    setTransport(fixtureTransport([{ method: 'GET', path: `/admin/v1/eval/runs/${RUN.id}/results/c12`, reply: () => ({ body: data }) }]));
+    render(<CaseDetail run={RUN} caseId="c12" measure="code_score" />);
+    const d = await screen.findByRole('region', { name: 'Case c12' });
+    await within(d).findByRole('heading', { name: 'Answers', level: 3 });
+    const chips = [...d.querySelectorAll<HTMLElement>('.ev-ms > .chip:first-child')];
+    expect(chips).toHaveLength(data.results.length);
+    expect([...new Set(chips.map((c) => c.textContent))].sort()).toEqual(['$0.0042', '$0.0300']);
+    // A chip that shares its precision has digits of one width.
+    expect(chips.every((c) => c.classList.contains('nums'))).toBe(true);
+  });
+});

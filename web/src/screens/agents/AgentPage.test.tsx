@@ -4,10 +4,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
+import { api } from '../../api/client';
+import type { CallList } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { navigate } from '../../shell/route';
+import { navigate, parseHash } from '../../shell/route';
 import { renderSettled } from '../../test/render';
 import { analyticsFixtures } from '../analytics/fixtures';
+import { placeFromUrl, placeQuery } from '../calls/calls';
+import { fixtures as callFixtures } from '../calls/fixtures';
 import { keyFixtures } from '../keys/fixtures';
 import { ROLES } from '../keys/NewKey';
 import { fixtures as spendFixtures } from '../spend/fixtures';
@@ -53,6 +57,33 @@ const plain = (n: number): FixtureRoute[] => [
   } }) },
   { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [] } }) },
 ];
+// heldTraces answers the trace list's first read at once and holds each later one until answer(), as a slow server
+// would: the tab that lists more traces asks again, for more ids. asked are the filters of the reads so far, and
+// hold() holds the reads from now on again.
+function heldTraces(routes: FixtureRoute[]): { routes: FixtureRoute[]; asked(): string[]; answer(): void; hold(): void } {
+  const asked: string[] = [];
+  let open = () => {};
+  let gate: Promise<void> | undefined;
+  const hold = () => {
+    gate = new Promise<void>((done) => {
+      open = done;
+    });
+  };
+  return {
+    routes: routes.map((r): FixtureRoute => (r.path !== '/admin/v1/traces' ? r : {
+      ...r,
+      reply: async (req, match) => {
+        asked.push(req.query.get('q') ?? '');
+        if (asked.length === 1) hold();
+        else await gate;
+        return r.reply(req, match);
+      },
+    })),
+    asked: () => asked,
+    answer: () => open(),
+    hold,
+  };
+}
 // failing answers a request with a 500 while on() says so and when is true of it, else as the fixtures answer it:
 // the first route that matches a request answers it, so this one hands the rest on itself.
 function failing(method: string, path: string, message: string, on: () => boolean, when: (body: string) => boolean = () => true): FixtureRoute {
@@ -193,6 +224,65 @@ describe("an agent's page", () => {
     expect(tabs('agent', 'support-bot').map((t) => t[0])).toEqual(['Overview', 'Calls', 'Access']);
   });
 
+  it('keeps the tab, the title and the rows the last answer gave while the tab reads more: no rename under the pointer', async () => {
+    const tabs = () => within(within(header()).getByLabelText(/^Parts of /)).getAllByRole('link').map((a) => a.textContent);
+    const titles = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent).filter((t) => /^Recent /.test(t ?? ''));
+    // An agent with eight calls, none in a listed trace: the overview asks for the traces of five, the tab of eight.
+    let wide = heldTraces(plain(8));
+    await renderSettled({ routes: [...wide.routes, ...all()], hash: '#/agents/support-bot' });
+    expect(tabs()).toEqual(['Overview', 'Calls', 'Access']);
+    await act(async () => navigate('#/agents/support-bot/traces'));
+    // The wider read is out: the page says what the last answer said, and lists the calls it has.
+    expect(wide.asked()).toEqual(['trace_id:c0,c1,c2,c3,c4', 'trace_id:c0,c1,c2,c3,c4,c5,c6,c7']);
+    expect(tabs()).toEqual(['Overview', 'Calls', 'Access']);
+    expect(titles()).toEqual(['Recent calls']);
+    expect(within(screen.getByRole('table', { name: 'Recent calls' })).getAllByRole('row').filter((r) => r.querySelector('td')).length).toBeGreaterThanOrEqual(5);
+    expect(document.querySelector('.agp-block [aria-busy="true"], .agp-block .skel')).toBeNull();
+    await act(async () => wide.answer());
+    expect(tabs()).toEqual(['Overview', 'Calls', 'Access']);
+    expect(within(screen.getByRole('table', { name: 'Recent calls' })).getAllByRole('row').filter((r) => r.querySelector('td'))).toHaveLength(8);
+    cleanup();
+    // The other way: an API key, which most likely lists calls, whose calls have listed traces.
+    const ids = Array.from({ length: 30 }, (_, i) => `t${i}`);
+    wide = heldTraces(traced(ids));
+    await renderSettled({ routes: [oneKey({ last_used_at: '2026-12-15T11:00:00Z' }), ...wide.routes, ...all()], hash: '#/agents/shop-web' });
+    expect(tabs()).toEqual(['Overview', 'Traces', 'Access']);
+    await act(async () => navigate('#/agents/shop-web/traces'));
+    expect(wide.asked()).toHaveLength(2);
+    expect(tabs()).toEqual(['Overview', 'Traces', 'Access']);
+    expect(titles()).toEqual(['Recent traces']);
+    // The five traces it has stay until the 25 arrive.
+    expect(within(screen.getByRole('table', { name: 'Recent traces' })).getAllByRole('row')).toHaveLength(6);
+    await act(async () => wide.answer());
+    expect(tabs()).toEqual(['Overview', 'Traces', 'Access']);
+    expect(within(screen.getByRole('table', { name: 'Recent traces' })).getAllByRole('row')).toHaveLength(26);
+    // Back on the overview the block is five rows again at once, also while the narrower read is out.
+    wide.hold();
+    await act(async () => navigate('#/agents/shop-web'));
+    expect(wide.asked()).toHaveLength(3);
+    expect(within(screen.getByRole('table', { name: 'Recent traces' })).getAllByRole('row')).toHaveLength(6);
+    await act(async () => wide.answer());
+    expect(within(screen.getByRole('table', { name: 'Recent traces' })).getAllByRole('row')).toHaveLength(6);
+  });
+
+  it('says the traces could not be read when the wider read fails, under the name the last answer gave', async () => {
+    let fail = false;
+    const ids = Array.from({ length: 30 }, (_, i) => `t${i}`);
+    const [calls, traces] = traced(ids);
+    const broken: FixtureRoute = { ...traces, reply: (req, m) => (fail ? { status: 500, body: { error: { code: 'internal', message: 'The traces are away.' } } } : traces.reply(req, m)) };
+    const { user } = await renderSettled({ routes: [oneKey({ last_used_at: '2026-12-15T11:00:00Z' }), calls, broken, ...all()], hash: '#/agents/shop-web' });
+    const second = () => within(header()).getByRole('link', { name: /^(Traces|Calls)$/ }).textContent;
+    expect(second()).toBe('Traces');
+    fail = true;
+    await act(async () => navigate('#/agents/shop-web/traces'));
+    const block = screen.getByRole('heading', { name: 'Recent traces' }).closest('section') as HTMLElement;
+    expect(within(block).getByRole('alert').textContent).toContain('The traces are away.');
+    expect(second()).toBe('Traces');
+    fail = false;
+    await user.click(within(block).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findAllByRole('row')).toHaveLength(26);
+  });
+
   it('fills Connect, not Set quota, for a key that is not in use: one never used, and a revoked one', async () => {
     const filled = () => [...document.querySelectorAll('.btn.pri')].map((b) => [b.textContent, b.getAttribute('href')]);
     // ci-deploy was never used: its client's sheet is the way to connect it.
@@ -231,11 +321,35 @@ describe("an agent's page", () => {
     // A number of the last 7 days opens those days' calls: Dec 9 to Dec 15, the list ending before Dec 16.
     expect(tile('Spend, 7 days').getAttribute('href')).toBe(WEEK);
     expect(tile('Calls, 7 days').getAttribute('href')).toBe(WEEK);
-    // The rate opens the calls it counts, the ones that ended failed, and the p95 the week's calls slowest first.
-    expect(tile('Error rate, 7 days').getAttribute('href')).toBe(WEEK.replace('&since', '&outcome=failed&since'));
-    expect(tile('p95 latency, 7 days').getAttribute('href')).toBe(WEEK.replace('&since', '&sort=-duration&since'));
+    // The rate opens the attempts that are not ok, so the calls that failed and the refused ones it counts too: no
+    // outcome in the address, which the Calls page reads as the calls that ended in an error alone.
+    expect(tile('Error rate, 7 days').getAttribute('href')).toBe(WEEK.replace('&since', '+-status%3Aok&since'));
+    // The p95 opens the calls at or above it, which the server filters: no order of the page the list has loaded.
+    expect(tile('p95 latency, 7 days').getAttribute('href')).toMatch(/^#\/calls\?q=caller%3Asupport-bot\+latency%3A%3E%3D\d+&since=2026-12-09&until=2026-12-16$/);
     // All four say so the same way: the chevron by the label.
     expect(document.querySelectorAll('.tiles a.tile .tile-l .go')).toHaveLength(4);
+  });
+
+  it('leads from the error rate and the p95 to lists that are true in the demo: neither is empty behind its number', async () => {
+    // Nov 28 holds a day on which the demo's calls failed. The call list is the demo's own, of the ledger the tiles count.
+    vi.setSystemTime(new Date('2026-11-28T12:00:00Z'));
+    const noTraces: FixtureRoute = { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [] } }) };
+    await renderSettled({ routes: [noTraces, ...callFixtures, ...all()], hash: '#/agents/support-bot' });
+    const tile = (label: string) => screen.getByText(label).closest('.tile')!;
+    // What the Calls page asks the server under a tile's address.
+    const behind = async (label: string) => {
+      const place = placeFromUrl(parseHash(tile(label).getAttribute('href')!).query);
+      expect([place.outcome, place.sort], label).toEqual([undefined, undefined]);
+      return (await api.get<CallList>('/admin/v1/calls', { ...placeQuery(place, new Date()), limit: 500 })).calls;
+    };
+    expect(tile('Error rate, 7 days').querySelector('.tile-v')!.textContent).not.toBe('0%');
+    const failed = await behind('Error rate, 7 days');
+    expect(failed.length).toBeGreaterThan(0);
+    expect(failed.every((r) => r.caller === 'support-bot' && r.status !== 'ok')).toBe(true);
+    const least = Number(/latency%3A%3E%3D(\d+)/.exec(tile('p95 latency, 7 days').getAttribute('href')!)![1]);
+    const slow = await behind('p95 latency, 7 days');
+    expect(slow.length).toBeGreaterThan(0);
+    expect(slow.every((r) => r.caller === 'support-bot' && (r.latency_ms ?? 0) >= least)).toBe(true);
   });
 
   it('draws a vendor bar in the neutral fill, and red only for a vendor that is failing for this agent', async () => {

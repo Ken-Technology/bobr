@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { statusOf } from '../../ui/status';
@@ -117,6 +117,24 @@ describe('model upstream states', () => {
     expect([vendor.className, vendor.getAttribute('href')]).toEqual(['ent', '#/vendors/fake-a']);
     expect([...row.querySelectorAll('.nm')].map((m) => m.textContent)).toEqual(['large-1']);
     expect(row.querySelector('.mono')).toBeNull();
+  });
+
+  it('keeps each name and id of the line one piece with the mark that ends it, so none breaks at its hyphen on a phone', async () => {
+    renderWithApp({ hash: '#/models/large-1', routes: [...inbox, ...registry] });
+    const priced = await notice();
+    await waitFor(() => expect(priced.querySelector(':scope > span')?.textContent).toBe('fake-a changed the price of large-1.Open in inbox'));
+    // A piece goes to the next line whole (rg-whole, registry.css): "large-" over "1." is never read. The period
+    // that ends the sentence is in the name's piece, so it never starts a line alone.
+    const pieces = (line: HTMLElement) => [...line.querySelectorAll('.rg-whole')].map((w) => w.textContent);
+    expect(pieces(priced)).toEqual(['fake-a', 'large-1.']);
+    expect(priced.querySelector('.rg-whole .nm')!.textContent).toBe('large-1');
+    cleanup();
+    // The vendor's id of the newer version is an id, in the code font, and one piece as a name is.
+    renderWithApp({ hash: '#/models/small-1', routes: [...upstreamModelRoutes(), ...registry] });
+    const newer = await notice();
+    expect(newer.querySelector(':scope > span')?.textContent).toMatch(/^A newer version of small-1 is out: small-1-1214 at fake-b\./);
+    expect(pieces(newer)).toEqual(['small-1', 'small-1-1214', 'fake-b.']);
+    expect(newer.querySelector('.rg-whole .mono')!.textContent).toBe('small-1-1214');
   });
 
   it('gives a change person Review switch to the newer version, and the inbox only while an item waits', async () => {

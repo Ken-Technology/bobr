@@ -25,9 +25,27 @@ export function costText(usd: number, digits?: number): string {
   return money(usd, digits);
 }
 
-// CostCell is one cost of a column: the kit's cost chip with the column's decimals.
-export function CostCell({ usd, digits, size }: { usd: number; digits?: number; size?: 'md' | 'sm' }): ReactElement {
-  return <CostChip usd={usd} size={size} digits={digits} />;
+// decimalsOf is how many digits after the point money gives an amount of its own: two, and as many as two
+// significant digits take under a cent.
+const decimalsOf = (usd: number): number => {
+  const whole = money(usd);
+  return whole.length - whole.indexOf('.') - 1;
+};
+
+// costFact is one call's cost among its facts, where no tooltip holds the whole amount: with the column's digits
+// where they say as much of it as money does ("$0.0114" beside a row that reads "$0.0114"), else money's own text.
+// So an amount under a cent is never written as "<$0.01", rounded up to "$0.01" or cut to one digit.
+export function costFact(usd: number, digits?: number): string {
+  return digits === undefined || decimalsOf(usd) > digits ? money(usd) : costText(usd, digits);
+}
+
+// CostCell is one cost of a column: the kit's cost chip with the column's decimals. Where they cut the amount
+// (a call that is no row of the list the decimals were counted over), the whole amount is in its tooltip.
+// className goes to that tooltip's wrapper, for a caller that still passes one.
+export function CostCell({ usd, digits, size, className }: { usd: number; digits?: number; size?: 'md' | 'sm'; className?: string }): ReactElement {
+  const chip = <CostChip usd={usd} size={size} digits={digits} />;
+  const cut = digits !== undefined && decimalsOf(usd) > digits;
+  return cut || className ? <span className={className} title={cut ? money(usd) : undefined}>{chip}</span> : chip;
 }
 
 // CallCost is one call's cost as a chip: the amount, or the dash. digits is the column's (costDigits), where the

@@ -27,7 +27,7 @@
 // The suites have a tab of their own (Suites.tsx).
 import { type ReactElement, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
-import { count, utcStamp, utcTime } from '../../lib/format';
+import { costDecimals, count, utcStamp, utcTime } from '../../lib/format';
 import { useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
@@ -53,7 +53,7 @@ import { Toolbar } from '../../ui/Toolbar';
 import { dayOf } from '../traces/list';
 import { importOf, recorded, type RunList, type SuiteSpec } from './evals';
 import { ResultWord } from './ResultWord';
-import { failedCases, kindWords, orderOf, RUN_FACETS, RUN_RANGES, type RunListItem, runMs, runText, sinceOf, sortOf } from './runs';
+import { failedWords, kindWords, orderOf, RUN_FACETS, RUN_RANGES, type RunListItem, runMs, runText, sinceOf, sortOf } from './runs';
 import { ResultMark } from './RunResult';
 import { RunCost, RunState, RunWhy, runHref } from './RunState';
 import { StartRunButton } from './StartRun';
@@ -175,24 +175,24 @@ function RunMark({ run }: { run: RunListItem }) {
   return run.verdict ? <ResultMark result={run.verdict.result} /> : <StatusIcon tone="none" label="Done: no result" />;
 }
 
-// costCell is what a run cost, and nothing for a run with no recorded cost: the table draws its dash. (A function
-// and no component, here and below: the table reads an empty cell from what the cell answers.)
-function costCell(run: RunListItem): ReactElement | null {
+// costCell is what a run cost, and nothing for a run with no recorded cost: the table draws its dash. digits is
+// the precision the column's costs share. (A function and no component, here and below: the table reads an empty
+// cell from what the cell answers.)
+function costCell(run: RunListItem, digits: number): ReactElement | null {
   const usd = costOf(run);
-  return usd === undefined ? null : <RunCost run={run} usd={usd} />;
+  return usd === undefined ? null : <RunCost run={run} usd={usd} digits={digits} />;
 }
 
 // resultCell is a run's verdict in words: Passed or Failed, then how many of its cases failed where the run
-// counts them, and Undecided in the secondary tone. The verdict's sentence is its title. A run with no verdict
-// answers nothing, and the table draws its dash.
+// counts them (its answers, for a run with repeats: failedWords), and Undecided in the secondary tone. The
+// verdict's sentence is its title. A run with no verdict answers nothing, and the table draws its dash.
 function resultCell(run: RunListItem): ReactElement | null {
   const v = run.verdict;
   if (!v) return null;
   // The count goes with a result that is decided: an undecided run stands back, and says only that.
-  const failed = v.result === 'undecided' ? undefined : failedCases(run);
   return (
     <ResultWord word={RESULT_WORDS[v.result]} quiet={v.result === 'undecided'} title={v.sentence}>
-      {failed !== undefined && `${count(failed)} ${failed === 1 ? 'case' : 'cases'} failed`}
+      {v.result !== 'undecided' && failedWords(run)}
     </ResultWord>
   );
 }
@@ -200,8 +200,9 @@ function resultCell(run: RunListItem): ReactElement | null {
 // columnsOf are the table's columns. A run that is not done says so in words after its id. Every cell of a phone
 // card's second line shows its column's name before it, so the card reads the same for every run. dated is false
 // while the rows sit under their day: Started is then the time alone. desc says the list is ordered highest
-// first, which Cost's order reads.
-function columnsOf(phone: boolean, dated: boolean, desc: boolean): Column<RunListItem>[] {
+// first, which Cost's order reads. digits is the decimals the costs of the runs shown share (costDecimals over
+// them), so their digits line up at the column's right edge, whatever filter or search chose the runs.
+function columnsOf(phone: boolean, dated: boolean, desc: boolean, digits: number): Column<RunListItem>[] {
   return [
     {
       key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
@@ -231,7 +232,7 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean): Column<RunLis
       // phone is said here, not left to the default: a table that places any column with phone leaves one past
       // the sixth off a phone unless it says where it goes (ui/DataTable.tsx, places).
       key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, sort: byCost(desc), sortFirst: 'desc',
-      cell: costCell,
+      cell: (r) => costCell(r, digits),
     },
     {
       // How long the run took, from its start to its end: a run that has not ended, and an imported one, has none.
@@ -323,7 +324,8 @@ export function Evals(): ReactElement {
 
   const sorted = sort.key === 'started';
   const desc = sort.dir === 'desc';
-  const cols = useColumns('eval-runs', useMemo(() => columnsOf(phone, !sorted, desc), [phone, sorted, desc]));
+  const digits = useMemo(() => costDecimals(rows.flatMap((r) => costOf(r) ?? [])), [rows]);
+  const cols = useColumns('eval-runs', useMemo(() => columnsOf(phone, !sorted, desc, digits), [phone, sorted, desc, digits]));
   // A phone's card says the status in words first, after the id's line.
   const shown = useMemo(() => {
     if (!phone) return cols.columns;

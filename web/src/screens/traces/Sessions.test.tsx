@@ -362,13 +362,31 @@ describe('sessions', () => {
       expect([...empty.querySelectorAll('.empty-a > *')].map((a) => a.textContent), at).toEqual(['Send a call', 'Read the quickstart']);
       // The state holds the page's one filled button, so the header draws no second one.
       expect(document.querySelectorAll('.btn.pri'), at).toHaveLength(1);
-      expect(calls.filter((c) => c.path === '/admin/v1/traces').map((c) => c.query.get('limit')), at).toEqual(['1']);
+      // It asks once whether any range holds a session (one row, no start), and only then whether one holds a trace.
+      const probes = calls.filter((c) => c.query.get('limit') === '1').map((c) => [c.path, c.query.get('since')]);
+      expect(probes, at).toEqual([['/admin/v1/sessions', null], ['/admin/v1/traces', null]]);
       cleanup();
     }
     // With a trace outside the range, the range is what holds none.
     renderWithApp({ routes: [none, traces([{ trace_id: 't1' }])], hash: '#/traces/sessions' });
     expect(await screen.findByText('No sessions in the last 24 hours')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Send a call' })).toBeTruthy();
+  });
+
+  it('a project with a session and no listed trace has an empty range, not the first run', async () => {
+    // Calls sent with a session id and no span make a session and no listed trace. The newest is older than the
+    // range: the sessions route says there is one (one row, no start), so the trace list is not asked.
+    const old: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/sessions', reply: (req) => ({ body: { sessions: req.query.get('since') ? [] : [S99] } }),
+    };
+    const traces: FixtureRoute = { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [] } }) };
+    const { calls } = renderWithApp({ routes: [old, traces], hash: '#/traces/sessions' });
+    const empty = (await screen.findByText('No sessions in the last 24 hours')).closest('.empty')!;
+    expect([...empty.querySelectorAll('.empty-a > *')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Show the last 30 days', '#/traces/sessions?range=30d']]);
+    expect(screen.queryByText('No sessions yet')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Send a call' }).closest('.hdr-bar .acts')).toBeTruthy(); // the header keeps it
+    expect(sent(calls).filter((c) => c.query.get('limit') === '1').map((c) => c.query.get('since'))).toEqual([null]);
+    expect(calls.filter((c) => c.path === '/admin/v1/traces')).toHaveLength(0);
   });
 
   it('a filter that matches nothing offers to clear it and keeps the range', async () => {
@@ -413,15 +431,37 @@ describe('sessions', () => {
     }
   });
 
-  it('on a phone Clear filters takes the filter away and goes back to every trace', async () => {
+  it('on a phone Clear filters takes the filter and the search away and stays on the sessions, in their range', async () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
     try {
-      const { user } = renderWithApp({ routes: [list, detail], hash: '#/traces/sessions?range=7d&q=user%3Auser-7' });
+      const { user } = renderWithApp({ routes: [list, detail], hash: '#/traces/sessions?range=7d&q=user%3Auser-7%20sess' });
       await screen.findByRole('table', { name: 'Sessions' });
       await user.click(await screen.findByRole('button', { name: 'Filters, 2 set' }));
-      await user.click(within(screen.getByRole('dialog', { name: 'Filters' })).getByRole('button', { name: 'Clear filters' }));
-      // The scope is the one thing left to clear: every trace, in the range the list had.
-      expect(location.hash).toBe('#/traces?range=7d');
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      await user.click(within(sheet).getByRole('button', { name: 'Clear filters' }));
+      // As "Clear filters" under a list that matched nothing: the filter text goes, the page and its range stay.
+      // The way to every trace is the scope switch of the same sheet.
+      expect(location.hash).toBe('#/traces/sessions?range=7d');
+      // Nothing is left for it to take away: the scope is still counted on the button, and is not a filter to clear.
+      await waitFor(() => expect(within(sheet).getByRole('button', { name: 'Clear filters' })).toHaveProperty('disabled', true));
+      await user.click(within(sheet).getByRole('button', { name: 'Done' }));
+      expect(screen.getByRole('button', { name: 'Filters, 1 set' })).toBeTruthy();
+      expect(screen.getByRole('textbox', { name: 'Search sessions' })).toHaveProperty('value', '');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('on a phone Clear filters is there for a search of plain words alone', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const { user } = renderWithApp({ routes: [list, detail], hash: '#/traces/sessions?q=sess-4' });
+      await screen.findByRole('table', { name: 'Sessions' });
+      await user.click(await screen.findByRole('button', { name: 'Filters, 1 set' }));
+      const clear = within(screen.getByRole('dialog', { name: 'Filters' })).getByRole('button', { name: 'Clear filters' });
+      expect(clear).toHaveProperty('disabled', false);
+      await user.click(clear);
+      expect(location.hash).toBe('#/traces/sessions');
     } finally {
       vi.unstubAllGlobals();
     }

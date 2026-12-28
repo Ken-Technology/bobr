@@ -743,6 +743,9 @@ describe('families', () => {
     expect(within(header).getByRole('heading', { name: 'swift' }).querySelector('.mono')).toBeNull();
     expect(mark.nextElementSibling?.textContent).toBe('Waiting for acme/swift-4');
     expect(mark.nextElementSibling?.getAttribute('aria-hidden')).toBe('true');
+    // The words are a plain span: the kit's header finds them after the mark, and leaves them out where a phone's
+    // bar has no room. No class of the screen's own names them.
+    expect(mark.nextElementSibling?.hasAttribute('class')).toBe(false);
     const crumbs = within(header).getByRole('navigation', { name: 'Breadcrumb' });
     expect(within(crumbs).getAllByRole('link').map((a) => a.textContent)).toEqual(['demo', 'Models', 'Families']);
     expect(within(crumbs).getByRole('link', { name: 'Families' }).getAttribute('href')).toBe('#/families');

@@ -413,6 +413,34 @@ describe('calls', () => {
     expect(cell(await rowOf(/cost\.tiny/), 'Cost').textContent).toBe('$0.000059');
   });
 
+  it('a call that is no row of the list keeps its own cost: the column\'s digits are for the rows', async () => {
+    // A call opened from a trace's step, a typed id or a link is often no row of the list under it: older than the
+    // range, filtered out, or the list holds nothing. The column's two digits would write $0.0034 as "<$0.01" and
+    // $0.0074 as "$0.01"; the panel says the amount as money writes it, in its chip and among its facts.
+    const call = (n: number, operation: string, cost_usd: number) => {
+      const id = `0193a1b2-0000-7000-8000-0000000008${n}0`;
+      return row({ id, call_id: id, operation, cost_usd });
+    };
+    const detailOf = (c: ReturnType<typeof row>): FixtureRoute => (
+      { method: 'GET', path: `/admin/v1/calls/${c.call_id}`, reply: () => ({ body: { call_id: c.call_id, attempts: [c] } }) });
+    const list = (rows: ReturnType<typeof row>[]): FixtureRoute => ({ method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: rows, next_cursor: '' } }) });
+    const chips = () => within(document.querySelector<HTMLElement>('.cpanel .sd-meta')!);
+    const [small, under, round] = [call(1, 'cost.small', 0.0034), call(2, 'cost.under', 0.0074), call(3, 'cost.round', 0.25)];
+    // Over a list that holds nothing.
+    renderWithApp({ routes: [list([]), detailOf(small)], hash: `#/calls/${small.call_id}` });
+    await waitFor(() => expect(document.querySelector('.cpanel .sd-meta')).not.toBeNull());
+    expect(chips().getByText('$0.0034')).toBeTruthy();
+    expect(fact('Cost').textContent).toBe('$0.0034');
+    cleanup();
+    // Over a list of one dearer call, whose column writes two digits.
+    renderWithApp({ routes: [list([round]), detailOf(under), detailOf(round)], hash: `#/calls/${under.call_id}` });
+    expect(cell(await rowOf(/cost\.round/), 'Cost').textContent).toBe('$0.25');
+    await waitFor(() => expect(document.querySelector('.cpanel .sd-meta')).not.toBeNull());
+    expect(chips().getByText('$0.0074')).toBeTruthy();
+    expect(chips().queryByText('$0.01')).toBeNull();
+    expect(fact('Cost').textContent).toBe('$0.0074');
+  });
+
   it('loads more, grouping a new attempt under a call already shown, and counts the calls', async () => {
     const D = '0193a1b2-0000-7000-8000-00000000000d';
     const D1 = row({ id: D, call_id: D, operation: 'search.embed', model: 'embed-1', started_at: '2026-11-23T11:30:00Z' });

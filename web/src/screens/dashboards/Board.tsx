@@ -53,13 +53,14 @@ const ENDED_FAILED = new Set(['error_rate', 'failed_calls']);
 // asked with the dashboard's own questions and the tile waits for it, so the row does not grow after it is drawn.
 // before is the tile's value in the window before, in words ("13,040 before"): its note line, so every tile of the
 // row has the same lines. An error rate says there what its link lists instead, when it lists any call. A row
-// where a tile has no window before to name gets no before, and then no tile has a note line.
+// where a tile has no window before to name gets no before, and then only the error rate has a note line: its link
+// lists more calls than its rate counts whatever the window before held.
 function DashTile({ measure, drill, before, ...tile }: Omit<Parameters<typeof StatTile>[0], 'href' | 'note'> & {
   measure: string; drill: { q: string; since: string; until: string }; before?: string;
 }) {
   const listed = useFailedAttempts(ENDED_FAILED.has(measure) ? drill : null);
   if (tile.value === NONE || tile.loading) return <StatTile {...tile} loading={tile.loading || listed.loading} href={callsHref(drill)} />;
-  return <StatTile {...tile} loading={listed.loading} note={before === undefined ? undefined : listed.n ? listed.words : before} href={callsHref(drill)} />;
+  return <StatTile {...tile} loading={listed.loading} note={listed.n ? listed.words : before} href={callsHref(drill)} />;
 }
 // How a comparison names the range and the window before it in a chart's legend. A fixed window has no such words.
 const WORDS: Record<string, [string, string]> = {
@@ -146,8 +147,8 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
     const res = c ? answerOf(plan.of[c.key]) : undefined;
     return { m, c, res, t: res?.data && totalOf(res.data, m) };
   });
-  // Every tile of the row has the same lines: the note under the change is said only when each tile has a window
-  // before to name there.
+  // Every tile of the row has the same lines: the value before is said under the change only when each tile has a
+  // window before to name there. What the error rate's link lists is said either way (DashTile).
   const noted = tiles.every((x) => x.t && x.t.value !== null && x.t.previous !== undefined);
   const words = a.since && a.until ? undefined : WORDS[a.range];
   // A change of range, grouping or filter keeps an open chart open.
