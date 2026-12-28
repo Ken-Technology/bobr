@@ -211,7 +211,10 @@ describe('the duplicate dialog on a model whose vendor ids are its own name', ()
       'vendor calls it something else. Aliases are not copied.');
     await user.type(within(box()).getByLabelText('New name'), 'small-70');
     expect(box().querySelector('.dlg-text')!.textContent).toContain('fake-a and fake-b are asked for small-70, its new name, in place of small-7');
-    expect([...box().querySelectorAll('.dlg-text .mono')].map((e) => e.textContent)).toEqual(['small-7', 'fake-a', 'fake-b', 'small-70', 'small-7']);
+    // The models and the vendors are names: the text face, and nothing of the sentence or the title in the code font.
+    expect([...box().querySelectorAll('.dlg-text .nm')].map((e) => e.textContent)).toEqual(['small-7', 'fake-a', 'fake-b', 'small-70', 'small-7']);
+    expect(box().querySelector('.dlg-text .mono, h2 .mono, h3 .mono')).toBeNull();
+    expect(within(box()).getByRole('heading', { name: 'Duplicate small-7' }).querySelector('.mono, code')).toBeNull();
     await user.click(within(box()).getByRole('button', { name: 'Duplicate' }));
     await waitFor(() => expect(location.hash).toBe('#/models/small-70'));
     const sent = calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/models/small-7/duplicate');

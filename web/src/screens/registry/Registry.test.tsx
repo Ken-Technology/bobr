@@ -144,6 +144,9 @@ describe('registry', () => {
     expect(row.querySelectorAll('dd')).toHaveLength(1);
     expect(row.textContent).toBe('Promptsupport/reply-system@productionfrom group support');
     expect(row.querySelectorAll('wbr')).toHaveLength(2);
+    // The prompt's name is a name, in the text face; only the label or version after the @ is in the code font.
+    expect(within(row).getByRole('link', { name: 'support/reply-system' }).closest('.mono')).toBeNull();
+    expect([...row.querySelectorAll('.mono')].map((m) => m.textContent)).toEqual(['@production']);
     const from = row.querySelector('dd > .rg-from') as HTMLElement;
     expect(within(from).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
   });

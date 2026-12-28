@@ -6,10 +6,21 @@ import { render, screen } from '@testing-library/react';
 import { ChangeLine } from './ChangeLine';
 
 describe('ChangeLine', () => {
-  it('draws each part in backticks in mono, without the backticks, when nothing says it is a name', () => {
+  it('draws each part in backticks as a name in the text face, without the backticks, when its caller tells no names apart', () => {
+    // A sentence a screen writes itself ("Deleted the model `large-1`.") puts only names in backticks: a name is in
+    // the text face everywhere, so the line needs no map to draw one.
     const { container } = render(<p><ChangeLine text="Moved `fake-b` to the second tier, after `fake-a`." /></p>);
     expect(container.textContent).toBe('Moved fake-b to the second tier, after fake-a.');
-    expect([...container.querySelectorAll('.mono')].map((s) => s.textContent)).toEqual(['fake-b', 'fake-a']);
+    expect([...container.querySelectorAll('.nm')].map((s) => [s.tagName, s.textContent])).toEqual([['SPAN', 'fake-b'], ['SPAN', 'fake-a']]);
+    expect(container.querySelector('.mono, code, a')).toBeNull();
+  });
+
+  it('keeps the code font for every part its names leave out, also when they hold none', () => {
+    // A caller whose sentences mix names with ids, values and fields (describeChange) says which are names; with an
+    // empty map none is.
+    const { container } = render(<p><ChangeLine text="Now sends max tokens as `max_tokens` at `fake-a`." names={new Map()} /></p>);
+    expect([...container.querySelectorAll('.mono')].map((s) => s.textContent)).toEqual(['max_tokens', 'fake-a']);
+    expect(container.querySelector('.nm')).toBeNull();
   });
 
   it('links a name the change names, in the text face, and leaves any other part in mono', () => {
@@ -46,9 +57,14 @@ describe('ChangeLine', () => {
 
   it('lets a name break only after a dot or a slash, or at a hyphen before a letter, when asked', () => {
     const { container } = render(<p><ChangeLine breaks text="Moved `tenant-a.support.classify` and `embed-2` to `acme/swift-4`." /></p>);
-    const names = [...container.querySelectorAll('.mono')];
+    const names = [...container.querySelectorAll('.nm')];
     expect(names.map((n) => n.innerHTML)).toEqual(['tenant-<wbr>a.<wbr>support.<wbr>classify', 'embed-2', 'acme/<wbr>swift-4']);
     expect(names.map((n) => n.textContent)).toEqual(['tenant-a.support.classify', 'embed-2', 'acme/swift-4']);
+  });
+
+  it('breaks a part in the code font the same way', () => {
+    const { container } = render(<p><ChangeLine breaks names={new Map()} text="Set the catalog family to `acme/swift`." /></p>);
+    expect(container.querySelector('.mono')!.innerHTML).toBe('acme/<wbr>swift');
   });
 
   it('adds no break to a name without breaks', () => {

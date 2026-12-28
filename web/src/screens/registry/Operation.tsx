@@ -13,7 +13,7 @@ import { forVendors, LADDER, levelLabels, nearestLevel, sentLine, useModelThinki
 import { useApi } from '../../lib/useApi';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Chip } from '../../ui/Chip';
-import { callsHref, EntityLink } from '../../ui/EntityLink';
+import { callsHref, type EntityKind, EntityLink } from '../../ui/EntityLink';
 import { NOT_SET } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Tabs } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
@@ -107,7 +107,7 @@ function ABTest({ r, v, onEdit }: { r: Registry; v: OpView; onEdit?: () => void 
           <div key={x.name} className="var">
             <div className="vh">
               <span className={cx('vtag', tag(i))}>{letter(i)}</span>
-              <span className="vn mono">{x.name}</span>
+              <span className="vn">{x.name}</span>
               <span className="muted rg-hint">{percent(x.weight / total)}</span>
             </div>
             <div className="spec"><OwnSettings r={r} settings={x.settings} /></div>
@@ -309,7 +309,10 @@ function CheckLines({ name, onEditOverride }: { name: string; onEditOverride?: (
           <div>
             <p className="op-unmet-h"><ChangeLine text={unmetHeadline(u)} /></p>
             {(u.reasons ?? []).length > 0 && (
-              <ul>{(u.reasons ?? []).map((x, j) => <li key={j}><ChangeLine text={reasonWords(x)} /></li>)}</ul>
+              <ul>{(u.reasons ?? []).map((x, j) => (
+                // A reason starts with its vendor, a name; the adapter it may name after is an id, in the code font.
+                <li key={j}><ChangeLine text={reasonWords(x)} names={new Map<string, EntityKind>([[x.split(' ', 1)[0], 'vendor']])} links={false} /></li>
+              ))}</ul>
             )}
             {u.override && onEditOverride && (
               <Button size="xs" className="op-unmet-a" onClick={() => onEditOverride(u.override)}>Edit override</Button>
@@ -385,8 +388,8 @@ function settingValue(k: SettingKey, v: unknown): ReactNode {
     const p = v as PromptRef;
     // The name breaks only after a slash and before the @, as settingWords breaks it.
     return (
-      <span className="mono">
-        <EntityLink kind="prompt" name={p.name} preview={false}>{breakable(p.name)}</EntityLink><wbr />@{p.version ? `v${p.version}` : p.label || 'production'}
+      <span>
+        <EntityLink kind="prompt" name={p.name} preview={false}>{breakable(p.name)}</EntityLink><wbr /><span className="mono">@{p.version ? `v${p.version}` : p.label || 'production'}</span>
       </span>
     );
   }
@@ -518,7 +521,7 @@ function Route({ r, v }: { r: Registry; v: OpView }) {
         </>
       ) : (
         <p className="rg-note">
-          {name ? <>No model named <span className="mono">{name}</span> is in the registry.</> : 'No model is set for this operation.'}
+          {name ? <>No model named <span className="nm">{name}</span> is in the registry.</> : 'No model is set for this operation.'}
         </p>
       )}
       {editing && model && (
@@ -611,7 +614,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
         <>
           <Fact label="Group"><EntityLink kind="group" name={spec.group} preview={false} /></Fact>
           <Fact label="Type">{TYPE_LABEL[spec.type] ?? spec.type}</Fact>
-          {o.former_names?.length ? <Fact label="Formerly"><span className="mono">{o.former_names.join(', ')}</span>, which calls can still use</Fact> : null}
+          {o.former_names?.length ? <Fact label="Formerly"><span className="nm">{o.former_names.join(', ')}</span>, which calls can still use</Fact> : null}
           <Fact label="Sensitive">{spec.sensitive ? 'Yes, never stored' : 'No'}</Fact>
           <Fact label="Updated">{o.updated_by}, {ago(o.updated_at)}</Fact>
         </>

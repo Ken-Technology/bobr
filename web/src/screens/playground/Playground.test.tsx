@@ -1013,7 +1013,8 @@ describe("a column's thinking level", () => {
     const { user } = renderWithApp({ routes: [levels, ...registry, ...playgroundFixtures()], hash: REPLY });
     const col = await waitFor(() => column(1));
     expect(await within(col).findByText(/has no thinking control\./)).toBeTruthy();
-    expect(within(col).getByText('small-1', { selector: '.mono' })).toBeTruthy();
+    // The model's name is a name, so it is in the text face, not the code font.
+    expect(within(col).getByText('small-1', { selector: '.nm' })).toBeTruthy();
     // The column's own pick wins over the operation's model.
     await within(col).findByRole('option', { name: 'large-1' });
     await user.selectOptions(field<HTMLSelectElement>('Model', col), 'large-1');

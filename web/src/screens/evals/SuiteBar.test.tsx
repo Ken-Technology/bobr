@@ -388,7 +388,7 @@ describe('the bar in each section', () => {
     await user.click(within(guard).getByRole('switch', { name: 'Main suite of the operation' }));
     // ChangeLine draws the name in mono, so the text has no backticks.
     expect(bar(guard)[0]).toMatch(/^After the catalog moves support\.reply to a newer model of its family/);
-    expect(guard.querySelector('.sb-bar .mono')?.textContent).toBe('support.reply');
+    expect([guard.querySelector('.sb-bar .nm')?.textContent, guard.querySelector('.sb-bar .mono')]).toEqual(['support.reply', null]);
 
     const live = section('Scoring live traffic');
     expect(bar(live)).toEqual(['Off: only the runs you start score this suite.']);

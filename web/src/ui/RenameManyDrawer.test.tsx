@@ -64,6 +64,8 @@ describe('RenameManyDrawer', () => {
     expect(review.disabled).toBe(true);
     expect(screen.getByText('Type what to find, or a prefix or a suffix.')).toBeTruthy();
     expect(rowsOf()).toEqual([['support-errors', 'support-errors', ''], ['support-latency', 'support-latency', '']]);
+    // The old and the new names are names: the text face.
+    expect(table().querySelector('td.mono, td .mono')).toBeNull();
     await user.type(screen.getByLabelText('Find'), 'support');
     await user.type(screen.getByLabelText('Replace with'), 'help');
     // help-latency exists: once the list has loaded, the second row is marked and Review stays off.

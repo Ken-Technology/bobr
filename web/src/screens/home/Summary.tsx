@@ -4,7 +4,7 @@
 // Home's four summary tables: at most five rows each and a link to the whole list. Every table starts with the
 // row's status, then its name, a linked name with a card, and a row that is not green says why in a pill after it.
 // The keys and the budgets are the get-started row's reads; the other reads are made here, after the row's.
-import { type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, useCallback } from 'react';
+import { type ReactElement, type ReactNode, useCallback } from 'react';
 import type { APIKey, SpendReport } from '../../api/types';
 import { ago, count, money, NONE, percent, utcStamp } from '../../lib/format';
 import { useObjects } from '../../lib/objects';
@@ -110,23 +110,16 @@ const OPERATIONS: Column<OperationRow>[] = [
   { key: 'spend', header: 'Spend', align: 'right', phone: 'end', cell: (o) => money(o.cost) },
 ];
 
-// plain is a click with no key held: the one a row answers. With a key held the browser opens the link's address.
-const plain = (e: ReactMouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) && e.button === 0;
-
 // A trace's mark is the one its row in the trace list has (summaryStatus), where the row opens it: a trace
-// that went on after a failed step is amber "Recovered" in both, and red in neither. Its name links to the trace's
-// own page, the address a new tab opens; a plain click on it opens the trace beside the list, as a click anywhere
-// in its row does and as the trace list's own rows do.
+// that went on after a failed step is amber "Recovered" in both, and red in neither. Its name's address is the
+// trace beside the trace list (EntityLink's href), where a click anywhere in its row goes and where the trace
+// list's own rows open: the link goes there by itself, so a new tab opens the same place. The trace's own page is
+// a link of its card.
 const TRACES: Column<TraceSummary>[] = [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (t) => <StatusMark value={summaryStatus(t)} /> },
   { key: 'name', header: 'Trace', after: (t) => failed(t.failed_steps),
     cell: (t) => (
-      <EntityLink kind="trace" name={t.trace_id} mono={!t.name}
-        onClick={(e) => {
-          if (!plain(e)) return;
-          e.preventDefault();
-          navigate(tracePeek(t.trace_id));
-        }}
+      <EntityLink kind="trace" name={t.trace_id} mono={!t.name} href={tracePeek(t.trace_id)}
         card={(
           <HoverCard title={t.name || t.trace_id} mono={!t.name} icon="trace" aside={<StatusMark value={summaryStatus(t)} word />}
             chips={<><DurationChip ms={t.duration_ms} slowMs={5000} /><CostChip usd={t.cost_usd} /><Chip size="sm">{count(t.spans)} {t.spans === 1 ? 'step' : 'steps'}</Chip></>}
