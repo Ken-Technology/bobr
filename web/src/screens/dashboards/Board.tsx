@@ -47,19 +47,18 @@ const VS: Record<string, string> = { '24h': 'vs the 24 hours before', '7d': 'vs 
 // lists every call with an attempt that failed, also one the next vendor then answered.
 const ENDED_FAILED = new Set(['error_rate', 'failed_calls']);
 
-// DashTile is one tile over the grid, a link to the calls behind its number (drill). Under an error rate it also
-// says how many calls that list holds, since those are more than the rate counts: "96 calls with a failed
-// attempt", a line of its own under the comparison, whose change stays bold as in the tiles beside it. The count is
-// asked with the dashboard's own questions and the tile waits for it, so the row does not grow after it is drawn.
-// before is the tile's value in the window before, in words ("13,040 before"): its note line, so every tile of the
-// row has the same lines. An error rate says there what its link lists instead, when it lists any call. A row
-// where a tile has no window before to name gets no before, and then no tile has a note line.
+// DashTile is one tile over the grid, a link to the calls behind its number (drill). before is the tile's value in
+// the window before, in words ("13,040 before"): its note line, so every tile of the row has the same lines. An
+// error rate also says how many calls its link lists, since those are more than the rate counts: "96 calls with a
+// failed attempt", the tooltip of that line and a part of the tile's name. The count is asked with the dashboard's
+// own questions and the tile waits for it. A row where a tile has no window before to name gets no before, and
+// then no tile has a note line.
 function DashTile({ measure, drill, before, ...tile }: Omit<Parameters<typeof StatTile>[0], 'href' | 'note'> & {
   measure: string; drill: { q: string; since: string; until: string }; before?: string;
 }) {
   const listed = useFailedAttempts(ENDED_FAILED.has(measure) ? drill : null);
   if (tile.value === NONE || tile.loading) return <StatTile {...tile} loading={tile.loading || listed.loading} href={callsHref(drill)} />;
-  return <StatTile {...tile} loading={listed.loading} note={before === undefined ? undefined : listed.n ? listed.words : before} href={callsHref(drill)} />;
+  return <StatTile {...tile} loading={listed.loading} note={before} noteTitle={listed.n ? listed.words : undefined} href={callsHref(drill)} />;
 }
 // How a comparison names the range and the window before it in a chart's legend. A fixed window has no such words.
 const WORDS: Record<string, [string, string]> = {

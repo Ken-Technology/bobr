@@ -1133,14 +1133,15 @@ describe('LineChart', () => {
   });
 });
 
-describe('the bucket that still runs, by the clock', () => {
+describe('the bucket that still runs', () => {
   const days = ['2026-11-22T00:00:00Z', '2026-11-23T00:00:00Z', '2026-11-24T00:00:00Z'];
   const hours = ['2026-11-24T08:00:00Z', '2026-11-24T09:00:00Z', '2026-11-24T10:00:00Z'];
   const weeks = ['2026-11-09T00:00:00Z', '2026-11-16T00:00:00Z', '2026-11-23T00:00:00Z'];
   // Two whole days of some 2,000 calls, and what today has by now.
   const calls = (today: number | null): LineSeries[] => [{ key: 'calls', label: 'Calls', points: [2000, 2100, today], fill: true }];
   const zone = process.env.TZ;
-  const at = (now: string) => {
+  // The clock of the browser, for a chart whose caller gives it no time.
+  const clock = (now: string) => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(now));
   };
@@ -1148,6 +1149,8 @@ describe('the bucket that still runs, by the clock', () => {
     cleanup();
     return draw({ series: calls(20), buckets: days, tick: (b) => b.slice(5, 10), ...p });
   };
+  // The chart as a caller draws it that read its values at that time.
+  const at = (now: string, p: Partial<Parameters<typeof LineChart>[0]> = {}) => chart({ now: new Date(now), ...p });
   const read = () => {
     fireEvent.keyDown(plot(), { key: 'End' });
     return document.querySelector('.ch-tip.on .d')!.textContent;
@@ -1157,6 +1160,8 @@ describe('the bucket that still runs, by the clock', () => {
 
   beforeEach(() => {
     process.env.TZ = 'UTC';
+    // No test here goes by the day it is run on.
+    clock('2027-03-01T09:00:00Z');
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -1168,9 +1173,8 @@ describe('the bucket that still runs, by the clock', () => {
     ['just after midnight, with the first minutes of the day', '2026-11-24T00:30:00Z', 20, '00:30'],
     ['at noon, with half a day: it is not closed either', '2026-11-24T12:00:00Z', 1000, '12:00'],
   ])('draws the day that still runs apart from the closed ones %s', (_, now, today, time) => {
-    at(now);
-    // The caller says nothing of it: the buckets are times a day apart, and the clock is inside the last one.
-    chart({ series: calls(today) });
+    // The caller says only when it read the values: the buckets are times a day apart, and that time is in the last.
+    at(now, { series: calls(today) });
     // The solid line and the faint area under it end at the last closed day; the step into today is dashed.
     expect(segments(line('calls'))).toBe('ML');
     expect(open().map(segments)).toEqual(['ML']);
@@ -1187,86 +1191,85 @@ describe('the bucket that still runs, by the clock', () => {
 
   it('draws the last day whole once it is over, and as its caller says when the caller says', () => {
     at('2026-11-25T00:30:00Z');
-    chart();
     expect(open()).toEqual([]);
     expect(segments(line('calls'))).toBe('MLL');
     expect(segments(plot().querySelector('path[data-area="calls"]')!)).toBe('MLLLL');
     expect(read()).toBe('11-24');
     expect(items()).toEqual(['Calls']);
-    // A range that was cut before now: the caller knows its last day is closed, whatever the clock says.
-    at('2026-11-24T00:30:00Z');
-    chart({ open: false });
+    // A day that has not begun is no running one either.
+    at('2026-11-23T23:00:00Z');
+    expect(open()).toEqual([]);
+    // A range that was cut before now: the caller knows its last day is closed, whatever the time says.
+    at('2026-11-24T00:30:00Z', { open: false });
     expect(open()).toEqual([]);
     expect(read()).toBe('11-24');
-    // And one the caller says runs, read at a time the clock is not in: the day is named by its date.
-    at('2026-12-05T09:00:00Z');
-    chart({ open: true });
+    // And one the caller says runs, read at a time that is not in it: the day is named by its date.
+    at('2026-12-05T09:00:00Z', { open: true });
     expect(open()).toHaveLength(1);
     expect(read()).toBe('Today so far, 11-24');
   });
 
-  it('goes by the time its caller read the values at (now), not by the clock', () => {
-    at('2026-11-25T09:00:00Z');
-    chart({ now: new Date('2026-11-24T00:30:00Z') });
+  it('decides nothing by the clock alone: points that are moments are no parts of a bucket', () => {
+    // Half an hour into the last day, and the caller gave no time: a budget's burn, an hourly report.
+    clock('2026-11-24T00:30:00Z');
+    chart();
+    expect(open()).toEqual([]);
+    expect(segments(line('calls'))).toBe('MLL');
+    expect(read()).toBe('11-24');
+    expect(items()).toEqual(['Calls']);
+    // A caller that says the day runs, and no time: how far is the clock's.
+    chart({ open: true });
     expect(open()).toHaveLength(1);
     expect(read()).toBe('Today so far, 00:30');
-    chart({ now: new Date('2026-11-23T23:00:00Z') });
-    expect(open()).toEqual([]);
   });
 
   it('names an hour and a week that still run the same way', () => {
-    at('2026-11-24T10:20:00Z');
-    chart({ buckets: hours });
+    at('2026-11-24T10:20:00Z', { buckets: hours });
     expect(open()).toHaveLength(1);
     expect(read()).toBe('This hour so far, 10:20');
     expect(items()).toEqual(['Calls', 'This hour so far']);
     // A week has run for days: its reading says the day too.
-    at('2026-11-25T14:05:00Z');
-    chart({ buckets: weeks });
+    at('2026-11-25T14:05:00Z', { buckets: weeks });
     expect(read()).toBe('This week so far, Nov 25, 14:05');
     // Hours whose last one is over.
-    at('2026-11-24T11:00:00Z');
-    chart({ buckets: hours });
+    at('2026-11-24T11:00:00Z', { buckets: hours });
     expect(open()).toEqual([]);
   });
 
   it('says a UTC day\'s time in UTC where the browser is in another zone', () => {
     process.env.TZ = 'America/Los_Angeles';
-    at('2026-11-24T00:30:00Z');
-    chart();
     // 16:30 the evening before in Los Angeles: the day the chart draws began at 00:00 UTC.
+    at('2026-11-24T00:30:00Z');
     expect(read()).toBe('Today so far, 00:30 UTC');
+    at('2026-11-25T14:05:00Z', { buckets: weeks });
+    expect(read()).toBe('This week so far, Nov 25, 14:05 UTC');
     // An hour is the same hour there, in its own time.
-    at('2026-11-24T10:20:00Z');
-    chart({ buckets: hours });
+    at('2026-11-24T10:20:00Z', { buckets: hours });
     expect(read()).toBe('This hour so far, 02:20');
   });
 
   it('decides nothing for buckets that are no times, or with one bucket', () => {
-    at('2026-11-24T00:30:00Z');
-    chart({ buckets: ['Nov 22', 'Nov 23', 'Nov 24'] });
+    at('2026-11-24T00:30:00Z', { buckets: ['Nov 22', 'Nov 23', 'Nov 24'] });
     expect(open()).toEqual([]);
-    chart({ buckets: days.slice(-1), series: [{ key: 'calls', label: 'Calls', points: [20] }] });
+    at('2026-11-24T00:30:00Z', { buckets: days.slice(-1), series: [{ key: 'calls', label: 'Calls', points: [20] }] });
     expect(open()).toEqual([]);
     expect(read()).toBe('11-24');
   });
 
   it('with legend "running" draws only what explains the bucket that runs, and nothing when none does', () => {
-    at('2026-11-24T00:30:00Z');
     // A lone line named by its card: its legend is the one quiet entry, after a dashed swatch in the line's color.
-    chart({ legend: 'running' });
+    at('2026-11-24T00:30:00Z', { legend: 'running' });
     expect(items()).toEqual(['Today so far']);
-    const key = document.querySelector('.ch-legend li i')!;
+    const key = document.querySelector<HTMLElement>('.ch-legend li i')!;
     expect(key.className).toBe('ch-s1 ch-ln');
-    expect((key as HTMLElement).style.background).toContain('repeating-linear-gradient');
+    expect(key.style.background).toContain('repeating-linear-gradient');
     expect(screen.getByRole('list', { name: 'Legend' })).toBeTruthy();
     // No step into today (no value yet), a day that is over, a chart told to draw no legend: no list at all.
-    chart({ legend: 'running', series: calls(null) });
+    at('2026-11-24T00:30:00Z', { legend: 'running', series: calls(null) });
     expect(document.querySelector('.ch-legend')).toBeNull();
-    chart({ legend: false });
+    at('2026-11-24T00:30:00Z', { legend: false });
     expect(document.querySelector('.ch-legend')).toBeNull();
-    at('2026-11-25T00:30:00Z');
-    chart({ legend: 'running' });
+    at('2026-11-25T00:30:00Z', { legend: 'running' });
     expect(document.querySelector('.ch-legend')).toBeNull();
   });
 });

@@ -45,15 +45,16 @@
 //
 // The last bucket may still run (today, this hour): it holds a part of what it will hold, so it is drawn apart
 // from the closed ones and never reads as a drop. Each line is solid, with its area, up to the last closed bucket
-// and dashed from there, and a bar there is lighter. The chart decides it by itself where its buckets are times an
-// hour, a day or a week apart: the last one runs while now is inside it, a minute after midnight as at noon. now is
-// when the values were read, the clock's time when not told. open is the caller's own say, and wins: false for a
-// range that was cut before now, true for buckets that are no times.
-// Buckets that are times say how long one is, so the reading names the one that runs and says how far it has run:
-// "Today so far, 00:30", "This hour so far, 10:20", "This week so far, Nov 25, 14:05"; a day that began at 00:00 UTC
-// and not at the browser's midnight has its time in UTC, "Today so far, 00:30 UTC". Read at a time that is not in
-// the bucket (a caller's open), it is named by its date, "Today so far, Nov 24", and an hour by its own time,
-// "Nov 24, 10:00, so far". The legend explains it too, as its last names: "Today so far" after a dashed swatch in
+// and dashed from there, and a bar there is lighter. A chart given the time its values were read at (now) decides it
+// by itself where its buckets are times an hour, a day or a week apart: the last one runs while now is inside it, a
+// minute after midnight as at noon. open is the caller's own say, and wins: false for a range that was cut before
+// now, true for buckets that are no times. A chart given neither draws every bucket whole: its points may be
+// moments (a budget's burn, an hourly report), which no clock makes a part of anything.
+// Buckets that are times say how long one is, so the reading names the one that runs and says how far it has run,
+// by now or else by the clock: "Today so far, 00:30", "This hour so far, 10:20", "This week so far, Nov 25, 14:05";
+// a day that began at 00:00 UTC and not at the browser's midnight has its time in UTC, "Today so far, 00:30 UTC".
+// Read at a time that is not in the bucket, it is named by its date, "Today so far, Nov 24", and an hour by its own
+// time, "Nov 24, 10:00, so far". The legend explains it too, as its last names: "Today so far" after a dashed swatch in
 // the line's own color where the chart is told by its strokes (one series, or one beside its comparison), in no
 // series' color where every line has the step, and after a lighter bar in a bar chart. legend "running" draws that
 // entry alone, and no legend when no bucket runs: for a lone line that its card's title names.
@@ -110,9 +111,9 @@ export interface PlotProps {
   axis?(v: number): string;
   tick?(bucket: string): string;
   when?(bucket: string): string;
-  // Whether the last bucket still runs. Not said, the chart decides it from its buckets and now.
+  // Whether the last bucket still runs. Not said, a chart given now decides it from its buckets.
   open?: boolean;
-  // When the values were read: the clock's time when not told.
+  // When the values were read. With it the chart knows by itself whether its last bucket still runs, and how far.
   now?: Date;
   selected?: string;
   onPoint?(seriesKey: string, bucket: string): void;
@@ -358,11 +359,13 @@ export function Plot({
   const n = buckets.length;
   const bars = marks === 'bars';
   // The bucket that still runs: the last one, while the time the values were read at is inside it. The caller's own
-  // say (open) wins over the chart's.
+  // say (open) wins over the chart's, and a chart told neither draws no bucket apart.
   const final = lastOf(buckets);
+  const within = (t: number) => final !== undefined && t >= final.from && t < final.from + final.hours * HOUR;
+  const open = said ?? (readAt !== undefined && within(readAt.getTime()));
+  // How far it has run, by the time the values were read at, else by the clock: none when that is not in the bucket.
   const clock = (readAt ?? new Date()).getTime();
-  const inside = final !== undefined && clock >= final.from && clock < final.from + final.hours * HOUR;
-  const open = said ?? inside;
+  const far = open && final !== undefined && within(clock) ? reach(final.from, final.hours, clock) : undefined;
   // A value that is no number is a gap, and a point past the last bucket is not drawn. A bar has no depth under zero.
   const pts = series.map((s) => buckets.map((_, i) => {
     const v = s.points[i] ?? null;
@@ -502,7 +505,7 @@ export function Plot({
   // or a week is named by its date, and an hour by its own time, which says it better.
   const soFar = at !== null && open && at === n - 1;
   const heading = at === null ? '' : !soFar ? when(buckets[at])
-    : inside ? `${final.name} so far, ${reach(final.from, final.hours, clock)}`
+    : far !== undefined ? `${now} so far, ${far}`
       : now === undefined || now === LASTS[1] ? `${when(buckets[at])}, so far` : `${now} so far, ${when(buckets[at])}`;
   const all = at === null || !linked ? undefined : tooltipHref?.({ bucket: buckets[at], index: at });
   const allText = at === null || all === undefined ? '' : tooltipLabel?.({ bucket: buckets[at], index: at }) ?? 'View calls';
