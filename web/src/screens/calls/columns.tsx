@@ -130,7 +130,7 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap }: Ca
     // shows ("Vendor fake-b"), as a name alone does not say what it is. The button that shows a call's attempts is
     // here, after the chip that says there were some, and not in the title, which holds a link: so with it the
     // column cannot be hidden.
-    { key: 'vendor', header: 'Vendor', phone: 'line', ...(onToggle ? { hideable: false } : {}),
+    { key: 'vendor', header: 'Vendor', phone: 'line', phoneInline: true, ...(onToggle ? { hideable: false } : {}),
       cell: (g) => {
         const r = g.latest;
         const why = whyOf(r);
