@@ -516,12 +516,38 @@ func TestRefreshRound(t *testing.T) {
 		t.Fatalf("a refresh that took no mark: calls %d, scans %d, err %v; want 1, 0 and boom", st.calls, st.scans, err)
 	}
 	// A failure while marks are waiting ends the round only when the call rebuilt nothing: the database failed, or
-	// every trace of the call did, and another call would do no better.
-	for _, nothing := range []error{boom, &core.TraceRefreshError{Failed: 1000, Err: boom}} {
-		st = &refreshStore{answers: []int{1000}, err: nothing, batches: 5}
-		if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != 0 {
-			t.Fatalf("a call of 1000 marks that rebuilt nothing (%T): calls %d, scans %d, err %v; want 1, 0 and boom", nothing, st.calls, st.scans, err)
+	// every trace of the call did, and another call would do no better. When it was the traces that failed, 1000 of
+	// them, the round reads one batch of the earlier summaries before it ends: marks that fail on every round are
+	// always waiting, so a round that read the earlier summaries only once no mark waits would never read them. When
+	// the database failed the round reads none: no trace failed, and the read would only add marks.
+	for _, nothing := range []struct {
+		err   error
+		scans int
+	}{{boom, 0}, {&core.TraceRefreshError{Failed: 1000, Err: boom}, 1}} {
+		st = &refreshStore{answers: []int{1000}, err: nothing.err, batches: 5}
+		if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != nothing.scans {
+			t.Fatalf("a call of 1000 marks that rebuilt nothing (%T): calls %d, scans %d, err %v; want 1, %d and boom",
+				nothing.err, st.calls, st.scans, err, nothing.scans)
 		}
+	}
+	// That read failing, or finding none left, changes nothing: the round ends with the refresh's error.
+	st = &refreshStore{answers: []int{1000}, err: &core.TraceRefreshError{Failed: 1000, Err: boom}, batches: 5, scanErr: scanBoom}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != 1 {
+		t.Fatalf("1000 traces that fail and a read that fails: calls %d, scans %d, err %v; want 1, 1 and boom", st.calls, st.scans, err)
+	}
+	// The same when a trace or two of each call is rebuilt, so the round goes on until its time is up: it reads one
+	// batch when the traces that failed in it reach 1000, and no second one, however many fail after that.
+	refreshBudget = 50 * time.Millisecond
+	st = &refreshStore{answers: []int{1000}, err: &core.TraceRefreshError{Failed: 600, Err: boom}, batches: 1 << 30}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls < 3 || st.scans != 1 {
+		t.Fatalf("calls of 1000 marks where 600 traces fail, until the time is up: calls %d, scans %d, err %v; want 3 or more, 1 and boom",
+			st.calls, st.scans, err)
+	}
+	refreshBudget = old
+	// Fewer than 1000 traces that failed in the round leave the earlier summaries to the time no mark waits.
+	st = &refreshStore{answers: []int{1000, 1000, 3}, err: &core.TraceRefreshError{Failed: 300, Err: boom}}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 3 || st.scans != 1 {
+		t.Fatalf("three calls where 300 traces fail: calls %d, scans %d, err %v; want 3, 1 and boom", st.calls, st.scans, err)
 	}
 	// A call that rebuilt the others goes on: one trace that fails on every round must not hold a busy project to
 	// 1000 traces a round. The round takes the marks that wait, then reads the earlier summaries, and answers the error.

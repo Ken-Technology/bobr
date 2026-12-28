@@ -362,20 +362,27 @@ const ScanBatch = 200
 // fewer than 1000 or refreshBudget has passed since the round began. While the round has time left and
 // no mark is waiting, it reads the next ScanBatch summaries stored before root_status existed (ScanTraceSummaries),
 // which marks those that have none, and rebuilds them the same way, batch after batch. So the earlier summaries
-// are rebuilt only in the time the traces coming in leave, and a round is never longer for them.
+// are rebuilt only in the time the traces coming in leave, and a round is never longer for them, but for the one
+// read of the last paragraph.
 //
 // A trace that cannot be rebuilt is the round's error, the first one, returned when the round ends, and does not
 // end it: RefreshTraces has rebuilt the others. One of the earlier summaries that cannot be rebuilt is not marked
-// again (RefreshTraces), so the read goes past it and it keeps its empty root_status; any other trace that fails
-// is marked again and fails on every round. While marks wait the round goes on taking them as long as each call
-// rebuilds at least one trace, so one trace that always fails does not hold the traces coming in to 1000 a round.
-// Four things end the round with the error at once: a call that took 1000 marks and rebuilt none of their traces
-// (the database failed, or every trace did, and another call would do no better), a refresh that failed with no
-// mark taken (no trace failed: the database did, and reading on would only add marks), a read of the earlier
-// summaries that fails, and a context that has ended.
+// again (RefreshTraces), so the read goes past it and it keeps its empty root_status until the next server start
+// reads it once more; any other trace that fails is marked again and fails on every round. While marks wait the
+// round goes on taking them as long as each call rebuilds at least one trace, so one trace that always fails does
+// not hold the traces coming in to 1000 a round. Four things end the round with the error: a call that took 1000
+// marks and rebuilt none of their traces (the database failed, or every trace did, and another call would do no
+// better), a refresh that failed with no mark taken (no trace failed: the database did, and reading on would only
+// add marks), a read of the earlier summaries that fails, and a context that has ended.
+//
+// When 1000 marks or more fail on every round, as the traces a project sends while its settings do not read, marks
+// always wait, and the earlier summaries would never be read. So a round reads one batch of them when the traces
+// that failed in it reach 1000, if it has read none yet: once a round, whatever time it has left, which makes the
+// round one read of ScanBatch summaries longer and the marks that wait at most ScanBatch more.
 func RefreshRound(ctx context.Context, st core.Store) error {
 	start := time.Now()
 	var failed error
+	failures, scanned := 0, false // the traces that failed in this round, and whether it read earlier summaries
 	for {
 		n, err := st.RefreshTraces(ctx, RefreshLimit)
 		if failed == nil {
@@ -387,8 +394,15 @@ func RefreshRound(ctx context.Context, st core.Store) error {
 		switch {
 		case errors.As(err, &some):
 			rebuilt = n - some.Failed
+			failures += some.Failed
 		case err != nil:
 			rebuilt = 0
+		}
+		if failures >= RefreshLimit && !scanned && ctx.Err() == nil {
+			scanned = true
+			if _, err := st.ScanTraceSummaries(ctx, ScanBatch); err != nil {
+				return failed
+			}
 		}
 		if time.Since(start) >= refreshBudget || ctx.Err() != nil || err != nil && (n == 0 || n == RefreshLimit && rebuilt <= 0) {
 			return failed
@@ -397,6 +411,7 @@ func RefreshRound(ctx context.Context, st core.Store) error {
 			continue // marks are waiting: the traces coming in go first
 		}
 		done, err := st.ScanTraceSummaries(ctx, ScanBatch)
+		scanned = true
 		if failed == nil {
 			failed = err
 		}
