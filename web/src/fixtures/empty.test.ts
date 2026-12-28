@@ -299,7 +299,7 @@ describe('fixtureTransport under ?fixture=empty', () => {
     await user.click(within(document.querySelector('header.hdr') as HTMLElement).getByRole('button', { name: 'New key' }));
     const dialog = screen.getByRole('dialog', { name: 'New key' });
     await user.type(within(dialog).getByLabelText('Key name'), 'first-key');
-    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Done' }));
     await waitFor(() => expect(within(screen.getByRole('table', { name: 'API keys' })).getByText('first-key')).toBeTruthy());
     expect(screen.queryByText('ci-deploy')).toBeNull();

@@ -125,7 +125,7 @@ describe('the quickstart sheet', () => {
     await renderSettled({ routes: world({ role: 'read' }).routes, hash: QUICKSTART });
     const s = await sheet();
     expect(within(s).getByRole('heading', { level: 2 }).textContent).toBe('Send your first call');
-    expect(within(s).queryByRole('button', { name: 'Create a key' })).toBeNull();
+    expect(within(s).queryByRole('button', { name: 'Create key' })).toBeNull();
     // The outline button is the one named Close. The sheet's chevron is still drawn after it, for the pointer:
     // a screen reader and the Tab key do not get a second Close.
     const closes = within(s).getAllByRole('button', { name: 'Close' });
@@ -184,7 +184,7 @@ describe('the quickstart sheet', () => {
     const { user, calls } = renderWithApp({ routes: w.routes, hash: QUICKSTART });
     const s = await sheet();
     expect(((await within(s).findByLabelText('Key name')) as HTMLInputElement).value).toBe('quickstart');
-    await user.click(within(s).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(s).getByRole('button', { name: 'Create key' }));
     // The line that says the key shows once is the kit's amber note.
     expect((await within(s).findByText(ONCE)).closest('p')!.className).toBe('note warn');
     const sent = calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/keys')!;
@@ -250,7 +250,7 @@ describe('the quickstart sheet', () => {
     expect(within(last).getByText('Stay on this sheet. The call shows here when it lands.')).toBeTruthy();
     // The call already in the ledger is not the one the sheet waits for.
     expect(s.querySelector('.qs-call')).toBeNull();
-    await user.click(await within(s).findByRole('button', { name: 'Create a key' }));
+    await user.click(await within(s).findByRole('button', { name: 'Create key' }));
     expect(await within(s).findByText(ONCE)).toBeTruthy();
     await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/calls' && c.query.get('q') === 'caller:quickstart')).toBe(true));
     expect(within(last).getByRole('status').textContent).toContain('Waiting for the call...');
@@ -393,7 +393,7 @@ describe('the quickstart sheet', () => {
   it('forgets the key when it closes: reopened, it shows none, and no storage or address ever held it', async () => {
     const { user } = await renderSettled({ routes: world().routes, hash: QUICKSTART });
     let s = await sheet();
-    await user.click(await within(s).findByRole('button', { name: 'Create a key' }));
+    await user.click(await within(s).findByRole('button', { name: 'Create key' }));
     await within(s).findByText(ONCE);
     expect((within(s).getByLabelText('Key', { selector: 'input' }) as HTMLInputElement).value).toBe(SECRET);
     expect(code(s)).toContain(SECRET);
@@ -426,7 +426,7 @@ describe('the quickstart sheet', () => {
     await renderSettled({ routes: world({ role: 'read' }).routes, hash: QUICKSTART });
     const s = await sheet();
     expect(await within(s).findByText('Ask an admin for a key, then set it as $BOBR_KEY.')).toBeTruthy();
-    expect(within(s).queryByRole('button', { name: 'Create a key' })).toBeNull();
+    expect(within(s).queryByRole('button', { name: 'Create key' })).toBeNull();
     expect(code(s)).toContain('Bearer $BOBR_KEY');
   });
 
@@ -447,7 +447,7 @@ describe('the quickstart sheet', () => {
     expect([add.getAttribute('href'), add.className]).toEqual(['#/models', 'btn pri sm']);
     expect([...s.querySelectorAll('.btn.pri')]).toEqual([add]);
     const copy = within(s).getByRole('button', { name: 'Copy snippet' });
-    expect([copy.className, copy.closest('.qs-steps'), within(s).getByRole('button', { name: 'Create a key' }).className]).toEqual(['btn out', null, 'btn out']);
+    expect([copy.className, copy.closest('.qs-steps'), within(s).getByRole('button', { name: 'Create key' }).className]).toEqual(['btn out', null, 'btn out']);
     // No gray line under the code says it a second time, and no violet link.
     expect(css).not.toMatch(/\.qs-hint|\.qs-note/);
     expect(s.querySelector('a.link')).toBeNull();
@@ -568,20 +568,20 @@ describe('the quickstart sheet', () => {
     expect(css).not.toContain('pre-wrap');
   });
 
-  it('fills the button of the first step still to do: Create a key in a project that has a chat model, then Copy snippet once the key is made', async () => {
+  it('fills the button of the first step still to do: Create key in a project that has a chat model, then Copy snippet once the key is made', async () => {
     const { user } = await renderSettled({ routes: world().routes, hash: QUICKSTART });
     const s = await sheet();
     await waitFor(() => expect(code(s)).toContain('"model": "large-1"'));
     expect(s.querySelector('.qs-nomodel')).toBeNull();
     const filled = () => [...s.querySelectorAll('.btn.pri')].map((b) => b.textContent);
-    expect(filled()).toEqual(['Create a key']);
+    expect(filled()).toEqual(['Create key']);
     // The bar's button is an outline meanwhile, and copies the snippet that reads the key a person already has.
     const copy = within(s).getByRole('button', { name: 'Copy snippet' });
     expect(copy.className).toBe('btn out');
     await user.click(copy);
     expect(await screen.findByText('Copied the snippet.')).toBeTruthy();
     expect(await navigator.clipboard.readText()).toBe(code(s));
-    await user.click(within(s).getByRole('button', { name: 'Create a key' }));
+    await user.click(within(s).getByRole('button', { name: 'Create key' }));
     expect(await within(s).findByText(ONCE)).toBeTruthy();
     expect(filled()).toEqual(['Copy snippet']);
     expect(within(s).getByRole('button', { name: 'Copy snippet' }).className).toBe('btn pri');
@@ -593,7 +593,7 @@ describe('the quickstart sheet', () => {
       reply: () => new Promise((done) => { answer = () => done({ body: [] }); }) };
     renderWithApp({ routes: [slow, ...world({ operations: [] }).routes], hash: QUICKSTART });
     const s = await sheet();
-    await within(s).findByRole('button', { name: 'Create a key' });
+    await within(s).findByRole('button', { name: 'Create key' });
     expect([...s.querySelectorAll('.btn.pri')]).toEqual([]);
     await waitFor(() => expect(answer).toBeDefined());
     act(() => answer!());
@@ -608,7 +608,7 @@ describe('the quickstart sheet', () => {
     expect(within(s).queryByText(/no chat model yet/)).toBeNull();
     expect(within(s).queryByRole('link', { name: 'Add a model' })).toBeNull();
     // What is not known to be missing is not warned about: the key is the next step, as in a project with a model.
-    expect([...s.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Create a key']);
+    expect([...s.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Create key']);
   });
 
   it('finishes in the emptied demo too: every list is empty, and the call of the key made here still arrives', async () => {
@@ -619,7 +619,7 @@ describe('the quickstart sheet', () => {
     expect(await within(s).findByText(/This project has no chat model yet/)).toBeTruthy();
     expect([...s.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Add a model']);
     expect(code(s)).not.toContain('X-Bobr-Operation');
-    await user.click(await within(s).findByRole('button', { name: 'Create a key' }));
+    await user.click(await within(s).findByRole('button', { name: 'Create key' }));
     await within(s).findByText(ONCE);
     expect(within(s).getByRole('status').textContent).toContain('Waiting for the first call...');
     // The demo's ledger answers the third read for a new key with a call by it (src/screens/calls/fixtures.ts),

@@ -82,10 +82,15 @@ describe('the tiles', () => {
     expect(tilesOf(answer([1, 10, 0, 800])).map((x) => [x.value, x.delta])).toEqual([['$1.00', undefined], ['10', undefined], ['0%', undefined], ['800\u00a0ms', undefined]]);
   });
 
-  it('are blank, with no link, when the window has no call or the answer is not here yet', () => {
-    expect(tilesOf(answer([0, 0, null, null], [0, 0, null, null])).map((x) => [x.value, x.hint, x.href])).toEqual(
-      Array.from({ length: 4 }, () => [NONE, undefined, undefined]));
-    expect(tilesOf(undefined).map((x) => [x.label, x.value, x.hint])).toEqual([
+  it('are blank, with no link, when the window has no call, and each says so in words', () => {
+    const none = answer([0, 0, null, null], [0, 0, null, null]);
+    expect(tilesOf(none).map((x) => [x.value, x.hint, x.href])).toEqual(Array.from({ length: 4 }, () => [NONE, 'No calls', undefined]));
+    // The caller knows whether the project ever had one, and gives the words.
+    expect(tilesOf(none, 'No calls yet').map((x) => [x.value, x.hint, x.href])).toEqual(Array.from({ length: 4 }, () => [NONE, 'No calls yet', undefined]));
+  });
+
+  it('are blank and say nothing before the answer is here', () => {
+    expect(tilesOf(undefined, 'No calls yet').map((x) => [x.label, x.value, x.hint])).toEqual([
       ['Spend', NONE, undefined], ['Calls', NONE, undefined], ['Error rate', NONE, undefined], ['p95 latency', NONE, undefined]]);
   });
 

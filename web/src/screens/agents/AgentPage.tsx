@@ -6,18 +6,18 @@
 // actions are the list's own drawers (keys/KeysBulk.tsx), opened for this one key. It is an admin's page: only an
 // admin reads the keys, so anyone else gets one state that says so (AdminOnly).
 //
-// Its header is a record's: the tabs, then an outline way to its calls, the More menu with every action the key
+// Its header is a record's: the tabs, one of them its traces or calls, then the More menu with every action the key
 // takes, and last the page's one filled button, Set quota, or Connect for a key that is not in use (never used,
 // or revoked). The tabs are the page's sections (agent.ts, AGENT_TABS): the overview holds all of them, as the
 // first screen of a record does, Traces lists more of its traces or calls, and Access holds what the key may do,
-// its quota and the key alone. A card also has the buttons of what it shows, but the filled one: Set quota is on
-// the page once. Each tile has the week before under its number (agent.ts, tilesOf) and opens the calls behind
-// it. The chart cards of a row are one height, and the cards of facts each as tall as what it holds.
+// its quota and the key alone. A card also has the buttons of what it shows, but the filled one: Set quota, or Change
+// quota, is on the page once. Each tile has the week before under its number (agent.ts, tilesOf) and opens the calls
+// behind it. The cards of a row are one height, the chart cards and the cards of facts.
 import { type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIKey, CallRow, Change, SpendReport } from '../../api/types';
 import type { BulkResult } from '../../lib/changeSets';
 import { code } from '../../lib/describeChange';
-import { ago, costDecimals, count, dateTime, money, NONE, percent, stampFull } from '../../lib/format';
+import { ago, costDecimals, count, dateTime, money, NONE, percent, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, replaceHash } from '../../shell/route';
@@ -234,7 +234,7 @@ function RecentTraces({ name, former, now, recent, kind, unused, rows: most = RE
   return (
     <section className="agp-block" aria-labelledby="agp-traces">
       {/* The link opens the caller's calls whatever the block lists, so it names them, where "See all" alone would
-          promise every trace. The header's own way to them is "See its calls". */}
+          promise every trace. */}
       <BlockHead id="agp-traces" icon={asTraces ? 'trace' : 'calls'} title={title} all={{ href: all, label: 'See all calls' }} />
       <Card>
         {!listed ? <ListBody label={title} loading={loading} rows={RECENT} error={error} onRetry={again} />
@@ -254,8 +254,8 @@ function RecentTraces({ name, former, now, recent, kind, unused, rows: most = RE
 
 // FactCard is one of the page's three cards: an icon and a title, its facts, and its buttons under them. The
 // buttons are the actions on what the card shows, and the page has them nowhere else. end is what the head says
-// after the title: the role's tag, when the quota starts again. The three are one row, each card as tall as what
-// it holds, its buttons under its last fact (agent.css).
+// after the title: the role's tag, when the quota starts again. The three are one row of one height, their buttons
+// on one line at the foot (agent.css).
 function FactCard({ title, icon, end, children, actions }: { title: string; icon: IconName; end?: ReactNode; children: ReactNode; actions?: ReactNode }) {
   return (
     <Card className="agp-card" role="group" aria-label={title}>
@@ -304,6 +304,9 @@ function QuotaCard({ q, quotas, budgets, revoked, actions }: { q?: Quota; quotas
   );
 }
 
+// utcFull is a time of the key said in full, in the zone the call and trace lists write: "Dec 28, 2026, 12:35 UTC".
+const utcFull = (iso: string): string => `${utcStamp(iso).replace(', ', `, ${new Date(iso).getUTCFullYear()}, `)} UTC`;
+
 // KeyCard is the key's own facts, first the client it was made for, when it was made for one: that is a fact of
 // the key, and nothing the key may do. Who made and who revoked it come from the key change rows (changes), as the
 // list reads them; without them the lines only lose their "by". called says the key has calls: with no last use
@@ -314,9 +317,9 @@ function KeyCard({ k, changes, called, actions }: { k: APIKey; changes: Change[]
   const facts: Facts = [
     ...(k.client ? [['Client', clientLabel(k.client)] as Facts[number]] : []),
     ['Prefix', <span className="mono">{k.prefix}…</span>],
-    ['Last used', k.last_used_at ? stampFull(k.last_used_at) : called ? 'Not recorded yet' : 'Never'],
-    ['Created', `${stampFull(k.created_at)}${by(who?.created)}`],
-    ...(k.revoked_at ? [['Revoked', `${stampFull(k.revoked_at)}${by(who?.revoked)}`] as Facts[number]] : []),
+    ['Last used', k.last_used_at ? utcFull(k.last_used_at) : called ? 'Not recorded yet' : 'Never'],
+    ['Created', `${utcFull(k.created_at)}${by(who?.created)}`],
+    ...(k.revoked_at ? [['Revoked', `${utcFull(k.revoked_at)}${by(who?.revoked)}`] as Facts[number]] : []),
   ];
   return <FactCard title="Key" icon="key" actions={actions}><KeyValues plain rows={facts} /></FactCard>;
 }
@@ -450,9 +453,10 @@ function KeyPage({ name, tab, onMove }: { name: string; tab: AgentTab; onMove(fr
     setOpen({ action, picked: [row] });
   };
   // A card's button for an action: named as the action is, or by label where the card says it in its own words.
-  const button = (k: string, danger = false, label?: string) => {
+  // They are all outlines, Revoke too: red is for what fails, and its dialog says what revoking does.
+  const button = (k: string, label?: string) => {
     const a = act(k);
-    return a && <Button size="sm" variant={danger ? 'danger' : 'outline'} onClick={() => start(a)}>{label ?? a.label}</Button>;
+    return a && <Button size="sm" onClick={() => start(a)}>{label ?? a.label}</Button>;
   };
 
   // The caller's newest calls, under its former names too, read once the page has a key to show: the calls block
@@ -468,7 +472,7 @@ function KeyPage({ name, tab, onMove }: { name: string; tab: AgentTab; onMove(fr
   const { noun } = KINDS[kind];
   // A key in use has made a request: one never used, or revoked, is not, and the page's one filled button is then
   // the way to connect an agent (its client's sheet, else the grid of clients). For a key in use it is Set quota,
-  // or Change quota where the key has one, in the words of its Quota card: both open the same drawer.
+  // or Change quota where the key has one: both open the same drawer.
   const inUse = live && (!!key.last_used_at || !!callCount);
   const quotaSet = inUse ? act('quota') : undefined;
   // The menu holds every action the key takes but the filled one, in the order of the cards they also stand on:
@@ -487,10 +491,9 @@ function KeyPage({ name, tab, onMove }: { name: string; tab: AgentTab; onMove(fr
       // The mark's words are on the page, so its icon is decoration and a screen reader hears the state once.
       status={state && <StatusMark tone={state.tone} word={state.label} />}
       tabs={key && <Tabs value={tab} tabs={tabs} aria-label={`Parts of ${noun} ${name}`} />}
-      // A record's header: the outline way to its calls, More, and the one filled button last.
+      // A record's header: More, and the one filled button last.
       actions={key && (
         <>
-          <Button size="sm" icon="calls" href={callsHref(name, former, now)}>See its calls</Button>
           <MoreMenu label={`More for ${noun} ${name}`} items={more} />
           {quotaSet
             ? <Button size="sm" variant="primary" onClick={() => start(quotaSet)}>{quota ? 'Change quota' : quotaSet.label}</Button>
@@ -529,22 +532,20 @@ function KeyPage({ name, tab, onMove }: { name: string; tab: AgentTab; onMove(fr
     const traces = (
       <RecentTraces name={name} former={former} now={now} recent={recent} kind={kind} unused={live && !key.last_used_at} rows={most} />
     );
-    // Set quota is on the page once: where the header's filled button is it, the card of a key with no quota has
-    // no button. The card of a key with one opens the same drawer as Change quota, beside Remove quota, and the
-    // header's filled button then says Change quota too. A key whose filled button is Connect has Set quota in
-    // its card.
+    // Set quota, or Change quota, is on the page once: where the header's filled button is it, the card has only
+    // Remove quota, and with no quota no button. A key whose filled button is Connect has it in its card.
     const quotaActions = !act('quota') ? undefined
-      : quota ? <>{button('quota', false, 'Change quota')}{button('unquota')}</>
+      : quota ? <>{!quotaSet && button('quota', 'Change quota')}{button('unquota')}</>
         : !quotaSet && button('quota');
     const access = (
-      <div className="agp-three agp-cards">
+      <div className="agp-three">
         {/* The role is the kit's soft tag, as in the lists: a ring would read as a button over "Change role". */}
         <FactCard title="What it may do" icon="shield" end={<Chip size="sm">Role: {roleLabel(key.role)}</Chip>} actions={button('role')}>
           {may}
           {bound.length > 0 && <KeyValues plain rows={bound} />}
         </FactCard>
         <QuotaCard q={quota} quotas={quotas} budgets={budgets.data} revoked={!!key.revoked_at} actions={quotaActions} />
-        <KeyCard k={key} changes={changes.items} called={!!callCount} actions={act('rename') && <>{button('rename')}{button('revoke', true)}</>} />
+        <KeyCard k={key} changes={changes.items} called={!!callCount} actions={act('rename') && <>{button('rename')}{button('revoke')}</>} />
       </div>
     );
     // The overview holds every part, and a tab the one it names.
