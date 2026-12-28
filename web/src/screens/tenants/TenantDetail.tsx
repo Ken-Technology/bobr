@@ -11,6 +11,7 @@ import { api } from '../../api/client';
 import type { ApiObject, SpendReport, SpendRow } from '../../api/types';
 import { type BulkResult, howMany } from '../../lib/changeSets';
 import { ago, count, money, NONE, percent } from '../../lib/format';
+import { editRole } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
@@ -19,7 +20,7 @@ import { Chip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { callsHref, EntityLink } from '../../ui/EntityLink';
 import { ConfirmDialog, Section } from '../../ui/form';
-import { Button, Card, CardHeader, ErrorState, Icon, PageHeader } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { dismissApplied, SetApplied } from '../../ui/SetApplied';
@@ -40,6 +41,8 @@ import {
 const CRUMBS = [{ label: 'Tenants', href: href('tenants') }];
 const MODE_TITLE = { fallback: "calls move to the operator's key when this key fails", exclusive: 'this key or an error' };
 const LEVEL = { account: 'account', request: 'on request' } as const;
+// How a pick is stored: the empty list's next step, as no page of the app writes one.
+const PICK_DOCS = { label: 'How stored picks work', href: 'https://github.com/Ken-Technology/bobr/blob/main/docs/tenancy.md#stored-picks', newTab: true };
 const PRIVACY = 'An override for this tenant sets a privacy requirement';
 // Who paid, as the Spend by payer table names it: the words of the tiles and of the list's columns, without "Spend".
 const PAYER: Record<string, string> = { operator: 'Operator', tenant: 'Tenant keys' };
@@ -274,7 +277,9 @@ function SpendTable({ title, read, columns }: { title: string; read: Read<SpendR
     <Card>
       <CardHeader title={title} />
       <Guard label={title} loading={!read.data} error={read.error} onRetry={read.reload}>
-        {() => (read.data!.rows.length ? <DataTable brief label={title} rows={read.data!.rows} columns={columns} rowKey={spendKey} /> : <p className="tn-note">No calls.</p>)}
+        {() => (read.data!.rows.length ? <DataTable brief label={title} rows={read.data!.rows} columns={columns} rowKey={spendKey} /> : (
+          <EmptyState className="sm" icon="calls" title="No calls">{`This tenant's spend ${title.toLowerCase()} shows here once a call names it.`}</EmptyState>
+        ))}
       </Guard>
     </Card>
   );
@@ -285,6 +290,8 @@ export function TenantDetail({ tenant }: { tenant: string }) {
   const admin = can(session, 'admin');
   const mayKeys = admin || !!session.principal?.grants?.includes('tenant_keys');
   const mayDelete = can(session, 'change');
+  // Who may write an override, which an operation's page does: the empty list offers the way there to no one else.
+  const mayOverride = can(session, editRole('override'));
   const [since] = useState(() => since30());
   // A tenant named "." or ".." is a path segment: the browser drops it from the path, and the read
   // would reach another route (".." reaches the API keys). Its keys are not read.
@@ -425,17 +432,34 @@ export function TenantDetail({ tenant }: { tenant: string }) {
                     {picks.more && <p className="tn-note">Showing the first 10,000 picks.</p>}
                     <DataTable brief twoLine label="Stored picks" rows={picks.items} columns={pickColumnsNow} rowKey={pickId} />
                   </>
-                ) : <p className="tn-note">No stored picks.</p>)}
+                ) : (
+                  <EmptyState className="sm" icon="model" title="No stored picks" link={PICK_DOCS}>
+                    A model chosen for this tenant on an operation or a group shows here.
+                  </EmptyState>
+                ))}
               </Guard>
             </Block>
             <Block title="Overrides that apply" n={objects.data ? mine.length : undefined}>
               <Guard label="Overrides" loading={!objects.data} error={objects.error} stub="Overrides are not built yet." onRetry={objects.reload}>
                 {() => (mine.length ? <DataTable brief label="Overrides that apply" rows={mine} columns={OVERRIDE_COLUMNS} rowKey={(o) => o.name} />
-                  : <p className="tn-note">No overrides name this tenant.</p>)}
+                  : (
+                    <EmptyState className="sm" icon="layers" title="No overrides name this tenant"
+                      action={mayOverride && <Button size="sm" href={href('operations')}>Open Operations</Button>}>
+                      {mayOverride
+                        ? "An override changes an operation's settings for this tenant. Add one on the operation's page."
+                        : "An override changes an operation's settings for this tenant."}
+                    </EmptyState>
+                  ))}
               </Guard>
             </Block>
             <Section fold title="Spend, 30 days">
-              {noSpend ? <Card><p className="tn-note">No calls in the last 30 days.</p></Card> : (
+              {noSpend ? (
+                <Card>
+                  <EmptyState className="sm" icon="calls" title="No calls in the last 30 days">
+                    This tenant's spend by payer and by model shows here once a call names it.
+                  </EmptyState>
+                </Card>
+              ) : (
                 <div className="tn-two">
                   <SpendTable title="By payer" read={payer} columns={PAYER_COLUMNS} />
                   <SpendTable title="By model" read={model} columns={MODEL_COLUMNS} />

@@ -19,7 +19,7 @@ import { can, useSession } from '../../session/session';
 import { replaceHash } from '../../shell/route';
 import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { Button, Card, CardHeader, ErrorState, Pill, Segmented } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Pill, Segmented } from '../../ui/kit';
 import { AnswerMark, CaseDetail } from './CaseDetail';
 import { type CaseAnswer, candidatesOf, type EvalRunDetail, type GateDecision, type PairedDiff, type RunCaseCounts, type RunCasePage, type RunCaseRow } from './evals';
 import { runCaseActions } from './RunCasesBulk';
@@ -36,11 +36,13 @@ const STICKY_SIDES = 2;
 
 type Show = 'all' | 'changed' | 'failed' | 'errors';
 
-const SHOWS: { value: Show; label: string; none: string }[] = [
-  { value: 'all', label: 'All', none: 'No results yet.' },
-  { value: 'changed', label: 'Changed', none: 'No case changed against the baseline.' },
-  { value: 'failed', label: 'Failed', none: 'No case failed.' },
-  { value: 'errors', label: 'Errors', none: 'No case had an error.' },
+// none is the title of the card's empty state and why its sentence: a run that has scored no case yet under All,
+// and under the others a filter no case is in, which offers the way back to all of them.
+const SHOWS: { value: Show; label: string; none: string; why: string }[] = [
+  { value: 'all', label: 'All', none: 'No results yet', why: 'Each case shows here with its result once the run has scored it.' },
+  { value: 'changed', label: 'Changed', none: 'No case changed against the baseline', why: 'A case whose pass or fail differs from the baseline shows here.' },
+  { value: 'failed', label: 'Failed', none: 'No case failed', why: 'A case a candidate failed shows here.' },
+  { value: 'errors', label: 'Errors', none: 'No case had an error', why: 'A case with a generation or a grader error shows here.' },
 ];
 
 interface Pages { counts?: RunCaseCounts; measure?: RunCasePage['measure']; cases: RunCaseRow[]; next?: string; loading: boolean; error?: unknown }
@@ -199,7 +201,12 @@ export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: P
   if (pages.error !== undefined && !cases.length) {
     list = <ErrorState error={pages.error} onRetry={pages.retry} />;
   } else if (counts && !pages.loading && !cases.length) {
-    list = <p className="cs-none muted">{SHOWS.find((s) => s.value === show)!.none}</p>;
+    const said = SHOWS.find((s) => s.value === show)!;
+    list = (
+      <EmptyState className="sm" icon="rows" title={said.none} action={show !== 'all' && <Button size="sm" onClick={() => setShow('all')}>Show all cases</Button>}>
+        {said.why}
+      </EmptyState>
+    );
   } else if (cases.length) {
     list = (
       <DataTable label="Cases" rows={cases} columns={columns} rowKey={caseKey}

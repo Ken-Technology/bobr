@@ -15,7 +15,7 @@ import { Chip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink, entityHref } from '../../ui/EntityLink';
 import { Section } from '../../ui/form';
-import { ErrorState } from '../../ui/kit';
+import { EmptyState, ErrorState } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
@@ -139,6 +139,11 @@ const LEVER_COLUMNS: Column<LeverRow>[] = [
   { key: 'usd', header: 'USD a day', align: 'right', cell: (l) => money(l.usd_day) },
 ];
 
+// How bobr comes to a plan: the next step of an operation with none, as the planner writes it and no page does.
+const PLAN_DOCS = {
+  label: 'How bobr picks a plan', href: 'https://github.com/Ken-Technology/bobr/blob/main/docs/recipes/raise-the-prompt-cache-hit-rate.md#8-the-plan-bobr-chose', newTab: true,
+};
+
 // Levers is the levers of each variant's active plan, as stored, in the kit's short table: a band names the
 // variant when the operation has more than one plan in force or runs more than one variant.
 function Levers({ operation, plans, many }: { operation: string; plans: Read<CachePlanList>; many: boolean }) {
@@ -146,7 +151,13 @@ function Levers({ operation, plans, many }: { operation: string; plans: Read<Cac
   if (fail) return fail;
   if (!plans.data) return null;
   const active = plans.data.plans.filter((p) => p.active && p.operation === operation);
-  if (!active.length) return <p className="pc-none">No plan yet</p>;
+  if (!active.length) {
+    return (
+      <EmptyState className="sm" icon="layers" title="No plan in force" link={PLAN_DOCS}>
+        The levers of this operation's plan show here once bobr's planner finds one that saves on its calls.
+      </EmptyState>
+    );
+  }
   const named = many || active.length > 1;
   const rows = active.flatMap((p) => p.levers.map((l, i): LeverRow => ({ ...l, variant: p.variant, at: `${p.id}:${i}` })));
   return (
@@ -161,7 +172,13 @@ function History({ operation, many }: { operation: string; many: boolean }) {
   const fail = failure(hist.error, hist.reload);
   if (fail) return fail;
   if (!hist.data) return null;
-  if (!hist.data.plans.length) return <p className="pc-none">No plan yet</p>;
+  if (!hist.data.plans.length) {
+    return (
+      <EmptyState className="sm" icon="hist" title="No plan yet">
+        Each plan bobr puts in force for this operation shows here, with how it ended.
+      </EmptyState>
+    );
+  }
   return (
     <ol className="pc-hist">
       {hist.data.plans.map((p) => <Plan key={p.id} p={p} many={many} />)}

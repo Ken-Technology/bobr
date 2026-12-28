@@ -177,12 +177,26 @@ describe('a run: cases', () => {
     expect(screen.queryByText('Pass and fail on the code checks')).toBeNull();
   });
 
+  it('says a run that has scored no case yet has no results, with no filter and no step to take', async () => {
+    const none = { ...casePage('run-q3', {}), cases: [], counts: { all: 0, changed: 0, failed: 0, errors: 0, hidden: 0 }, next_cursor: undefined };
+    at('#/evals/runs/run-q3', [answer('GET', '/admin/v1/eval/runs/run-q3/cases', none)]);
+    const empty = (await screen.findByText('No results yet')).closest('.empty')!;
+    expect(empty.querySelector('.empty-b')!.textContent).toBe('Each case shows here with its result once the run has scored it.');
+    expect(empty.querySelector('.empty-a')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Show cases' })).toBeNull();
+  });
+
   it('says when no case is left by the filter', async () => {
     const { user } = at('#/evals/runs/run-q3');
     await waitFor(() => expect(ids()).toHaveLength(9));
     await user.click(screen.getByRole('button', { name: 'Changed 0' }));
-    expect(await screen.findByText('No case changed against the baseline.')).toBeTruthy();
+    // The kit's empty state: which filter is empty, what it lists, and the way back to every case.
+    const empty = (await screen.findByText('No case changed against the baseline')).closest('.empty')!;
+    expect(empty.querySelector('.empty-b')!.textContent).toBe('A case whose pass or fail differs from the baseline shows here.');
     expect(screen.queryByRole('table', { name: 'Cases' })).toBeNull();
+    await user.click(within(empty as HTMLElement).getByRole('button', { name: 'Show all cases' }));
+    await waitFor(() => expect(ids()).toHaveLength(9));
+    expect(document.querySelector('.cs-card .empty')).toBeNull();
   });
 
   it('reads 50 cases at a time, adds the next page, and starts again for a new filter', async () => {
@@ -236,7 +250,7 @@ describe('a run: cases', () => {
     await waitFor(() => expect(ids()).toEqual([]));
     expect([...screen.getByRole('group', { name: 'Show cases' }).querySelectorAll('button')].map((b) => b.textContent))
       .toEqual(['All 34', 'Changed 3', 'Failed 3', 'Errors 1']);
-    expect(screen.queryByText('No case changed against the baseline.')).toBeNull();
+    expect(screen.queryByText('No case changed against the baseline')).toBeNull();
 
     await user.click(within(seg).getByRole('button', { name: 'Errors 1' }));
     await waitFor(() => expect(ids()).toEqual(['c05']));

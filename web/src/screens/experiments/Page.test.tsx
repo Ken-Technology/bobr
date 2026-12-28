@@ -599,6 +599,33 @@ describe('experiment page', () => {
     expect(screen.queryByText(/^No control:/)).toBeNull();
   });
 
+  it('says what a report with no metric and no guardrail would show, and offers the editor only where the experiment is edited', async () => {
+    const bare = (name: string) => patched<ReportBody>('GET', `/admin/v1/experiments/${name}/report`, (r) => ({ ...r, metrics: [], guardrails: [] }));
+    // The kit's empty state of a card: its title, its sentence, then its buttons.
+    const said = async (title: string) => {
+      const box = (await card(title)).querySelector('.empty')!;
+      return [...box.querySelectorAll('.empty-t, .empty-b, .empty-a button, .empty-a a')].map((el) => el.textContent);
+    };
+    const { user } = open('#/experiments/reply-thinking', [signedInAs('change'), bare('reply-thinking')]);
+    // Only the phase's calls fill the metrics: no button of the page makes one.
+    expect(await said('Metrics')).toEqual([
+      'No metrics in this report',
+      "Each metric shows here with every arm's value and its change against the control, once the report has calls of this phase to read.",
+    ]);
+    expect(await said('Guardrails')).toEqual(['No guardrails', 'A guardrail is a limit a variant must not break, such as a higher error rate.', 'Edit the experiment']);
+    await user.click(screen.getByRole('button', { name: 'Edit the experiment' }));
+    // The experiment's editor, where its guardrails are set.
+    expect(await screen.findByRole('dialog', { name: /reply-thinking/ })).toBeTruthy();
+    cleanup();
+
+    // A reader edits nothing, and a concluded experiment is not edited: the card only says what a guardrail is.
+    open('#/experiments/reply-thinking', [signedInAs('read'), bare('reply-thinking')]);
+    expect(await said('Guardrails')).toEqual(['No guardrails', 'A guardrail is a limit a variant must not break, such as a higher error rate.']);
+    cleanup();
+    open('#/experiments/draft-concise', [signedInAs('change'), bare('draft-concise')]);
+    expect(await said('Guardrails')).toEqual(['No guardrails', 'A guardrail is a limit a variant must not break, such as a higher error rate.']);
+  });
+
   it('hides actions below change', async () => {
     open('#/experiments/reply-thinking', [signedInAs('read')]);
     await screen.findByRole('heading', { name: 'Metrics' });

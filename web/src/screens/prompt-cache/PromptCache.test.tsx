@@ -446,6 +446,25 @@ describe('prompt cache', () => {
     expect(window.location.hash).toBe('#/prompt-cache');
   });
 
+  it('says what the levers and the history of an operation with no plan would hold', async () => {
+    const none = (path: string): FixtureRoute => ({ method: 'GET', path, reply: () => ({ body: { plans: [] } }) });
+    renderWithApp({ routes: [none('/admin/v1/cache/plans'), none('/admin/v1/cache/plans/history'), ...ALL], hash: '#/prompt-cache/support.reply/a/fake-a' });
+    const peek = await screen.findByRole('complementary', { name: 'support.reply' });
+    // The kit's empty state of a section: its title, its sentence, then its link.
+    const said = async (section: string) => {
+      const region = within(peek).getByRole('region', { name: section });
+      await waitFor(() => expect(region.querySelector('.empty')).toBeTruthy());
+      return [...region.querySelectorAll('.empty-t, .empty-b, .empty-a a')].map((el) => el.getAttribute('href') ?? el.textContent);
+    };
+    // bobr's planner writes a plan and nothing a person presses does: the levers link to how it picks one.
+    expect(await said('Levers')).toEqual([
+      'No plan in force',
+      "The levers of this operation's plan show here once bobr's planner finds one that saves on its calls.",
+      'https://github.com/Ken-Technology/bobr/blob/main/docs/recipes/raise-the-prompt-cache-hit-rate.md#8-the-plan-bobr-chose',
+    ]);
+    expect(await said('Plan history')).toEqual(['No plan yet', 'Each plan bobr puts in force for this operation shows here, with how it ended.']);
+  });
+
   it('gives a row the address names but the list does not have no place, and still opens its operation', async () => {
     renderWithApp({ routes: ALL, hash: '#/prompt-cache/support.reply/z/fake-z' });
     await loaded();

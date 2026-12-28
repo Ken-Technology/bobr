@@ -788,7 +788,7 @@ describe('tenants', () => {
     expect(await screen.findByText('fake-k')).toBeTruthy();
     expect(keyCell('fake-k', 'Mode')).toBe('fallback');
     expect(screen.getByText('fallback').getAttribute('title')).toBe("calls move to the operator's key when this key fails");
-    await screen.findByText(/No stored picks\./);
+    await screen.findByText('No stored picks');
     expect(screen.queryByRole('button', { name: /Revoke|Set key|Delete|Set quota/ })).toBeNull();
     // The More menu still opens the tenant's calls, and offers nothing that writes.
     await user.click(more());
@@ -891,6 +891,30 @@ describe('tenants', () => {
     expect(listCell('acme', 'Spend, tenant keys')).toBe(NONE);
   });
 
+  it('says what each empty part of a tenant would hold, with the next step for who may take it', async () => {
+    // The kit's empty state a title stands in: its sentence, then its button or link.
+    const part = async (title: string) => {
+      const box = (await screen.findByText(title)).closest('.empty')!;
+      return [box.querySelector('.empty-b')!.textContent, ...[...box.querySelectorAll('.empty-a a, .empty-a button')].map((a) => `${a.textContent} -> ${a.getAttribute('href')}`)];
+    };
+    renderWithApp({ routes: routes({ me: { role: 'change' } }), hash: '#/tenants/nobody' });
+    expect(await part('No stored picks')).toEqual([
+      'A model chosen for this tenant on an operation or a group shows here.',
+      'How stored picks work -> https://github.com/Ken-Technology/bobr/blob/main/docs/tenancy.md#stored-picks',
+    ]);
+    expect(await part('No overrides name this tenant')).toEqual([
+      "An override changes an operation's settings for this tenant. Add one on the operation's page.",
+      'Open Operations -> #/operations',
+    ]);
+    // Only a call fills the spend: no button of the page makes one.
+    expect(await part('No calls in the last 30 days')).toEqual(["This tenant's spend by payer and by model shows here once a call names it."]);
+    cleanup();
+
+    // A reader cannot write an override, so the list does not send them to where one is written.
+    renderWithApp({ routes: routes({ me: { role: 'read' } }), hash: '#/tenants/nobody' });
+    expect(await part('No overrides name this tenant')).toEqual(["An override changes an operation's settings for this tenant."]);
+  });
+
   for (const tenant of ['..', '.']) {
     it(`a tenant named ${tenant} reads no key route`, async () => {
       // What a browser does: it drops "." and ".." from a path, so ".." reaches GET /admin/v1/keys,
@@ -899,9 +923,9 @@ describe('tenants', () => {
       const { calls } = renderWithApp({ routes: [browser, ...routes()], hash: `#/tenants/${tenant}` });
       expect(await screen.findByRole('heading', { name: tenant })).toBeTruthy();
       expect(await screen.findByText("This tenant's keys cannot be read: its name is a path segment.")).toBeTruthy();
-      expect(await screen.findByText('No stored picks.')).toBeTruthy();
-      expect(await screen.findByText('No overrides name this tenant.')).toBeTruthy();
-      expect(await screen.findByText('No calls in the last 30 days.')).toBeTruthy();
+      expect(await screen.findByText('No stored picks')).toBeTruthy();
+      expect(await screen.findByText('No overrides name this tenant')).toBeTruthy();
+      expect(await screen.findByText('No calls in the last 30 days')).toBeTruthy();
       expect(calls.filter((c) => /\/keys(\/|$)/.test(new URL(c.path, 'http://h').pathname))).toEqual([]);
       expect(screen.queryByRole('button', { name: /Revoke|Set key/ })).toBeNull();
     });
@@ -910,7 +934,7 @@ describe('tenants', () => {
   it('a keys answer of another shape does not blank the page', async () => {
     const odd: FixtureRoute = { method: 'GET', path: '/admin/v1/tenants/odd/keys', reply: () => ({ body: [{ name: 'k1' }] }) };
     renderWithApp({ routes: [odd, ...routes()], hash: '#/tenants/odd' });
-    expect(await screen.findByText('No stored picks.')).toBeTruthy();
+    expect(await screen.findByText('No stored picks')).toBeTruthy();
     expect(await screen.findByText(/^No live keys\./)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'odd' })).toBeTruthy();
   });
