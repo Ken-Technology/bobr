@@ -411,6 +411,17 @@ describe('prompts list', () => {
     expect([more.tagName, more.className]).toEqual(['A', 'chip ol']);
   });
 
+  it('shows the count once in the demo: three operations bind support/reply-system, two named and one more', async () => {
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
+    const used = (await screen.findByRole('link', { name: 'reply-system' })).closest('tr')!.querySelector('.pr-used')!;
+    expect([...used.children].map((c) => c.textContent)).toEqual(['support.reply', 'support.draft', '+1']);
+    const more = used.lastElementChild!;
+    expect([more.getAttribute('title'), more.getAttribute('href')]).toEqual(['agents.plan', '#/prompts/support%2Freply-system?tab=bindings']);
+    expect(more.getAttribute('aria-label')).toBe('1 more: agents.plan. Open Used by');
+    // No other prompt of the demo has more than two.
+    expect(document.querySelectorAll('.pr-used > a[href$="?tab=bindings"]')).toHaveLength(1);
+  });
+
   it('draws a phone card in one shape: the name with its calls, then Folder and Newest, Labels and Used by, each under its label', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     const table = await screen.findByRole('table', { name: 'Prompts' });

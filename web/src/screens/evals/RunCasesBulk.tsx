@@ -67,17 +67,25 @@ export function runCaseActions(run: EvalRunDetail): ListAction<string>[] {
   ];
 }
 
+// LandsFocus keeps the focus off the body once the sheet is gone, as the kit's BulkDrawer does. The panel gives
+// the focus back to what opened it; after the cases are queued or added that is gone (the bar leaves with the
+// ticks) or takes none (a button turned off), and the focus goes to the page's first row, or its heading
+// (landFocus). It is drawn inside the sheet, so React runs its cleanup after the panel's own, in the same pass,
+// and this asks right behind it. No timer, which could run after React drew something else.
+function LandsFocus(): null {
+  useEffect(() => () => queueMicrotask(landFocus), []);
+  return null;
+}
+
 // Step is one step of an action, in a sheet: its fields, then the server's refusal. primary is the sheet's one
 // filled button; back, in a second step, takes Cancel's place and goes to the first. After the sheet closes the
-// focus is never left on the body: the bar's button that opened it is gone once the ticks are cleared.
+// focus is never left on the body (LandsFocus).
 function Step({ title, onClose, error, primary, back, busy, children }: {
   title: string; onClose(): void; error?: string; primary: ReactNode; back?(): void; busy?: boolean; children: ReactNode;
 }): ReactElement {
-  useEffect(() => () => {
-    window.setTimeout(landFocus, 0);
-  }, []);
   return (
     <Sheet title={title} onClose={onClose} primary={primary} cancelLabel={back ? 'Back' : 'Cancel'} onCancel={back} aria-busy={busy || undefined}>
+      <LandsFocus />
       <div className="rcb-step">
         {children}
         {error && <div className="bulk-err" role="alert">{error}</div>}

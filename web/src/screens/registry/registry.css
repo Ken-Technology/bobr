@@ -21,8 +21,6 @@
 .rg .rg-tr{display:grid;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
 .rg .rg-tr:not(.th):hover{background:var(--hover)}
 .rg .rg-tr.th{min-height:34px;font-size:12px;color:var(--muted);border-top:0}
-/* A spend report that could not be read: one line under the header, at the end where the calls and spend sit. */
-.rg .rg-unread{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:4px 8px;padding:8px 16px;border-top:1px solid var(--line);font-size:12.5px}
 .rg .rg-list > .rg-tr:last-child,.rg .card > .rg-tr:last-child,.rg .rg-rows > .rg-tr:last-child{border-radius:0 0 10px 10px}
 .rg .rg-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rg .rg-src{margin-left:8px;font-size:12px}
@@ -85,7 +83,10 @@
 /* A model's upstream state that needs a look, above its Price card: the amber box, its links on the same line. */
 .rg .rg-upn{margin:0 0 16px}
 .rg .rg-upn-a{margin-left:12px;font-weight:400;white-space:nowrap}
-.rg .rg-upn :is(.nm,.ent){white-space:nowrap}
+/* A name or an id in the line stays whole, with the mark that ends it: a hyphen is a place a line may break, and a
+   phone read "large-" over "1". An inline block goes to the next line as one piece; one longer than the line still
+   breaks inside it (the note's overflow-wrap). */
+.rg .rg-whole{display:inline-block;max-width:100%}
 .rg .rg-set dd.faint{font-weight:400}
 .rg .rg-price{grid-template-columns:minmax(0,1fr) auto}
 .rg .rg-zero{font-weight:400}
@@ -213,7 +214,6 @@
   .rg .card-h{flex-wrap:wrap;padding:12px 14px 4px}
   .rg .cb{padding:4px 14px 14px}
   .rg .rg-note{padding:4px 14px 14px}
-  .rg .rg-unread{justify-content:flex-start;padding:8px 14px}
   .rg .ct-facts{padding:4px 14px 0}
   .rg .rg-facts-foot{padding:12px 14px 14px}
   .rg .lad-l{font-size:11px;gap:2px}
