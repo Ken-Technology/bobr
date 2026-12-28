@@ -74,7 +74,7 @@ const candidateKey = (c: CandidateSummary) => c.candidate;
 // they read against each other down the column.
 function candidateColumns(imported: boolean, digits: number): Column<CandidateSummary>[] {
   return [
-    { key: 'candidate', header: 'Candidate', mono: true, cell: candidateKey },
+    { key: 'candidate', header: 'Candidate', cell: candidateKey },
     {
       key: 'score', header: 'Score',
       cell: (c) => (c.score === null ? null : (
@@ -172,7 +172,7 @@ function DiffBlock({ run, d, code, onCode }: { run: EvalRun; d: PairedDiff; code
   return (
     <div className="ev-db">
       <div className="ev-dl">
-        <span className="mono">{`${d.candidate} vs ${d.baseline}`}</span>
+        <span className="nm">{`${d.candidate} vs ${d.baseline}`}</span>
         {onCode && <span className="muted">{codeLeads ? 'code checks, which the result reads' : 'all checks, not counted'}</span>}
         <b>{fmtDiff(lead.diff)}</b>
         <span className="muted" title={fmtInterval(lead.low, lead.high)}>{fmtBetween(lead.low, lead.high)}</span>
@@ -197,7 +197,7 @@ function PairwiseLine({ p }: { p: PairwiseSummary }) {
   return (
     <div className="ev-pw">
       <EntityLink kind="judge" name={p.judge} preview={false} />
-      <span className="mono">{`${p.candidate} vs ${p.baseline}`}</span>
+      <span className="nm">{`${p.candidate} vs ${p.baseline}`}</span>
       <span>{plural(p.wins, 'win')}</span>
       <span>{plural(p.losses, 'loss', 'losses')}</span>
       <span>{plural(p.ties, 'tie')}</span>

@@ -64,4 +64,15 @@ describe("a case's answers", () => {
     // A chip that shares its precision has digits of one width.
     expect(chips.every((c) => c.classList.contains('nums'))).toBe(true);
   });
+
+  it('links an answer to the call that gave it, and an answer with no call to nothing', async () => {
+    const data: CaseExplain = { ...SCORED, results: SCORED.results.map((r, i) => ({ ...r, gen_call_id: i === 0 ? 'call-gen-1' : undefined })) };
+    setTransport(fixtureTransport([{ method: 'GET', path: `/admin/v1/eval/runs/${RUN.id}/results/c12`, reply: () => ({ body: data }) }]));
+    render(<CaseDetail run={RUN} caseId="c12" measure="code_score" />);
+    const d = await screen.findByRole('region', { name: 'Case c12' });
+    await within(d).findByRole('heading', { name: 'Answers', level: 3 });
+    const links = within(d).getAllByRole('link', { name: 'Open call' });
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#/calls/call-gen-1']);
+    expect(links[0].closest('.ev-of')).toBeTruthy();
+  });
 });

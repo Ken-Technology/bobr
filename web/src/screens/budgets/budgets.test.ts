@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  afterLimitText, amount, badge, blockedCallers, blocks, budgetProblem, type BudgetSpec, type BudgetStatus, dateTimeYear, dayKeyIn, exemptState, fillTone, inWords, recounts,
+  afterLimitText, amount, badge, barTone, blockedCallers, blocks, budgetProblem, type BudgetSpec, type BudgetStatus, dateTimeYear, dayKeyIn, exemptState, fillTone, inWords, recounts,
   recountWhy, sameMoment, scopeParts, scopeWords, setWhenSpent, SHOWN, shownState, shownTone, soFar, sortBudgets, STATE_WORDS, stateFilter, switchAllowed, ticks, usedText, usedWord, windowLine,
   windowLines, windowTitle, windowWords, zoneMidnight,
 } from './budgets';
@@ -132,6 +132,20 @@ describe('budgets: words', () => {
     expect(fillTone(1, [0.5])).toBe('fail');
     expect(fillTone(1.3, [0.5])).toBe('fail');
     expect(fillTone(1, [0.5], false)).toBe('warn');
+  });
+
+  it('colors a bar over its limit as failing whether or not the budget blocks, and one past an alert mark as a warning', () => {
+    expect(barTone(1.3, [0.5])).toBe('fail');
+    expect(barTone(1.2, [0.8], 'over')).toBe('fail');
+    expect(barTone(0.999, [0.8], 'exhausted')).toBe('fail');
+    expect(barTone(0.85, [0.8])).toBe('warn');
+    expect(barTone(2.4 / 3, [0.8], 'alert')).toBe('warn');
+    expect(barTone(0.2, [0.8], 'ok')).toBe('');
+    // Every demo budget over its limit, and no other, has the failing bar.
+    for (const b of budgetList()) {
+      const s = shownState(b.spec, b.state);
+      if (s !== 'counting') expect([b.name, barTone(b.used, ticks(b.spec), b.state)]).toEqual([b.name, { ok: '', alert: 'warn', blocking: 'fail', over: 'fail' }[s]]);
+    }
   });
 
   it('takes the bar\'s color from the state when it has one, so a bucket exactly at its alert mark is amber', () => {

@@ -173,7 +173,16 @@ describe('a run: what was tested', () => {
     await card();
     expect(screen.getByText(/^Imported from promptfoo \(eval-demo-0001\)/)).toBeTruthy();
     expect(screen.getAllByText('From the answers recorded on each case')).toHaveLength(2);
-    expect(screen.getByText('No checks: the run has no suite.')).toBeTruthy();
+    // A run with no suite has no check: the card's half says so as the kit's small empty state, as its other
+    // half says a run with no candidate, and offers no step.
+    const none = [...screen.getByRole('region', { name: 'What was tested' }).querySelectorAll('.empty')].find((e) => e.textContent?.includes('No checks'))!;
+    expect(none.classList.contains('sm')).toBe(true);
+    expect([...none.children].map((el) => [el.className, el.textContent])).toEqual([
+      ['empty-i', ''],
+      ['empty-t', 'No checks'],
+      ['empty-b', 'This run has no suite, so no check scored its answers.'],
+    ]);
+    expect(none.querySelector('a, button')).toBeNull();
     // An import records no cost: the runs list shows its dash, and the strip says nothing, never $0.00.
     expect([...document.querySelectorAll('.rt-props dt')].map((d) => d.textContent)).toEqual(['Cases', 'Started']);
   });

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A run's address, its status and what it cost, which the runs list and a run's page both show.
-import { count, money, oneCost } from '../../lib/format';
+import { count } from '../../lib/format';
 import { href } from '../../shell/route';
-import { Chip, CostChip } from '../../ui/Chip';
+import { CostChip } from '../../ui/Chip';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import type { EvalRun } from './evals';
@@ -45,16 +45,13 @@ export function RunWhy({ run, whole }: { run: Pick<EvalRun, 'status' | 'stop_rea
 // RunCost is what a run cost as the kit's measure chip. It is neutral, and takes a tone only when the run's own state
 // is about its spend: a run that failed on its spend cap is red, one that stopped or waits on it amber. size sm is
 // the chip of a line of facts. digits is for a column of costs, which share one precision (costDecimals in
-// lib/format.ts over the column's amounts), as CostChip's is: a tinted chip has it as a neutral one does.
+// lib/format.ts over the column's amounts), as CostChip's is. Tinted or not it is the one cost chip, with its icon.
 export function RunCost({ run, usd = run.spent_usd, size, digits }: {
   run: Pick<EvalRun, 'status' | 'stop_reason' | 'spent_usd'>; usd?: number; size?: 'md' | 'sm'; digits?: number;
 }) {
   if (!spendStopped(run)) return <CostChip usd={usd} size={size} digits={digits} />;
-  return (
-    <Chip tone={run.status === 'failed' ? 'fail' : 'warn'} size={size} title="The run stopped on its spend cap" className={digits === undefined ? undefined : 'nums'}>
-      {digits === undefined ? oneCost(usd) : money(usd, digits)}
-    </Chip>
-  );
+  const failed = run.status === 'failed';
+  return <CostChip usd={usd} size={size} digits={digits} fail={failed} warn={!failed} title="The run stopped on its spend cap" />;
 }
 
 export const GATE_TONE = { pass: 'ok', regression: 'fail', undecided: 'warn' } as const;

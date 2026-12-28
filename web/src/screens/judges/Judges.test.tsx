@@ -931,6 +931,10 @@ describe('judge page', () => {
     // Its only children keep a word joined by a hyphen on one line: it broke inside "held-out".
     expect([...lead.children].map((c) => [c.className, c.textContent])).toEqual([['jt-nw', 'held-out']]);
     expect(lead.closest('section')!.querySelector('.jt-ic')!.className).toBe('jt-ic warn');
+    // The card leads with the judge's status mark, the kit's, as a run's result and an experiment's do.
+    const mark = lead.closest('section')!.querySelector('.jt-ic [role="img"]')!;
+    expect([mark.className, mark.getAttribute('data-tone'), mark.getAttribute('aria-label')]).toEqual(['si s20', 'warn', 'Not trusted yet']);
+    expect(lead.closest('section')!.querySelector('.jt-ic > svg')).toBeNull();
   });
 
   it('says what it judges, what it runs on and who uses it', async () => {

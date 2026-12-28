@@ -56,10 +56,12 @@
 .al .al-tpl-n{width:fit-content;max-width:100%;margin:-8px 0 18px}
 
 @media (max-width:767px){
-  /* a phone's form is narrower than the six metrics' words: two rows of three */
-  .al .al-metric{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:15px}
   /* long words before a field (a change against the window before) wrap, and the field stays whole */
   .al .al-grp{flex-wrap:wrap}
+  /* a phone has no room for the sentence on one line. It breaks after the comparison, whose words and select take
+     the first line whole, so the value shares the second line with the window: "in 5 min" is never left alone
+     under the rest */
+  .al .al-cond > .al-grp{flex:0 0 100%}
   .al .al-sent-w{white-space:normal}
   /* a phone's larger letters: a select is as wide as its options, and the fields have a thumb's room */
   .al .al-sent .sel-in{width:auto}

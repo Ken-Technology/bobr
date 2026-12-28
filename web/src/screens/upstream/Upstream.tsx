@@ -98,7 +98,8 @@ export function UpstreamPage() {
       // No settings object yet: version 0 creates it.
       await writeObject('settings', 'project', withProjectRule(spec, pending.kind, pending.rule),
         { expectedVersion: project?.version ?? 0, reason: note || undefined });
-      toast(`Changed the rule for ${labelOf(pending.kind).toLowerCase()} to ${RULE_SHORT[pending.rule]}.`);
+      // "Saved the ...", as every setting that is saved from a small dialog says it (a vendor's rules, the trace link).
+      toast(`Saved the rule for ${labelOf(pending.kind).toLowerCase()}: ${RULE_SHORT[pending.rule]}.`);
       close();
     } catch (e) {
       // conflict is a version conflict: the reload gives the next try the new version and spec. A 409
@@ -113,8 +114,10 @@ export function UpstreamPage() {
 
   // The project's rules, a row a kind: when, what bobr does (the three choices, or the rule in words for someone
   // who cannot change it), and what the last 30 days counted. The retirement row has nothing to pick or count.
+  // The first column holds a sentence and its note, so it takes the room the other two leave: the choices are as
+  // wide as they are, and the counts keep a narrow column, where they wrap link by link.
   const ruleColumns: Column<RuleRow>[] = [
-    { key: 'when', header: 'When', cut: false, width: '30%',
+    { key: 'when', header: 'When', cut: false,
       cell: (r) => <><div className="up-when">{r.when}</div><div className="muted up-note">{r.note}</div></> },
     { key: 'does', header: 'What bobr does', phoneLabel: false,
       cell: (r) => {
@@ -130,7 +133,7 @@ export function UpstreamPage() {
           />
         );
       } },
-    { key: 'n', header: 'Last 30 days', width: '32%',
+    { key: 'n', header: 'Last 30 days', width: '22%',
       cell: (r) => (r.kind ? counted(stats.data, r.kind) : <span className="faint up-skip">Not counted</span>) },
   ];
 
@@ -172,7 +175,10 @@ export function UpstreamPage() {
             change, pick what happens. Retirements always show, and a price you set by hand is never changed without asking.
           </p>
           <Card>
-            <CardHeader title="What to do when something changes"><span className="muted up-hint">The project's rule, for every vendor</span></CardHeader>
+            {/* For someone who may change a rule the header also says how a pick is saved: not at once. */}
+            <CardHeader title="What to do when something changes">
+              <span className="muted up-hint">The project's rule, for every vendor{admin && '. A pick asks before it is saved.'}</span>
+            </CardHeader>
             {/* The short table's phone row is one line, which a rule's three choices do not fit: a phone gets the
                 kit's two-line row, with the choices stacked under the kind. */}
             <div className="up-rules-t">

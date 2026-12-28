@@ -4,10 +4,13 @@
 // The datasets list: every dataset of the project with its counts of live cases by side. Counts are
 // aggregates, so every reader sees them; case text is never shown here. A person with the change role creates
 // a dataset in a sheet (NewDataset.tsx), and ticks datasets to give them one description or delete them, or
-// one to rename it (DatasetsBulk.tsx). The search and the filters live in the address.
+// one to rename it (DatasetsBulk.tsx). A row names the suites that run on its dataset. The search and the filters
+// live in the address.
 import { useMemo, useState } from 'react';
 import type { components } from '../../api/schema';
+import type { ApiObject } from '../../api/types';
 import { count } from '../../lib/format';
+import { useObjects } from '../../lib/objects';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
@@ -23,6 +26,7 @@ import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Button } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
+import { MoreChip } from '../../ui/MoreChip';
 import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { SUBJECTS } from '../evals/suite';
@@ -44,21 +48,48 @@ function belongsTo(d: Dataset) {
   return words ? <span className="muted">{words}</span> : '';
 }
 
+// suitesOf is the suites that run on each dataset, by the dataset's name, each list in the suites' order by name.
+function suitesOf(suites: readonly ApiObject[] | null | undefined): Map<string, string[]> {
+  const by = new Map<string, string[]>();
+  for (const o of suites ?? []) {
+    const d = (o.spec as { dataset?: unknown } | null)?.dataset;
+    if (typeof d === 'string' && d) by.set(d, [...(by.get(d) ?? []), o.name]);
+  }
+  for (const names of by.values()) names.sort();
+  return by;
+}
+
+// suitesCell names the first suite that runs on the dataset, as its tag, and counts the rest in a chip that opens
+// the suites list on this dataset. A dataset no suite runs on has the table's dash.
+function suitesCell(d: Dataset, names: string[] | undefined) {
+  if (!names?.length) return null;
+  return (
+    <span className="ds-suites">
+      <EntityLink kind="suite" name={names[0]} variant="tag" />
+      <MoreChip hidden={names.slice(1)} noun={['suite', 'suites']} href={`${href('suites')}?dataset=${encodeURIComponent(d.name)}`} opens="Suites" />
+    </span>
+  );
+}
+
 // On a phone a row is the name, then its values in one order, each after its label: the kind, what it belongs to, its
 // cases and the two sides.
-const COLUMNS: Column<Dataset>[] = [
+// usedBy is the suites by dataset, from the list of suites the header's Suites tab counts, so the Suites column
+// costs no request of its own. A wide table has the room for it; a phone's card keeps its six values, and the
+// dataset's page lists them.
+const columnsOf = (usedBy: Map<string, string[]>): Column<Dataset>[] => [
   { key: 'name', header: 'Name', cell: (d) => d.name },
   // A kind is plain text in the secondary tone, as every list's Kind is.
   { key: 'kind', header: 'Kind', phone: 'line', phoneLabel: true, phoneInline: true, cell: (d) => <span className="muted">{kindWord(d.kind)}</span> },
   // The column holds an operation or, for a labels dataset, a rubric, and its head says both.
   { key: 'operation', header: 'Operation or rubric', label: 'Operation or rubric', phone: 'line', phoneLabel: true, phoneInline: true, cell: belongsTo },
+  { key: 'suites', header: 'Suites', phone: 'hide', cell: (d) => suitesCell(d, usedBy.get(d.name)) },
   { key: 'cases', header: 'Cases', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, cell: (d) => count(d.cases) },
   { key: 'dev', header: 'Dev', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, cell: (d) => count(d.dev) },
   { key: 'holdout', header: 'Held out', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, cell: (d) => count(d.holdout) },
 ];
 
 // On a phone the column's header is the label of its value, one of six in a card: short, so every card breaks after it.
-const PHONE_COLUMNS = COLUMNS.map((c) => (c.key === 'operation' ? { ...c, header: 'Belongs to' } : c));
+const phoneColumns = (columns: Column<Dataset>[]) => columns.map((c) => (c.key === 'operation' ? { ...c, header: 'Belongs to' } : c));
 
 export function Datasets() {
   const { data, error, loading, reload } = useApi<DatasetList>('/admin/v1/eval/datasets');
@@ -66,6 +97,9 @@ export function Datasets() {
   const changer = can(session, 'change');
   const [creating, setCreating] = useState(false);
   const list = data?.datasets;
+  const suites = useObjects('suite').data;
+  const columns = useMemo(() => columnsOf(suitesOf(suites)), [suites]);
+  const onPhone = usePhone();
   const fields = useMemo<ListField<Dataset>[]>(() => {
     // With no operation to pick, the filter takes one as text: a list of none would draw an empty select.
     const operations = [...new Set((list ?? []).flatMap((d) => (d.operation ? [d.operation] : [])))].sort();
@@ -78,7 +112,7 @@ export function Datasets() {
   const sel = useSelection(tools.scope, tools.rows.map((d) => d.name));
   const picked = tools.rows.filter((d) => sel.selected.has(d.name));
   const bulk = useBulk({ noun: 'datasets', actions: datasetActions({ admin: can(session, 'admin') }), picked, onClear: sel.clear, reload, dock: 'foot' });
-  const cols = useColumns('datasets', usePhone() ? PHONE_COLUMNS : COLUMNS);
+  const cols = useColumns('datasets', useMemo(() => (onPhone ? phoneColumns(columns) : columns), [onPhone, columns]));
   const [density, setDensity] = useDensity('datasets');
   // One filled button on the page: the header's while the list has rows, the empty state's when it has none.
   const none = list?.length === 0;

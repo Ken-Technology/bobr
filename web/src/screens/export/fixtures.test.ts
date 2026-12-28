@@ -4,10 +4,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiRequest } from '../../api/client';
 import { fixtureTransport } from '../../fixtures/transport';
-import { storedBudgets } from '../budgets/fixtures';
+import { budgetFixtures, storedBudgets } from '../budgets/fixtures';
 import { suiteObjects } from '../evals/fixtures.data';
 import { judgeObjects, rubricObjects } from '../judges/fixtures.data';
+import { quotaFixtures } from '../keys/quotaFixtures';
 import { fixtures as registry } from '../registry/fixtures';
+import { kindCounts } from './Export';
 import { fixtures, registryYAML, yamlOf } from './fixtures';
 
 const get = (path: string, accept = 'application/json') => ({ method: 'GET', path, query: new URLSearchParams(), headers: { Accept: accept } }) satisfies ApiRequest;
@@ -41,6 +43,17 @@ describe('the demo export', () => {
     expect(names('judge')).toEqual(['helpful', 'helpful-pair', 'tone']);
     expect(names('suite')).toEqual(sorted(suiteObjects.map((o) => o.name)));
     expect(names('budget')).toEqual(sorted(Object.keys(storedBudgets())));
+  });
+
+  it('holds as many budgets as the Budgets tab counts: a quota is a budget, and is in the file', async () => {
+    // The demo's routes: the quotas first, since the budgets and the export read the quotas the latest routes hold.
+    const demo = fixtureTransport([...quotaFixtures(), ...budgetFixtures(), ...fixtures]);
+    const listed = (JSON.parse((await demo(get('/admin/v1/budgets'))).body) as { budgets: { name: string }[] }).budgets.map((b) => b.name);
+    const docs = JSON.parse((await demo(get('/admin/v1/export'))).body) as { kind: string; name: string }[];
+    expect(listed.filter((n) => n.startsWith('quota.')).length).toBeGreaterThan(0);
+    expect(docs.filter((d) => d.kind === 'budget').map((d) => d.name)).toEqual(listed);
+    // The page's count of budgets is the count of these documents (kindCounts).
+    expect(new Map(kindCounts(docs as never)).get('budget')).toBe(listed.length);
   });
 
   it('answers the same documents as a YAML stream otherwise', async () => {

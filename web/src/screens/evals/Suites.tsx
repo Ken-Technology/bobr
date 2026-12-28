@@ -14,6 +14,7 @@
 import { type ReactElement, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject } from '../../api/types';
+import { howMany } from '../../lib/changeSets';
 import { count, dateShort, NONE } from '../../lib/format';
 import { lookup } from '../../lib/lookup';
 import { editRole, useObjects, useSharedGet } from '../../lib/objects';
@@ -112,13 +113,15 @@ function useSuiteRuns(suite: string) {
 
 // Trend draws up to 20 runs' scores, oldest left, as one line with a dot on the latest: the kit's look of a small
 // trend, in the text's grey. Its name says how many runs and which score they read, and its title the latest
-// score and the range over the runs; the score itself is in Last result, beside it. One run has no trend to draw.
+// score and the range over the runs; the score itself is in Last result, beside it. One run is its dot alone, where
+// the latest run's is: a dash in its place would read as a level line.
 function Trend({ points }: { points: TrendPoint[] }) {
-  if (points.length < 2) return null;
+  if (points.length < 1) return null;
   const W = 56;
   const H = 20;
   const PAD = 3;
-  const x = (i: number) => PAD + (i * (W - 2 * PAD)) / (points.length - 1);
+  // One run is one point, at the trend's end where the latest run's dot is.
+  const x = (i: number) => (points.length < 2 ? W - PAD : PAD + (i * (W - 2 * PAD)) / (points.length - 1));
   // The y axis spans the scores, and at least 0.05, so runs that scored the same draw a level line.
   let lo = Math.min(...points.map((p) => p.score));
   let hi = Math.max(...points.map((p) => p.score));
@@ -130,8 +133,8 @@ function Trend({ points }: { points: TrendPoint[] }) {
   const last = points[points.length - 1];
   return (
     <span className="su-tr" title={trendText(points)}>
-      <svg className="su-trend" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Trend of ${points.length} runs${codeChecksWords(points)}`}>
-        <polyline className="su-tl" points={points.map((p, i) => `${x(i)},${y(p.score)}`).join(' ')} />
+      <svg className="su-trend" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Trend of ${howMany(points.length, 'run')}${codeChecksWords(points)}`}>
+        {points.length > 1 && <polyline className="su-tl" points={points.map((p, i) => `${x(i)},${y(p.score)}`).join(' ')} />}
         <circle className="su-tp" cx={x(points.length - 1)} cy={y(last.score)} r={2.25}>
           <title>{`${last.id} · ${dateShort(last.at)} · ${fmtScore(last.score)}${last.codeChecks ? ' on the code checks' : ''}`}</title>
         </circle>
@@ -242,7 +245,7 @@ function SuiteTrend({ suite }: { suite: string }) {
   if (error) return <Unread />;
   if (!data) return null;
   const points = trendPoints(data.runs);
-  return points.length < 2 ? <span className="none">{NONE}</span> : <Trend points={points} />;
+  return points.length < 1 ? <span className="none">{NONE}</span> : <Trend points={points} />;
 }
 
 const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort();

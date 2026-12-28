@@ -3,6 +3,7 @@
 
 // The phone card of the lists of evals and experiments: one shape in every one of them: the short
 // values ride in the lines under the name after their labels (the kit's phoneInline), a long one has its own line.
+// The Runs list's card has fixed lines of its own (Evals.test.tsx).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -13,7 +14,6 @@ import { fixtures as judgeFixtures } from '../judges/fixtures';
 import { fixtures } from './fixtures';
 
 const LISTS: { hash: string; label: string; routes: FixtureRoute[]; order: string[]; long?: string[] }[] = [
-  { hash: '#/evals', label: 'Runs', routes: fixtures, order: ['Status', 'Suite', 'Result', 'Cost', 'Duration'] },
   { hash: '#/suites', label: 'Suites', routes: [...fixtures, ...judgeFixtures], order: ['Operation', 'Last result'] },
   { hash: '#/judges', label: 'Judges', routes: judgeFixtures, order: ['Status', 'Runs on', 'Against the bar'], long: ['Status', 'Runs on', 'Against the bar'] },
   { hash: '#/datasets', label: 'Datasets', routes: datasetFixtures, order: ['Kind', 'Belongs to', 'Cases', 'Dev', 'Held out'] },

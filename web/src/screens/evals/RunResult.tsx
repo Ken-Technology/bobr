@@ -14,21 +14,19 @@ import { Fragment, type ReactElement } from 'react';
 import { count, duration, money, NONE } from '../../lib/format';
 import { href } from '../../shell/route';
 import { EntityLink } from '../../ui/EntityLink';
-import { Icon, type IconName } from '../../ui/kit';
 import { StatusMark } from '../../ui/StatusIcon';
 import { type EvalRunDetail, fmtBetween, fmtDiff, fmtInterval, fmtScore, type RunVerdict, type VerdictReason } from './evals';
 import { canMakeDefault, MakeDefaultButton } from './MakeDefault';
 import { headlineVerdict, reasonWords, RESULT_WORDS, resultTone, sentenceReason, soFarWords } from './verdicts';
 import './run-result.css';
 
-const ICON: Record<RunVerdict['result'], IconName> = { passed: 'check', failed: 'x', undecided: 'info' };
-
 // ResultMark is a verdict's result as a status mark, with the kit's word for it (Passed, Failed, Undecided);
 // with word the word follows the mark. Passed is the kit's green check and Failed its red cross. Undecided is the
 // kit's neutral mark, as an experiment's undecided comparison is: on its own the word reads as a warning, and amber
-// is kept for a warning or something stale, which a result its interval leaves open is not.
-export function ResultMark({ result, word }: { result: RunVerdict['result']; word?: boolean }): ReactElement {
-  return <StatusMark value={result} of={result === 'undecided' ? 'comparison' : undefined} word={word} />;
+// is kept for a warning or something stale, which a result its interval leaves open is not. size 20 is the mark a
+// card that says a verdict leads with (the run's result here, a judge's trust, an experiment's result).
+export function ResultMark({ result, word, size }: { result: RunVerdict['result']; word?: boolean; size?: 14 | 16 | 20 }): ReactElement {
+  return <StatusMark value={result} of={result === 'undecided' ? 'comparison' : undefined} word={word} size={size} />;
 }
 
 // ResultPill is a verdict's result as its mark and its word, and the faint dash of an empty cell with no verdict.
@@ -40,7 +38,8 @@ export function ResultPill({ verdict }: { verdict?: RunVerdict | null }): ReactE
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // sentenceParts splits a line into text and names: a name in backticks, and each of names where it
-// stands on its own (the server's sentence names the candidate and the baseline bare).
+// stands on its own (the server's sentence names the candidate and the baseline bare). mono marks a part that is
+// a name.
 function sentenceParts(text: string, names: string[]): { text: string; mono: boolean }[] {
   const known = [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length).map(escapeRe);
   const re = known.length ? new RegExp(`(?<![\\w:./-])(${known.join('|')})(?![\\w/-]|:\\w)`) : null;
@@ -54,7 +53,8 @@ function sentenceParts(text: string, names: string[]): { text: string; mono: boo
     .filter((p) => p.text !== '');
 }
 
-// Sentence draws a line with each name in mono, and the judge named, when given, as a link to its page.
+// Sentence draws a line with each name as a name, in the text face (the kit's nm: a variant, a model or a judge
+// is a name, and the code font is for a raw id), and the judge named, when given, as a link to its page.
 function Sentence({ text, names, judge, judgeVersion }: { text: string; names: string[]; judge?: string; judgeVersion?: number }) {
   // The judge's tag writes its version, so the " v2" the sentence has after the name is left out of the words.
   const version = judge && judgeVersion ? ` v${judgeVersion}` : undefined;
@@ -68,7 +68,7 @@ function Sentence({ text, names, judge, judgeVersion }: { text: string; names: s
           const versioned = version !== undefined && parts[i + 1]?.text.startsWith(version);
           return <EntityLink key={i} kind="judge" name={judge} variant="tag" className="sm" version={versioned ? judgeVersion : undefined} preview={false} />;
         }
-        return <span key={i} className="mono">{p.text}</span>;
+        return <span key={i} className="nm">{p.text}</span>;
       })}
     </>
   );
@@ -211,7 +211,9 @@ export function RunResult({ run, total }: { run: EvalRunDetail; total?: number }
   return (
     <section className="card rr-ban" aria-label="Result">
       <div className={`rr-hl ${resultTone(head.result)}`}>
-        <span className="rr-ic" aria-hidden="true"><Icon name={ICON[head.result]} size={18} /></span>
+        {/* The card leads with the verdict's own status mark, the one a list's row draws for it. The headline
+            says the result in words, so the mark is not read twice. */}
+        <span className="rr-ic" aria-hidden="true"><ResultMark result={head.result} size={20} /></span>
         <div className="rr-tx">
           <h2 className="rr-title"><Sentence text={headline} names={names} /></h2>
           {why.length > 0 && <ul className="rr-why">{why.map((r, i) => <li key={i}><Line r={r} names={names} going={going} cases={run.tested?.cases} total={total} /></li>)}</ul>}
@@ -237,7 +239,7 @@ export function RunResult({ run, total }: { run: EvalRunDetail; total?: number }
         <ul className="rr-others">
           {others.map((v) =>
             v.role === 'baseline' && v.against === 'none' ? (
-              <li key={v.candidate} className="rr-base"><span className="mono">{v.candidate}</span> is the baseline</li>
+              <li key={v.candidate} className="rr-base"><span className="nm">{v.candidate}</span> is the baseline</li>
             ) : (
               <li key={v.candidate}>
                 <ResultPill verdict={v} />

@@ -133,7 +133,18 @@ describe('upstream rules', () => {
     });
     expect(writes[0].headers['X-Bobr-Reason']).toBe('Prices move weekly');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Changed the rule for price changes to Apply automatically.')).toBeTruthy();
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Saved the rule for price changes: Apply automatically.')).toBeTruthy();
+  });
+
+  it('says beside the rules, to who may change one, that a pick asks before it is saved; and gives the sentences the room', async () => {
+    renderWithApp({ hash: '#/upstream', routes: routes([]) });
+    await screen.findByRole('group', { name: 'Price changes' });
+    const hint = () => screen.getByRole('heading', { name: 'What to do when something changes' }).closest('.card-h')!.querySelector('.up-hint')!.textContent;
+    expect(hint()).toBe("The project's rule, for every vendor. A pick asks before it is saved.");
+    // The first column holds each kind's sentence and its note: it has no width of its own and takes what the choices
+    // and the narrow column of counts leave.
+    const cols = [...screen.getByRole('table', { name: 'Project rules' }).querySelectorAll('col')].map((c) => (c as HTMLElement).style.width);
+    expect(cols).toEqual(['', '', '22%']);
   });
 
   it('sends no note header when the note is empty, and creates the settings when there are none', async () => {
@@ -145,7 +156,7 @@ describe('upstream rules', () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(sent(writes[0])).toEqual({ expected_version: 0, spec: { catalog: { upstream: { limits_change: 'ignore' } } } });
     expect(writes[0].headers['X-Bobr-Reason']).toBeUndefined();
-    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Changed the rule for limit changes to Ignore.')).toBeTruthy();
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Saved the rule for limit changes: Ignore.')).toBeTruthy();
   });
 
   it('asks nothing when the rule picked is the one in force', async () => {

@@ -88,7 +88,7 @@ function Sides({ sides }: { sides: RunSide[] }) {
       <thead>
         <tr>
           {rows.length > 0 && <td />}
-          {sides.map((s) => <th key={s.candidate} scope="col">{sides.length > 1 && ROLE_WORDS[s.role]}<b className="mono"><Breakable name={s.candidate} /></b></th>)}
+          {sides.map((s) => <th key={s.candidate} scope="col">{sides.length > 1 && ROLE_WORDS[s.role]}<b><Breakable name={s.candidate} /></b></th>)}
         </tr>
       </thead>
       <tbody>
@@ -122,9 +122,10 @@ function Sides({ sides }: { sides: RunSide[] }) {
 
 // Checks is "Checks on every case": each check's sentence and kind, its name and what it does to a case, and
 // for a judge check the judge and its models, with whether its scores count when status is set, then its
-// questions when it has several. A run's page leaves status out: its Results by check says it.
+// questions when it has several. A run's page leaves status out: its Results by check says it. A run with no
+// suite has none: the kit's small empty state, with no step, as the run is what it is.
 function Checks({ checks, status }: { checks: RunCheck[]; status: boolean }) {
-  if (!checks.length) return <p className="rt-none">No checks: the run has no suite.</p>;
+  if (!checks.length) return <EmptyState className="sm" icon="suite" title="No checks">This run has no suite, so no check scored its answers.</EmptyState>;
   return (
     <ul className="rt-checks" aria-label="Checks on every case">
       {checks.map((c) => {

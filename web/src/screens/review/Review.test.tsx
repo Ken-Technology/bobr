@@ -116,10 +116,10 @@ describe('review screen', () => {
     );
     expect(sentenceOf('fake-a/Swift-2')).toBe('fake-a lists Swift-2, and no catalog model matches it.');
     // The kind is words in the row's last line, before what the item is about and when it opened. No pill.
-    expect(subOf('fake-a/Swift-2')).toMatch(/^No catalog match · fake-a\/Swift-2 · /);
+    expect(subOf('fake-a/Swift-2')).toMatch(/^No catalog match · fake-a\/Swift-2 fake-a · /);
     expect(subOf('demo:size')).toMatch(/^Source to check · Source demo, size check · /);
-    expect(subOf('family:swift:acme/swift-4')).toMatch(/^Family held · Family swift · /);
-    expect(subOf('family:cirrus:nimbus/cirrus-1')).toMatch(/^Test calls fail · Family cirrus · /);
+    expect(subOf('family:swift:acme/swift-4')).toMatch(/^Family held · swift large-1 acme\/swift-4 · /);
+    expect(subOf('family:cirrus:nimbus/cirrus-1')).toMatch(/^Test calls fail · cirrus fake-b nimbus\/cirrus-1 · /);
     expect(itemOf('fake-a/Swift-2').querySelector('.rv-sub time')?.getAttribute('datetime')).toBe('2026-11-24T08:00:01Z');
     expect(document.querySelector('.rv .pill')).toBeNull();
     // Each row leads with its status mark, as an inbox row: an open item waits, and failing test calls are red.
@@ -138,7 +138,7 @@ describe('review screen', () => {
     const shared = within(itemOf('offer:fake-a/swift-3')).getByText('Shared catalog');
     expect(shared.getAttribute('title')).toBeNull();
     expect(shared.parentElement!.className).toBe('rv-sub');
-    expect(subOf('offer:fake-a/swift-3')).toMatch(/^Sources disagree · Offer fake-a\/swift-3 · Shared catalog · /);
+    expect(subOf('offer:fake-a/swift-3')).toMatch(/^Sources disagree · Offer fake-a\/swift-3 acme\/swift-3 acme\/swift-3-mini · Shared catalog · /);
     expect(screen.queryByText('server')).toBeNull();
     expect(screen.getAllByText('Shared catalog')).toHaveLength(1);
     expect(screen.queryByText('fake-b/swift-x')).toBeNull();
@@ -154,7 +154,7 @@ describe('review screen', () => {
     // The reason a person gave is the kit's note.
     expect(resolved.querySelector('.rv-why')?.textContent).toBe('Reason: not a real model');
     expect(resolved.querySelector('.rv-why')?.className).toBe('note rv-why');
-    expect(subOf('fake-b/swift-x')).toMatch(/^No catalog match · fake-b\/swift-x · Opened /);
+    expect(subOf('fake-b/swift-x')).toMatch(/^No catalog match · fake-b\/swift-x fake-b · Opened /);
     expect(resolved.querySelector('.rv-undo')?.textContent).toBe(UNDO);
     // The inbox reads open items only, so a decided id does not say the inbox counts it.
     expect(resolved.querySelector('.rv-routed')?.textContent).toBe('No route of this project sends this id, so it prices no call.');
@@ -319,17 +319,54 @@ describe('review screen', () => {
     expect([plain.textContent, plain.firstElementChild!.className]).toEqual(['fake-a/Swift-2', 'mono']);
   });
 
+  it('names the records an item is about as their chips on its last line, each a link to its page', async () => {
+    renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    // chips are the linked records on a row's last line: [name, address], in the order drawn.
+    const chips = (subject: string) => [...itemOf(subject).querySelectorAll<HTMLAnchorElement>('.rv-sub a.chip')].map((a) => [a.textContent, a.getAttribute('href')]);
+    await findItem('family:cirrus:nimbus/cirrus-1');
+    // The family the item is about first, in place of the words "Family cirrus"; then the vendor and the catalog
+    // model its details name. Each is the kit's tag of a linked record: an outlined chip with the kind's icon.
+    expect(chips('family:cirrus:nimbus/cirrus-1')).toEqual([
+      ['cirrus', '#/families/cirrus'], ['fake-b', '#/vendors/fake-b'], ['nimbus/cirrus-1', '#/catalog/nimbus/cirrus-1'],
+    ]);
+    expect(chips('family:swift:acme/swift-4')).toEqual([
+      ['swift', '#/families/swift'], ['large-1', '#/models/large-1'], ['acme/swift-4', '#/catalog/acme/swift-4'],
+    ]);
+    for (const a of itemOf('family:swift:acme/swift-4').querySelectorAll('.rv-sub a.chip')) {
+      expect(a.className).toBe('chip ol sm');
+      expect(a.querySelector('svg')).toBeTruthy();
+    }
+    // The family's chip is the item's subject: the stored key is still its tooltip.
+    expect(subjectEl('family:swift:acme/swift-4')!.querySelector('a.chip')!.textContent).toBe('swift');
+    // A vendor's id has no page: it stays an id in the code font, beside its vendor's chip.
+    expect(chips('fake-a/Swift-2')).toEqual([['fake-a', '#/vendors/fake-a']]);
+    expect(subjectEl('fake-a/Swift-2')!.querySelector('.mono')!.textContent).toBe('fake-a/Swift-2');
+    // A source has no page either: a guard's row names it in words and has no chip.
+    expect(chips('demo:size')).toEqual([]);
+  });
+
+  it("starts every row's outlined button at one place: the actions are a column read from its left (its one width is the stylesheet's)", async () => {
+    renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    await findItem('demo:size');
+    const table = screen.getByRole('table', { name: 'Review items' });
+    // The column is not right-aligned: its header stands over the buttons' first, and the buttons start there.
+    const head = within(table).getByRole('columnheader', { name: 'Action' });
+    expect(head.classList.contains('r')).toBe(false);
+    for (const acts of table.querySelectorAll('.rv-acts')) expect(acts.closest('td')!.classList.contains('r')).toBe(false);
+  });
+
   it("labels each item's key in words, with the stored key as its tooltip", async () => {
     renderWithApp({ hash: '#/review', routes: reviewRoutes() });
     await findItem('fake-a/swift-latest');
     const label = (s: string) => subjectEl(s)!.textContent;
-    expect(label('family:cirrus:nimbus/cirrus-1')).toBe('Family cirrus');
-    expect(label('family:swift:acme/swift-4b')).toBe('Family swift');
+    // A family is its chip: the chip's icon says what it is, so the word "Family" is not written before it.
+    expect(label('family:cirrus:nimbus/cirrus-1')).toBe('cirrus');
+    expect(label('family:swift:acme/swift-4b')).toBe('swift');
     expect(label('demo:size')).toBe('Source demo, size check');
     expect(label('demo:offer:fake-a/swift-3 price.input')).toBe('Source demo, price check');
     expect(label('offer:fake-a/swift-3')).toBe('Offer fake-a/swift-3');
     expect(label('fake-a/Swift-2')).toBe('fake-a/Swift-2');
-    // A family's and a source's name are words, as in the sentence; an id is in the code font.
+    // A family's and a source's name are in the text face, as in the sentence; an id is in the code font.
     expect(subjectEl('family:cirrus:nimbus/cirrus-1')!.querySelector('.mono')).toBeNull();
     expect(subjectEl('demo:size')!.querySelector('.mono')).toBeNull();
     expect(subjectEl('fake-a/Swift-2')!.querySelector('.mono')!.textContent).toBe('fake-a/Swift-2');
@@ -445,7 +482,9 @@ describe('review screen', () => {
     expect(formOf().querySelector('p')?.textContent).toBe(
       'Accepting closes this item and changes nothing else. bobr checks again after each catalog run and opens a new item while the model is still held.',
     );
-    expect(within(row).queryByRole('link')).toBeNull();
+    // The sentence links nothing. The row's one link is the chip of the family its stored key names.
+    expect(row.querySelector('.rv-sentence a')).toBeNull();
+    expect(within(row).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['#/families/x']);
     expect(within(formOf()).queryByRole('link')).toBeNull();
   });
 

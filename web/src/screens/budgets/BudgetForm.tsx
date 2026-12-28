@@ -853,6 +853,20 @@ function channelsOf(settings: ApiObject[] | undefined): string[] | undefined {
 // EMPTY_START is the step of a new budget that opens the empty form, as a key beside the templates' own.
 export const EMPTY_START = 'empty';
 
+// OpenOn puts the editor on one field of its form as it opens: the field is scrolled to and its control takes the
+// focus, before the sheet places its own (the sheet leaves a focus that is already inside it). A field the form
+// does not have changes nothing.
+function OpenOn({ field }: { field: string }): ReactElement {
+  const at = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = [...(at.current?.closest('.oe')?.querySelectorAll<HTMLElement>('[data-field]') ?? [])].find((f) => f.dataset.field === field);
+    if (!el) return;
+    el.scrollIntoView?.({ block: 'center' });
+    el.querySelector<HTMLElement>('input, select, textarea, button')?.focus({ preventScroll: true });
+  }, [field]);
+  return <span ref={at} hidden />;
+}
+
 // startOf is what a step's key opens: the empty form, the template with that key, or nothing, the template step.
 function startOf(key: string | undefined): BudgetTemplate | 'scratch' | undefined {
   return key === EMPTY_START ? 'scratch' : BUDGET_TEMPLATES.find((t) => t.key === key);
@@ -869,10 +883,13 @@ function startOf(key: string | undefined): BudgetTemplate | 'scratch' | undefine
 // With onStart the caller keeps a new budget's step, in the address: start is the key of the template the form is
 // filled from, EMPTY_START for the empty form, and anything else (nothing, a key no template has) the template
 // step; onStart is told the pick. Without it the editor keeps the step itself.
-export function BudgetEditor({ object, name, start: asked, onStart, onClose, onSaved, onDeleted }: {
+// field is the form's field the editor opens on (its data-field, "notify" for the channels): scrolled to, with the
+// focus in it, for a link that says what to set.
+export function BudgetEditor({ object, name, start: asked, onStart, field, onClose, onSaved, onDeleted }: {
   object?: ApiObject;
   name?: string;
   start?: string;
+  field?: string;
   onStart?(key: string): void;
   onClose(): void;
   onSaved(saved: ApiObject): void;
@@ -920,7 +937,7 @@ export function BudgetEditor({ object, name, start: asked, onStart, onClose, onS
         onDeleted();
         onClose();
       })}>
-      {(draft, set, ctx) => <BudgetForm draft={draft} set={set} ctx={ctx} />}
+      {(draft, set, ctx) => <><BudgetForm draft={draft} set={set} ctx={ctx} />{field && <OpenOn field={field} />}</>}
     </ObjectEditor>
   );
 }

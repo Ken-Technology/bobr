@@ -177,7 +177,7 @@ function VersionView({ v, stats, onPromote }: { v: PromptVersion; stats?: Prompt
       <p className="muted pr-plain pr-vstats">
         {stats && stats.calls > 0
           ? `Last 7 days: ${howMany(stats.calls, 'call')}, ${howMany(stats.errors, 'error')} (${percent(stats.errors / stats.calls)}), ${money(stats.cost_usd / stats.calls)} per call, p50 ${duration(stats.p50_ms)}`
-          : 'No calls in the last 7 days.'}
+          : `v${v.version} had no calls in the last 7 days.`}
       </p>
     </Card>
   );

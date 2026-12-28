@@ -49,7 +49,7 @@ export function MakeDefaultButton({ run, candidate, lead }: { run: EvalRunDetail
     <div className={lead ? 'rr-go' : 'rr-go sm'}>
       <Button size={lead ? 'md' : 'xs'} variant={lead ? 'primary' : 'outline'} onClick={() => setOpen(true)}>Make it the default</Button>
       {lead && (
-        <span className="s"><ChangeLine names={new Map<string, EntityKind>([[op, 'operation']])} links={false} text={`Every call of \`${op}\` then runs \`${candidate}\`. One entry in history, undone with Revert.`} /></span>
+        <span className="s"><ChangeLine links={false} text={`Every call of \`${op}\` then runs \`${candidate}\`. One entry in history, undone with Revert.`} /></span>
       )}
       {open && (
         <MakeDefaultDrawer op={op} candidate={cand} onClose={() => setOpen(false)}
@@ -100,7 +100,7 @@ function MakeDefaultDrawer({ op, candidate, onClose, onApplied }: { op: string; 
       {plan?.kind === 'none' && exps.data && exps.data.experiments.length > 0 && (
         <p className="rr-plan">
           <a className="link" href={href('experiments', exps.data.experiments[0].name)}>
-            Open experiment <span className="mono">{exps.data.experiments[0].name}</span>
+            Open experiment <span className="nm">{exps.data.experiments[0].name}</span>
           </a>
         </p>
       )}

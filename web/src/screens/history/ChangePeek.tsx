@@ -1,7 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// What Settings > History opens beside its list. ChangePeek is a change made alone: who made it, when and why,
+// What Settings > History opens beside its list. A peek says when the change was made once, in its When row, to
+// the second: its bar has no second time. ChangePeek is a change made alone: who made it, when and why,
 // what it changed in sentences, then the fields it changed, old then new (the kit's ChangeDiff), and its Revert. SetPeek
 // is a change set: the same facts, every object's change in sentences, the set it undoes or that undid it, and
 // its Undo; a set the project does not have is said there. MissingPeek stands for a change the address names and
@@ -11,7 +12,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import type { Change, ChangeSet, ChangeSetDetail } from '../../api/types';
 import { howMany, setUndoable, undoable } from '../../lib/changeSets';
-import { ago, count, utcStamp } from '../../lib/format';
+import { count, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { ReviewList } from '../../ui/BulkDrawer';
@@ -119,7 +120,7 @@ export function ChangePeek({ c, onRevert, ...moves }: { c: Change; onRevert?(): 
   ];
   return (
     <Peek {...moves} className="hs-peek" title={<>{kindWords(c.kind)} {c.name}</>} status={<ActionMark c={c} />}
-      meta={ago(c.created_at)} link
+      link
       menu={onRevert && [{ key: 'revert', label: 'Revert', icon: 'undo', run: onRevert }]}>
       <KeyValues plain rows={facts} aria-label="About this change" />
       <Section title="What changed">
@@ -155,7 +156,7 @@ export function SetPeek({ id, set: listed, listHref, onUndo, ...moves }: {
   return (
     <Peek {...(missing ? { onClose: moves.onClose } : moves)} className="hs-peek" title={set?.title ?? `Change set ${id}`}
       status={set && <ActionMark set={set} />}
-      meta={set && ago(set.created_at)} link={!missing} aria-busy={!d.data && d.error === undefined ? true : undefined}
+      link={!missing} aria-busy={!d.data && d.error === undefined ? true : undefined}
       menu={canUndo && set ? [{ key: 'undo', label: 'Undo', icon: 'undo', run: () => onUndo(set) }] : undefined}>
       {set && <KeyValues plain rows={facts} aria-label="About this change set" />}
       {missing ? <Missing what={`change set ${id}`} listHref={listHref} />

@@ -21,12 +21,14 @@
 // while it runs). Nothing follows a run's id on its line. Result answers "did it pass" in plain words, the part
 // the suites and the experiments lists draw too (ResultWord): a finished run's outcome with the score its verdict
 // read and how many cases failed ("Passed 1.000", "Failed 0.412 · 3 cases failed"), and Undecided in the secondary
-// tone, still with its score, for a run that ended with nothing deciding it. A run that is not done is none of
+// tone, still with its score and then why nothing decided it, in a few words ("Undecided 1.000 · no baseline"),
+// for a run that ended with nothing deciding it. A run that is not done is none of
 // the three: a running one says how far it is ("12 of 40", useRunProgress), and one that stopped, failed or waits
 // says so with why; on a phone those words are the card's Status. The mark holds the color. What a run cost and
 // how long it took are the kit's measure chips, at the right of their columns, neutral unless the run stopped on
-// its spend. A phone's card has one shape: the id and the start, then Status, Suite, Result, Cost and Duration,
-// each after its label, in that order.
+// its spend. A phone's card has fixed lines (phoneColumns): the suite and the result; the operation and the start;
+// then Status or Why, Cost, Duration and the run's id, each after its label on a line of the kit's label grid.
+// A line with nothing to say is left out whole.
 // The Runs tab counts the runs this list has loaded, as the list's own footer does: the server pages the runs and
 // gives no total (shell/counts.tsx). A filtered list is not the tab's, so the shell reads the number then.
 // The suites have a tab of their own (Suites.tsx).
@@ -56,14 +58,14 @@ import { statusOf } from '../../ui/status';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { dayOf } from '../traces/list';
-import { fmtScore, importOf, recorded, type RunList, type SuiteSpec } from './evals';
+import { fmtScore, importOf, recorded, type RunList, type RunVerdict, type SuiteSpec } from './evals';
 import { ResultWord } from './ResultWord';
-import { failedWords, kindWords, orderOf, RUN_FACETS, RUN_RANGES, type RunListItem, runMs, runText, sinceOf, sortOf } from './runs';
+import { failedWords, KIND_WORDS, kindWords, orderOf, RUN_FACETS, RUN_RANGES, type RunListItem, runMs, runText, sinceOf, sortOf } from './runs';
 import { ResultMark } from './RunResult';
 import { RunCost, RunState, RunWhy, runHref } from './RunState';
 import { StartRunButton } from './StartRun';
 import { type RunProgress, useRunProgress } from './useRunProgress';
-import { RESULT_WORDS } from './verdicts';
+import { RESULT_WORDS, undecidedWhy } from './verdicts';
 import './runs.css';
 
 const RUNS = '/admin/v1/eval/runs';
@@ -181,6 +183,26 @@ function RunMark({ run }: { run: RunListItem }) {
   return run.verdict ? <ResultMark result={run.verdict.result} /> : <StatusIcon tone="none" label="Done: no result" />;
 }
 
+// Undecided is why nothing decided a verdict, in a few words (undecidedWhy): what a row says after "Undecided" and
+// its score, as a judge's row says its reason after its bar. Never empty.
+function Undecided({ verdict }: { verdict: RunVerdict }) {
+  return <span className="rl-und">{undecidedWhy(verdict)}</span>;
+}
+
+// kindCell is a run's kind in the secondary tone. An imported run's is the one word "Imported", as a fact chip
+// with the tool it came from in its tooltip: "Imported from promptfoo" wrapped, and made its row taller than the rest.
+function kindCell(run: RunListItem): ReactElement {
+  if (importOf(run)) return <Chip size="sm" title={kindWords(run)}>{KIND_WORDS.import}</Chip>;
+  return <span className="muted">{kindWords(run)}</span>;
+}
+
+// sourceChip is the id an imported run has in the tool it came from: the kit's code chip, since it is a raw id
+// that leads nowhere here, with what it is in its tooltip. Nothing for a run that is not imported, or has none.
+function sourceChip(run: RunListItem): ReactElement | null {
+  const imp = importOf(run);
+  return imp?.source ? <Chip mono title={`The id of this run in ${imp.format || 'the tool it came from'}`}>{imp.source}</Chip> : null;
+}
+
 // costCell is what a run cost, and nothing for a run with no recorded cost: the table draws its dash. digits is
 // the precision the column's costs share. (A function and no component, here and below: the table reads an empty
 // cell from what the cell answers.)
@@ -193,7 +215,9 @@ function costCell(run: RunListItem, digits: number): ReactElement | null {
 // Passed or Failed, the score the verdict read, then how many of its cases failed where the run counts them (its
 // answers, for a run with repeats: failedWords). Undecided, in the secondary tone, is for a run that ended with
 // nothing deciding it (no bar, an interval that leaves it open): it still shows its score, and counts no failed
-// case. The verdict's sentence is the title. A done run that ended early (at the precision it was to stop at) has
+// case; after the score it says why nothing decided it, in a few words in the secondary tone (Undecided). On a
+// phone the card says those words on a line of its own (WHY_OPEN), so not here. The verdict's sentence is the
+// title. A done run that ended early (at the precision it was to stop at) has
 // its outcome too, then why it ended. A run that is not done has no outcome, though the server lists an
 // undecided verdict for it: a running one says how far it is, its cases with a result of the cases it reads
 // (progress, where that is known), and any other says its status with why it stopped (RunWhy). On a phone the
@@ -209,20 +233,22 @@ function resultCell(run: RunListItem, progress: RunProgress | undefined, phone: 
   const why = !phone && run.stop_reason ? <RunWhy run={run} /> : null;
   const v = run.verdict;
   if (!v) return why;
-  // The count goes with a result that is decided.
+  // The count goes with a result that is decided, and the reason with one that is not.
   const failed = v.result !== 'undecided' && failedWords(run);
+  const open = v.result === 'undecided' && !phone;
   const outcome = (
     <ResultWord word={RESULT_WORDS[v.result]} quiet={v.result === 'undecided'} title={v.sentence}>
       {v.score !== null && <b>{fmtScore(v.score)}</b>}
       {failed && (v.score !== null ? ` · ${failed}` : failed)}
+      {open && v.score !== null && ' · '}
+      {open && <Undecided verdict={v} />}
     </ResultWord>
   );
   return why ? <span className="rl-res">{outcome}{why}</span> : outcome;
 }
 
-// columnsOf are the table's columns. A run's id stands alone on its line: what a run that is not done has to say
-// is under Result. Every cell of a phone card's second line shows its column's name before it, so the card reads
-// the same for every run. dated is false while the rows sit under their day: Started is then the time alone. desc
+// columnsOf are the wide table's columns. A run's id stands alone on its line: what a run that is not done has to
+// say is under Result. A phone's card is made of the same columns, placed line by line (phoneColumns). dated is false while the rows sit under their day: Started is then the time alone. desc
 // says the list is ordered highest first, which Cost's order reads. digits is the decimals the costs of the runs
 // shown share (costDecimals over them), so their digits line up at the column's right edge, whatever filter or
 // search chose the runs. progress is how far each running run is, by its id.
@@ -236,43 +262,36 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean, digits: number
     {
       key: 'suite',
       header: 'Suite',
-      phone: 'line',
-      phoneLabel: true,
-      phoneInline: true,
       cell: (r) => {
-        const imp = importOf(r);
         // An imported run has no suite. What it has is its id in the tool it came from: a code chip, so it does
-        // not read as a suite's name, with what it is in its tooltip.
-        if (imp) return imp.source ? <Chip mono title={`The id of this run in ${imp.format || 'the tool it came from'}`}>{imp.source}</Chip> : null;
+        // not read as a suite's name.
+        if (importOf(r)) return sourceChip(r);
         // The suite's tag opens the list filtered to the suite: a suite has no page of its own.
         return r.suite ? <EntityLink kind="suite" name={r.suite} variant="tag" /> : null;
       },
     },
     // What a narrow window leaves out, so the list does not scroll sideways beside the sidebar (the kit's
-    // Column.from): the kind under 1280px and the operation under 1152px, the two a phone row leaves out too.
-    // The run's page says both under its name.
+    // Column.from): the kind under 1280px and the operation under 1152px. The run's page says both under its name.
     {
-      key: 'operation', header: 'Operation', from: 1152, phone: 'hide',
+      key: 'operation', header: 'Operation', from: 1152,
       cell: (r) => (r.operation ? <EntityLink kind="operation" name={r.operation} variant="tag" /> : null),
     },
-    { key: 'kind', header: 'Kind', from: 1280, phone: 'hide', cell: (r) => <span className="muted">{kindWords(r)}</span> },
-    { key: 'result', header: 'Result', phone: 'line', phoneLabel: true, phoneInline: true, cell: (r) => resultCell(r, progress.get(r.id), phone) },
+    { key: 'kind', header: 'Kind', from: 1280, cell: kindCell },
+    { key: 'result', header: 'Result', cell: (r) => resultCell(r, progress.get(r.id), phone) },
     {
-      // phone is said here, not left to the default: a table that places any column with phone leaves one past
-      // the sixth off a phone unless it says where it goes (ui/DataTable.tsx, places).
-      key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, sort: byCost(desc), sortFirst: 'desc',
+      key: 'cost', header: 'Cost', align: 'right', sort: byCost(desc), sortFirst: 'desc',
       cell: (r) => costCell(r, digits),
     },
     {
       // How long the run took, from its start to its end: a run that has not ended, and an imported one, has none.
-      key: 'duration', header: 'Duration', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true,
+      key: 'duration', header: 'Duration', align: 'right',
       cell: (r) => {
         const ms = runMs(r);
         return ms === undefined ? null : <DurationChip ms={ms} />;
       },
     },
     {
-      key: 'started', header: 'Started (UTC)', label: 'Started', align: 'right', phone: 'end', sort: byStart, sortFirst: 'desc',
+      key: 'started', header: 'Started (UTC)', label: 'Started', align: 'right', sort: byStart, sortFirst: 'desc',
       cell: (r) => <Started at={r.created_at} dated={dated} />,
     },
   ];
@@ -280,11 +299,56 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean, digits: number
 
 // WHY is a run's status in words on a phone, the first of its card's labelled values: a phone has no tooltip to
 // read the status mark with, and the card's first line has no room for a sentence. A done run's mark and its
-// result say it all, so it has none. It is no column of the wide table and not in the columns menu.
+// result say it all, so it has none. It is no column of the wide table.
 const WHY: Column<RunListItem> = {
-  key: 'why', header: 'Status', phone: 'line', phoneLabel: true, phoneInline: true, hideable: false,
+  key: 'why', header: 'Status', phone: 'line', phoneLabel: true, hideable: false,
   cell: (r) => (r.status === 'done' && !r.stop_reason ? null : <RunWhy run={r} whole />),
 };
+
+// WHY_OPEN is, on a phone, why nothing decided a finished run: the words the wide table says after "Undecided" and
+// its score, on a line of their own under the label Why. A run that is not done says its status there instead (WHY).
+const WHY_OPEN: Column<RunListItem> = {
+  key: 'open', header: 'Why', phone: 'line', phoneLabel: true, hideable: false,
+  cell: (r) => (r.status === 'done' && r.verdict?.result === 'undecided' ? <Undecided verdict={r.verdict} /> : null),
+};
+
+// phoneColumns are the columns as a phone's card draws them, so every card has the same lines:
+//   1  the suite, and the result at the line's end. The suite is the card's name: it says what was run, where the
+//      run's id says nothing to a person. A run with no suite is named by what it is ("Calibration", "Imported
+//      from promptfoo"). The name is plain text, the card's link to the run.
+//   2  the operation as its tag, and the start at the line's end (runs.css).
+//   3  the labelled values, each on a line of the kit's label grid: Status (a run that is not done) or Why (an
+//      undecided one), Cost, Duration, the id an imported run has in its own tool, and the run's id.
+// A cell with nothing to say is left out with its label (the kit's rule), so a line with nothing in it is gone
+// whole. columns are the wide table's, as the columns menu left them: a column hidden there is not drawn here
+// either, except the name.
+function phoneColumns(columns: Column<RunListItem>[]): Column<RunListItem>[] {
+  const by = new Map(columns.map((c) => [c.key, c]));
+  const grid = (key: string): Column<RunListItem>[] => {
+    const c = by.get(key);
+    return c ? [{ ...c, phone: 'line', phoneLabel: true, phoneInline: false }] : [];
+  };
+  const bare = (key: string): Column<RunListItem>[] => {
+    const c = by.get(key);
+    return c ? [{ ...c, phone: 'line', phoneLabel: false, phoneInline: false }] : [];
+  };
+  const result = by.get('result');
+  return [
+    ...columns.filter((c) => c.icon),
+    // Every column says where it goes (phone): a table that places any column leaves one past the sixth off a
+    // phone unless it does (ui/DataTable.tsx, places).
+    { key: 'suite', header: 'Suite', phone: 'title', cell: (r) => r.suite || kindWords(r) },
+    ...(result ? [{ ...result, phone: 'end' as const, phoneLabel: false, phoneInline: false }] : []),
+    ...bare('operation'),
+    ...bare('started'),
+    WHY,
+    WHY_OPEN,
+    ...grid('cost'),
+    ...grid('duration'),
+    ...(by.has('suite') ? [{ key: 'source', header: 'Source', phone: 'line' as const, phoneLabel: true, cell: sourceChip }] : []),
+    ...grid('run'),
+  ];
+}
 
 export function Evals(): ReactElement {
   // The address is the state: the four filters under their keys, sent to the server as they are, the search
@@ -356,12 +420,8 @@ export function Evals(): ReactElement {
   const digits = useMemo(() => costDecimals(rows.flatMap((r) => costOf(r) ?? [])), [rows]);
   const progress = useRunProgress(rows);
   const cols = useColumns('eval-runs', useMemo(() => columnsOf(phone, !sorted, desc, digits, progress), [phone, sorted, desc, digits, progress]));
-  // A phone's card says the status in words first, after the id's line.
-  const shown = useMemo(() => {
-    if (!phone) return cols.columns;
-    const at = cols.columns.findIndex((c) => c.key === 'run') + 1;
-    return [...cols.columns.slice(0, at), WHY, ...cols.columns.slice(at)];
-  }, [phone, cols.columns]);
+  // A phone's card has its own lines, made of the same columns.
+  const shown = useMemo(() => (phone ? phoneColumns(cols.columns) : cols.columns), [phone, cols.columns]);
   const filtered = Object.keys(address.filters).length > 0;
   // narrowed: a filter, a search or a range could be why the list is empty, so the toolbar stays to change it.
   const narrowed = filtered || q !== '' || range.value !== 'all';

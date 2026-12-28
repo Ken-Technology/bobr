@@ -46,7 +46,9 @@ describe('a run: results by check', () => {
     expect(heading.closest('.card')).toBe(t.closest('.card'));
     expect(heads(t)).toEqual(['Check', 'Kind', D, C, 'Difference']);
     expect(roles(t)).toEqual([['Baseline', 1], ['Candidate', 1]]);
-    expect([...t.querySelectorAll('thead .mono')].map((e) => e.textContent)).toEqual([D, C]);
+    // A side is headed by its candidate's name, in the text face.
+    expect([...t.querySelectorAll('thead .rc-col')].map((e) => e.textContent)).toEqual([D, C]);
+    expect(t.querySelector('thead .mono')).toBeNull();
 
     const [format, judge, people] = body(t);
     expect(body(t)).toHaveLength(3);
@@ -261,10 +263,11 @@ describe('the words of a check', () => {
     // The score has no kind: its cell holds nothing, not a dash, so a phone card can leave it out.
     expect(tot.children[1].querySelector('.dtbl-v')!.childNodes).toHaveLength(0);
     expect([...tot.querySelectorAll('.dtbl-lbl')].map((l) => l.textContent)).toEqual(['Kind', `Baseline ${D}`, `Candidate ${C}`, 'Difference']);
-    // Only the candidate's name is mono: its role is a word.
+    // The role is a word and the candidate a name: both in the text face.
     const sides = sidesOf(format).map((td) => td.querySelector('.dtbl-lbl')!);
     expect(sides.map((l) => l.classList.contains('mono'))).toEqual([false, false]);
-    expect(sides.map((l) => l.querySelector('.mono')?.textContent)).toEqual([D, C]);
+    expect(sides.map((l) => l.querySelector('.rc-col')?.textContent)).toEqual([D, C]);
+    expect(sides.map((l) => l.querySelector('.mono'))).toEqual([null, null]);
   });
 
   it('labels a side by its candidate alone when the run has no baseline', async () => {
