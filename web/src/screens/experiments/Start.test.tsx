@@ -298,7 +298,7 @@ describe('start a draft', () => {
     expect(JSON.parse(real.body!)).toEqual({ weights: { default: 50, b: 50, c: 0 } });
     expect(real.headers['X-Bobr-Reason']).toBe('first canary');
     // The page reads it again: it runs its phase 1, and Start is gone.
-    expect(await screen.findByText(/^Phase 1, /, { selector: '.hdr-facts .chip' })).toBeTruthy();
+    expect(await screen.findByText((_, el) => !!el?.matches('.hdr-facts .chip') && /^Phase 1 /.test(el.textContent ?? ''))).toBeTruthy();
     expect(screen.queryByText('Not started yet')).toBeNull();
     expect(within(await header()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit', 'Ramp', 'Stop', 'Conclude']);
     expect(await screen.findByText(`Started the experiment ${NAME}.`)).toBeTruthy();
@@ -322,7 +322,7 @@ describe('start a draft', () => {
     expect(document.activeElement).toBe(button(dialog, 'Done'));
     await user.click(button(dialog, 'Done'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(await screen.findByText(/^Phase 1, /, { selector: '.hdr-facts .chip' })).toBeTruthy();
+    expect(await screen.findByText((_, el) => !!el?.matches('.hdr-facts .chip') && /^Phase 1 /.test(el.textContent ?? ''))).toBeTruthy();
   });
 
   it('a change key must say who it acts for', async () => {

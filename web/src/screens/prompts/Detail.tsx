@@ -241,7 +241,8 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
   );
   const tabs = <Tabs value={tab} tabs={TABS.map((t) => ({ ...t, href: detailHref(name, { tab: t.value === 'versions' ? undefined : t.value, version: asked }) }))} />;
   // The title is the name alone, with the version shown as a chip after it. The line of facts under it is what the
-  // prompt is: its type, its labels, and what uses it, each a link to its page; the Used by tab has the whole list.
+  // prompt is: its type (the tinted chip of a fact, what it is in grey before its value, as on an operation's page),
+  // its labels, and what uses it, each a link to its page; the Used by tab has the whole list.
   const header = (
     <PageHeader
       icon="prompt"
@@ -253,7 +254,7 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
       actions={actions}
       facts={summary && (
         <>
-          <Chip outline>{summary.type === 'chat' ? 'Chat' : 'Text'}</Chip>
+          <Chip><span className="faint">Type</span>{summary.type === 'chat' ? ' Chat' : ' Text'}</Chip>
           <LabelPills labels={labels} />
           <span className="pr-hused">
             {summary.bindings.length ? <>Used by <Bound name={name} bindings={summary.bindings} shown={4} /></> : 'Not used yet'}
