@@ -9,6 +9,7 @@ import { dateShort } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { type BudgetStatus, dateTime, dayIn, ticks } from '../budgets/budgets';
 import { budgetFixtures, channelSettings } from '../budgets/fixtures';
+import { quotaFixtures } from '../keys/quotaFixtures';
 import { amountOf } from './budget';
 import { budgetAlerts, budgetDetailFixtures, budgetDetails } from './fixtures';
 import * as detail from './index';
@@ -160,6 +161,17 @@ describe('budget detail screen', () => {
     // time (range=all), not a link built here with a range of its own.
     const caller = [...document.querySelectorAll<HTMLAnchorElement>('.bdt-sentence a')].at(-1)!;
     expect([caller.getAttribute('href'), caller.classList.contains('ent')]).toEqual(['#/calls?q=caller%3Aci-bot&range=all', true]);
+  });
+
+  it("the demo's quota of a caller says whose calls it counts, as the server's sentence does, and the name opens that caller's calls", async () => {
+    // The quota routes hold the demo's quotas; the budgets' routes list each as the budget it is.
+    const quotas = quotaFixtures();
+    renderWithApp({ hash: '#/budget/quota.caller.checkout-web', routes: [...quotas, ...routesAt()] });
+    await waitFor(() => expect(document.querySelector('.bdt-sentence')?.textContent).toMatch(/^Dollars of calls through bobr made by checkout-web, month of \w+ \d{4}, UTC$/));
+    const caller = within(document.querySelector<HTMLElement>('.bdt-sentence')!).getByRole('link', { name: 'checkout-web' });
+    expect(caller.getAttribute('href')).toBe('#/calls?q=caller%3Acheckout-web&range=all');
+    // The query behind the sum filters on the caller too.
+    expect(document.querySelector('pre.bdt-sql')?.textContent).toContain("caller IN ('checkout-web')");
   });
 
   it('says the state the list says: a spent budget that switches to a cheaper model is over, not blocking', async () => {
