@@ -229,7 +229,7 @@ describe('calls', () => {
     });
     afterEach(() => vi.unstubAllGlobals());
 
-    it('puts a call on two lines: the operation, how it ended, who called and the time, then the model, the vendor, the duration and the cost', async () => {
+    it('puts a call on two lines: the operation, how it ended, who called and the time, then the model, the duration, the cost and the vendor', async () => {
       const B2 = row({ id: B, call_id: B, operation: 'support.classify', model: 'small-1', vendor: 'fake-b', started_at: '2026-11-23T11:50:00Z', caller: 'ci-bot' });
       renderWithApp({ routes: [only([A2, A1, B2])], hash: '#/calls' });
       const a = await rowOf(/support\.reply/);
@@ -237,7 +237,7 @@ describe('calls', () => {
       const cells = (r: HTMLElement) => [...r.children].filter((c) => !c.classList.contains('hide-phone')) as HTMLElement[];
       const label = (c: HTMLElement) => c.querySelector('.dtbl-lbl')?.textContent ?? (c.classList.contains('dtbl-ic') ? 'Status' : 'Operation');
       // The card's order: the mark, the name, the time, then the second line.
-      expect(cells(b).map(label)).toEqual(['Status', 'Operation', 'Caller', 'Started (UTC)', 'Model', 'Vendor', 'Duration', 'Cost']);
+      expect(cells(b).map(label)).toEqual(['Status', 'Operation', 'Caller', 'Started (UTC)', 'Model', 'Duration', 'Cost', 'Vendor']);
       expect(td(b, 'Started (UTC)').classList.contains('dtbl-aside')).toBe(true);
       // No cell of the second line shows its label: no line is spent on "Vendor fake-b".
       for (const c of cells(b).slice(4)) expect(c.classList.contains('dtbl-named'), label(c)).toBe(false);
@@ -312,10 +312,10 @@ describe('calls', () => {
     const why = (mark: HTMLElement) => document.getElementById(mark.getAttribute('aria-describedby')!)!.textContent;
     expect(lock(zdr).closest('.flag')!.className).toBe('term-w flag calls-lk');
     expect(lock(zdr).querySelector('svg')).toBeTruthy();
-    expect(why(lock(zdr))).toBe('Text not stored: the call required zero retention');
-    expect(zdr.querySelector('.chip.calls-lk, [title^="Text not stored"]')).toBeNull();
+    expect(why(lock(zdr))).toBe('Not stored: the call required zero retention, so bobr keeps no text of it');
+    expect(zdr.querySelector('.chip.calls-lk, [title^="Not stored"]')).toBeNull();
     const plan = await rowOf(/agents\.plan/);
-    expect(why(lock(plan))).toBe('Text not stored: its operation is sensitive');
+    expect(why(lock(plan))).toBe('Not stored: its operation is sensitive, so bobr keeps no text of the call');
 
     // One status everywhere: the mark says Error, the chip beside the vendor says which.
     const failed = await rowOf(/support\.failed/);
@@ -1903,9 +1903,28 @@ describe('call panel', () => {
       ],
       hash: `#/calls/${T}`,
     });
-    // The wire comes with the levels, which can answer after the call: wait for it, then read the line.
-    expect(await screen.findByText('reasoning_effort: high')).toBeTruthy();
-    expect(screen.getByText('Thinking: asked Max, sent High')).toBeTruthy();
+    // The wire comes with the levels, which can answer after the call: wait for it. A field that says the level again
+    // is not drawn after it: it is the line's tooltip, so the row says the level once.
+    const line = await screen.findByTitle('Sent as reasoning_effort: high');
+    expect(line.textContent).toBe('Thinking: asked max, sent high');
+    expect(screen.queryByText(/reasoning_effort/)).toBeNull();
+  });
+
+  it('draws the field its vendor was sent where it says more than the level: a budget of tokens', async () => {
+    const T = '0193a1b2-0000-7000-8000-0000000000d3';
+    const T1 = row({ id: T, call_id: T, operation: 'agents.plan', thinking_asked: 'high', thinking_sent: 'high', started_at: '2026-11-23T11:20:00Z' });
+    const levels = { models: [{ name: 'large-1', model: 'large-1', levels: ['low', 'medium', 'high'], vendors: [
+      { vendor: 'fake-a', vendor_model: 'a-large', tier: 0, lane: 'sync', sends: [{ level: 'high', sent: 'high', word: 'High', wire: 'thinking.budget_tokens: 16384' }] },
+    ] }] };
+    renderWithApp({
+      routes: [
+        { method: 'GET', path: `/admin/v1/calls/${T}`, reply: () => ({ body: { call_id: T, attempts: [T1] } }) },
+        { method: 'GET', path: '/admin/v1/thinking/levels', reply: () => ({ body: levels }) },
+        ...routes,
+      ],
+      hash: `#/calls/${T}`,
+    });
+    expect((await screen.findByText('thinking.budget_tokens: 16384')).parentElement!.textContent).toBe('Thinking: high thinking.budget_tokens: 16384');
   });
 
   it("words the thinking level in bobr's words when the levels cannot be read", async () => {
@@ -1928,12 +1947,12 @@ describe('call panel', () => {
       ],
       hash: `#/calls/${T}`,
     });
-    expect(await screen.findByText('Thinking: asked Max, sent High')).toBeTruthy();
+    expect(await screen.findByText('Thinking: asked max, sent high')).toBeTruthy();
     await act(async () => {
       answer();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    const line = screen.getByText('Thinking: asked Max, sent High');
+    const line = screen.getByText('Thinking: asked max, sent high');
     expect(line.querySelector('.mono')).toBeNull();                 // no request fields without the levels
     expect(screen.queryByText('The store is not reachable.')).toBeNull(); // the failed read is not shown
   });
@@ -1967,10 +1986,8 @@ describe('call panel', () => {
       ],
       hash: `#/calls/${T}`,
     });
-    expect(await screen.findByText('reasoning_effort: xhigh')).toBeTruthy();
-    expect(screen.getByText('Thinking: Max, sent as Xhigh')).toBeTruthy();
-    expect(screen.getByText('Thinking: asked Max, sent High')).toBeTruthy();
-    expect(screen.getByText('output_config.effort: high')).toBeTruthy();
+    expect((await screen.findByTitle('Sent as reasoning_effort: xhigh')).textContent).toBe('Thinking: max, sent as xhigh');
+    expect(screen.getByTitle('Sent as output_config.effort: high').textContent).toBe('Thinking: asked max, sent high');
     expect(screen.queryByText('other: max')).toBeNull();
   });
 
@@ -2511,7 +2528,7 @@ describe('call under a holder', () => {
     // Only an attempt that has a line of its own has a row: the first asked a thinking level and failed with a message.
     const notes = attributes.querySelector<HTMLElement>('.sd-at-notes')!;
     expect([...notes.querySelectorAll('dt')].map((t) => t.textContent)).toEqual(['Attempt 1']);
-    expect(within(notes).getByText('Thinking: asked Max, sent High')).toBeTruthy();
+    expect(within(notes).getByText('Thinking: asked max, sent high')).toBeTruthy();
     expect(within(notes).getByText('Slow down, please.')).toBeTruthy();
     // No status, vendor or chip there: those are the trace's section's.
     expect(notes.querySelector('.chip, .si-w, a')).toBeNull();

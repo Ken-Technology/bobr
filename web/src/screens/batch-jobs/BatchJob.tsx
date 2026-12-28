@@ -169,7 +169,7 @@ export function BatchJob({ id }: { id: string }) {
           {j.deadline_at && <span>Deadline {deadline(j.deadline_at)} UTC</span>}
           {eta && <span>Done in {eta}</span>}
           {j.cancel_reason && <span>Canceled: {j.cancel_reason}</span>}
-          {j.created_by && <span>By <CallerLink name={j.created_by} /></span>}
+          {j.created_by && <span>By <CallerLink name={j.created_by} variant="tag" /></span>}
         </div>
         <MoneyLine job={j} />
         <Counts job={j} />

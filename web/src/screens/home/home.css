@@ -18,8 +18,10 @@
 .hm-it-a{flex:none}
 .hm-it-a > div{display:flex;align-items:center;gap:6px;white-space:nowrap}
 
-/* the way to the sheet that sends a call: a quiet link on a line of its own under the day's tiles */
-.hm-send{margin:0}
+/* a name with no page of its own (a vendor's id for a model) reads in the face of its sentence, as every name in it */
+.hm-it-s .mono{font:inherit;letter-spacing:inherit}
+/* on a phone the card ends with how many more items wait, the way to them */
+.hm-more{margin:0;padding:10px 16px;border-top:1px solid var(--line)}
 
 /* The summary tables, two across where two fit beside the sidebar. */
 .hm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 16px}
@@ -44,29 +46,26 @@
   .hm-grid .dtbl td{white-space:nowrap}
   .hm-grid .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:120px;max-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
-/* A budget's name is the one name that is never cut: a quota's holds its caller's, and no tooltip says it on a
-   phone. It goes on to a second line where its cell ends, after a dot or a hyphen as on the Budgets list
-   (ui/ChangeLine nameBreaks), and inside a part only when that part alone is wider than the cell. It is a box of
-   its own with lines of 17px, so two of them fit the height every row of these tables has. */
-.hm-grid .dtbl .hm-long{display:inline-block;max-width:100%;line-height:17px;vertical-align:middle;white-space:normal;overflow-wrap:anywhere}
+/* A budget's name is cut in the middle: a quota's holds its caller's, and its end is what tells two apart. Its first
+   piece gives way to the cell, its last eight letters never do. */
+.hm-grid .dtbl .hm-long{display:inline-flex;max-width:100%;vertical-align:middle;white-space:nowrap}
+.hm-cut-a{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.hm-cut-z{flex:none}
 
-/* A budget's use: the bar across the cell, and under it the percent, then the amounts, and past the limit what
-   that does to the calls. Amounts too long for one line go on to a second, never cut; the cell's tooltip holds
-   them in one sentence, with the state. The bar is the kit's meter (styles/meter.css), which is as wide as its
-   box. */
+/* A budget's use: the bar across the cell, and under it one line: the percent, the limit it is of, and past the
+   limit what that does to the calls. In a cell too narrow for the line the limit is what is cut; the cell's tooltip
+   holds the amounts and the state in one sentence. The bar is the kit's meter (styles/meter.css), which is as wide
+   as its box. */
 .hm-used{display:flex;flex-direction:column;gap:3px;width:216px}
-.hm-used-t{display:block;font-size:12px;line-height:16px;white-space:normal;color:var(--muted)}
-.hm-used b{font-size:12.5px;font-weight:500;color:var(--text)}
-.hm-used small{font-size:inherit}
-/* what a budget past its limit does to its calls, in the bar's color and never broken: red when it blocks them,
-   amber when it lets them through, as a quota's line on the Agents list (keys/quota.css, qt-over) */
-.hm-over{font-weight:500;color:var(--red);white-space:nowrap}
+.hm-used-t{display:flex;align-items:baseline;gap:4px;min-width:0;font-size:12px;line-height:16px;white-space:nowrap;color:var(--muted)}
+.hm-used b{flex:none;font-size:12.5px;font-weight:500;color:var(--text)}
+.hm-used small{display:flex;min-width:0;font-size:inherit;white-space:pre}
+.hm-used-a{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* what a budget past its limit does to its calls, in the bar's color and never cut: red when it blocks them, amber
+   when it lets them through, as a quota's line on the Agents list (keys/quota.css, qt-over) */
+.hm-over{flex:none;font-weight:500;color:var(--red)}
 .hm-over.hm-through{color:var(--amber)}
 .hm-mtr{flex:none;width:100%}
-/* one table across: the cell has the room for the longest amounts */
-@media (min-width:768px) and (max-width:1151px){
-  .hm-used{width:380px}
-}
 
 @media (max-width:767px){
   /* a phone row keeps the short bar and the percent */

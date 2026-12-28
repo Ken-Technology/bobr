@@ -291,46 +291,46 @@ describe('thinkingLine', () => {
   });
   it('names one level when it was sent as asked, in the same word', () => {
     expect(thinkingLine(at({ thinking_asked: 'high', thinking_sent: 'high' }), LARGE))
-      .toEqual({ text: 'Thinking: High', wire: 'reasoning_effort: high' });
+      .toEqual({ text: 'Thinking: high', wire: 'reasoning_effort: high' });
   });
   it('says what was sent when the level was rounded, in the vendor\'s word', () => {
     expect(thinkingLine(at({ thinking_asked: 'max', thinking_sent: 'high' }), LARGE))
-      .toEqual({ text: 'Thinking: asked Max, sent High', wire: 'reasoning_effort: high' });
+      .toEqual({ text: 'Thinking: asked max, sent high', wire: 'reasoning_effort: high' });
   });
   it('gives the vendor\'s word when it differs from bobr\'s', () => {
     const xhigh = { ...LARGE, vendors: [{ ...LARGE.vendors[0], sends: [send('max', 'max', 'Xhigh', 'reasoning_effort: xhigh')] }] } as ModelThinking;
     expect(thinkingLine(at({ thinking_asked: 'max', thinking_sent: 'max' }), xhigh))
-      .toEqual({ text: 'Thinking: Max, sent as Xhigh', wire: 'reasoning_effort: xhigh' });
+      .toEqual({ text: 'Thinking: max, sent as xhigh', wire: 'reasoning_effort: xhigh' });
   });
   it('reads the attempt\'s own vendor', () => {
     expect(thinkingLine(at({ vendor: 'fake-b', vendor_model: 'b-large', thinking_asked: 'minimal', thinking_sent: 'low' }), LARGE))
-      .toEqual({ text: 'Thinking: asked Minimal, sent Low', wire: 'output_config.effort: low, thinking.type: adaptive' });
+      .toEqual({ text: 'Thinking: asked minimal, sent low', wire: 'output_config.effort: low, thinking.type: adaptive' });
   });
   it('says nothing was sent to a model with no thinking control', () => {
     expect(thinkingLine(at({ model: 'small-1', thinking_asked: 'high' }), undefined))
-      .toEqual({ text: 'Thinking: asked High, nothing sent', wire: '' });
+      .toEqual({ text: 'Thinking: asked high, nothing sent', wire: '' });
   });
   it('adds the request\'s own level when the registry replaced it', () => {
     expect(thinkingLine(at({ thinking_caller: 'low', thinking_asked: 'high', thinking_sent: 'high' }), LARGE))
-      .toEqual({ text: 'Thinking: High (the request asked Low)', wire: 'reasoning_effort: high' });
+      .toEqual({ text: 'Thinking: high (the request asked low)', wire: 'reasoning_effort: high' });
   });
   it('falls back to bobr\'s words when the levels are not known', () => {
     expect(thinkingLine(at({ thinking_asked: 'max', thinking_sent: 'high' }), undefined))
-      .toEqual({ text: 'Thinking: asked Max, sent High', wire: '' });
+      .toEqual({ text: 'Thinking: asked max, sent high', wire: '' });
   });
   it('falls back to bobr\'s words when the attempt\'s route entry has since left the model', () => {
     expect(thinkingLine(at({ vendor_model: 'a-large-old', thinking_asked: 'max', thinking_sent: 'high' }), LARGE))
-      .toEqual({ text: 'Thinking: asked Max, sent High', wire: '' });
+      .toEqual({ text: 'Thinking: asked max, sent high', wire: '' });
     expect(thinkingLine(at({ vendor: 'fake-c', thinking_asked: 'high', thinking_sent: 'high' }), LARGE))
-      .toEqual({ text: 'Thinking: High', wire: '' });
+      .toEqual({ text: 'Thinking: high', wire: '' });
   });
   it('says nothing was sent when the model\'s levels say its entry is sent nothing', () => {
     const none = { ...LARGE, levels: [], vendors: [{ ...LARGE.vendors[0], sends: [send('high', '', '', '')] }] } as ModelThinking;
-    expect(thinkingLine(at({ thinking_asked: 'high' }), none)).toEqual({ text: 'Thinking: asked High, nothing sent', wire: '' });
+    expect(thinkingLine(at({ thinking_asked: 'high' }), none)).toEqual({ text: 'Thinking: asked high, nothing sent', wire: '' });
   });
   it('adds nothing when the request asked the level the attempt ran with', () => {
     expect(thinkingLine(at({ thinking_caller: 'high', thinking_asked: 'high', thinking_sent: 'high' }), LARGE))
-      .toEqual({ text: 'Thinking: High', wire: 'reasoning_effort: high' });
+      .toEqual({ text: 'Thinking: high', wire: 'reasoning_effort: high' });
   });
   it('names a level it does not know as it is', () => {
     expect(thinkingLine(at({ thinking_asked: 'constructor' as CallRow['thinking_asked'] }), undefined))

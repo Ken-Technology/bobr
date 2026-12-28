@@ -138,7 +138,7 @@ export function callQuery(view: View): Query {
   if (view.q) q.q = view.q;
   for (const k of ['since', 'until'] as const) {
     const v = view[k];
-    if (v) q[k] = isDate(v) ? `${v}T00:00:00Z` : v;
+    if (v) q[k] = stamp(v);
   }
   if (view.job_id) q.job_id = view.job_id;
   return q;
@@ -214,8 +214,9 @@ export function placeFromUrl(query: URLSearchParams): Place {
   };
 }
 
-// stamp is a since or until as the API takes it: a date is its UTC midnight.
-const stamp = (v: string) => (isDate(v) ? `${v}T00:00:00Z` : v);
+// stamp is a since or until as the API takes it: a date is its UTC midnight. The trace lists read theirs with it too
+// (traces/list.ts).
+export const stamp = (v: string) => (isDate(v) ? `${v}T00:00:00Z` : v);
 
 // placeQuery is the list request of a place at now: the view's own, and the range's start when it has no dates.
 // The sort is not asked for: the API answers a page newest first, and the page orders the calls it has loaded.
@@ -364,22 +365,26 @@ export function finishNote(reason?: string): string | undefined {
 
 // levelWord is a thinking level in bobr's words, the ones the forms use; a level it does not know reads as itself.
 const levelWord = (l: string) => (Object.hasOwn(LEVEL_WORDS, l) ? LEVEL_WORDS[l] : l);
+// midLine is a word where the line has begun before it: "Thinking: high", as "asked high" is.
+const midLine = (w: string) => w.charAt(0).toLowerCase() + w.slice(1);
 
 // thinkingLine is an attempt's thinking in words: the level it ran with, what its vendor was sent in the
 // vendor's word (from the levels route's entry for the attempt's model and route entry), and the request's
 // own level when the registry replaced it. wire is the request fields, '' when not known. null when the
 // attempt asked no level and was sent none.
+// "Thinking: high", "Thinking: asked max, sent high".
 export function thinkingLine(a: CallRow, model?: ModelThinking): { text: string; wire: string } | null {
   const asked = a.thinking_asked ?? '';
   const sent = a.thinking_sent ?? '';
   if (!asked && !sent) return null;
   const entry = model?.vendors.find((v) => v.vendor === a.vendor && v.vendor_model === a.vendor_model);
   const send = sent ? entry?.sends.find((s) => s.sent === sent && s.word) : undefined;
-  const word = send?.word ?? levelWord(sent);
+  const word = midLine(send?.word ?? levelWord(sent));
+  const askedWord = midLine(levelWord(asked));
   let text: string;
-  if (!sent) text = `Thinking: asked ${levelWord(asked)}, nothing sent`;
-  else if (sent === asked) text = word === levelWord(asked) ? `Thinking: ${word}` : `Thinking: ${levelWord(asked)}, sent as ${word}`;
-  else text = `Thinking: asked ${levelWord(asked)}, sent ${word}`;
-  if (a.thinking_caller && a.thinking_caller !== asked) text += ` (the request asked ${levelWord(a.thinking_caller)})`;
+  if (!sent) text = `Thinking: asked ${askedWord}, nothing sent`;
+  else if (sent === asked) text = word === askedWord ? `Thinking: ${word}` : `Thinking: ${askedWord}, sent as ${word}`;
+  else text = `Thinking: asked ${askedWord}, sent ${word}`;
+  if (a.thinking_caller && a.thinking_caller !== asked) text += ` (the request asked ${midLine(levelWord(a.thinking_caller))})`;
   return { text, wire: send?.wire ?? '' };
 }

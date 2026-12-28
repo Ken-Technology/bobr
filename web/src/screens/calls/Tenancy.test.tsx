@@ -142,7 +142,7 @@ describe('calls: tenancy', () => {
     // The list's row says "Not stored" too, on its lock flag: this is the note in the place of the open call's text.
     const input = await screen.findByRole('tabpanel');
     expect(within(input).getByText('Not stored', { selector: '.note b' })).toBeTruthy();
-    expect(why(within(screen.getByRole('table', { name: 'Calls' })).getByText('Not stored'))).toBe('Text not stored: the call required zero retention');
+    expect(why(within(screen.getByRole('table', { name: 'Calls' })).getByText('Not stored'))).toBe('Not stored: the call required zero retention, so bobr keeps no text of it');
     expect(fact('Paid by')!.textContent).toBe('Operator');
     expect(fact('Privacy')!.textContent).toBe('zdr met');
     expect(within(input).getByText(/^This call required zero retention\./).textContent).toBe(

@@ -43,7 +43,9 @@
 .traces-page .graph-node:focus-visible > rect{stroke:var(--violet)}
 .traces-page .graph-node .i{color:var(--muted)}
 .traces-page .graph-name{font-size:13px;font-weight:500;fill:var(--text)}
-.traces-page .graph-sub{font-size:12px;fill:var(--muted)}
+/* a node's numbers are the kit's small chips, as a step's are in the tree and the timeline. They are one line, a chip
+   high: one that does not fit the box goes to a second line that is not shown, so a number is whole or absent */
+.traces-page .graph-nums{display:flex;flex-wrap:wrap;gap:0 4px;height:20px;overflow:hidden;font-size:13px;color:var(--text)}
 .traces-page .graph-loop circle{fill:var(--amber-bg);stroke:var(--amber-dot)}
 .traces-page .graph-loop .i{color:var(--amber)}
 .traces-page .graph-runs{display:flex;flex-direction:column;align-items:flex-start;gap:4px}

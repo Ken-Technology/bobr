@@ -106,7 +106,7 @@ export const fellWords = (row: Pick<StepRow, 'fellFrom' | 'fellTo'>): string | u
 // plain: the step's state is not about how long it took. "fell back" says from which vendor to which when it is
 // hovered, and the step's header draws the two as tags (StepDetail.tsx). What bobr did on the way follows:
 // the budget, through bobr, the cache; a narrow row drops those. With all, a step's own header, the budget and
-// the cache always show and "through bobr" is left out: the header says it with its tags (StepKind), so the
+// the cache always show and "through bobr" is left out: the header says it after its tags (StepKind), so the
 // measures keep their line. size sm is the tree row's 20px chip. costDigits is the digits after the point of every
 // cost in the tree, for a row of it and for the step it opens, so a step's cost reads the same in both.
 export function StepChips({ row, size, all, costDigits }: { row: StepRow; size?: 'md' | 'sm'; all?: boolean; costDigits?: number }): ReactElement {
@@ -134,17 +134,13 @@ export function kindWords(row: StepRow): string {
   return row.span && row.node ? `${word}, through bobr` : word;
 }
 
-// StepKind is the same as plain chips, for a step's header: that it went through bobr, then its type in words.
-// They are the chips alone, parts of the line they are put in (the header's tags, or its measures when it has no
-// tags): that line wraps, so each chip is whole on it or starts the next. bare said so when there was another way
-// to draw them; a caller that still passes it changes nothing.
-export function StepKind({ row }: { row: StepRow; bare?: boolean }): ReactElement {
-  return (
-    <>
-      {row.span && row.node && <Chip>through bobr</Chip>}
-      <Chip>{TYPE_WORD[row.type] ?? row.type}</Chip>
-    </>
-  );
+// StepKind is what a step's header says of its kind in words: that it went through bobr, as a plain chip of the line
+// it is put in (the header's tags, or its measures when it has no tags). Its type is not a chip among them: the tile
+// before the step's name is the type, by icon, name and tooltip (kindWords), as in the tree's row, and Attributes
+// names it in its first row. Nothing for a step that did not go through bobr. bare is not read: a caller that still
+// passes it changes nothing.
+export function StepKind({ row }: { row: StepRow; bare?: boolean }): ReactElement | null {
+  return row.span && row.node ? <Chip>through bobr</Chip> : null;
 }
 
 const depthOf = (depth: number) => ({ '--depth': depth }) as CSSProperties;

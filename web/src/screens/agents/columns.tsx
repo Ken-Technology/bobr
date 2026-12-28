@@ -10,9 +10,10 @@ import { href } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
 import { EntityLink, entityHref } from '../../ui/EntityLink';
 import { HoverCard, type HoverCardRow } from '../../ui/HoverCard';
+import { MoreChip } from '../../ui/MoreChip';
 import { statusOf, type StatusTone } from '../../ui/status';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
-import { grantWords } from '../keys/grants';
+import { grantText, grantWords } from '../keys/grants';
 import { ROLES, roleLabel } from '../keys/NewKey';
 import { atLimitWords, limitText, perWindow, type Quota, QuotaBar, quotaClass } from '../keys/quota';
 import type { Spender } from '../keys/spenders';
@@ -114,20 +115,19 @@ export function ErrorCell({ rate }: { rate?: ErrorRate }): ReactElement {
 
 // RoleCell is a key's role as one soft tag that holds the role's word ("Change"), a link to Access. It is never
 // ringed: a ring is a button's. Its card says what the role may do and lists what else binds the key, its tenant
-// and its grants; the count after the chip says there is that much more to read.
+// and its grants; the count after the chip is the kit's for what a line leaves out, and its tooltip names them.
 export function RoleCell({ k }: { k: APIKey }): ReactElement {
   const grants = k.grants ?? [];
-  const more = (k.tenant ? 1 : 0) + grants.length;
+  const more = [...(k.tenant ? [`Tenant ${k.tenant}`] : []), ...grants.map(grantText)];
   const rows: HoverCardRow[] = [];
   if (k.tenant) rows.push(['Tenant', <EntityLink kind="tenant" name={k.tenant} preview={false} />]);
   if (grants.length) rows.push(['Grants', <>{grants.map((g) => <div key={g}>{grantWords(g)}</div>)}</>]);
-  const bound = [k.tenant && `Bound to tenant ${k.tenant}`, grants.length > 0 && `${count(grants.length)} ${grants.length === 1 ? 'grant' : 'grants'}`].filter(Boolean).join(', ');
   return (
     <span className="ky-role">
       <HoverCard title={`Role ${roleLabel(k.role)}`} icon="shield" note={ROLES.find((r) => r.role === k.role)?.text} rows={rows} links={[{ label: 'Open access', href: href('access') }]}>
         <Chip size="sm" href={href('access')}>{roleLabel(k.role)}</Chip>
       </HoverCard>
-      {more > 0 && <span className="ky-more" title={bound}>+{count(more)}</span>}
+      <MoreChip size="sm" hidden={more} />
     </span>
   );
 }
