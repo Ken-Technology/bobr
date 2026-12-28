@@ -93,24 +93,34 @@ describe("an operation's last 24 hours", () => {
     expect(where(tiles()[1])).toEqual(['operation:support.reply', null, where(tiles()[0])[2]]);
   });
 
-  it("lists behind the demo's p95 and cost only calls the number counts: every one at or above the p95, every one with a cost", async () => {
+  it("lists behind the demo's p95 and cost the calls the number counts, all of them and no other: every one at or above the p95, every one with a cost", async () => {
     await renderSettled({ routes: [...callFixtures, ...analyticsFixtures(), ...all], hash: '#/operations/support.reply' });
     await waitFor(() => expect(said()[0][1]).toMatch(/^[1-9]/));
     const tile = (label: string) => tiles().find((t) => t.querySelector('.tile-l')?.textContent === label)!;
-    // What the Calls page asks the server under a tile's address: the filter alone, no order of its own.
+    // The demo goes on calling while the test reads it: the lists are compared on the rows that had started by now.
+    const before = Date.now();
+    // What the Calls page asks the server under a tile's address, page after page: the filter alone, no order of its own.
     const behind = async (label: string) => {
       const place = placeFromUrl(parseHash(tile(label).getAttribute('href')!).query);
       expect([place.outcome, place.sort], label).toEqual([undefined, undefined]);
-      return (await api.get<CallList>('/admin/v1/calls', { ...placeQuery(place, new Date()), limit: 500 })).calls;
+      const out: CallList['calls'] = [];
+      for (let cursor = ''; ;) {
+        const page = await api.get<CallList>('/admin/v1/calls', { ...placeQuery(place, new Date()), limit: 500, ...(cursor && { cursor }) });
+        out.push(...page.calls);
+        cursor = page.next_cursor ?? '';
+        if (!cursor) return out.filter((r) => Date.parse(r.started_at!) < before);
+      }
     };
+    const ids = (rows: CallList['calls']) => rows.map((r) => r.id).sort();
     const least = Number(/latency%3A%3E%3D(\d+)/.exec(tile('p95').getAttribute('href')!)![1]);
     expect(least).toBeGreaterThan(0);
-    const slow = await behind('p95');
-    expect(slow.length).toBeGreaterThan(0);
-    expect(slow.every((r) => r.operation === 'support.reply' && (r.latency_ms ?? 0) >= least)).toBe(true);
-    const paid = await behind('Cost');
-    expect(paid.length).toBeGreaterThan(0);
-    expect(paid.every((r) => r.operation === 'support.reply' && (r.cost_usd ?? 0) > 0)).toBe(true);
+    // The day's rows, which the Calls tile opens, are the measure: each list is the ones of them its filter names.
+    // On a day with no slow call the p95 list is empty, and true: the demo's p95 is a mean times 1.9, no percentile.
+    const day = await behind('Calls');
+    expect(day.length).toBeGreaterThan(0);
+    expect(day.every((r) => r.operation === 'support.reply')).toBe(true);
+    expect(ids(await behind('p95'))).toEqual(ids(day.filter((r) => (r.latency_ms ?? 0) >= least)));
+    expect(ids(await behind('Cost'))).toEqual(ids(day.filter((r) => (r.cost_usd ?? 0) > 0)));
   });
 
   it('says under the error rate what its link lists: the calls with a failed attempt, which the rate does not all count', async () => {
