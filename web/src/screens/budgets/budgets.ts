@@ -130,17 +130,6 @@ export function ticks(spec: BudgetSpec): number[] {
   return spec.alert_at?.length ? spec.alert_at : [0.8];
 }
 
-// OVER_MOST is how far past its limit a bar still grows: four times the limit. Past that the limit would sit in
-// the bar's first quarter and its alert marks on top of each other.
-const OVER_MOST = 4;
-
-// barScale is what the whole of a budget's bar stands for, as a share of the limit: the limit itself until it is
-// passed, then what was used, so a bar past full is still full and the limit's mark moves in from its end: at 103%
-// it sits just short of the end, at 130% a quarter in. The alert marks move with it.
-export function barScale(used: number): number {
-  return used > 1 ? Math.min(used, OVER_MOST) : 1;
-}
-
 // blocks says whether a spent budget refuses the calls it counts: a hard budget with no cheaper model of its own to
 // switch to. A soft budget moves a call to another vendor or lets it go over, an observe one never changes a call,
 // and a hard one with switch_to runs the call on that model (docs/budgets.md, "What happens as a bucket fills").

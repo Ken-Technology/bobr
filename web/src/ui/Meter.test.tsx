@@ -100,4 +100,48 @@ describe('Meter', () => {
     rerender(<Meter value={0.9} label="Budget used" mark={0.5} />);
     expect(fills()).toEqual([['mtr-fill', '90%']]);
   });
+
+  it('shows how far past its limit a bar is when asked (limit): the bar is all that was used, and the limit a mark in it', () => {
+    const { rerender } = render(<Meter value={1.3} label="metered-op used" limit="7 calls" ticks={[{ at: 0.5, title: 'Alerts at 50% of the limit' }, { at: 0.8 }]} />);
+    const meter = screen.getByRole('meter', { name: 'metered-op used' });
+    // The bar is still full, and stands for the 130% that was used: the limit's mark is as far in from the end as
+    // the budget is over, and the alert marks move in with it.
+    expect(meter.querySelector<HTMLElement>('.mtr-fill')!.style.width).toBe('100%');
+    const cap = meter.querySelector<HTMLElement>('.mtr-cap')!;
+    expect([Math.round(parseFloat(cap.style.left)), cap.title]).toEqual([77, 'The limit, 7 calls']);
+    expect([...meter.querySelectorAll<HTMLElement>('.mtr-tick')].map((t) => Math.round(parseFloat(t.style.left)))).toEqual([38, 62]);
+    // A screen reader is told the real share, as always.
+    expect([meter.getAttribute('aria-valuenow'), meter.getAttribute('aria-valuetext')]).toEqual(['130', '130%']);
+    // limit alone, with no words for it, names the mark plainly.
+    rerender(<Meter value={1.03} label="metered-op used" limit />);
+    expect([Math.round(parseFloat(meter.querySelector<HTMLElement>('.mtr-cap')!.style.left)), meter.querySelector<HTMLElement>('.mtr-cap')!.title]).toEqual([97, 'The limit']);
+    // At the limit or under it the end of the bar is the limit: no mark, and the ticks where they always were.
+    rerender(<Meter value={1} label="metered-op used" limit="7 calls" ticks={[{ at: 0.5 }]} />);
+    expect(meter.querySelector('.mtr-cap')).toBeNull();
+    expect(meter.querySelector<HTMLElement>('.mtr-tick')!.style.left).toBe('50%');
+    // Past four times the limit the bar grows no further: the mark stays a quarter in.
+    rerender(<Meter value={9} label="metered-op used" limit />);
+    expect(meter.querySelector<HTMLElement>('.mtr-cap')!.style.left).toBe('25%');
+  });
+
+  it('keeps a bar past its limit plain without limit: full, no mark, the ticks where they were', () => {
+    render(<Meter value={1.3} label="ci-bot quota used" ticks={[{ at: 0.8 }]} />);
+    const meter = screen.getByRole('meter', { name: 'ci-bot quota used' });
+    expect(meter.querySelector('.mtr-cap')).toBeNull();
+    expect(meter.querySelector<HTMLElement>('.mtr-tick')!.style.left).toBe('80%');
+  });
+
+  it('tints past a mark on a bar past its limit as it does under it: the mark moves in with the bar', () => {
+    render(<Meter value={1.25} label="tenant-b cap used" limit mark={0.8} markTone="fail" />);
+    const fills = [...screen.getByRole('meter', { name: 'tenant-b cap used' }).querySelectorAll<HTMLElement>('.mtr-fill')];
+    expect(fills.map((f) => [f.className, f.style.width])).toEqual([['mtr-fill fail', '100%'], ['mtr-fill', '64%']]);
+  });
+
+  it('gives a tick that says what it marks a wider target for a pointer, and the limit\'s mark too', async () => {
+    const css = await sheet();
+    // A tick is 1.5px wide: its tooltip is reached from 12px around it, 20px high, with no element of its own.
+    expect(css).toContain('.mtr-tick[title]::after,.mtr-cap::after{content:"";position:absolute;top:-4px;bottom:-4px;left:-5px;right:-5px}');
+    // The limit's mark is the text's own color, a little taller and wider than a tick, so it reads on any fill.
+    expect(css).toContain('.mtr-cap{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:1px;background:var(--text)}');
+  });
 });

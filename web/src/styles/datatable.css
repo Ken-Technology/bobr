@@ -215,6 +215,22 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
   /* a name or a value that is not text (a sentence with its details, a stack of chips) wraps inside the row */
   .dtbl .dtbl-row > .dtbl-title:not(.dtbl-cut),.dtbl .dtbl-v:not(.dtbl-cut){overflow-wrap:anywhere}
   .dtbl .dtbl-row > .dtbl-aside{order:2;flex:none;color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  /* A button on the first line (a row's menu in the end cell, a small action after the name) is taller than the
+     name. Its cell is the name's 21px line all the same, and the button is centred on it, over the line's
+     edges: the line is no taller than the name, so the name stays level with the mark in the gutter. The name's
+     cell is no clip box then: the name inside it is what is cut. */
+  .dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-aside:has(:is(.btn,.ibtn)){height:21px}
+  .dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-has-after{overflow:visible}
+  .dtbl:is(:not(.brief),.two) .dtbl-row .dtbl-name:has(> .dtbl-after :is(.btn,.ibtn)){height:21px}
+  /* A column that says phone 'first' (dtbl-first) rides on the first line, after the name: who called, beside
+     what was called. The name then takes its own width and no more, and the cell what the line has left. Both
+     start with no width, so neither sends the other to a next line, and the name takes nearly all of the room
+     before the cell does: the cell is the part that gives way, cut with an ellipsis, and the name is cut only
+     when it alone is longer than the line. Muted and a size down, as the end cell is, which stays at the line's right end. */
+  .dtbl .dtbl-row:has(> .dtbl-first:not(.dtbl-nil)) > .dtbl-title{flex:999 1 0;max-width:max-content}
+  .dtbl .dtbl-row > .dtbl-first{order:1;flex:1 1 0;max-width:max-content;overflow:hidden;white-space:nowrap;font-size:12.5px;color:var(--muted)}
+  .dtbl .dtbl-row > .dtbl-first > .dtbl-v{overflow:hidden;text-overflow:ellipsis}
+  .dtbl .dtbl-row:has(> .dtbl-first:not(.dtbl-nil)) > .dtbl-aside{margin-left:auto}
   /* the break between the two lines; it takes back the gap it adds */
   .dtbl .dtbl-row::before{content:"";order:3;flex-basis:100%;height:0;margin-top:-6px}
   .dtbl .dtbl-v{display:block;min-width:0}
@@ -233,11 +249,12 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
   /* a value's label is always here for a screen reader. A second-line cell shows it before the value, "Steps 6"
      (dtbl-named), unless its column says phoneLabel false: a chip or a status mark says what it is */
   .dtbl .dtbl-lbl{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-  .dtbl .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none;font-family:var(--sans);font-size:12.5px;font-weight:400;letter-spacing:normal;font-variant-numeric:normal;color:var(--muted)}
+  .dtbl .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal;overflow-wrap:anywhere;font-family:var(--sans);font-size:12.5px;font-weight:400;letter-spacing:normal;font-variant-numeric:normal;color:var(--muted)}
   /* A label and its value are a line of their own, in two columns: the label at the left, muted, in a column of
      124px, and the value in the rest, so the values of a card start at one x and none runs into the next label.
      The label is a name in the text font, whatever its cell's is (a mono column, a total in bold), and it sits on
-     the first line of text of a value that takes several. A cell that says what it is by itself (a chip, a
+     the first line of text of a value that takes several. A label wider than its column wraps inside it ("Against
+     the 7 days before"): on one line it ran under its value. A cell that says what it is by itself (a chip, a
      status mark: phoneLabel false) stays in the line of such cells. Not in a brief table's one-line row. */
   .dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named:not(.dtbl-nil){display:grid;grid-template-columns:minmax(0,124px) minmax(0,1fr);column-gap:12px;align-items:baseline;flex:0 0 100%}
   /* A column that says phoneInline (dtbl-inl) gives that line up: its cell rides in the line of chips under the
@@ -255,6 +272,14 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
   .dtbl:is(:not(.brief),.two) .dtbl-row > td:has([role="meter"]):not(.dtbl-nil){display:grid;grid-template-columns:minmax(0,1fr);row-gap:6px;flex:0 0 100%}
   .dtbl:is(:not(.brief),.two) .dtbl-row > td:has([role="meter"]) > .dtbl-v > *{display:block;width:100%;max-width:none}
   .dtbl:is(:not(.brief),.two) .dtbl-row > td:has([role="meter"]) [role="meter"]{width:100%;max-width:none}
+  /* phoneOneLine (one-line): the second line never wraps, so every card of the list is two lines. A cell starts
+     with no width, so the row keeps them all on the line, and grows to what it holds and no further. A
+     right-aligned column's cell is a number (a duration, a cost) and is always whole; the others share what
+     those leave, and what does not fit is cut inside its own cell. No cell shows a label (DataTable). */
+  .dtbl.one-line .dtbl-row{column-gap:6px}
+  .dtbl.one-line .dtbl-row > td:not(.dtbl-ic):not(.dtbl-ck):not(.dtbl-aside):not(.dtbl-first){flex:1 1 0;min-width:0;max-width:max-content;overflow:hidden;white-space:nowrap}
+  .dtbl.one-line .dtbl-row > td:not(.dtbl-ic):not(.dtbl-ck):not(.dtbl-aside):not(.dtbl-first).r{flex:none}
+  .dtbl.one-line .dtbl-row > td:not(.dtbl-ic):not(.dtbl-ck):not(.dtbl-aside):not(.dtbl-first) > .dtbl-v{overflow:hidden;text-overflow:ellipsis}
   /* compact: the same two lines, closer */
   .dtbl.compact .dtbl-row{row-gap:4px;padding-top:8px;padding-bottom:8px}
   .dtbl.compact .dtbl-row::before{margin-top:-4px}
@@ -278,6 +303,14 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
   .dtbl.brief .dtbl-row > .dtbl-aside{order:3;color:var(--text);font-size:13px}
   .dtbl.brief .dtbl-named > .dtbl-lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .dtbl.brief .dtbl-row > .dtbl-named{align-items:center}
+  /* A row with no end cell has nothing to keep at the right of its name, so it may wrap: the name keeps its own
+     width (the line's at most), and a cell that has no room beside it (the scope of an override) starts the
+     next line, under the name, where it cut the name before. The row is the 44px while all of it fits on one
+     line, and the mark stays on the first. A row with an end cell keeps its one line: the number that ranks
+     the row stays beside its name. */
+  .dtbl.brief:not(.two) .dtbl-row:not(:has(> .dtbl-aside,.dtbl-after)){flex-wrap:wrap;row-gap:2px;padding-top:11px;padding-bottom:11px}
+  .dtbl.brief:not(.two) .dtbl-row:not(:has(> .dtbl-aside,.dtbl-after)) > .dtbl-title{flex:1 1 auto;max-width:100%}
+  .dtbl.brief:not(.two) .dtbl-row:not(:has(> .dtbl-aside,.dtbl-after)) > .dtbl-ic{top:11px;bottom:auto;height:22px}
   /* a row with something after its name drops its middle cells, so the name is not cut for them */
   .dtbl.brief .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside){display:none}
   /* brief with twoLine: rows whose cells have no other page to be read on (a tenant's keys: the mode, the last

@@ -767,6 +767,28 @@ describe('kit', () => {
       expect(row.scrollLeft).toBe(100);
     });
 
+    it('shows the tab again once counts that loaded late have widened the tabs', () => {
+      // The row is drawn before its counts are in: the last tab ends at the row's edge. The counts widen every
+      // tab, the value is the same, and the tab that is on would be cut at the edge with nothing to say so.
+      place();
+      let wide = 480;
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('tabs') ? 390 : 0; });
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('tabs') ? wide : 0; });
+      const { container, rerender } = render(<Tabs value="export" tabs={TABS} />);
+      const row = container.querySelector('.tabs') as HTMLElement;
+      // Export spans 400 to 480 and stops 32px short of the row's right end, clear of the fade.
+      expect(row.scrollLeft).toBe(122);
+      step = 110; // with its count each tab is 10px wider: Export now spans 440 to 530
+      wide = 530;
+      const counted = TABS.map((t, i) => ({ ...t, label: <>{t.label} <span>{10 + i}</span></> }));
+      rerender(<Tabs value="export" tabs={counted} />);
+      expect(row.scrollLeft).toBe(172);
+      // A draw that widens nothing leaves the row where a person scrolled it.
+      row.scrollLeft = 0;
+      rerender(<Tabs value="export" tabs={counted} />);
+      expect(row.scrollLeft).toBe(0);
+    });
+
     it('leaves a row alone when the tab that is on already shows', () => {
       place();
       const { container } = render(<Tabs value="access" tabs={TABS} />);
@@ -1197,6 +1219,50 @@ describe('kit', () => {
       lay((m) => ({ acts: m.acts !== 'icons' }));
       const icons = render(<PageHeader title="support.reply" status={status} actions={actions} />);
       expect(marksOf(icons.container)).toEqual(['icons', 'off', null]);
+    });
+
+    it('gives a title its line cuts a second line before the ellipsis, and none to a title a fold makes room for', () => {
+      onPhone();
+      // A budget's page with no button: the name alone is longer than the bar.
+      lay(() => ({ cut: true }));
+      const alone = render(<PageHeader icon="budget" title="quota.tenant.tenant-a" />);
+      expect(barOf(alone.container).getAttribute('data-lines')).toBe('2');
+      alone.unmount();
+      // With a button that has nothing to fold into and no icon to be drawn as, the title is cut at the bar's
+      // one step: it wraps, and the button stays as written.
+      const one = render(<PageHeader icon="budget" title="quota.tenant.tenant-a" actions={<Button variant="primary">Edit</Button>} />);
+      expect([...marksOf(one.container), barOf(one.container).getAttribute('data-lines')]).toEqual([null, null, null, '2']);
+      one.unmount();
+      vi.restoreAllMocks();
+      // Folding the plain buttons into More leaves the title its room: the fold comes first, and the title is one line.
+      lay((m) => ({ cut: m.acts === 'full' }));
+      const folded = render(<PageHeader icon="budget" title="quota.tenant.tenant-a" actions={<><Button>Rename</Button><Button variant="primary">Edit</Button></>} />);
+      expect([...marksOf(folded.container), barOf(folded.container).getAttribute('data-lines')]).toEqual(['more', null, null, null]);
+      folded.unmount();
+      vi.restoreAllMocks();
+      // A title that fits is as it was, and a wide screen marks nothing.
+      lay(() => ({}));
+      const fits = render(<PageHeader icon="budget" title="watch" actions={<Button variant="primary">Edit</Button>} />);
+      expect(barOf(fits.container).hasAttribute('data-lines')).toBe(false);
+    });
+
+    it('reads the steps with the title on one line, also while it is drawn on two', () => {
+      onPhone();
+      // A wrapped title is never wider than its box: read as drawn, the bar would say it fits, take the second
+      // line away, find it cut again, and so on. The mark is off for the reading and back after it.
+      const seen: (string | null)[] = [];
+      lay(() => ({ cut: true }));
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+        if (this.classList.contains('title')) seen.push(this.closest('.hdr-bar')!.getAttribute('data-lines'));
+        return this.classList.contains('title') ? 140 : 0;
+      });
+      const { container, rerender } = render(<PageHeader icon="budget" title="quota.tenant.tenant-a" actions={<Button variant="primary">Edit</Button>} />);
+      expect(barOf(container).getAttribute('data-lines')).toBe('2');
+      seen.length = 0;
+      rerender(<PageHeader icon="budget" title="quota.tenant.tenant-b" actions={<Button variant="primary">Edit</Button>} />);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every((s) => s === null)).toBe(true);
+      expect(barOf(container).getAttribute('data-lines')).toBe('2');
     });
 
     it('never leaves one button alone on a line under a long title: the title gives way to keep it on its line', () => {

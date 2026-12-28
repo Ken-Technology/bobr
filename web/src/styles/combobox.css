@@ -15,6 +15,8 @@
 .combo-multi .combo-chev{flex:none;margin:0 3px 0 auto}
 .combo-multi{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:32px;padding:3px 6px 3px 4px;border-radius:8px;background:var(--surface);cursor:text}
 .combo-multi-in{flex:1;min-width:80px;height:24px;border:0;padding:0 4px;background:transparent;outline:none;font-size:13px}
+/* with no chip before it the text starts 10px in, where a single select's does: the box's 4px and these 6px */
+.combo-multi > .combo-multi-in:first-child{padding-left:6px}
 .combo-box.off,.combo-multi.off{opacity:.5;cursor:default}
 .combo-chip{display:inline-flex;align-items:center;gap:2px;height:24px;max-width:100%;min-width:0;padding:0 2px 0 8px;border-radius:6px;background:var(--sel);color:var(--text);font-size:12.5px;line-height:1;white-space:nowrap}
 .combo-chip > span{overflow:hidden;text-overflow:ellipsis}

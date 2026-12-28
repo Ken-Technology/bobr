@@ -25,7 +25,7 @@ import { PeekLayout } from '../../ui/Peek';
 import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { BatchScope, Lane } from '../batch-jobs/BatchJobs';
-import { footOf } from '../calls/ListKeys';
+import { footOf } from '../../ui/ListKeys';
 import { SendCall } from '../calls/SendCall';
 import { InFlight, PRIORS, Source, SpanChip, TargetPeek } from './TargetPeek';
 import {

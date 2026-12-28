@@ -7,7 +7,8 @@
 import { type ReactNode, useState } from 'react';
 import { count } from '../lib/format';
 import { ButtonTabs } from './form';
-import { Button, Icon, Pill, Segmented, Tabs } from './kit';
+import { Combobox, MultiSelect } from './Combobox';
+import { Button, Icon, Kbd, Pill, Segmented, Tabs } from './kit';
 import { Meter } from './Meter';
 import { MoreMenu } from './MoreMenu';
 import { Progress } from './Progress';
@@ -102,6 +103,12 @@ export const kit: { title: string; render(): ReactNode }[] = [
             <Button variant="danger">Revoke key</Button>
           </span>
         </It>
+        <It note="a key hint in a button: in the filled one it takes the button's text color">
+          <span className="chips" style={{ gap: 8 }}>
+            <Button variant="primary">Next <Kbd>Enter</Kbd></Button>
+            <Button>Skip <Kbd>S</Kbd></Button>
+          </span>
+        </It>
         <It note="danger with an icon, small, and off: faint like any button that is off">
           <span className="chips" style={{ gap: 8 }}>
             <Button variant="danger" icon="trash">Delete view</Button>
@@ -173,6 +180,17 @@ export const kit: { title: string; render(): ReactNode }[] = [
   },
   { title: 'Segmented: the default and the small size', render: () => <Switches /> },
   {
+    title: 'Combobox and MultiSelect: their placeholders start at one x',
+    render: () => (
+      <div className="kit-it" style={{ display: 'flex', flexDirection: 'column', gap: 8, width: 280 }}>
+        <Combobox aria-label="Model" value="" options={[{ value: 'large-1' }, { value: 'small-1' }]} onChange={() => undefined} placeholder="Pick a model" />
+        <MultiSelect aria-label="Models" value={[]} options={[{ value: 'large-1' }, { value: 'small-1' }]} onChange={() => undefined} placeholder="Pick models" />
+        <MultiSelect aria-label="Models picked" value={['large-1']} options={[{ value: 'large-1' }, { value: 'small-1' }]} onChange={() => undefined} placeholder="Add a model" />
+        <small>a single select, a multi-select with nothing picked, and one with a chip: the placeholder is 10px in on the first two</small>
+      </div>
+    ),
+  },
+  {
     title: 'ButtonTabs with counts',
     render: () => (
       <div className="kit-row">
@@ -231,6 +249,14 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <div className="kit-it" style={{ width: 200 }}>
           <Meter value={1.2} label="tenant-b cap used" text="120% used" mark={0.8} markTone="fail" ticks={[{ at: 0.8, title: 'Alerts at 80% of the limit' }]} />
           <small>markTone fail: full, and red from the mark on</small>
+        </div>
+        <div className="kit-it" style={{ width: 200 }}>
+          <Meter value={1.3} label="metered-op used" text="130% used" limit="7 calls" mark={0.8} markTone="fail" ticks={[{ at: 0.5, title: 'Alerts at 50% of the limit' }, { at: 0.8, title: 'Alerts at 80% of the limit' }]} />
+          <small>limit, at 130%: the bar is all that was used, the limit a mark in it, and each tick is reached from 12px around it</small>
+        </div>
+        <div className="kit-it" style={{ width: 200 }}>
+          <Meter value={1.03} label="fake-a monthly used" text="103% used" limit="$5.00" ticks={[{ at: 0.8, title: 'Alerts at 80% of the limit' }]} />
+          <small>limit, at 103%: the mark sits just short of the end</small>
         </div>
       </div>
     ),

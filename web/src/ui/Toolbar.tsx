@@ -35,10 +35,12 @@ import '../styles/toolbar.css';
 // sheet sorts is marked data-sort-in, and draws no bar of sort buttons over its rows. A phone's toolbar with no
 // search has nothing to fold around: it wraps as a wide one does.
 //
-// pageSwitch says the toolbar's switch is one between pages (Traces, Sessions, Users), not a scope of this list.
-// It stands where a scope stands, and its box says pages in data-slot. On a phone it is navigation, so it stays
-// on the page, in a row of its own over the search, and is not in the Filters sheet. It is no filter: a page
-// does not count it in filters.
+// phoneFold folds a phone's row that has no search, for a bar whose parts do not fit one line (a dashboard's
+// range, Group by and filter): the row keeps its first part, in the toolbar's order and never the filter, then
+// Filters, and the sheet holds the rest. It folds only when the sheet would hold two parts or more: one part
+// beside the kept one wraps under it as before. The sheet of such a bar sorts a table only when the table has
+// the toolbar's label: the one table beside a dashboard's bar is a chart's. Beside an open peek on a wide
+// screen a row still folds only around a search.
 //
 // Beside an open peek, which is under any ancestor marked data-peek, the search stays: the end box and
 // every part with the class pk-hide are gone (the view picker, the range chip, the search field's picker and
@@ -83,19 +85,19 @@ function blank(node: ReactNode): boolean {
 // the row (the row height) draws itself whole there.
 export const InFilters = createContext(false);
 
-type Slot = 'pages' | 'scope' | 'view' | 'range' | 'quick' | 'search' | 'filter' | 'act' | 'group';
-const RANK: Record<Slot, number> = { pages: 0, scope: 1, view: 2, range: 3, quick: 4, search: 5, filter: 6, act: 7, group: 8 };
+type Slot = 'scope' | 'view' | 'range' | 'quick' | 'search' | 'filter' | 'act' | 'group';
+const RANK: Record<Slot, number> = { scope: 1, view: 2, range: 3, quick: 4, search: 5, filter: 6, act: 7, group: 8 };
 // NAMES is what the sheet writes over a part; a quick filter and a group menu say what they are themselves.
 const NAMES: Partial<Record<Slot, string>> = { scope: 'Show', view: 'View', range: 'Time range', filter: 'Filters' };
 
-// slotOf reads which part a box holds from what its child drew. pages says a switch there is one between pages.
-function slotOf(box: Element, pages: boolean): Slot {
+// slotOf reads which part a box holds from what its child drew.
+function slotOf(box: Element): Slot {
   const has = (what: string) => box.querySelector(`:scope > ${what}`) !== null;
   if (has('.srch')) return 'search';
   if (has('.fbld-wrap') || has('.tb-chips')) return 'filter';
   if (has('.pop-wrap > .pick[aria-label^="View"]')) return 'view';
   if (has('.pop-wrap > .pick[aria-label^="Time range"]')) return 'range';
-  if (has('.seg')) return pages ? 'pages' : 'scope';
+  if (has('.seg')) return 'scope';
   if (has('.tb-group') || /^group/i.test(box.querySelector(':scope > .pop-wrap > .btn')?.textContent ?? '')) return 'group';
   if (has(':is(button,a).btn')) return 'act';
   return 'quick';
@@ -109,12 +111,25 @@ function placed(parts: Part[], slots: Record<string, Slot>): Placed[] {
   return parts.map((p, at) => ({ ...p, at, slot: slots[p.key] ?? 'quick' })).sort((a, b) => RANK[a.slot] - RANK[b.slot] || a.at - b.at);
 }
 
-// drawn is what a draw takes from the slots: the order, which parts stand at the right, and on a phone that
+// Fold is where a row folds: narrow is a phone or the list side of an open peek, and lead is a phone's row that
+// was asked to fold without a search (phoneFold).
+interface Fold { narrow: boolean; lead: boolean }
+
+// keptOf is what a folded row keeps on the page, or nothing for a row that does not fold: the search, and with
+// no search a phone's first part that is not the filter, when the sheet would hold two parts or more.
+function keptOf(order: Placed[], { narrow, lead }: Fold): Placed[] | undefined {
+  if (!narrow) return undefined;
+  const search = order.filter((p) => p.slot === 'search');
+  if (search.length > 0) return search;
+  const first = lead ? order.find((p) => p.slot !== 'filter' && p.slot !== 'group') : undefined;
+  return first && order.length > 2 ? [first] : undefined;
+}
+
+// drawn is what a draw takes from the slots: the order, which parts stand at the right, and in a row that
 // folds, which part is which, for the sheet's names. Two readings with one answer draw the same toolbar.
-function drawn(parts: Part[], slots: Record<string, Slot>, phone: boolean): string {
+function drawn(parts: Part[], slots: Record<string, Slot>, fold: Fold): string {
   const order = placed(parts, slots);
-  const fold = phone && order.some((p) => p.slot === 'search');
-  return JSON.stringify([order.map((p) => [p.key, p.slot === 'group']), fold && order.map((p) => p.slot)]);
+  return JSON.stringify([order.map((p) => [p.key, p.slot === 'group']), keptOf(order, fold) !== undefined && order.map((p) => p.slot)]);
 }
 
 // partsOf is the children one by one, each with a key that stays its own from draw to draw. A fragment is its
@@ -129,9 +144,9 @@ function partsOf(children: ReactNode, under = ''): Part[] {
   return out;
 }
 
-export function Toolbar({ label, children, end, summary, onSummary, filters, onClear, pageSwitch = false, className, ...rest }: {
+export function Toolbar({ label, children, end, summary, onSummary, filters, onClear, phoneFold = false, className, ...rest }: {
   label: string; children: ReactNode; end?: ReactNode; summary?: ReactNode; onSummary?(): void;
-  pageSwitch?: boolean; // the switch here moves between pages: a phone keeps it on the page, over the search
+  phoneFold?: boolean; // a phone's row with no search folds too: its first part, then Filters with the rest
   filters?: number; // what narrows the list besides the filter's chips, for the phone's count: a scope off its default
   onClear?(): void; // what the sheet's Clear filters does; without it, what the filter's own Clear all does
 } & HTMLAttributes<HTMLDivElement>) {
@@ -150,7 +165,8 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
 
   const written = partsOf(children);
   const parts = placed(written, slots);
-  const folded = narrow && parts.some((p) => p.slot === 'search');
+  const keeps = keptOf(parts, { narrow, lead: phone && phoneFold });
+  const folded = keeps !== undefined;
   const shown = folded && open;
 
   // After each draw: which part each box holds, and on a phone how many chips the filter has and which table the
@@ -158,23 +174,26 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
   useLayoutEffect(() => {
     const next: Record<string, Slot> = {};
     for (const [key, box] of boxes.current) {
-      next[key] = slotOf(box, pageSwitch);
+      next[key] = slotOf(box);
       box.setAttribute('data-slot', next[key]);
     }
     const el = bar.current;
     const marked = !!el && el.closest('[data-peek]') !== null && el.closest('.panel') === null;
     if (marked !== beside) setBeside(marked);
     const folds = phone || marked;
-    if (drawn(written, slots, folds) !== drawn(written, next, folds)) setSlots(next);
+    const fold = { narrow: folds, lead: phone && phoneFold };
+    if (drawn(written, slots, fold) !== drawn(written, next, fold)) setSlots(next);
     const found = !folds ? 0 : (bar.current?.querySelectorAll('.fchip').length ?? 0) + (sheet.current?.querySelectorAll('.fchip').length ?? 0);
     if (found !== chips) setChips(found);
     // A row that no longer folds has no sheet: one left open would open again with the next peek.
-    if (open && !(folds && Object.values(next).includes('search'))) setOpen(false);
+    if (open && !keptOf(placed(written, next), fold)) setOpen(false);
     // The list's table is the one with the toolbar's label, else the only one beside the toolbar: in its page,
     // and in the same panel or in none.
     const near = !el || !folded ? [] : sorts.filter((s) => s.columns.length > 0 && s.table.isConnected
       && (el.closest('.view') ?? document).contains(s.table) && s.table.closest('.panel') === el.closest('.panel'));
-    const table = (near.find((s) => s.label === label) ?? (near.length === 1 ? near[0] : undefined))?.table;
+    // A row folded without a search is a bar over more than a list: only a table with its label is its own.
+    const only = near.length === 1 && keeps?.[0]?.slot === 'search' ? near[0] : undefined;
+    const table = (near.find((s) => s.label === label) ?? only)?.table;
     if (table !== sorted) setSorted(table);
   });
   // The table the sheet sorts draws no sort buttons of its own (datatable.css).
@@ -187,15 +206,15 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
 
   // data-slot is the layout effect's to write: it is what the box holds now, also when the draw did not change.
   const box = (p: Placed) => (
-    <div key={p.key} className="tb-p" ref={(el) => {
+    <div key={p.key} className={keeps?.includes(p) ? 'tb-p tb-k' : 'tb-p'} ref={(el) => {
       if (el) boxes.current.set(p.key, el);
       else boxes.current.delete(p.key);
     }}>{p.node}</div>
   );
   const groups = parts.filter((p) => p.slot === 'group');
   const row = parts.filter((p) => p.slot !== 'group');
-  // What a folded row keeps on the page: a switch between pages, then the search.
-  const kept = [...row.filter((p) => p.slot === 'pages'), ...row.filter((p) => p.slot === 'search')];
+  // What a folded row keeps on the page: the search, or the first part of a row folded without one.
+  const kept = keeps ?? [];
   const others = [...row.filter((p) => !kept.includes(p)), ...groups];
   // The row is one list in both shapes, so a part that changes place as the row folds stays the part it was.
   // Until the sheet opens a folded row keeps the other parts, drawn by nothing (toolbar.css): the filter's chips

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  afterLimitText, amount, badge, barScale, blockedCallers, blocks, budgetProblem, type BudgetSpec, type BudgetStatus, dateTimeYear, dayKeyIn, exemptState, fillTone, inWords, recounts,
+  afterLimitText, amount, badge, blockedCallers, blocks, budgetProblem, type BudgetSpec, type BudgetStatus, dateTimeYear, dayKeyIn, exemptState, fillTone, inWords, recounts,
   recountWhy, sameMoment, scopeParts, scopeWords, setWhenSpent, SHOWN, shownState, shownTone, soFar, sortBudgets, STATE_WORDS, stateFilter, switchAllowed, ticks, usedText, usedWord, windowLine,
   windowLines, windowTitle, windowWords, zoneMidnight,
 } from './budgets';
@@ -49,17 +49,7 @@ describe('windowLines', () => {
   });
 });
 
-describe('barScale and usedWord', () => {
-  it('draws a bar to the limit until it is passed, then to what was used, so the limit moves in from the end', () => {
-    expect(barScale(0)).toBe(1);
-    expect(barScale(0.82)).toBe(1);
-    expect(barScale(1)).toBe(1);
-    expect(barScale(1.03)).toBe(1.03);
-    expect(barScale(1.3)).toBe(1.3);
-    // Far past the limit the bar stops growing, so the limit and the alert marks stay apart; the percent says the rest.
-    expect(barScale(12)).toBe(4);
-    expect(barScale(Number.NaN)).toBe(1);
-  });
+describe('usedWord', () => {
   it('calls what a budget in dollars took spent, and what one in calls or tokens took used', () => {
     expect([usedWord(undefined), usedWord('usd'), usedWord('calls'), usedWord('tokens')]).toEqual(['Spent', 'Spent', 'Used', 'Used']);
   });

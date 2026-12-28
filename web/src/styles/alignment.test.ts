@@ -1,0 +1,119 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+// Where the kit's parts line up with the text and with each other. jsdom lays nothing out, so these read the
+// stylesheets, without their comments, and match a rule's selector against a part drawn by hand where the rule
+// is told by what it reaches.
+async function sheet(name: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+const phoneOf = (css: string) => css.slice(css.indexOf('@media (max-width:767px)'));
+
+afterEach(() => {
+  document.body.innerHTML = '';
+});
+
+describe('a mark and a chip in a line of text', () => {
+  it('stand on the text\'s baseline: a status mark by its word, a chip that starts with an icon set down by its icon\'s foot', async () => {
+    const css = await sheet('chip.css');
+    // The word is what the mark is aligned by; the icon is centred beside it.
+    expect(css).toContain('.si-w{display:inline-flex;align-items:baseline;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}');
+    expect(css).toContain('.si-w > .si{align-self:center;vertical-align:0}');
+    expect(css).toContain('.chip:has(> svg:first-child){vertical-align:-2.25px}');
+    expect(css).toContain('.chip.sm:has(> svg:first-child){vertical-align:-2px}');
+    // A chip with no icon stands on its own text, and is set down by nothing.
+    expect(css).not.toMatch(/\.chip\{[^}]*vertical-align/);
+  });
+});
+
+describe('a list in a card', () => {
+  it('starts its toolbar and its footer where its cells start, 16px in', async () => {
+    expect(await sheet('toolbar.css')).toContain('.card .tb{padding-left:16px}');
+    expect(await sheet('listbody.css')).toContain('.card .lbody-foot{padding-left:16px}');
+    // The cells: the card's 16px on a wide screen, and every table's on a phone.
+    const table = await sheet('datatable.css');
+    expect(table).toContain('.card .dtbl th:first-child,.card .dtbl td:first-child{padding-left:16px}');
+    expect(phoneOf(table)).toContain('.dtbl th:first-child,.dtbl td:first-child{padding-left:16px}');
+  });
+
+  it('spaces the dot after the footer\'s count as a dot inside the footer\'s own words is spaced', async () => {
+    // Two spaces of the footer's text, kept, and the footer's 12px gap taken back: no width of the kit's own.
+    expect(await sheet('listbody.css')).toContain(
+      '.lbody-foot > [role="status"]:has(+ .lbody-more)::after{content:"\\20\\b7\\20";content:"\\20\\b7\\20" / "";margin-right:-12px;white-space:pre;color:var(--faint)}',
+    );
+    expect(await sheet('listbody.css')).toContain('.lbody-foot{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;');
+  });
+});
+
+describe('a note over an editor\'s first section', () => {
+  const RULE = '.oe-sheet .oe-fields > :not(.fsec):not(:has(.fsec)):first-child + .fsec,.oe-sheet .oe-fields > :first-child > :not(.fsec):not(:has(.fsec)):first-child + .fsec,.oe-sheet .oe-fields > :first-child > :first-child > :not(.fsec):not(:has(.fsec)):first-child + .fsec';
+  const lineless = (form: string): string[] => {
+    document.body.innerHTML = `<div class="oe-sheet"><fieldset class="oe-fields">${form}</fieldset></div>`;
+    return [...document.querySelectorAll(RULE)].map((el) => el.id);
+  };
+
+  it('has no rule under it, in every editor: the section after the note draws no line above', async () => {
+    expect(await sheet('object-editor.css')).toContain(`${RULE}{border-top:0}`);
+    // The note is the form's first element, in the form's own box or two.
+    expect(lineless('<p role="status">Review waits for a model.</p><section class="fsec" id="a"></section><section class="fsec" id="b"></section>')).toEqual(['a']);
+    expect(lineless('<div class="form"><p>What this sets up.</p><section class="fsec" id="a"></section><section class="fsec" id="b"></section></div>')).toEqual(['a']);
+    expect(lineless('<div class="form"><div><p>What this sets up.</p><section class="fsec" id="a"></section></div><section class="fsec" id="b"></section></div>')).toEqual(['a']);
+  });
+
+  it('leaves every other section its line: a form that starts with a section, and a section after a box of sections', () => {
+    expect(lineless('<section class="fsec" id="a"></section><section class="fsec" id="b"></section>')).toEqual([]);
+    // The operation form: a section, then a fieldset of sections, then more sections.
+    expect(lineless('<div class="of"><section class="fsec" id="a"></section><fieldset><section class="fsec" id="b"></section></fieldset><section class="fsec" id="c"></section></div>')).toEqual([]);
+    expect(lineless('<div><section class="fsec" id="a"></section></div><section class="fsec" id="b"></section>')).toEqual([]);
+  });
+});
+
+describe('small parts on a line', () => {
+  it('draws a key hint in a filled button in the button\'s own text color', async () => {
+    expect(await sheet('kit.css')).toContain('.btn.pri .kbd{border-color:color-mix(in srgb,currentColor 40%,transparent);color:inherit}');
+  });
+
+  it('ends a boxed header button on a phone where the content under the header ends', async () => {
+    const phone = phoneOf(await sheet('kit.css'));
+    // The bar keeps its 8px for an icon button, whose glyph ends 16px in; actions that end in a filled or an
+    // outline button keep 8px more.
+    expect(phone).toContain('.hdr-bar,.hdr-crumbs + .hdr-bar{flex-wrap:wrap;height:auto;min-height:48px;row-gap:8px;padding:9px 8px 9px 16px}');
+    const rule = '.hdr-bar > .acts:has(> .btn:is(.pri,.out):last-child)';
+    expect(phone).toContain(`${rule}{margin-right:8px}`);
+    document.body.innerHTML = '<div class="hdr-bar"><div class="acts" id="boxed"><button class="ibtn"></button><button class="btn pri"></button></div></div>'
+      + '<div class="hdr-bar"><div class="acts" id="icon"><button class="btn pri"></button><button class="ibtn"></button></div></div>'
+      + '<div class="hdr-bar"><div class="acts" id="ghost"><button class="btn gh"></button></div></div>';
+    expect([...document.querySelectorAll(rule)].map((el) => el.id)).toEqual(['boxed']);
+    expect(phone).toContain('.content{padding:18px 16px 40px}');
+  });
+
+  it('wraps a header\'s title to a second line before it cuts it, on a phone', async () => {
+    const css = await sheet('kit.css');
+    expect(phoneOf(css)).toContain('.hdr-bar[data-lines="2"] > .title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.25}');
+    expect(css.slice(0, css.indexOf('@media (max-width:767px)'))).not.toContain('data-lines');
+  });
+
+  it('balances an empty state\'s sentence over its lines', async () => {
+    expect(await sheet('kit.css')).toContain('.empty-b{max-width:400px;margin:0;font-size:13.5px;text-wrap:balance}');
+  });
+
+  it('wraps a chart card\'s subtitle on a phone, and keeps it one line on a wide screen', async () => {
+    const css = await sheet('cards.css');
+    expect(css).toContain('.cc-t p{margin:1px 0 0;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}');
+    expect(phoneOf(css)).toContain('.cc-t p{white-space:normal;overflow:visible;overflow-wrap:anywhere}');
+  });
+
+  it('starts a multi-select\'s placeholder where a single select\'s starts, 10px in', async () => {
+    const css = await sheet('combobox.css');
+    // The single select: its text's own 10px.
+    expect(css).toContain('.combo-in{flex:1;min-width:0;height:100%;border:0;padding:0 4px 0 10px;');
+    // The multi-select: the box's 4px and, with no chip before the text, 6px of its own.
+    expect(css).toContain('.combo-multi{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:32px;padding:3px 6px 3px 4px;');
+    expect(css).toContain('.combo-multi > .combo-multi-in:first-child{padding-left:6px}');
+  });
+});

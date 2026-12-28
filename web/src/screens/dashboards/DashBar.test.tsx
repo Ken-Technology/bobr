@@ -69,12 +69,18 @@ describe('the dashboard bar on a phone', () => {
     const user = userEvent.setup();
     const { onGroup } = phoneBar();
     const row = within(screen.getByRole('toolbar', { name: 'Dashboard' }));
-    expect(row.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([expect.stringMatching(/^Time range/), 'Filters']);
-    expect(screen.queryByRole('button', { name: 'Group by: Operation' })).toBeNull();
+    // The fold is the kit's toolbar's (phoneFold): the range and Filters are drawn, and the two other parts wait
+    // in the row, drawn by nothing (styles/toolbar.css), until the sheet opens.
+    const bar = screen.getByRole('toolbar', { name: 'Dashboard' });
+    expect(bar.className).toBe('tb fold dash-tb');
+    const parts = () => [...bar.children].map((c) => (c as HTMLElement).dataset.slot ?? c.className);
+    expect(parts()).toEqual(['range', 'btn out tb-f', 'filter', 'group']);
+    expect(bar.querySelector('.tb-k')!.getAttribute('data-slot')).toBe('range');
     const open = row.getByRole('button', { name: 'Filters' });
     expect(open.getAttribute('aria-haspopup')).toBe('dialog');
     await user.click(open);
     const sheet = within(screen.getByRole('dialog', { name: 'Filters' }));
+    expect(parts()).toEqual(['range', 'btn out tb-f']);
     expect(sheet.getByRole('button', { name: 'Add filter' })).toBeTruthy();
     // Nothing narrows the dashboard yet: there is nothing to clear.
     expect(sheet.getByRole('button', { name: 'Clear filters' })).toHaveProperty('disabled', true);
@@ -91,8 +97,8 @@ describe('the dashboard bar on a phone', () => {
     const { onWhere } = phoneBar('operation:support.reply status:error');
     const open = screen.getByRole('button', { name: 'Filters, 2 set' });
     expect(open.querySelector('.tb-fn')!.textContent).toBe('2');
-    // The chips are in the sheet, not on the page.
-    expect(document.querySelector('.fchip')).toBeNull();
+    // The chips are the sheet's: on the page they are in a part that is drawn by nothing.
+    expect([...document.querySelectorAll('.fchip')].every((c) => c.closest('.tb-p:not(.tb-k)') !== null)).toBe(true);
     await user.click(open);
     const sheet = screen.getByRole('dialog', { name: 'Filters' });
     expect(sheet.querySelectorAll('.fchip')).toHaveLength(2);

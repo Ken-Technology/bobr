@@ -218,18 +218,20 @@ describe('calls', () => {
       const cells = (r: HTMLElement) => [...r.children].filter((c) => !c.classList.contains('hide-phone')) as HTMLElement[];
       const label = (c: HTMLElement) => c.querySelector('.dtbl-lbl')?.textContent ?? (c.classList.contains('dtbl-ic') ? 'Status' : 'Operation');
       // The card's order: the mark, the name, the time, then the second line.
-      expect(cells(b).map(label)).toEqual(['Status', 'Operation', 'Started (UTC)', 'Model', 'Vendor', 'Duration', 'Cost']);
+      expect(cells(b).map(label)).toEqual(['Status', 'Operation', 'Caller', 'Started (UTC)', 'Model', 'Vendor', 'Duration', 'Cost']);
       expect(td(b, 'Started (UTC)').classList.contains('dtbl-aside')).toBe(true);
       // No cell of the second line shows its label: no line is spent on "Vendor fake-b".
-      for (const c of cells(b).slice(3)) expect(c.classList.contains('dtbl-named'), label(c)).toBe(false);
+      for (const c of cells(b).slice(4)) expect(c.classList.contains('dtbl-named'), label(c)).toBe(false);
+      // The second line is held to one row by the kit (DataTable phoneOneLine).
+      expect(b.closest('table')!.classList.contains('one-line')).toBe(true);
       expect(cell(b, 'Vendor').textContent).toBe('fake-b');
       // Who called is on the first line, after the name.
-      expect(within(b.querySelector<HTMLElement>('.dtbl-title .calls-by')!).getByRole('link', { name: 'ci-bot' }).getAttribute('href')).toBe('#/agents/ci-bot');
+      expect(within(b.querySelector<HTMLElement>('td.dtbl-first')!).getByRole('link', { name: 'ci-bot' }).getAttribute('href')).toBe('#/agents/ci-bot');
       // How the call ended is there too; the vendor is its name alone. A call with no caller says none.
       const name = a.querySelector<HTMLElement>('.dtbl-title .calls-name')!;
       expect(within(name).getByRole('button', { name: 'Fallback: show attempts' })).toBeTruthy();
       expect(cell(a, 'Vendor').textContent).toBe('fake-b');
-      expect(name.querySelector('.calls-by')).toBeNull();
+      expect(a.querySelector('td.dtbl-first')!.classList.contains('dtbl-nil')).toBe(true);
     });
 
     it('says the zone in the footer, where the cards have no header to say it', async () => {

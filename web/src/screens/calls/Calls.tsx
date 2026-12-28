@@ -47,7 +47,7 @@ import { groupCalls, outcomeOf, type Place, placeFromUrl, placeKey, placeOfView,
   viewSpec } from './calls';
 import { CallAttempts, callColumns, callDay, callId } from './columns';
 import { CALL_FIELDS, CALL_KEY_MENU, keyNeedsValue, refusedLine, SEARCH_FIELD, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
-import { footOf } from './ListKeys';
+import { footOf } from '../../ui/ListKeys';
 import { FIRST_CALL, SendCall } from './SendCall';
 import './calls.css';
 
@@ -495,7 +495,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
           // After "Load more" ListBody puts the focus on the first call the page brought.
           onMore={list.next ? list.more : undefined} busy={list.loading}
           footer={footOf(foot, at >= 0)}>
-          <DataTable label="Calls" rows={groups} columns={cols.columns} rowKey={(g) => callId(g) || String(groups.indexOf(g))} stickyHeader density={density}
+          <DataTable label="Calls" rows={groups} columns={cols.columns} rowKey={(g) => callId(g) || String(groups.indexOf(g))} stickyHeader density={density} phoneOneLine
             groupBy={byDay ? (g) => callDay(g, now) : undefined}
             // The rows come ordered (sortCalls): the table shows the sort and hands a header press to the address.
             serverSort sort={sort} onSort={(next: Sort) => go({ sort: sortParam(next) })}

@@ -348,7 +348,7 @@ describe('spend', () => {
     expect(rows[2].querySelector('.bud-when')!.textContent).toBe('Resets Nov 30'); // watch counts by the week
     // The percent is written beside the bar, and a bar past its limit marks where the limit was passed.
     expect(rows.map((r) => r.querySelector('.bud-pct')!.textContent)).toEqual(['129%', '100%', '100%']);
-    expect(rows.map((r) => r.querySelector('.bud-cap') !== null)).toEqual([true, false, false]);
+    expect(rows.map((r) => r.querySelector('.mtr-cap') !== null)).toEqual([true, false, false]);
     expect(within(rows[0]).getByRole('meter', { name: 'metered-op used' }).getAttribute('aria-valuenow')).toBe('129');
     expect(rows[0].querySelector('.bud-amt')!.textContent).toMatch(/ of 7/);
     const all = within(card).getByRole('link', { name: 'See all 6 budgets' });
@@ -564,9 +564,10 @@ describe('spend', () => {
   });
 
   it("starts the breakdown's footer where its rows start", async () => {
-    const css = await cssOf('spend.css');
-    // A row of a table in a card starts 16px in; the list body's footer is drawn for a list at the page's edge, 20px.
-    expect(css).toMatch(/@media \(min-width:768px\)\{\s*\.spend \.sp-bd > div > \[role="status"\]:first-child\{margin-left:-4px\}/);
+    // A row of a table in a card starts 16px in, and so does the kit's footer in a card (styles/listbody.css):
+    // the screen shifts nothing itself, or the count would stand 4px left of the rows.
+    expect(await cssOf('../../styles/listbody.css')).toContain('.card .lbody-foot{padding-left:16px}');
+    expect(await cssOf('spend.css')).not.toContain('margin-left:-4px');
   });
 
   it('writes a fall with a real minus sign, in the headline and in the vs column', async () => {

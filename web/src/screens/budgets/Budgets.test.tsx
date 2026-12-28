@@ -160,10 +160,10 @@ describe('budgets screen', () => {
     renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
     const meter = await screen.findByRole('meter', { name: 'fc used' });
     expect([...meter.querySelectorAll('.mtr-tick')].map((t) => t.getAttribute('title'))).toEqual(['Alerts at 70% of the limit', 'Alerts at 90% of the limit']);
-    // A tick is 1.5px wide: each has a wider target over it that a pointer can rest on, with the same words.
-    const targets = [...meter.parentElement!.querySelectorAll<HTMLElement>('.bud-at')];
-    expect(targets.map((t) => [t.getAttribute('title'), t.style.left])).toEqual([['Alerts at 70% of the limit', '70%'], ['Alerts at 90% of the limit', '90%']]);
-    expect(targets.every((t) => t.getAttribute('aria-hidden') === 'true')).toBe(true);
+    // A tick is 1.5px wide: the wider target a pointer can rest on is the kit's (ui/Meter.test.tsx), so the
+    // screen draws none of its own.
+    expect([...meter.querySelectorAll<HTMLElement>('.mtr-tick')].map((t) => t.style.left)).toEqual(['70%', '90%']);
+    expect(document.querySelector('.bud-at')).toBeNull();
     // The sentence about the bar is the last of the fold's, so one line is all that sits under the table.
     expect(screen.getByText('A tick on a bar marks where the budget alerts, and the bar is tinted past the first one.').closest('.bud-states')).not.toBeNull();
     expect(document.querySelector('.bud-notes')!.children).toHaveLength(1);
@@ -173,7 +173,7 @@ describe('budgets screen', () => {
     renderWithApp({ hash: '#/budgets', routes: [blockingRoute(), ...budgetFixtures()] });
     await screen.findByRole('link', { name: 'metered-op' });
     const pct = (name: string) => rowOf(name).querySelector('.bud-meter > .bud-pct')!.textContent;
-    const limit = (name: string) => bar(name).querySelector<HTMLElement>('.bud-cap');
+    const limit = (name: string) => bar(name).querySelector<HTMLElement>('.mtr-cap');
     // Every row writes its percent beside its bar, so 120% and 129% do not read alike.
     expect(['fake-a-monthly', 'metered-op', 'watch', 'fc', 'new-one'].map(pct)).toEqual(['120%', '129%', '100%', '60%', '12%']);
     // Past the limit the bar stands for what was used: the limit is a mark of its own, as far in as the budget is

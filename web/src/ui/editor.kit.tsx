@@ -81,9 +81,9 @@ function Change({ draft, set, ctx, review }: { draft: Spec; set(next: Spec): voi
 // words is the preview's sentence for a draft: what the budget does as it stands.
 const words = (d: Spec) => `Calls stop at ${money(d.limit ?? 0)} ${d.window ? EVERY[d.window] : 'a month'}.`;
 
-type State = 'new' | 'edit' | 'review' | 'preview';
-const KEYS: Record<State, string> = { new: 'editor', edit: 'editor-edit', review: 'editor-review', preview: 'editor-preview' };
-const BUTTONS: Record<State, string> = { new: 'New budget', edit: 'Edit a budget', review: 'Review a change', preview: 'New budget with a preview' };
+type State = 'new' | 'edit' | 'review' | 'preview' | 'note';
+const KEYS: Record<State, string> = { new: 'editor', edit: 'editor-edit', review: 'editor-review', preview: 'editor-preview', note: 'editor-note' };
+const BUTTONS: Record<State, string> = { new: 'New budget', edit: 'Edit a budget', review: 'Review a change', preview: 'New budget with a preview', note: 'New budget, a note first' };
 
 function EditorDemo({ state }: { state: State }) {
   const [open, setOpen] = useState(() => opened(KEYS[state]));
@@ -109,6 +109,8 @@ function EditorDemo({ state }: { state: State }) {
           onClose={() => setOpen(false)} onSaved={() => setOpen(false)}>
           {(draft, set, ctx) => (
             <>
+              {/* A form that opens with a note: the section after it draws no line above. */}
+              {state === 'note' && <p role="status" style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>Review and create waits for a limit. The budget counts every call of the project until you narrow it.</p>}
               <Fields draft={draft} set={set} ctx={ctx} />
               {stored && <Change draft={draft} set={set} ctx={ctx} review={state === 'review'} />}
             </>
@@ -158,6 +160,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
   { title: 'Editor: an edit with a change. Review changes waits for the first one', render: () => <EditorDemo state="edit" /> },
   { title: 'Editor: the review step. The chevron, Back and the filled Save', render: () => <EditorDemo state="review" /> },
   { title: 'Editor with a preview: the split sheet', render: () => <EditorDemo state="preview" /> },
+  { title: 'Editor whose form opens with a note: no rule between the note and the first section', render: () => <EditorDemo state="note" /> },
   { title: "Editor: a stored object's place while it is read, and when the read failed", render: () => <PlaceDemo /> },
   { title: 'Bulk apply toast', render: () => <AppliedDemo /> },
 ];

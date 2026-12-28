@@ -14,6 +14,12 @@
 // markTone tints only the part of the fill past mark, a share as value is (0.8 of the limit): a budget's bar is
 // grey up to its first alert and amber from there, so the bar says where the spend crossed the line and not only
 // that it did. The part up to the mark keeps tone, or the grey. A fill that has not reached the mark is not tinted.
+// limit shows how far past its limit a bar is. The bar then stands for all that was used, so it is still full, and
+// the limit is a mark of its own as far in from the end as the share is over: at 103% just short of the end, at
+// 130% a quarter in, and never more than three quarters in (OVER_MOST), since a bar ten times over would leave the
+// limit no room. The ticks and mark move in with it. limit is the limit in words ("$5.00") for that mark's
+// tooltip, or true where there are none. Without limit a bar past its limit is only full.
+// A tick with a title, and the limit's mark, is reached by a pointer from 12px around it (styles/meter.css).
 import type { ReactElement } from 'react';
 import { percent } from '../lib/format';
 import type { StatusTone } from './status';
@@ -24,7 +30,10 @@ const FILL: Partial<Record<StatusTone, string>> = { warn: 'warn', fail: 'fail', 
 
 export interface MeterTick { at: number; title?: string }
 
-export function Meter({ value, max = 1, label, text, tone, mark, markTone, ticks, size = 'md', className }: {
+// OVER_MOST is how many times its limit a bar that shows its limit can stand for.
+const OVER_MOST = 4;
+
+export function Meter({ value, max = 1, label, text, tone, mark, markTone, ticks, limit, size = 'md', className }: {
   value: number;
   max?: number;
   label: string;
@@ -33,6 +42,7 @@ export function Meter({ value, max = 1, label, text, tone, mark, markTone, ticks
   mark?: number;
   markTone?: StatusTone;
   ticks?: readonly MeterTick[];
+  limit?: string | boolean;
   size?: 'md' | 'sm';
   className?: string;
 }): ReactElement {
@@ -40,15 +50,19 @@ export function Meter({ value, max = 1, label, text, tone, mark, markTone, ticks
   const fill = tone && FILL[tone];
   const shown = Math.min(1, Math.max(0, share));
   const width = `${shown * 100}%`;
+  // What the whole bar stands for, in limits: one, or all that was used on a bar that shows its limit.
+  const scale = limit && share > 1 ? Math.min(share, OVER_MOST) : 1;
+  const left = (f: number) => (scale === 1 ? `${f * 100}%` : `${Number(((f / scale) * 100).toFixed(2))}%`);
   // The tinted end: the whole fill in the mark's tone, and over it the part up to the mark in the fill's own.
-  const past = markTone && FILL[markTone] && mark !== undefined && Number.isFinite(mark) && shown > mark ? FILL[markTone] : undefined;
-  const upTo = `${Math.max(0, mark ?? 0) * 100}%`;
+  const past = markTone && FILL[markTone] && mark !== undefined && Number.isFinite(mark) && shown > mark / scale ? FILL[markTone] : undefined;
+  const upTo = left(Math.max(0, mark ?? 0));
   return (
     <span className={['mtr', size === 'sm' && 'sm', className].filter(Boolean).join(' ')} role="meter" aria-label={label}
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)} aria-valuetext={text ?? percent(share)}>
       {past && <i className={`mtr-fill ${past}`} style={{ width }} />}
       {(!past || (mark ?? 0) > 0) && <i className={fill ? `mtr-fill ${fill}` : 'mtr-fill'} style={{ width: past ? upTo : width }} />}
-      {ticks?.filter((t) => t.at >= 0 && t.at <= 1).map((t) => <b key={t.at} className="mtr-tick" title={t.title} style={{ left: `${t.at * 100}%` }} />)}
+      {ticks?.filter((t) => t.at >= 0 && t.at <= scale).map((t) => <b key={t.at} className="mtr-tick" title={t.title} style={{ left: left(t.at) }} />)}
+      {scale > 1 && <b className="mtr-cap" title={typeof limit === 'string' ? `The limit, ${limit}` : 'The limit'} style={{ left: left(1) }} />}
     </span>
   );
 }

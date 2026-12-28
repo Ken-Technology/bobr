@@ -32,14 +32,11 @@
 
 /* the bar (Budgets.tsx, BudgetBar): the kit's meter, which tints the part past the first alert mark itself, and
    beside it the percent, in a width of its own so the bars of a list end on one line. The row is as tall as the bar:
-   the percent hangs over it, centered on it. Over each tick is a wider target for a pointer, which is not drawn.
-   Past its limit a bar stands for all that was used, and the limit is a mark of its own: taller and darker than a
-   tick */
+   the percent hangs over it, centered on it. The wider target over each tick and the limit's mark on a bar past
+   its limit are the kit's too (styles/meter.css) */
 .bud .bud-meter{display:flex;align-items:center;gap:8px;height:6px}
 .bud .bud-bar{display:block;position:relative;flex:1;min-width:0}
 .bud .bud-pct{flex:none;min-width:34px;font-size:12px;line-height:16px;color:var(--text-2);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.bud .bud-at{position:absolute;top:-7px;bottom:-7px;width:12px;margin-left:-6px}
-.bud .bud-cap{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:1px;background:var(--text)}
 
 /* used: the bar, then one small line: the amounts, then why the row matters now (it runs out, whose calls it
    blocks). At 1280px and wider the cell holds the longest line a row writes, whole. In a narrower window the

@@ -459,10 +459,11 @@ describe('ListBody', () => {
 
   it('joins the count and the page\'s words with a middle dot, not a gap', async () => {
     const css = await sheet();
-    // "5 alerts · 1 firing, 1 muted": the dot follows the count on the count's line, 6px from either side, and is
-    // drawn only when the page's words follow. It is no part of what a screen reader hears, and no part of the
-    // text a test or a copy reads.
-    expect(css).toContain('.lbody-foot > [role="status"]:has(+ .lbody-more)::after{content:"\\b7";content:"\\b7" / "";margin:0 -6px 0 6px;color:var(--faint)}');
+    // "5 alerts · 1 firing, 1 muted": the dot follows the count on the count's line and is drawn only when the
+    // page's words follow. It is written with a word space on either side, as the dots in the page's own words
+    // are ("2 agents · In the last 7 days"), so a footer has one spacing around a dot; the margin takes the row's
+    // 12px gap back. It is no part of what a screen reader hears, and no part of the text a test or a copy reads.
+    expect(css).toContain('.lbody-foot > [role="status"]:has(+ .lbody-more)::after{content:"\\20\\b7\\20";content:"\\20\\b7\\20" / "";margin-right:-12px;white-space:pre;color:var(--faint)}');
     const { container } = render(<ListBody label="Alerts" count={5} total={5} footer="1 firing, 1 muted">{ROWS}</ListBody>);
     expect(container.querySelector('.lbody-foot [role="status"]')!.textContent).toBe('5 alerts');
     expect(container.querySelector('.lbody-foot [role="status"] + .lbody-more')!.textContent).toBe('1 firing, 1 muted');

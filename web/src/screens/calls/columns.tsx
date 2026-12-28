@@ -145,9 +145,6 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap, cost
               alone, so how the call ended and who called have the line's room. */}
           {r.sensitive && <Flag icon="lock" label="Not stored" help={lockNote(r)} className="calls-lk" compact={phone} />}
           {phone && <Ended g={g} open={open} onToggle={onToggle} />}
-          {/* The caller is on the card's first line, where the room is: the second holds what answered and what
-              it took, whole. It is the part of the line that gives way, cut with an ellipsis. */}
-          {phone && r.caller && <span className="calls-by"><CallerLink name={r.caller} /></span>}
         </span>
       );
     },
@@ -200,10 +197,11 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap, cost
       );
     },
   };
-  // A caller can be a person's address: a long one is cut at 200px, with all of it in its tooltip. A phone's
-  // card says the caller after the call's name, so the column's own cell stays off it.
+  // A caller can be a person's address: a long one is cut at 200px, with all of it in its tooltip. On the call
+  // list's phone card it is on the first line, after the call's name, where the room is (the kit's phone
+  // 'first'): the part of the line that gives way, cut with an ellipsis. Another page's phone row leaves it off.
   const caller: Column<CallGroup> = {
-    key: 'caller', header: 'Caller', phone: 'hide',
+    key: 'caller', header: 'Caller', phone: phone ? 'first' : 'hide',
     cell: (g) => (g.latest.caller ? <span className="calls-who"><CallerLink name={g.latest.caller} /></span> : null),
   };
   const rest: Column<CallGroup>[] = [
@@ -215,9 +213,10 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap, cost
     { key: 'cache', header: 'Cache', phone: 'hide', hidden: true, cell: (g) => cacheOf(g.latest) },
     { key: 'ttft', header: 'TTFT', help: TTFT_NOTE, align: 'right', phone: 'hide', hidden: true, cell: (g) => ttftOf(g.latest) },
   ];
-  // A phone's card reads what answered, then what it took: its second line in that order.
+  // A phone's card reads who called after the name, then what answered and what it took: its second line in
+  // that order.
   const columns = phone
-    ? [status, operation, started, model, vendor, duration, tokens, cost, caller, ...rest]
+    ? [status, operation, caller, started, model, vendor, duration, tokens, cost, ...rest]
     : [status, operation, started, duration, tokens, cost, model, vendor, caller, ...rest];
   return nowrap ? columns.map((c) => ({ ...c, nowrap: true })) : columns;
 }

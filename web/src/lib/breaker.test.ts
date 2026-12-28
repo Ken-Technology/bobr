@@ -19,7 +19,7 @@ describe('breakerWords', () => {
     expect(s).toContain('After 1 failure in a row');
     expect(s).toContain('for 1 minute, then');
     expect(s).toContain('never longer than 2 hours');
-    expect(s).toContain('for 90\u00a0s.');
+    expect(s).toContain('for 1\u00a0min 30\u00a0s.');
     expect(s).toContain('has run 500\u00a0ms');
   });
 
