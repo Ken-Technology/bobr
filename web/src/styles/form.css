@@ -49,16 +49,16 @@
 
 /* The ring of every field, in one place, so no field draws its own again: an input, a select, a text area and a
    date field (.input), the combobox's and the multi-select's box, and the number field, whose ring is drawn over
-   its unit's fill. At rest it is the strong line, as the design's .input: the edge of a field is what says it is
-   one, so it is 3:1 or more against the surface in both themes (the hairline, which draws cards and dividers,
-   was 1.3:1). With the focus it is the violet ring and its halo, as the toolbar's search field has. A field with a problem keeps its red outline, inside the halo
+   its unit's fill. At rest it is the hairline, the one ring of a control at rest: an outline button, a picker and
+   a switch of segments have it too, and a field on the strong line read as the one with the focus beside them.
+   With the focus it is the violet ring and its halo, as the toolbar's search field has. A field with a problem keeps its red outline, inside the halo
    while it has the focus. Each rule starts at :root, so it outranks the one rule of the field's own sheet
    (.input:focus in kit.css, .combo-box.bad in combobox.css) whichever sheet the page loads last; among these the
    later wins, so their order is rest, focus, problem, problem with the focus. */
-:root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line-strong)}
-:root .numf::after{box-shadow:inset 0 0 0 1px var(--line-strong)}
+:root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line)}
+:root .numf::after{box-shadow:inset 0 0 0 1px var(--line)}
 /* A field that only shows a value (an input or a text area with readonly, a NumberField with readOnly) is on the
-   well, with the hairline and quieter text: it reads as a value, not as a place to type. Nothing about it changes
+   well, with quieter text: it reads as a value, not as a place to type. Nothing about it changes
    under the pointer. Its text is selected and copied as any text, and it takes the focus ring below, so a
    keyboard still shows where it is. */
 :root .input[readonly]{background:var(--well);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}

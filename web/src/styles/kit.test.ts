@@ -104,20 +104,25 @@ function contrast(a: number[], b: number[]): number {
 }
 
 describe('a field at rest', () => {
-  it('has an edge of 3:1 or more against every surface a form is drawn on, in both themes', async () => {
-    // WCAG 1.4.11: the boundary of a control. The hairline measured 1.26:1 in light and about 1.2:1 in dark.
+  it('has the ring every control at rest has, the hairline, and a focus ring of 3:1 or more on every surface a form is drawn on', async () => {
+    // One ring for a control at rest: an outline button, a switch of segments, a field and the toolbar's search.
+    // On the strong line a field read as the one with the focus beside the buttons and pickers of its row.
+    const RING = 'box-shadow:inset 0 0 0 1px var(--line)';
+    const kit = await sheet('kit.css');
+    expect(/\.btn\.out\{([^}]*)\}/.exec(kit)![1]).toContain(RING);
+    expect(/(?:^|\n)\.seg\{([^}]*)\}/.exec(kit)![1]).toContain(RING);
+    const form = await sheet('form.css');
+    // The rule that draws a field's is form.css's, pinned in ui/form.test.tsx.
+    expect(form).toContain(`:root :is(.input,.combo-box,.combo-multi){${RING}}`);
+    expect(/(?:^|\n)\.srch\{([^}]*)\}/.exec(await sheet('toolbar.css'))![1]).toContain(RING);
+    // What says where the focus is stays strong: the violet ring, in both themes.
+    expect(form).toContain(':root :is(.input:focus,.combo-box:focus-within,.combo-multi:focus-within){box-shadow:inset 0 0 0 1px var(--violet),');
     for (const tokens of [await light(), await dark()]) {
       for (const surface of ['--surface', '--sheet', '--raised']) {
-        // The strong line of the dark theme is a share of a light color over what is under it.
         const under = color(`var(${surface})`, tokens);
-        const edge = color(tokens['--line-strong'], { ...tokens, '--surface': tokens[surface] });
-        expect(contrast(edge, under), `--line-strong on ${surface}`).toBeGreaterThanOrEqual(3);
-        const hair = color(tokens['--line'], { ...tokens, '--surface': tokens[surface] });
-        expect(contrast(hair, under), `--line on ${surface}`).toBeLessThan(3);
+        expect(contrast(color('var(--violet)', tokens), under), `--violet on ${surface}`).toBeGreaterThanOrEqual(3);
       }
     }
-    // The rule that draws it is form.css's, pinned in ui/form.test.tsx.
-    expect(await sheet('form.css')).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line-strong)}');
   });
 });
 
@@ -353,7 +358,7 @@ describe('the ring of a field', () => {
     // form.css draws the ring of every field at rest, with the focus and with a problem, from :root, so it
     // outranks a field's own sheet. The older rules under it never showed and are gone.
     const form = await sheet('form.css');
-    expect(form).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line-strong)}');
+    expect(form).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line)}');
     expect(form).toContain(':root :is(.input:focus,.combo-box:focus-within,.combo-multi:focus-within){');
     expect(form).toContain(':root :is(.input[aria-invalid="true"],.combo-box.bad,.combo-multi.bad){');
     const kit = await sheet('kit.css');
