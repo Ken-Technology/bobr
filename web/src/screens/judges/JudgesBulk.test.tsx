@@ -61,7 +61,10 @@ describe('judges bulk edits', () => {
     expect(within(dialog).getByText('Change at least one field.')).toBeTruthy();
     expect(dialog.textContent).toContain('starts uncalibrated');
     expect(within(dialog).getByText('helpful').closest('li')!.textContent).toContain('small-2, 300 max tokens');
-    expect(within(within(dialog).getByText('helpful').closest('li')!).getByText('small-2').tagName).toBe('CODE');
+    // A judge's name and its model's are names, in the text face a name has everywhere: no code font.
+    const now = within(dialog).getByText('helpful').closest('li')!;
+    expect([...now.querySelectorAll('.nm')].map((e) => e.textContent)).toEqual(['helpful', 'small-2']);
+    expect(now.querySelector('code, .mono')).toBeNull();
 
     await user.type(within(dialog).getByLabelText('Max tokens'), '400');
     await user.selectOptions(within(dialog).getByLabelText('Temperature'), 'set');
@@ -95,6 +98,11 @@ describe('judges bulk edits', () => {
     await user.click(within(dialog).getByRole('combobox', { name: 'Model' }));
     await user.click(await screen.findByRole('option', { name: /large-1/ }));
     expect(dialog.textContent).toContain('A judge that runs a panel or a runner takes no model. Left as is: jury');
+    // The judge left out is named in the text face, and so are its panel's models in what it sends now.
+    expect(within(dialog.querySelector('.jb-hint') as HTMLElement).getByText('jury').className).toBe('nm');
+    const jury = within(dialog.querySelector('.jb-now') as HTMLElement).getByText('jury').closest('li')!;
+    expect([...jury.querySelectorAll('.nm')].map((e) => e.textContent)).toEqual(['jury', 'small-2', 'mid-1']);
+    expect(dialog.querySelector('code')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     expect(within(list).queryByText('jury')).toBeNull();
@@ -112,6 +120,11 @@ describe('judges bulk edits', () => {
     await user.click(await box('Select helpful'));
     await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
     const dialog = screen.getByRole('dialog', { name: 'Edit settings · helpful' });
+    // A runner is no object of the project: its id stays in the code font, as on the judge's page.
+    const now = within(dialog).getByText('helpful').closest('li')!;
+    expect(now.textContent).toContain('runner cli/one');
+    expect(within(now).getByText('cli/one').className).toBe('mono');
+    expect(within(now).getByText('helpful').className).toBe('nm');
     await user.click(within(dialog).getByRole('combobox', { name: 'Model' }));
     await user.click(await screen.findByRole('option', { name: /mid-1/ }));
     expect(within(dialog).getByText('None of these judges runs one model, so none takes a model.')).toBeTruthy();
@@ -156,6 +169,8 @@ describe('judges bulk edits', () => {
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete · 2 judges' });
     expect(dialog.textContent).toContain('Deletes spare, tone.');
+    expect([...dialog.querySelectorAll('.jb-p .nm')].map((e) => e.textContent)).toEqual(['spare', 'tone']);
+    expect(dialog.querySelector('code')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Delete 2 judges' }));
     expect((await toastWith('Deleted 2 judges.')).textContent).toContain('Deleted 2 judges.');

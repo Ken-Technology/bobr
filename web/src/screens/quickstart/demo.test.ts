@@ -4,10 +4,13 @@
 // The demo's first call (src/screens/calls/fixtures.ts): nobody runs a snippet in the demo, so the calls fixture
 // answers the quickstart's third read for a new caller with a call by that caller. The fixture's rows are module
 // state, so each test here uses caller names of its own.
-import { beforeEach, describe, expect, it } from 'vitest';
-import { api, setTransport } from '../../api/client';
+import { createElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { api, type ApiRequest, setTransport } from '../../api/client';
 import type { CallList, CallRow } from '../../api/types';
 import { fixtureTransport } from '../../fixtures/transport';
+import { AgentLink, stateOf } from '../agents/columns';
 import { fixtures } from '../calls/fixtures';
 
 const CALLS = '/admin/v1/calls';
@@ -54,11 +57,61 @@ describe("the demo's first call", () => {
     expect(await all()).toHaveLength(before);
   });
 
-  it("makes no call for a read of a caller's newest failed call: an agent's card asks that each time it opens", async () => {
+  it("makes no call for a read of a caller's newest failed call by its status: the kit's card of an agent asks that", async () => {
     const before = (await all()).length;
-    for (let i = 0; i < 4; i++) expect((await api.get<CallList>(CALLS, { q: 'caller:hovered-agent', status: 'error', limit: 1 })).calls).toEqual([]);
+    for (let i = 0; i < 4; i++) expect((await api.get<CallList>(CALLS, { q: 'caller:previewed-agent', status: 'error', limit: 1 })).calls).toEqual([]);
     expect(await all()).toHaveLength(before);
     // The quickstart's own read still counts from one for that caller.
-    expect(await poll('hovered-agent')).toEqual([]);
+    expect(await poll('previewed-agent')).toEqual([]);
+  });
+
+  describe("under the card of an agent's name in a list", () => {
+    afterEach(cleanup);
+
+    // opened opens the card of a never-used agent's name as the keyboard does, waits for its last failure, and
+    // closes it again. It answers the read the card sent for it.
+    async function opened(caller: string): Promise<ApiRequest> {
+      const sent: ApiRequest[] = [];
+      const answer = fixtureTransport(fixtures);
+      setTransport((req) => {
+        sent.push(req);
+        return answer(req);
+      });
+      const now = new Date();
+      const key = { id: 'key-hovered', project: 'demo', name: caller, role: 'call' as const, prefix: 'bobr_Hov3red', created_at: now.toISOString() };
+      render(createElement(AgentLink, { row: { id: key.id, name: caller, kind: 'agent', role: key.role, key }, state: stateOf(key, false, now), now }));
+      const name = screen.getByRole('link', { name: caller });
+      act(() => name.focus());
+      const card = await screen.findByRole('dialog', { name: caller });
+      // A caller with no call has no failure, once the read has answered.
+      await within(card).findByText('None kept');
+      act(() => name.blur());
+      cleanup();
+      expect(sent.map((r) => r.path)).toEqual([CALLS]);
+      return sent[0];
+    }
+
+    it("makes no call for the read its last failure is: the card's own request, each time it opens", async () => {
+      const before = (await all()).length;
+      let read: ApiRequest | undefined;
+      for (let i = 0; i < 4; i++) read = await opened('hovered-agent');
+      // The card asks for the caller's attempts that are not ok, by a term of q and with no status parameter.
+      expect(read!.query.get('q')).toBe('caller:hovered-agent -status:ok');
+      expect(read!.query.get('status')).toBeNull();
+      setTransport(fixtureTransport(fixtures));
+      expect(await all()).toHaveLength(before);
+      // The quickstart's own read still counts from one for that caller.
+      expect(await poll('hovered-agent')).toEqual([]);
+    });
+
+    it('makes none either were the card to ask for one row: a read that names a status is not the quickstart\'s', async () => {
+      const { query } = await opened('hovered-agent-2');
+      setTransport(fixtureTransport(fixtures));
+      const before = (await all()).length;
+      // The same request with the one-row limit of the quickstart's poll, which is what the guard has to tell apart.
+      for (let i = 0; i < 4; i++) expect((await api.get<CallList>(CALLS, { ...Object.fromEntries(query), limit: 1 })).calls).toEqual([]);
+      expect(await all()).toHaveLength(before);
+      expect(await poll('hovered-agent-2')).toEqual([]);
+    });
   });
 });

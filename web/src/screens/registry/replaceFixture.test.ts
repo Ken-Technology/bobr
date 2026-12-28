@@ -73,7 +73,9 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
     const res = await replace({ from: ['large-1'], to: 'mid-1', refs: [plan] }, { dryRun: true });
     const row = res.refs.find((r) => r.id === plan)!;
     expect([row.thinking, row.new_thinking, row.thinking_note]).toEqual(['max', 'none', 'mid-1 takes no thinking level: thinking is set to none here, where it would take low from above']);
-    expect(res.changes.map((c) => (c.after as unknown as { settings: object }).settings)).toEqual([{ model: 'mid-1', vendors: ['fake-c', 'fake-a'], thinking: 'none' }]);
+    expect(res.changes.map((c) => (c.after as unknown as { settings: object }).settings)).toEqual([
+      { model: 'mid-1', vendors: ['fake-c', 'fake-a'], thinking: 'none', prompt: { name: 'support/reply-system', label: 'production' } },
+    ]);
     expect((res.warnings ?? []).filter((w) => w.name === 'thinking_level')).toEqual([]);
 
     // support.classify sets no level and takes the project's low: it gets none, and its variant small, on small-2 with

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
-import type { QuerySpec } from '../analytics/analytics';
+import type { QueryResult, QuerySpec } from '../analytics/analytics';
 import { analyticsFixtures, answer } from '../analytics/fixtures';
 import { keyFixtures } from '../keys/fixtures';
 
@@ -234,6 +234,35 @@ describe('dashboards', () => {
     // The strip carries the range and the filter, and leaves each dashboard its own grouping.
     expect(strip().getByRole('link', { name: 'Errors' }).getAttribute('href')).toBe('#/dashboards/errors?range=24h&where=operation%3Asupport.*');
     expect(strip().getByRole('link', { name: 'Overview' }).getAttribute('href')).toBe('#/dashboards?range=24h&where=operation%3Asupport.*');
+  });
+
+  it('says how many calls the error rate\'s link lists also when the window before has no calls: no tile says "before" then', async () => {
+    // A project in its first days: the window before holds no call, so its counts are 0 and it has no rate and no
+    // percentile to compare with.
+    const query = analyticsFixtures().find((r) => r.method === 'POST' && r.path === '/admin/v1/query')!;
+    const firstDays: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query',
+      reply: (req, match) => {
+        const res = query.reply(req, match) as { body: QueryResult };
+        const none = res.body.columns.filter((c) => c.kind === 'measure').map((c) => (c.additive ? 0 : null));
+        const blank = (r: QueryResult['totals']) => (r.previous ? { ...r, previous: none } : r);
+        return { ...res, body: { ...res.body, rows: res.body.rows.map(blank), totals: blank(res.body.totals) } };
+      },
+    };
+    const { calls } = await renderSettled({ routes: [firstDays, ...routes()], hash: '#/dashboards' });
+    const tiles = screen.getAllByRole('link').filter((a) => a.classList.contains('tile'));
+    const count = asked(calls).find(listCount)!;
+    const listed = (answer(count, Date.now()).body as { totals: { values: number[] } }).totals.values[0];
+    expect(listed).toBeGreaterThan(0);
+    // The link lists every call with a failed attempt, which is more than the rate counts: the tile still says so.
+    expect(tiles[2].getAttribute('aria-label')).toMatch(new RegExp(`^Error rate, \\d+\\.\\d%, ${listed.toLocaleString('en-US')} calls with a failed attempt$`));
+    expect(tiles[2].getAttribute('href')).toBe(`#/calls?q=${encodeURIComponent('-status:ok')}&since=${encodeURIComponent(count.since!)}&until=${encodeURIComponent(count.until!)}`);
+    // "N before" is said by every tile of the row or by none: here by none, and no tile has a change to say.
+    const labels = tiles.map((t) => t.getAttribute('aria-label')!);
+    expect(labels.filter((l) => / before$/.test(l))).toEqual([]);
+    expect(labels[0]).toMatch(/^Calls, [\d,]+$/);
+    expect(labels[1]).toMatch(/^Cost, \$[\d,]+\.\d\d$/);
+    expect(labels[3]).toMatch(/^Latency p95, \d+\.\d\u00a0s$/);
   });
 
   it('shows a fixed window of the address as the chosen range', async () => {

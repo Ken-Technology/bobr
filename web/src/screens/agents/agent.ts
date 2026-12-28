@@ -50,12 +50,16 @@ export function formerByKey(changes: Change[]): Map<string, string[]> {
 // had (former, as formerNames reads them): the Calls page matches a caller as written too. A key that was never
 // renamed keeps callerLink's address. week is for a number of the last 7 days (a tile, a chart's total): the list
 // then holds the days that number counts, today and the six before it, and not the month. failed lists the
-// attempts that failed alone, as errorsSpec counts them. ended lists the calls that ended failed, the ones an error
-// rate counts (the Calls page's Errors scope, outcome in its address), and sort orders the list as the Calls page
-// writes a sort ("-duration", slowest first).
-export function callsHref(name: string, former: string[], now: Date, o: { week?: boolean; failed?: boolean; ended?: 'failed'; sort?: string } = {}): string {
-  if (!former.length && !o.week && !o.failed && !o.ended && !o.sort) return callerLink(name, now);
-  const filters = { q: callerTerm(name, former) + (o.failed ? ` ${FAILED}` : ''), ...(o.ended ? { outcome: o.ended } : {}), ...(o.sort ? { sort: o.sort } : {}) };
+// attempts that failed alone, as errorsSpec counts them: the server applies the term, so the list holds every call
+// that ended failed or refused, and the ones the next vendor answered. slow lists the attempts that took that
+// many milliseconds or more, a term the server applies too ("latency:>=912"). ended lists only the calls that
+// ended in an error (the Calls page's Errors scope, outcome in its address), which leaves the refused ones out,
+// and sort orders the list as the Calls page writes a sort ("-duration", slowest first): the page applies both to
+// the calls it has loaded, so no number of this page opens either.
+export function callsHref(name: string, former: string[], now: Date, o: { week?: boolean; failed?: boolean; slow?: number; ended?: 'failed'; sort?: string } = {}): string {
+  if (!former.length && !o.week && !o.failed && !o.slow && !o.ended && !o.sort) return callerLink(name, now);
+  const terms = [callerTerm(name, former), ...(o.failed ? [FAILED] : []), ...(o.slow ? [termOf({ key: 'latency', op: 'gte', values: [String(o.slow)] })] : [])];
+  const filters = { q: terms.join(' '), ...(o.ended ? { outcome: o.ended } : {}), ...(o.sort ? { sort: o.sort } : {}) };
   if (o.week) return callsLink(new Date(weekStart(now)), new Date(today(now) + DAY), filters);
   const m = monthOf(null, now);
   return callsLink(m.start, m.end, filters);
@@ -83,21 +87,29 @@ export function renamedTo(changes: Change[], former: string): string | undefined
   return changes.find((c) => c.kind === 'key' && c.renamed_from === former && c.name !== former)?.name;
 }
 
-// TileCalls is which of the week's calls a tile opens: all of them, the ones that ended failed, or all in an order.
-export interface TileCalls { ended?: 'failed'; sort?: string }
+// TileCalls is which of the week's calls a tile opens, as callsHref reads it: all of them, the ones with an attempt
+// that failed, or the ones that took at least slow milliseconds. ended and sort are callsHref's too; no tile asks
+// for them.
+export interface TileCalls { failed?: boolean; slow?: number; ended?: 'failed'; sort?: string }
 
 // The tiles in their order. change is how a tile writes what moved: a share of the value before (spend, calls),
 // or the difference itself, in points for a rate and in seconds for a time, as Home's tiles write theirs. worseUp:
 // more of it is bad news, so a rise is red and a fall green. Spend and calls are neither. Error rate is of calls:
 // the share that ended failed or refused, whatever number of their attempts failed.
-// list is which of the week's calls the tile opens, as callsHref reads it: every tile leads to the calls behind its
-// number. Spend and calls open the week's calls, the error rate the ones that ended failed, which are the calls it
-// counts, and the p95 the week's calls slowest first, where the time it names is.
-const TILES: { measure: string; label: string; write(v: number): string; change?: 'pts' | 's'; worseUp: boolean; list: TileCalls }[] = [
-  { measure: 'cost_usd', label: 'Spend, 7 days', write: money, worseUp: false, list: {} },
-  { measure: 'calls', label: 'Calls, 7 days', write: count, worseUp: false, list: {} },
-  { measure: 'error_rate', label: 'Error rate, 7 days', write: percent, change: 'pts', worseUp: true, list: { ended: 'failed' } },
-  { measure: 'call_latency_p95_ms', label: 'p95 latency, 7 days', write: duration, change: 's', worseUp: true, list: { sort: '-duration' } },
+// list is which of the week's calls the tile opens, as callsHref reads it, from the tile's value when it has one:
+// every tile leads to the calls behind its number. Spend and calls open the week's calls. The error rate opens the
+// ones with an attempt that failed: a call that ended failed or refused has one, so the list behind a rate that is
+// not zero is never empty, where the Calls page's Errors scope would leave the refused calls out. The p95 opens the
+// calls at or above it, a filter the server applies to the whole week: an order of the calls is the Calls page's
+// own, of the page it has loaded, and the slow calls may be on a later one. The filter reads an attempt's time, so
+// a call that passed the p95 only over several attempts is not listed; each call listed took the p95 or longer.
+// The value is cut to whole milliseconds, so the slowest call is never left out. With no time (a week with no
+// call) the tile opens the week's calls.
+const TILES: { measure: string; label: string; write(v: number): string; change?: 'pts' | 's'; worseUp: boolean; list(v: number | null): TileCalls }[] = [
+  { measure: 'cost_usd', label: 'Spend, 7 days', write: money, worseUp: false, list: () => ({}) },
+  { measure: 'calls', label: 'Calls, 7 days', write: count, worseUp: false, list: () => ({}) },
+  { measure: 'error_rate', label: 'Error rate, 7 days', write: percent, change: 'pts', worseUp: true, list: () => ({ failed: true }) },
+  { measure: 'call_latency_p95_ms', label: 'p95 latency, 7 days', write: duration, change: 's', worseUp: true, list: (v) => (v !== null && v >= 1 ? { slow: Math.floor(v) } : {}) },
 ];
 
 // tileSpec is the four tiles in one query. error_rate and call_latency_p95_ms read calls, so the grain is calls.
@@ -155,14 +167,15 @@ export function tilesOf(r: QueryResult | undefined): Tile[] {
   return TILES.map((t): Tile => {
     const v = at(r?.totals.values, t.measure);
     const before = at(r?.totals.previous, t.measure);
-    if (v === null || (t.change && calls <= 0)) return { label: t.label, value: NONE, list: t.list };
-    if (!compared) return { label: t.label, value: t.write(v), list: t.list };
-    if (before === null || (t.change ? callsBefore <= 0 : before <= 0)) return { label: t.label, value: t.write(v), hint: t.change ? 'vs no calls' : `vs ${t.write(0)}`, list: t.list };
+    if (v === null || (t.change && calls <= 0)) return { label: t.label, value: NONE, list: t.list(null) };
+    const list = t.list(v);
+    if (!compared) return { label: t.label, value: t.write(v), list };
+    if (before === null || (t.change ? callsBefore <= 0 : before <= 0)) return { label: t.label, value: t.write(v), hint: t.change ? 'vs no calls' : `vs ${t.write(0)}`, list };
     const text = t.change ? delta(v - before, t.change) : delta((v - before) / before);
     // A change that rounds to nothing is written without a sign, and has no color either.
     const moved = /^\d/.test(text) ? 0 : v - before;
     const tone = !t.worseUp || moved === 0 ? 'neutral' : moved > 0 ? 'fail' : 'ok';
-    return { label: t.label, value: t.write(v), delta: { text, tone }, hint: `vs ${t.write(before)}`, list: t.list };
+    return { label: t.label, value: t.write(v), delta: { text, tone }, hint: `vs ${t.write(before)}`, list };
   });
 }
 

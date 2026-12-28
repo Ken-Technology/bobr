@@ -44,10 +44,17 @@ export function RunWhy({ run, whole }: { run: Pick<EvalRun, 'status' | 'stop_rea
 
 // RunCost is what a run cost as the kit's measure chip. It is neutral, and takes a tone only when the run's own state
 // is about its spend: a run that failed on its spend cap is red, one that stopped or waits on it amber. size sm is
-// the chip of a line of facts.
-export function RunCost({ run, usd = run.spent_usd, size }: { run: Pick<EvalRun, 'status' | 'stop_reason' | 'spent_usd'>; usd?: number; size?: 'md' | 'sm' }) {
-  if (!spendStopped(run)) return <CostChip usd={usd} size={size} />;
-  return <Chip tone={run.status === 'failed' ? 'fail' : 'warn'} size={size} title="The run stopped on its spend cap">{money(usd)}</Chip>;
+// the chip of a line of facts. digits is for a column of costs, which share one precision (costDecimals in
+// lib/format.ts over the column's amounts), as CostChip's is: a tinted chip has it as a neutral one does.
+export function RunCost({ run, usd = run.spent_usd, size, digits }: {
+  run: Pick<EvalRun, 'status' | 'stop_reason' | 'spent_usd'>; usd?: number; size?: 'md' | 'sm'; digits?: number;
+}) {
+  if (!spendStopped(run)) return <CostChip usd={usd} size={size} digits={digits} />;
+  return (
+    <Chip tone={run.status === 'failed' ? 'fail' : 'warn'} size={size} title="The run stopped on its spend cap" className={digits === undefined ? undefined : 'nums'}>
+      {money(usd, digits)}
+    </Chip>
+  );
 }
 
 export const GATE_TONE = { pass: 'ok', regression: 'fail', undecided: 'warn' } as const;

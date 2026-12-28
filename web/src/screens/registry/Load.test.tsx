@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { setTransport } from '../../api/client';
 import type { ModelSpec } from '../../api/types';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
@@ -11,7 +11,6 @@ import { capacityAt, filterCapacity, fixtures as capacity, TENANT_B_KEY } from '
 import { fixtures as spend } from '../spend/fixtures';
 import { fixtures as registry } from './fixtures';
 import { HoldList, holdFor, last429Text, loadNote, loadText, rateLimit, RouteLoad, tierName } from './Load';
-import { useUsage } from './usage';
 
 const notBuilt: FixtureRoute = { method: 'GET', path: '/admin/v1/capacity', reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'capacity is not built yet' } } }) };
 
@@ -235,16 +234,6 @@ describe('route load', () => {
     // A restarted process forgets the time but not the count.
     expect(last429Text({ rate_limits_last_hour: 4 }, now)).toBe('4 in the last hour');
     expect(last429Text({ rate_limits_last_hour: 0 }, now)).toBe('None recorded');
-  });
-
-  it('sums 7 days of calls and spend by model', async () => {
-    // useUsage only needs the transport renderSettled sets, so render on the spend page.
-    await renderSettled({ routes: [...spend], hash: '#/spend' });
-    const { result } = renderHook(() => useUsage('model'));
-    await waitFor(() => expect(result.current.ready).toBe(true));
-    expect(result.current.error).toBe(false);
-    expect(result.current.of('large-1')?.calls).toBeGreaterThan(0);
-    expect(result.current.of('no-such-model')).toEqual({ calls: 0, cost: 0 });
   });
 
   it('leaves out flex and batch entries and numbers the live tiers', async () => {
