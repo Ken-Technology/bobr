@@ -272,7 +272,7 @@ describe('Peek', () => {
     expect(document.querySelector('.peek .ph .pk-meta')).toBeNull();
   });
 
-  it('gives way in order when the bar is narrow: the facts last first, the keys, the id chip, the position, action labels, and the title last', async () => {
+  it('gives way in order when the bar is narrow: the id chip to its first letters, the keys, the facts last first, the position, action labels, and the title last', async () => {
     const css = await sheet('peek.css');
     // The title's place is a size container: what goes follows the peek's own width, not the window's.
     expect(css).toMatch(/\.peek \.ph-t\{display:flex;align-items:center;gap:2px;flex:1 1 0;min-width:min\(240px,50%\);[^}]*container-type:inline-size/);
@@ -292,9 +292,10 @@ describe('Peek', () => {
     ].join('\n'));
     expect(css).not.toMatch(/@container[^{]*\{\s*\.pk-keys/);
     // A key is whole or gone, as a fact is: its box is 1px wider than the key, so the bar's rounding does not take
-    // it, and it gives way as soon as the bar is short of room, a million times before the id chip and the title
-    // do and a million times after the facts. So the title is never cut while a key shows.
-    expect(css).toContain('.pk-keys{flex:0 1000000 23px;font-weight:400}');
+    // it. It gives way once the id chip is down to its first letters, a million times before a fact does and
+    // long before the title: the list's footer says the keys too, and a fact (whose trace, when) is said nowhere
+    // else on the bar. So no fact goes while a key shows, and the title is never cut while one does.
+    expect(css).toContain('.pk-keys{flex:0 1000000000000000000 23px;font-weight:400}');
     expect(css).toContain('.pk-keys > *{width:20px;padding:0;margin:0 4px 0 -2px}');
     expect(css).not.toContain('@container (max-width:439px)');
     // The facts are parts of one line that wraps what does not fit onto a line that is not shown: each is whole
@@ -304,8 +305,9 @@ describe('Peek', () => {
     expect(css).toContain('.pk-meta > span{display:contents;font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap}');
     expect(css).toContain('.pk-meta > span > *{flex:none;margin-left:8px}');
     // The id chip is cut down to 56px before a fact goes: a million times before the facts' box gives way, so
-    // the Session and the time stay beside a short id. The title is cut last, and may be cut to nothing.
-    expect(css).toContain('.pk-id > *{flex:0 1000000000000000000 auto;min-width:56px;margin-left:8px}');
+    // the Session and the time stay beside a short id; then the keys, then the facts. The title is cut last,
+    // and may be cut to nothing.
+    expect(css).toContain('.pk-id > *{flex:0 1000000000000000000000000 auto;min-width:56px;margin-left:8px}');
     expect(css).toContain('.pk-t{flex:0 1 auto;min-width:0;margin-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
     // The position is never cut: it is whole until the rule above takes it.
     expect(css).toContain('.pk-pos{flex:none}');

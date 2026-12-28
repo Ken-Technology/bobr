@@ -407,7 +407,7 @@ function FormParts() {
 export const kit: { title: string; render(): ReactNode }[] = [
   { title: 'Peek that floats: it stands alone, over a scrim that dims the page', render: () => <PeekAlone /> },
   { title: 'Side panel: it starts under the page header, and gives the focus back when it closes', render: () => <SidePanel /> },
-  { title: 'Peek with a bar too full: the meta gives way, then the keys and the position; the id chip and the action are cut, the title last', render: () => <PeekAlone tight /> },
+  { title: 'Peek with a bar too full: the id chip is cut to its first letters, then the keys go, the facts last first, and the position; the action is cut, the title last', render: () => <PeekAlone tight /> },
   { title: 'Peek beside its list (md): the list keeps the room the peek leaves, and the bar is the wide one\'s, K and J included while they fit', render: () => <PeekBesideList size="md" /> },
   {
     title: 'Peek beside its list (wide): the bar holds previous and next with K and J, position, status, title, id chip and start time, then its action, Copy link, the full page and close',
