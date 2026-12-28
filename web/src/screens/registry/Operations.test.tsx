@@ -284,10 +284,10 @@ describe('the operations list', () => {
       .toEqual(['Failing: 8.3% of 24 calls failed in the last 24 hours', 'fail']);
     expect([mark('support.draft').getAttribute('aria-label'), mark('support.draft').getAttribute('data-tone')])
       .toEqual(['No calls in the last 24 hours', 'none']);
-    expect(['Calls, 24 hours', 'p95', 'Error rate'].map((h) => value('support.reply', h))).toEqual(['1,204', '4.1 s', '4.8%']);
+    expect(['Calls, 24 hours', 'p95', 'Error rate'].map((h) => value('support.reply', h))).toEqual(['1,204', '4.1\u00a0s', '4.8%']);
     await waitFor(() => expect(value('support.reply', 'Cost, 24 hours')).toBe('$142.33'));
     // A p95 from 5 s up and an error rate from 5% up are red; nothing else is.
-    expect(cell('search.embed', 'p95').querySelector('.dtbl-bad')?.textContent).toBe('6.8 s');
+    expect(cell('search.embed', 'p95').querySelector('.dtbl-bad')?.textContent).toBe('6.8\u00a0s');
     expect(cell('support.reply', 'p95').querySelector('.dtbl-bad')).toBeNull();
     expect(cell('support.classify', 'Error rate').querySelector('.dtbl-bad')?.textContent).toBe('8.3%');
     expect(cell('support.reply', 'Error rate').querySelector('.dtbl-bad')).toBeNull();
@@ -298,7 +298,7 @@ describe('the operations list', () => {
   it('draws the numbers plain and at the right: a measure chip is for a list of calls', async () => {
     renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
-    await waitFor(() => expect(value('support.reply', 'p95')).toBe('4.1 s'));
+    await waitFor(() => expect(value('support.reply', 'p95')).toBe('4.1\u00a0s'));
     for (const h of NUMBERS) {
       expect([h, cell('support.reply', h).classList.contains('r'), cell('support.reply', h).querySelector('.chip')]).toEqual([h, true, null]);
     }

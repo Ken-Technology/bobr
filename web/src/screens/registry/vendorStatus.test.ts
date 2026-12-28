@@ -41,7 +41,7 @@ describe('vendorStatus', () => {
   it('is red, and says why, while the vendor refuses the operator key: never a green Checked over it', () => {
     const s = vendorStatus(good, true, NOW, { holds: [hold('')] });
     expect([s.tone, s.word, s.why]).toEqual(['fail', 'Account has no money', 'Account has no money']);
-    expect(s.label).toBe('fake-a said its account has no money 2 min ago. Calls skip it for 8 more minutes.');
+    expect(s.label).toBe('fake-a said its account has no money 2\u00a0min\u00a0ago. Calls skip it for 8 more minutes.');
     // The hold says more than a failing list check does: calls skip the vendor.
     const both = vendorStatus(check({ failures: 3, last_error: 'boom' }), true, NOW, { holds: [hold('')] });
     expect(both.word).toBe('Account has no money');

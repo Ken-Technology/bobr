@@ -162,7 +162,7 @@ describe('alerts table', () => {
     expect(value.lastElementChild).toBe(within(row).getByText('62%'));
     expect(value.firstElementChild!.className).toBe('al-sub');
     expect(value.closest('td')!.className).toContain('r');
-    expect(row.querySelector('.al-when')!.textContent).toBe('12 min ago');
+    expect(row.querySelector('.al-when')!.textContent).toBe('12\u00a0min\u00a0ago');
     // The channels stay on the row's one line: the kit's chips that do not wrap.
     expect(within(row).getByText('ops-hook').closest('.chips')!.className).toBe('chips one al-chans');
     // After them, the chip a narrow window shows in place of the channels past the first: it counts and names them.
@@ -178,17 +178,17 @@ describe('alerts table', () => {
       expect(chip.className).toBe('chip ol');
     }
     expect(more.className).toBe('chip ol al-rest');
-    expect(row.textContent).toContain('12 min ago');
+    expect(row.textContent).toContain('12\u00a0min\u00a0ago');
 
     const latency = rowOf(t, 'shop-latency');
     expect(within(latency).getByRole('img', { name: 'Pending' }).getAttribute('data-tone')).toBe('warn');
-    expect(latency.textContent).toContain('Latency p95 is over 3.0 s in the last 10 minutes');
+    expect(latency.textContent).toContain('Latency p95 is over 3.0\u00a0s in the last 10 minutes');
     expect(latency.textContent).toContain('Whole project');
     // A time is the chip with the clock, amber while the alert is pending; one series has no note before it.
     const time = within(latency).getByText('3.4 s');
     expect(time.className).toBe('chip warn');
     expect(time.querySelectorAll('svg')).toHaveLength(1);
-    expect(latency.querySelector('.al-value')!.textContent).toBe('3.4 s');
+    expect(latency.querySelector('.al-value')!.textContent).toBe('3.4\u00a0s');
     expect(latency.textContent).not.toContain('series');
     // Inbox only is no record: a chip with the same outline, and no link.
     expect(within(latency).getByText('Inbox only').className).toBe('chip ol');
@@ -237,9 +237,11 @@ describe('alerts table', () => {
       expect(chip.querySelectorAll('svg')).toHaveLength(1);
       expect(chip.getAttribute('title')).toBe(`${type}. Open the channel`);
     }
-    // The icon is the kind's, a channel's, whatever its type: one shape for a chip that links to a record.
+    // The tag is the one shape a linked record has, and its icon says the channel's type (EntityLink's icon): a
+    // webhook's globe is not a Slack channel's hash.
     const drawn = (channel: string) => within(row).getByText(channel).closest('a')!.querySelector('svg')!.innerHTML;
-    expect(drawn('ops-hook')).toBe(drawn('pager'));
+    expect(drawn('ops-hook')).not.toBe(drawn('pager'));
+    for (const channel of ['ops-hook', 'pager']) expect(within(row).getByText(channel).closest('a')!.className).toBe('chip ol');
     expect(within(rowOf(t, 'shop-latency')).getByText('Inbox only').querySelector('svg')).not.toBeNull();
     // One channel, or none, has nothing to fold.
     expect(rowOf(t, 'shop-latency').querySelector('.al-rest')).toBeNull();
@@ -547,7 +549,7 @@ describe('alert panel', () => {
     // the minute. The newest event here is of another minute, so the row says the time alone.
     expect(said('Value').textContent).toBe('2 series62%');
     expect(said('Value').querySelector('.chip')!.className).toBe('chip fail');
-    expect(said('Last change').textContent).toBe(`12 min ago${dateTime(before(12))}`);
+    expect(said('Last change').textContent).toBe(`12\u00a0min\u00a0ago${dateTime(before(12))}`);
     expect(said('Last change').querySelector('time')!.getAttribute('datetime')).toBe(before(12));
     // The scope is the list's: the kind, then the operation as a link to its page.
     expect(said('Scope').textContent).toBe('operation support.reply');
@@ -631,7 +633,7 @@ describe('alert panel', () => {
     expect(last.querySelector('.al-change')!.textContent).toBe('Pending to Firing at 58%');
     expect(within(last).getByText('58%').className).toBe('chip');
     const time = last.querySelector('time')!;
-    expect([time.textContent, time.getAttribute('datetime'), time.getAttribute('title'), time.className]).toEqual(['12 min ago', before(12), dateTime(before(12)), 'al-at']);
+    expect([time.textContent, time.getAttribute('datetime'), time.getAttribute('title'), time.className]).toEqual(['12\u00a0min\u00a0ago', before(12), dateTime(before(12)), 'al-at']);
   });
 
   it('load more sends before', async () => {

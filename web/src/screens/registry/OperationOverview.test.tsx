@@ -61,7 +61,7 @@ describe("an operation's last 24 hours", () => {
   it('opens on the numbers of its row in the list, each a link to the calls it counts', async () => {
     const { calls } = await renderSettled({ routes: [today([1204, 0, 4100, 142.33]), ...all], hash: '#/operations/support.reply' });
     await waitFor(() => expect(said()).toEqual([
-      ['Calls', '1,204', 'Last 24 hours'], ['p95', '4.1 s', 'Last 24 hours'], ['Error rate', '0%', 'Last 24 hours'], ['Cost', '$142.33', 'Last 24 hours'],
+      ['Calls', '1,204', 'Last 24 hours'], ['p95', '4.1\u00a0s', 'Last 24 hours'], ['Error rate', '0%', 'Last 24 hours'], ['Cost', '$142.33', 'Last 24 hours'],
     ]));
     // One question, of this operation alone: one past the 50 with the most calls has its numbers here too.
     const asked = calls.filter((c) => c.path === '/admin/v1/query').map((c) => JSON.parse(c.body!) as { where: string; since: string });

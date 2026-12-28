@@ -29,7 +29,7 @@ describe('route load', () => {
       ['Vendor', 'Place', 'Route limits', 'Load now', 'Limit a minute', 'Last rate limit', 'Hold']);
     expect(rows[0]).toMatch(/fake-a.*Tier 0.*No limits.*9 in flight of 24 learned.*500 calls · 200,000 tokens a minute.*from the vendor's headers.*None recorded/);
     expect(rows[1]).toMatch(/fake-b.*Tier 0.*10 at once, 600 a minute, 90,000 tokens a minute.*2 in flight of 7 learned/);
-    expect(rows[1]).toMatch(/600 calls · 90,000 tokens a minute.*set on the route.*38 min ago, 1 in the last hour/);
+    expect(rows[1]).toMatch(/600 calls · 90,000 tokens a minute.*set on the route.*38\u00a0min\u00a0ago, 1 in the last hour/);
     // A Last rate limit cell keeps each part whole: "None recorded" never breaks.
     expect(within(table).getAllByText('None recorded').every((s) => s.classList.contains('ld-nw'))).toBe(true);
     expect(rows[2]).toMatch(/fake-c.*Tier 1.*None recorded.*held, 8\smin\sleft/);
@@ -200,8 +200,8 @@ describe('route load', () => {
     render(<HoldList holds={holds} now={new Date(now)} action={(h) => <button type="button">Release {h.vendor}</button>} />);
     const list = screen.getByRole('list', { name: 'Holds' });
     expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'The operator key is skipped for 8 more minutes: fake-c said its account has no money 2 min ago.Release fake-c',
-      `Tenant key ${TENANT_B_KEY} is skipped for 4 more minutes: fake-a said its account has no money 6 min ago.Release fake-a`,
+      'The operator key is skipped for 8 more minutes: fake-c said its account has no money 2\u00a0min\u00a0ago.Release fake-c',
+      `Tenant key ${TENANT_B_KEY} is skipped for 4 more minutes: fake-a said its account has no money 6\u00a0min\u00a0ago.Release fake-a`,
     ]);
     // The key's id is an id, in the code font; the vendor's name is a name, in the text face.
     expect(within(list).getByText(TENANT_B_KEY).classList.contains('mono')).toBe(true);
@@ -212,7 +212,7 @@ describe('route load', () => {
     const now = Date.parse('2026-12-15T12:00:00Z');
     const hold = { ...capacityAt(now).holds[0], reason: 'manual' };
     render(<HoldList holds={[hold]} now={new Date(now)} />);
-    expect(screen.getByRole('listitem').textContent).toBe('The operator key is skipped for 8 more minutes: bobr held it (manual) 2 min ago.');
+    expect(screen.getByRole('listitem').textContent).toBe('The operator key is skipped for 8 more minutes: bobr held it (manual) 2\u00a0min\u00a0ago.');
   });
 
   it('counts a hold\'s time left in whole minutes', () => {
@@ -230,8 +230,8 @@ describe('route load', () => {
     expect(rateLimit({ rpm: 0, tpm: 90_000, limits_source: 'learned' })).toEqual({ parts: ['90,000 tokens'], source: 'set on the route' });
     expect(rateLimit({ rpm: 0, tpm: 0, limits_source: 'vendor_header' })).toBeUndefined();
     const now = new Date('2026-12-15T12:00:00Z');
-    expect(last429Text({ last_rate_limit_at: '2026-12-15T11:22:00Z', rate_limits_last_hour: 1 }, now)).toBe('38 min ago, 1 in the last hour');
-    expect(last429Text({ last_rate_limit_at: '2026-12-15T09:00:00Z', rate_limits_last_hour: 0 }, now)).toBe('3 h ago');
+    expect(last429Text({ last_rate_limit_at: '2026-12-15T11:22:00Z', rate_limits_last_hour: 1 }, now)).toBe('38\u00a0min\u00a0ago, 1 in the last hour');
+    expect(last429Text({ last_rate_limit_at: '2026-12-15T09:00:00Z', rate_limits_last_hour: 0 }, now)).toBe('3\u00a0h\u00a0ago');
     // A restarted process forgets the time but not the count.
     expect(last429Text({ rate_limits_last_hour: 4 }, now)).toBe('4 in the last hour');
     expect(last429Text({ rate_limits_last_hour: 0 }, now)).toBe('None recorded');

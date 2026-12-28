@@ -47,7 +47,7 @@ describe("a judge's recent verdicts", () => {
     const all = rows(card);
     expect(all).toHaveLength(10);
     const v = verdicts.helpful.verdicts[0];
-    for (const text of ['4 h ago', v.answer!, 'yes', v.reason!]) expect(all[0].textContent).toContain(text);
+    for (const text of ['4\u00a0h\u00a0ago', v.answer!, 'yes', v.reason!]) expect(all[0].textContent).toContain(text);
     expect(within(all[0]).getByText('yes').className).toBe('pill ol');
     expect(within(all[0]).getByRole('link', { name: 'c12' }).getAttribute('href')).toBe('#/evals/runs/run-q2?case=c12');
     expect(within(all[0]).getByRole('link', { name: 'run-q2' }).getAttribute('href')).toBe('#/evals/runs/run-q2');

@@ -23,12 +23,12 @@ describe('trace view: step totals', () => {
     expect(within(t).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Name', 'Type', 'Count', 'Errors', 'p95', 'Total', 'Cost']);
     expect(names(t)).toEqual(['invoke_agent support-bot', 'chat', 'execute_tool lookup_order', 'retrieval', 'execute_tool refund']);
     const refund = bodyRows(t)[4];
-    expect(cells(refund)).toEqual(['Tool', '1', '1', '100 ms', '100 ms', money(0)]);
+    expect(cells(refund)).toEqual(['Tool', '1', '1', '100\u00a0ms', '100\u00a0ms', money(0)]);
     const errors = within(refund).getAllByRole('cell')[2];
     expect(errors.querySelector('.dtbl-bad')?.textContent).toBe('1');
     expect(within(refund).getAllByRole('cell')[0].querySelector('.chip svg')).toBeTruthy(); // the type's icon, in its chip
     expect(within(bodyRows(t)[2]).getAllByRole('cell')[2].querySelector('.dtbl-bad')).toBeNull(); // no red at 0
-    expect(cells(bodyRows(t)[1])).toEqual(['Model call', '2', '0', '2.2 s', '3.0 s', money(0.026967)]);
+    expect(cells(bodyRows(t)[1])).toEqual(['Model call', '2', '0', '2.2\u00a0s', '3.0\u00a0s', money(0.026967)]);
     // The view switch says where the page is, and the totals take the whole body: no step is shown beside them.
     expect(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Step totals' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByRole('region', { name: 'Step' })).toBeNull();

@@ -75,7 +75,7 @@ describe('vendor list: the header, the toolbar and the table', () => {
     await renderSettled({ routes: all, hash: '#/vendors' });
     // fake-c's operator key is held: its account has no money, which is worse than its failing list check.
     expect([mark('fake-c').getAttribute('data-tone'), mark('fake-c').getAttribute('aria-label')])
-      .toEqual(['fail', expect.stringMatching(/^fake-c said its account has no money 2 min ago\. Calls skip it for /)]);
+      .toEqual(['fail', expect.stringMatching(/^fake-c said its account has no money 2\u00a0min\u00a0ago\. Calls skip it for /)]);
     const reason = why('fake-c') as HTMLAnchorElement;
     expect([reason.tagName, reason.textContent, reason.getAttribute('href')]).toEqual(['A', 'Account has no money', '#/vendors/fake-c']);
     // Plain text: no pill and no chip repeats the mark's red.
@@ -169,7 +169,7 @@ describe('vendor list: the header, the toolbar and the table', () => {
     const needs = within(row).getByRole('link', { name: 'Needs you' });
     expect(needs.className).toBe('ent');
     expect(needs.getAttribute('href')).toMatch(/^#\/inbox\?/);
-    expect(needs.closest('.vb-one')?.textContent).toBe('New version, 42 min agoNeeds you');
+    expect(needs.closest('.vb-one')?.textContent).toBe('New version, 42\u00a0min\u00a0agoNeeds you');
   });
 
   it('says a vendor with nothing declared, no key and no change in one muted line each', async () => {

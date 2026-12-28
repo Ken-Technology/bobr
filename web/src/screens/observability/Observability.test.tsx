@@ -205,7 +205,7 @@ describe('observability', () => {
     expect(cell(local, 'Failed')).toBe('0');
     expect(cell(local, 'Content')).toBe('Link');
     expect(cell(local, 'Sample')).toBe('100%');
-    expect(cell(local, 'Last success')).toBe('1 min ago');
+    expect(cell(local, 'Last success')).toBe('1\u00a0min\u00a0ago');
     expect(within(local).getByRole('img', { name: 'Healthy' }).getAttribute('data-tone')).toBe('ok');
     expect(local.querySelector('.st')).toBeNull();
     // A healthy row says nothing under itself, and shows no chip beside its name.
@@ -219,7 +219,7 @@ describe('observability', () => {
     expect(tempo.querySelector('.chip')).toBeNull();
     // The last error is one line under the row, with when it was: in the text color while the exporter is failing,
     // never a second red line.
-    expect(under(tempo)!.textContent).toBe('Last error 3 min ago: the endpoint answered HTTP 401');
+    expect(under(tempo)!.textContent).toBe('Last error 3\u00a0min\u00a0ago: the endpoint answered HTTP 401');
     expect(under(tempo)!.querySelector('p')!.className).toBe('obs-last now');
     // Once it is healthy again, its last error is a quiet line.
     expect(under(local)).toBeNull();
@@ -770,7 +770,7 @@ describe('observability', () => {
       ['notes.summarize', '#/calls?q=operation%3Anotes.summarize%20source%3Aotel&range=all'],
       ['import.parse', '#/calls?q=operation%3Aimport.parse%20source%3Aotel&range=all'],
     ]);
-    expect(first.closest('li')!.textContent).toContain('2 min ago');
+    expect(first.closest('li')!.textContent).toContain('2\u00a0min\u00a0ago');
     expect(screen.getByText(/to give it a group/).textContent).toBe('Register one to give it a group: its next ingested calls are filed under it.');
     expect(document.body.textContent).not.toContain('bobr op add');
     const req = calls.find((c) => c.path === '/admin/v1/calls')!;

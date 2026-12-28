@@ -14,6 +14,7 @@ import { NumberField, Section, Select, TextArea } from './form';
 import { Button, Card, Field, HeaderRoot, PageHeader, Panel, Pill, Segmented } from './kit';
 import { MessageCard } from './MessageCard';
 import { MoreMenu } from './MoreMenu';
+import { BehalfField } from './ObjectEditor';
 import { Peek, PeekLayout } from './Peek';
 import { Popover } from './Popover';
 import { RadioCards } from './RadioCards';
@@ -381,6 +382,10 @@ function FormParts() {
         <Field label="Monthly quota"><NumberField value={5000} prefix="$" unit="a month" min={0} onChange={() => undefined} /></Field>
         <small>NumberField with a prefix</small>
       </div>
+      <div className="kit-it" style={{ width: 332 }}>
+        <BehalfField value="" onChange={() => undefined} />
+        <small>On behalf of in a 380px dialog: the hint wraps before its example id, never inside &quot;OPS-142&quot;</small>
+      </div>
       <div className="kit-it" style={{ width: 240 }}>
         <Field label="Settings section">
           <Select value="keys" onChange={() => undefined} options={[
@@ -532,16 +537,16 @@ export const kit: { title: string; render(): ReactNode }[] = [
   { title: 'Sheet with a preview and a filter in its form: the open panel draws over the preview, not cut at the form\'s edge', render: () => <SheetDemo kind="layer" /> },
   { title: 'Form parts: numbered sections, a fold that says what it holds, a fold in a read-only form, a prefix, read-only fields', render: () => <FormParts /> },
   {
-    title: 'ChangeDiff: the fields a change changed, each at its place with its old line and its new one, and a fold of what it left alone',
+    title: 'ChangeDiff: the fields a change changed, each at its place: old then new on one line, the old value quiet, "+" for an added field and "−" for a removed one with a mark on every line, and a fold of what it left alone',
     render: () => (
       <div className="kit-row">
         <div className="kit-it grow">
           <div className="kit-frame pad">
             <ChangeDiff
-              before={{ type: 'chat', price: { input: 0.4, output: 1.6 }, route: [{ vendor: 'fake-a', weight: 3 }, { vendor: 'fake-b', weight: 1 }], tags: ['support', 'eu'] }}
-              after={{ type: 'chat', price: { input: 0.5, output: 1.6 }, route: [{ vendor: 'fake-a', weight: 1 }, { vendor: 'fake-b', weight: 1 }], tags: ['support', 'us'], limits: { rpm: 60 } }} />
+              before={{ type: 'chat', price: { input: 0.4, output: 1.6 }, route: [{ vendor: 'fake-a', weight: 3 }, { vendor: 'fake-b', weight: 1 }], tags: ['support', 'eu'], note: 'for the pilot', timeout_ms: 10_000 }}
+              after={{ type: 'chat', price: { input: 0.5, output: 1.6 }, route: [{ vendor: 'fake-a', weight: 1 }, { vendor: 'fake-b', weight: 1 }], tags: ['support', 'us'], limits: { rpm: 60, burst: { size: 5 } }, timeout_ms: 30_000 }} />
           </div>
-          <small>a number, a part of a named list, words of a list that left and came, a field the change added</small>
+          <small>a number and a part of a named list (old then new on one line), words of a list that left and came, a field the change removed, a field that holds fields added: a line and a mark for each of them</small>
         </div>
         <div className="kit-it" style={{ width: 300 }}>
           <div className="kit-frame pad"><ChangeDiff before={{ enabled: true }} after={{ enabled: true }} /></div>

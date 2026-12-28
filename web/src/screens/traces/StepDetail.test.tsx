@@ -247,7 +247,7 @@ describe('step detail: a step that ran for no record', () => {
     const s3 = await open(user, 2, 'execute_tool lookup_order');
     expect(s3.querySelector('.sd-tags')).toBeNull();
     const meta = s3.querySelector<HTMLElement>('.sd-meta')!;
-    expect([meta.firstElementChild!.textContent, ...[...meta.querySelectorAll('.chip')].map((c) => c.textContent)]).toEqual(['Success', '150 ms', 'Tool']);
+    expect([meta.firstElementChild!.textContent, ...[...meta.querySelectorAll('.chip')].map((c) => c.textContent)]).toEqual(['Success', '150\u00a0ms', 'Tool']);
   });
 });
 
@@ -285,7 +285,7 @@ describe('step detail: a step that went through bobr', () => {
     // fit beside it. That it went through bobr, and what kind of step it is, follow the linked tags on the line
     // under it, as plain chips of that line.
     expect([...meta.children].map((c) => c.className.split(' ').at(-1))).toEqual(['sd-st', 'chips']);
-    expect([...meta.lastElementChild!.children].map((c) => c.textContent)).toEqual(['2.2 s', 'fell back', '4.8k tokens', '$0.03']);
+    expect([...meta.lastElementChild!.children].map((c) => c.textContent)).toEqual(['2.2\u00a0s', 'fell back', '4.8k tokens', '$0.03']);
     expect([...tags.children].slice(-2).map((c) => [c.textContent, c.className])).toEqual([['through bobr', 'chip'], ['Model call', 'chip']]);
     expect(panel.querySelector('.sd-h .sd-kind')!.getAttribute('title')).toBe('Model call, through bobr');
     expect(within(tags).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('#/vendors/fake-b');

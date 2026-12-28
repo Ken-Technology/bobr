@@ -61,7 +61,7 @@ describe('prompt detail', () => {
     const list = await screen.findByRole('region', { name: 'Versions' });
     await waitFor(() => expect(list.querySelectorAll('.pr-ver')).toHaveLength(3));
     const entries = [...list.querySelectorAll('.pr-ver')].map((e) => e.textContent);
-    expect(entries[0]).toBe("v35 h agoName the customer's planana@example.com");
+    expect(entries[0]).toBe("v35\u00a0h\u00a0agoName the customer's planana@example.com");
     expect(entries[1]).toContain('staging v2');
     expect(entries[1]).toContain('Say reply, not answer');
     expect(entries[1]).toContain('bo@example.com for TICKET-12');
@@ -105,7 +105,7 @@ describe('prompt detail', () => {
     expect([...vars.querySelectorAll('tbody tr')].map(cellsOf)).toEqual([
       ['product', 'Required', NONE, 'The product the customer uses'], ['customer_name', 'Required', NONE, NONE],
     ]);
-    expect(screen.getByText(/^Last 7 days:/).textContent).toBe('Last 7 days: 1,200 calls, 12 errors (1.0%), $0.0020 per call, p50 950 ms');
+    expect(screen.getByText(/^Last 7 days:/).textContent).toBe('Last 7 days: 1,200 calls, 12 errors (1.0%), $0.0020 per call, p50 950\u00a0ms');
 
     await user.click(versionLink(2));
     await waitFor(async () => expect(await editorText('Template')).toBe(V2));
@@ -288,7 +288,7 @@ describe('prompt detail', () => {
     expect(cells.map((c) => [c.querySelector('.dtbl-lbl')!.textContent, c.classList.contains('dtbl-named')])).toEqual([['Required', false], ['Default', true], ['Description', true]]);
     expect(screen.queryByRole('list', { name: 'Variables' })).toBeNull();
     // One error is one error: the line counts in the singular too.
-    await waitFor(() => expect(screen.getByText(/^Last 7 days:/).textContent).toBe('Last 7 days: 42 calls, 1 error (2.4%), $0.0012 per call, p50 800 ms'));
+    await waitFor(() => expect(screen.getByText(/^Last 7 days:/).textContent).toBe('Last 7 days: 42 calls, 1 error (2.4%), $0.0012 per call, p50 800\u00a0ms'));
   });
 
   it('links Edit to the editor, and Try to the playground at the version shown', async () => {

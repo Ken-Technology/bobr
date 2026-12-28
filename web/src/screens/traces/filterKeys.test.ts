@@ -24,8 +24,8 @@ describe('trace filter keys', () => {
 
   it('writes a duration, a cost and a count as the list\'s columns do, and leaves what is no number as typed', () => {
     const shown = (key: string, value: string) => TRACE_FIELDS.find((f) => f.key === key)!.format!(value);
-    expect(shown('duration', '3000')).toBe('3.0 s');
-    expect(shown('duration', '640')).toBe('640 ms');
+    expect(shown('duration', '3000')).toBe('3.0\u00a0s');
+    expect(shown('duration', '640')).toBe('640\u00a0ms');
     expect(shown('cost', '0.01')).toBe('$0.01');
     expect(shown('cost', '0.0042')).toBe('$0.0042');
     expect(shown('tokens', '12000')).toBe('12,000');

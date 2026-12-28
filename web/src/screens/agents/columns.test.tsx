@@ -18,12 +18,12 @@ const quota = (over: Partial<Quota> = {}): Quota => ({
 
 describe('keyState', () => {
   it('says active for a key used in the last 15 minutes', () => {
-    expect(keyState(key({ last_used_at: '2026-12-27T11:58:00Z' }), undefined, NOW)).toEqual({ state: 'active', tone: 'ok', label: 'Active: used 2 min ago' });
+    expect(keyState(key({ last_used_at: '2026-12-27T11:58:00Z' }), undefined, NOW)).toEqual({ state: 'active', tone: 'ok', label: 'Active: used 2\u00a0min\u00a0ago' });
     expect(keyState(key({ last_used_at: '2026-12-27T11:45:00Z' }), undefined, NOW).state).toBe('active');
   });
 
   it('says idle from 15 minutes to 7 days, and stale after', () => {
-    expect(keyState(key({ last_used_at: '2026-12-27T07:00:00Z' }), undefined, NOW)).toEqual({ state: 'idle', tone: 'none', label: 'Idle: last used 5 h ago' });
+    expect(keyState(key({ last_used_at: '2026-12-27T07:00:00Z' }), undefined, NOW)).toEqual({ state: 'idle', tone: 'none', label: 'Idle: last used 5\u00a0h\u00a0ago' });
     expect(keyState(key({ last_used_at: '2026-12-15T09:00:00Z' }), undefined, NOW)).toEqual({ state: 'stale', tone: 'warn', label: 'Stale: last used Dec 15' });
   });
 

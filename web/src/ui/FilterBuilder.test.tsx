@@ -180,18 +180,18 @@ describe('FilterBuilder', () => {
   it('reads a chip as label, sign and the value as its column writes it', async () => {
     const user = userEvent.setup();
     render(<Shown start="duration:>=3000 cost:>0.01 cost:<=2 -status:ok tier:1" />);
-    expect(chips()).toEqual(['Duration ≥ 3.0 s', 'Cost > $0.01', 'Cost ≤ $2.00', 'Status is not OK', 'Tier is Tier 1']);
+    expect(chips()).toEqual(['Duration ≥ 3.0\u00a0s', 'Cost > $0.01', 'Cost ≤ $2.00', 'Status is not OK', 'Tier is Tier 1']);
     const chip = document.querySelector('.fchip')!;
-    expect([...chip.children].slice(0, 3).map((c) => [c.className, c.textContent])).toEqual([['fchip-k', 'Duration'], ['fchip-o', '≥'], ['', '3.0 s']]);
+    expect([...chip.children].slice(0, 3).map((c) => [c.className, c.textContent])).toEqual([['fchip-k', 'Duration'], ['fchip-o', '≥'], ['', '3.0\u00a0s']]);
     // The text keeps the number: the chip only writes it for a person.
-    await user.click(screen.getByRole('button', { name: 'Remove filter: Duration ≥ 3.0 s' }));
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Duration ≥ 3.0\u00a0s' }));
     expect(text()).toBe('cost:>0.01 cost:<=2 -status:ok tier:1');
   });
 
   it('never draws NaN: a value the field\'s format cannot read is shown as typed', () => {
     // A number field typed by hand with a word, alone or beside a number.
     const { unmount } = render(<Shown start="duration:abc cost:x,2 duration:3000" />);
-    expect(chips()).toEqual(['Duration is abc', 'Cost is x or $2.00', 'Duration is 3.0 s']);
+    expect(chips()).toEqual(['Duration is abc', 'Cost is x or $2.00', 'Duration is 3.0\u00a0s']);
     expect(screen.getByRole('button', { name: 'Remove filter: Duration is abc' })).toBeTruthy();
     expect(document.body.textContent).not.toContain('NaN');
     unmount();

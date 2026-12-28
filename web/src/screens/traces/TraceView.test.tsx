@@ -151,7 +151,7 @@ describe('trace view: header and tree', () => {
 
     const meta = screen.getByRole('group', { name: 'Trace totals' });
     expect([...meta.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(
-      ['3.7 s', `${tokens(2739 + 1920 + 743 + 271)} tokens`, money(0.026967), '6 steps', 'beta', 'Summary pending', 'First 6 steps', 'Sensitive']);
+      ['3.7\u00a0s', `${tokens(2739 + 1920 + 743 + 271)} tokens`, money(0.026967), '6 steps', 'beta', 'Summary pending', 'First 6 steps', 'Sensitive']);
     expect(within(meta).getByText('beta').classList.contains('ol')).toBe(true); // a tag is an outlined chip, as in the list
     expect(within(meta).getByText(at(t.started_at)).tagName).toBe('TIME');
     expect(within(meta).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');

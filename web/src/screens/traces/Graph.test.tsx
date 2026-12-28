@@ -50,12 +50,12 @@ describe('trace view: graph', () => {
     const svg = await drawing();
     expect(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Graph' }).getAttribute('aria-pressed')).toBe('true');
     expect(nodesOf(svg).map((g) => g.getAttribute('aria-label'))).toEqual([
-      'invoke_agent support-bot, 1 run, 0 errors, 3.7 s total, $0.03',
-      'chat small-1, 1 run, 0 errors, 800 ms total, $0.0012',
-      'execute_tool lookup_order, 1 run, 0 errors, 150 ms total',
-      'retrieval, 1 run, 0 errors, 200 ms total',
-      'execute_tool refund, 1 run, 1 error, 100 ms total',
-      'chat large-1, 1 run, 0 errors, 2.2 s total, $0.03',
+      'invoke_agent support-bot, 1 run, 0 errors, 3.7\u00a0s total, $0.03',
+      'chat small-1, 1 run, 0 errors, 800\u00a0ms total, $0.0012',
+      'execute_tool lookup_order, 1 run, 0 errors, 150\u00a0ms total',
+      'retrieval, 1 run, 0 errors, 200\u00a0ms total',
+      'execute_tool refund, 1 run, 1 error, 100\u00a0ms total',
+      'chat large-1, 1 run, 0 errors, 2.2\u00a0s total, $0.03',
     ]);
     const graphCalls = calls.filter((c) => c.path === `/admin/v1/traces/${AGENT_TRACE}/graph`);
     expect(graphCalls.map((c) => c.query.get('mode'))).toEqual(['aggregated']);
@@ -178,7 +178,7 @@ describe('trace view: graph', () => {
   it('a node whose steps the trace does not hold keeps the name and the cost the graph gives', async () => {
     const other = graphRoute(() => ({ body: { ...graphAgentRun, nodes: [gnode('a', { name: 'plan', span_ids: ['not-in-the-trace'], subtree_cost_usd: 0.5 })], edges: [] } }));
     renderWithApp({ routes: [other, ...routes], hash: hashOf(AGENT_TRACE) });
-    expect(nodesOf(await drawing()).map((g) => g.getAttribute('aria-label'))).toEqual(['plan, 1 run, 0 errors, 0 ms total, $0.50']);
+    expect(nodesOf(await drawing()).map((g) => g.getAttribute('aria-label'))).toEqual(['plan, 1 run, 0 errors, 0\u00a0ms total, $0.50']);
   });
 
   it('the loop trace draws the loop mark and the back arc; Expanded draws the chain', async () => {
@@ -187,8 +187,8 @@ describe('trace view: graph', () => {
     expect(nodesOf(svg)).toHaveLength(3);
     const marked = nodesOf(svg).filter((g) => g.querySelector('.graph-loop'));
     expect(marked.map((g) => g.getAttribute('aria-label'))).toEqual([
-      'chat small-1, 12 runs, 0 errors, 9.6 s total, $0.01, loop',
-      'execute_tool lookup_order, 12 runs, 0 errors, 1.8 s total, loop',
+      'chat small-1, 12 runs, 0 errors, 9.6\u00a0s total, $0.01, loop',
+      'execute_tool lookup_order, 12 runs, 0 errors, 1.8\u00a0s total, loop',
     ]);
     expect(marked[0].querySelector('.graph-loop title')?.textContent).toBe('Loop');
     const arcs = svg.querySelectorAll('path.graph-arc');
@@ -254,7 +254,7 @@ describe('trace view: graph', () => {
     expect(root.querySelector('rect')!.classList.contains('graph-selected')).toBe(true);
     const facts = Object.fromEntries([...panel.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent]));
     // Cost is what the node's box says, the steps under it included; the node's own is beside it.
-    expect(facts).toMatchObject({ Type: 'agent', Runs: '1', Errors: '0', 'Total time': '3.7 s', 'p95 time': '3.7 s', Cost: '$0.03', 'Own cost': '$0.00', Loop: 'No' });
+    expect(facts).toMatchObject({ Type: 'agent', Runs: '1', Errors: '0', 'Total time': '3.7\u00a0s', 'p95 time': '3.7\u00a0s', Cost: '$0.03', 'Own cost': '$0.00', Loop: 'No' });
     expect(panel.querySelector('dl')!.className).toContain('kv'); // the kit's rows of keys and values
     expect(within(panel).getByRole('heading', { name: 'Runs' })).toBeTruthy();
     expect(within(panel).queryByText(/more in the Tree/)).toBeNull();

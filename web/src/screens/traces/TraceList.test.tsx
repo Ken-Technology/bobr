@@ -167,8 +167,8 @@ describe('trace list', () => {
     expect(name.classList.contains('mono')).toBe(false);
     // Duration, tokens and cost are chips with the text format.ts writes; the counts are plain numbers, and a
     // trace no step of which failed has a dash for its errors, not a chip that says 0.
-    expect(cells(r1)).toEqual(['', '09:40:00', '2.4 s', '1.5k tokens', '$0.01', '2', '6', 'user-7', 'sess-42']);
-    expect(cells(r2)).toEqual(['', '09:10:00', '640 ms', '1.3k tokens', '$0.50', NONE, '3', 'user-8', 'sess-50']);
+    expect(cells(r1)).toEqual(['', '09:40:00', '2.4\u00a0s', '1.5k tokens', '$0.01', '2', '6', 'user-7', 'sess-42']);
+    expect(cells(r2)).toEqual(['', '09:10:00', '640\u00a0ms', '1.3k tokens', '$0.50', NONE, '3', 'user-8', 'sess-50']);
     for (const text of ['2.4 s', '$0.01']) expect(within(r1).getByText(text).classList.contains('chip'), text).toBe(true);
     expect(within(r1).getByText('2.4 s').classList.contains('fail')).toBe(false); // under five seconds
     // A trace with a failed step names it in a red chip after its name; the status icon says the rest.
@@ -815,7 +815,7 @@ describe('trace list', () => {
   it('a chip writes a duration as the column does, and one typed with no number as typed', async () => {
     renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=duration%3A%3E%3D3000%20failed%3Arefund' });
     const chips = await screen.findByRole('group', { name: 'Filters' });
-    expect(within(chips).getByRole('button', { name: 'Remove filter: Duration ≥ 3.0 s' })).toBeTruthy();
+    expect(within(chips).getByRole('button', { name: 'Remove filter: Duration ≥ 3.0\u00a0s' })).toBeTruthy();
     expect(within(chips).getByRole('button', { name: 'Remove filter: Failed step is refund' })).toBeTruthy();
   });
 

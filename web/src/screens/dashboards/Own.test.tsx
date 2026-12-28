@@ -108,7 +108,7 @@ describe("the project's own dashboards", () => {
     // dash, not 0 ms.
     const ttft = within(screen.getByRole('list', { name: 'TTFT p95 by operation' }));
     const labels = ttft.getAllByRole('link').map((a) => a.getAttribute('aria-label'));
-    expect(labels.filter((l) => /^support\.reply, \d+ ms$/.test(l ?? ''))).toHaveLength(1);
+    expect(labels.filter((l) => /^support\.reply, \d+\u00a0ms$/.test(l ?? ''))).toHaveLength(1);
     expect(labels.filter((l) => !l?.startsWith('support.reply')).sort()).toEqual(['support.classify, no value', 'support.draft, no value']);
     expect(ttft.getByRole('link', { name: 'support.classify, no value' }).textContent).toContain('\u2013');
     expect(ttft.getByRole('link', { name: 'support.classify, no value' }).textContent).not.toMatch(/\d/);
@@ -540,11 +540,11 @@ describe("the project's own dashboards", () => {
     // The bar list: the model with a value first, the one with none last, a dash and no bar, never "0 ms".
     const bars = within(within(box('Bars')).getByRole('list', { name: 'Bars' })).getAllByRole('listitem');
     expect(bars.map((li) => [li.querySelector('.hb-l')!.textContent, li.querySelector('.hb-v')!.textContent, li.querySelector('.hb-t') !== null]))
-      .toEqual([['large-1', '420 ms', true], ['embed-1', '–', false]]);
+      .toEqual([['large-1', '420\u00a0ms', true], ['embed-1', '–', false]]);
     // The table: the same order, the empty cell's dash.
     // A table's line as read: its name (the row's header) and its first value.
     const read = (table: HTMLElement) => within(table).getAllByRole('row').slice(1).map((tr) => [tr.querySelector('th')!.textContent, tr.querySelector('.dtbl-v')!.textContent]);
-    expect(read(within(box('Rows')).getByRole('table', { name: 'Rows' }))).toEqual([['large-1', '420 ms'], ['embed-1', '–']]);
+    expect(read(within(box('Rows')).getByRole('table', { name: 'Rows' }))).toEqual([['large-1', '420\u00a0ms'], ['embed-1', '–']]);
     expect(box('Rows').querySelector('.dtbl-v .none')!.textContent).toBe('–');
     // A number with no value is the dash, and its card is headed by no total.
     expect(box('One').querySelector('.dash-num')!.textContent).toBe('–');
@@ -553,7 +553,7 @@ describe("the project's own dashboards", () => {
     // Opened large, the series table says the same.
     await user.click(within(box('Bars')).getByRole('link', { name: 'Expand Bars' }));
     const peek = within(await screen.findByRole('complementary', { name: 'Bars' }));
-    expect(read(await peek.findByRole('table', { name: 'Series' }))).toEqual([['large-1', '420 ms'], ['embed-1', '–'], ['All calls', '420 ms']]);
+    expect(read(await peek.findByRole('table', { name: 'Series' }))).toEqual([['large-1', '420\u00a0ms'], ['embed-1', '–'], ['All calls', '420\u00a0ms']]);
   });
 
   it('fold a chart over time to its top 4 and a count of the others, whatever the other charts of the dashboard are titled', async () => {

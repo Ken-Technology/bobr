@@ -568,10 +568,10 @@ describe('alert form', () => {
     expect((d.getByRole('radio', { name: 'A filter' }) as HTMLInputElement).checked).toBe(true);
     expect((d.getByRole('textbox', { name: 'Which calls' }) as HTMLInputElement).value).toBe('operation:shop.*');
     expect((d.getByRole('radio', { name: 'Channels' }) as HTMLInputElement).checked).toBe(true);
-    expect(live(drawer)).toBe('Latency p95 is over 4.0 s in the last 90 minutes, for the calls that match operation:shop.*. Checked every minute.');
+    expect(live(drawer)).toBe('Latency p95 is over 4.0\u00a0s in the last 90 minutes, for the calls that match operation:shop.*. Checked every minute.');
     // One operation does not carry a filter that is not one operation's; picking one writes its filter.
     await user.click(d.getByRole('radio', { name: 'One operation' }));
-    expect(live(drawer)).toBe('Latency p95 is over 4.0 s in the last 90 minutes, across the whole project. Checked every minute.');
+    expect(live(drawer)).toBe('Latency p95 is over 4.0\u00a0s in the last 90 minutes, across the whole project. Checked every minute.');
     await user.type(d.getByRole('combobox', { name: 'Operation' }), 'support.reply');
     await user.keyboard('{Enter}');
     await review(user, drawer);

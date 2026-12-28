@@ -169,7 +169,7 @@ describe('calls', () => {
     expect(name.className).toBe('ent');                                       // plain text: not the code font, not bold
     expect(name.getAttribute('href')).toBe(`#/calls/${A}`);
     expect(cell(a, 'Started (UTC)').textContent).toBe('11:58:00');
-    expect(cell(a, 'Duration').textContent).toBe('1.7 s');                    // the whole call: 200 ms + 1530 ms
+    expect(cell(a, 'Duration').textContent).toBe('1.7\u00a0s');                    // the whole call: 200 ms + 1530 ms
     expect(cell(a, 'Cost').textContent).toBe('$0.02');                        // both attempts: 0.004 + 0.0123
     expect(within(cell(a, 'Tokens')).getByTitle('2,510 tokens')).toBeTruthy(); // 1200 + 800 + 300 + 210
     const model = within(cell(a, 'Model')).getByRole('link', { name: 'large-1' });
@@ -269,7 +269,7 @@ describe('calls', () => {
     expect(cell(b, 'Attempt').textContent).toBe('1');
     expect(within(cell(b, 'Vendor')).queryByText('Fallback')).toBeNull();
     expect(cell(b, 'Cache').textContent).toBe('hit');
-    expect(cell(b, 'TTFT').textContent).toBe('420 ms');
+    expect(cell(b, 'TTFT').textContent).toBe('420\u00a0ms');
     // A caller is a link: an API key's to its agent.
     expect(within(cell(b, 'Caller')).getByRole('link', { name: 'ci-bot' }).getAttribute('href')).toBe('#/agents/ci-bot');
     expect(noteOf('Tier')).toBe('The route tier that answered: 0 is the first choice, 1 the first fallback. Filters, the CLI and the API count it the same way.');
@@ -300,7 +300,7 @@ describe('calls', () => {
     const failed = await rowOf(/support\.failed/);
     expect(within(failed).getByRole('img', { name: 'Error' }).getAttribute('data-tone')).toBe('fail');
     expect(within(cell(failed, 'Vendor')).getByText('Timeout').classList.contains('fail')).toBe(true);   // its last attempt's
-    expect(cell(failed, 'Duration').textContent).toBe('30 s');
+    expect(cell(failed, 'Duration').textContent).toBe('30\u00a0s');
     expect(cell(failed, 'Duration').querySelector('.chip')!.classList.contains('fail')).toBe(true);     // slow
     expect(cell(failed, 'Cost').textContent).toBe('–');
     expect(cell(failed, 'Tokens').textContent).not.toBe('–');           // its attempts sent tokens
@@ -335,7 +335,7 @@ describe('calls', () => {
     expect(lines[0].textContent).toContain('Attempt 1');
     expect(lines[0].textContent).toContain('fake-a');
     expect(lines[0].textContent).toContain('Tier 0');
-    expect(lines[0].textContent).toContain('180 ms');
+    expect(lines[0].textContent).toContain('180\u00a0ms');
     expect(lines[0].textContent).toContain('$0.0040');
     expect(within(lines[0]).getByRole('img', { name: 'Error' })).toBeTruthy();
     expect(within(lines[0]).getByText('Empty answer').classList.contains('fail')).toBe(true);
@@ -1029,7 +1029,7 @@ describe('calls: the toolbar', () => {
     renderWithApp({ routes, hash: '#/calls?q=finish_reason%3Alength%20op%3Asupport.reply%20latency%3A%3E%3D3000' });
     await screen.findByRole('toolbar', { name: 'Calls' });
     expect(within(chips()).getAllByRole('button', { name: /^Remove filter/ }).map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Remove filter: Finish reason is length', 'Remove filter: Operation is support.reply', 'Remove filter: Duration ≥ 3.0 s',
+      'Remove filter: Finish reason is length', 'Remove filter: Operation is support.reply', 'Remove filter: Duration ≥ 3.0\u00a0s',
     ]);
   });
 
@@ -1222,7 +1222,7 @@ describe('calls: the toolbar', () => {
     expect(hashQuery().get('view')).toBe('slow');
     expect(within(bar()).getByRole('button', { name: 'View: Slow' })).toBeTruthy();
     // The chip's word for the latency key is the column's: Duration.
-    await user.click(within(bar()).getByRole('button', { name: 'Remove filter: Duration > 5.0 s' }));
+    await user.click(within(bar()).getByRole('button', { name: 'Remove filter: Duration > 5.0\u00a0s' }));
     expect(hashQuery().get('view')).toBe('slow');
     expect(await within(bar()).findByRole('button', { name: 'View: Slow, changed' })).toBeTruthy();
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
@@ -1739,7 +1739,7 @@ describe('call panel details', () => {
     await pick(user, 'Attributes');
     const rowsOf = (list: Element) => [...list.querySelectorAll(':scope > dt')].map((t) => [t.textContent, t.nextElementSibling!.textContent]);
     expect(rowsOf(pane('attributes').querySelector('.pfacts')!)).toEqual([
-      ['Started', 'Nov 23, 11:58:00 UTC'], ['Call id', D], ['Duration', '1.5 s'],   // 400 ms to the second attempt, then 1.1 s
+      ['Started', 'Nov 23, 11:58:00 UTC'], ['Call id', D], ['Duration', '1.5\u00a0s'],   // 400 ms to the second attempt, then 1.1 s
       ['Cost', '$0.02'], ['Variant', 'b'], ['Prompt', 'reply v8'], ['Tenant', 'tenant-a'], ['Entity', 'ticket-7'], ['Paid by', 'Operator'],
     ]);
     // A record in a row is its link, as everywhere.

@@ -29,7 +29,10 @@ describe('the kit page\'s parts', () => {
     const bar = screen.getByRole('heading', { level: 1, name: 'claude-code-ana-example-com-workstation' }).parentElement!;
     expect(bar.querySelector(':scope > svg')).not.toBeNull();
     expect(within(bar).getByRole('button', { name: 'More' })).toBeTruthy();
-    expect(container.querySelectorAll('.hdr')).toHaveLength(3);
+    expect(container.querySelectorAll('.hdr')).toHaveLength(4);
+    // The last one has outline buttons beside a menu of the page's own: one More, the page's.
+    const own = [...container.querySelectorAll('.hdr')].at(-1)!;
+    expect(within(own as HTMLElement).getAllByRole('button', { name: /^More/ })).toHaveLength(1);
   });
 
   it('shows the pills, the menus with and without icons, the meters and the headings', async () => {

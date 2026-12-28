@@ -40,7 +40,7 @@ describe('trace view: timeline', () => {
     expect(within(rows[5]).getByText('2.2 s')).toBeTruthy(); // the label holds the duration
     expect(rows.map((r) => r.classList.contains('failed'))).toEqual([false, false, false, false, true, false]);
     const axis = document.querySelector<HTMLElement>('.tv-tm-axis')!;
-    expect([...axis.querySelectorAll('.tv-tm-tick')].map((t) => t.textContent)).toEqual(['0 ms', '925 ms', '1.9 s', '2.8 s', '3.7 s']);
+    expect([...axis.querySelectorAll('.tv-tm-tick')].map((t) => t.textContent)).toEqual(['0\u00a0ms', '925\u00a0ms', '1.9\u00a0s', '2.8\u00a0s', '3.7\u00a0s']);
   });
 
   it('bars are in start order and a bar selects its step', async () => {

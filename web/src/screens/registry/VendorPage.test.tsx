@@ -82,7 +82,7 @@ describe('vendor page', () => {
     expect(version.getAttribute('aria-label')).toMatch(/^Version \d+$/);
     expect(version.previousElementSibling?.tagName).toBe('H1');
     expect(version.nextElementSibling?.classList.contains('si-w')).toBe(true);
-    expect(factOf('Updated')).toMatch(/^\S+, .+ ago$/);
+    expect(factOf('Updated')).toMatch(/^\S+, .+\u00a0ago$/);
   });
 
   it('says the calls and spend could not be read when the report fails', async () => {
@@ -128,7 +128,7 @@ describe('vendor page', () => {
     const places = within(screen.getByRole('table', { name: 'Limits and load' })).getAllByText(/^Tier \d, /);
     expect(places.map((p) => p.textContent)).toEqual(['Tier 0, first choice', 'Tier 0, first choice', 'Tier 0, first choice', 'Tier 1, fallback', 'Tier 0, first choice']);
     expect(places.every((p) => p.classList.contains('ld-nw'))).toBe(true);
-    expect(rows.find((r) => r.startsWith('small-2'))).toMatch(/3 in flight of 4 learned.*2 min ago, 4 in the last hour/);
+    expect(rows.find((r) => r.startsWith('small-2'))).toMatch(/3 in flight of 4 learned.*2\u00a0min\u00a0ago, 4 in the last hour/);
     expect(rows.find((r) => r.startsWith('embed-1'))).toContain('Not measured');
     const table = screen.getByRole('table', { name: 'Limits and load' });
     // A model is the kit's tag for a model, as on the Operations and the Families lists: the icon, the id, one link.
@@ -137,7 +137,7 @@ describe('vendor page', () => {
     expect(['chip', 'ol'].every((c) => model.classList.contains(c))).toBe(true);
     expect(model.querySelector('svg')).toBeTruthy();
     expect(within(card('Limits and load')).getByRole('list', { name: 'Holds' }).textContent)
-      .toContain(`Tenant key ${TENANT_B_KEY} is skipped for 4 more minutes: fake-a said its account has no money 6 min ago.`);
+      .toContain(`Tenant key ${TENANT_B_KEY} is skipped for 4 more minutes: fake-a said its account has no money 6\u00a0min\u00a0ago.`);
     // fake-a's rows show Trying again (small-2) and Not measured (embed-1); its holds are sentences, not a column.
     expect(within(card('Limits and load')).getByText(/^Load now is the calls/).textContent).toBe(
       'Load now is the calls in flight against how many at once bobr has learned the vendor takes. ' +

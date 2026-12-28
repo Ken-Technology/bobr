@@ -395,7 +395,7 @@ describe('inbox', () => {
     const what = (await findTitle(LARGE)).parentElement as HTMLElement;
     const sub = what.lastElementChild as HTMLElement;
     // A price change asks because of the upstream rule for price changes: the row names it and links where it is set.
-    expect([what.className, sub.className, sub.textContent]).toEqual(['ib-what', 'ib-sub', 'Models · Rule: Price changes · 5 h ago']);
+    expect([what.className, sub.className, sub.textContent]).toEqual(['ib-what', 'ib-sub', 'Models · Rule: Price changes · 5\u00a0h\u00a0ago']);
     const rule = within(sub).getByRole('link', { name: 'Price changes' });
     expect([rule.getAttribute('href'), rule.className]).toEqual(['#/upstream', 'ent']);
     // A firing alert's row names the alert, and a refused key the check that found it.
@@ -408,7 +408,7 @@ describe('inbox', () => {
     expect(subs.length).toBeGreaterThan(5);
     expect(subs.filter((x) => !x.querySelector('.ib-src'))).toEqual([]);
     const time = sub.querySelector('time')!;
-    expect([time.className, time.textContent, Number.isNaN(Date.parse(time.getAttribute('datetime')!))]).toEqual(['ib-when', '5 h ago', false]);
+    expect([time.className, time.textContent, Number.isNaN(Date.parse(time.getAttribute('datetime')!))]).toEqual(['ib-when', '5\u00a0h\u00a0ago', false]);
     expect(document.querySelector('.ib-at')).toBeNull();
     expect(document.querySelector('.ib-list [role="status"]')?.textContent).toBe('13 items');
   });

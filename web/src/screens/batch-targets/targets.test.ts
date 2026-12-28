@@ -83,8 +83,8 @@ describe('cancelMs and busyRate', () => {
 
 describe('span', () => {
   it('writes short times as duration does, then minutes and hours', () => {
-    expect(span(820)).toBe('820 ms');
-    expect(span(48_000)).toBe('48 s');
+    expect(span(820)).toBe('820\u00a0ms');
+    expect(span(48_000)).toBe('48\u00a0s');
     expect(span(90_000)).toBe('1.5 min');
     expect(span(25 * 60_000)).toBe('25 min');
     expect(span(2.4 * 3_600_000)).toBe('2.4 h');

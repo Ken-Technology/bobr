@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { api } from '../../api/client';
 import type { APIKey, ApiObject, SpendReport } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { count, money, percent } from '../../lib/format';
+import { costDecimals, count, money, percent } from '../../lib/format';
 import { renderSettled } from '../../test/render';
 import { statusOf } from '../../ui/status';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
@@ -104,6 +104,30 @@ describe("Home's summary on the demo", () => {
     expect(link(rowsOf(name)[0]).getAttribute('href')).toBe(`#/agents/${rows[0].name}`);
     const block = screen.getByRole('region', { name: 'Agents' });
     expect(within(block).getByRole('link', { name: 'See all Agents' }).getAttribute('href')).toBe('#/agents');
+  });
+
+  it('ends the Agents and the Operations tables with how many the whole list holds, as a link to that list', async () => {
+    await renderSettled({ hash: '#/home', routes: demo });
+    const agents = (await api.get<APIKey[]>('/admin/v1/keys')).filter((k) => !k.revoked_at && kindOf(k) === 'agent').length;
+    const operations = (await api.get<ApiObject[]>('/admin/v1/objects/operation')).length;
+    expect(agents).toBeGreaterThan(5);
+    const foot = (table: string) => {
+      const a = screen.getByRole('table', { name: table }).querySelector<HTMLAnchorElement>('tfoot.dtbl-bfoot a')!;
+      return [a.textContent, a.getAttribute('href')];
+    };
+    // The table shows the five that spent most: its last line says there are more, and where.
+    expect(foot(TABLES[0])).toEqual([`All ${count(agents)} agents`, '#/agents']);
+    await waitFor(() => expect(foot(TABLES[1])).toEqual([`All ${count(operations)} operations`, '#/operations']));
+    // The traces and the budgets have no such line: the traces are read five at a time.
+    expect(screen.getByRole('table', { name: TABLES[2] }).querySelector('tfoot')).toBeNull();
+    expect(screen.getByRole('table', { name: TABLES[3] }).querySelector('tfoot')).toBeNull();
+  });
+
+  it('writes the costs of the traces at one precision, the decimals the smallest of them needs', async () => {
+    await renderSettled({ hash: '#/home', routes: demo });
+    const traces = (await api.get<{ traces: TraceSummary[] }>('/admin/v1/traces', { limit: 5 })).traces;
+    const digits = costDecimals(traces.map((t) => t.cost_usd));
+    expect(rowsOf(TABLES[2]).map((r) => r.children[3].querySelector('.chip')!.textContent)).toEqual(traces.map((t) => money(t.cost_usd, digits)));
   });
 
   it('links every block to its whole list in the same words, none with a count', async () => {

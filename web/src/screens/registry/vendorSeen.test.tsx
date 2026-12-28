@@ -55,11 +55,11 @@ describe('seenWords', () => {
       vendor: 'fake-a', last_change_at: '2026-12-16T11:22:00Z', last_change_kind: 'new_version', last_change_state: 'open',
       last_change_title: 'fake-a lists small-1-1214, a newer version of small-1.',
     }, NOW)).toEqual({
-      text: 'New version, 38 min ago', kind: 'New version', when: '38 min ago', state: 'Needs you',
+      text: 'New version, 38\u00a0min\u00a0ago', kind: 'New version', when: '38\u00a0min\u00a0ago', state: 'Needs you',
       title: 'fake-a lists small-1-1214, a newer version of small-1.',
     });
     expect(seenWords({ vendor: 'fake-b', last_change_at: '2026-12-16T07:00:00Z', last_change_kind: 'price_change', last_change_state: 'auto_applied' }, NOW))
-      .toEqual({ text: 'Price change, 5 h ago', kind: 'Price change', when: '5 h ago', state: 'Applied automatically', title: '' });
+      .toEqual({ text: 'Price change, 5\u00a0h\u00a0ago', kind: 'Price change', when: '5\u00a0h\u00a0ago', state: 'Applied automatically', title: '' });
     expect(seenWords({ vendor: 'fake-b', last_change_at: '2026-12-10T07:00:00Z', last_change_kind: 'limits_change', last_change_state: 'undone' }, NOW)?.text)
       .toBe('Limit change, Dec 10');
   });
@@ -84,12 +84,12 @@ describe('vendor list: Your models and Last change', () => {
     expect(cell('fake-c', 'Your models')).toBe('3');
     expect(cell('fake-j', 'Your models')).toBe('0');
     // Each is the newest vendor item the demo's inbox holds: fake-a's new model, fake-b's new version of small-1.
-    expect(cell('fake-a', 'Last change')).toBe('New model, 2 h agoNeeds you');
-    expect(cell('fake-b', 'Last change')).toBe('New version, 42 min agoNeeds you');
+    expect(cell('fake-a', 'Last change')).toBe('New model, 2\u00a0h\u00a0agoNeeds you');
+    expect(cell('fake-b', 'Last change')).toBe('New version, 42\u00a0min\u00a0agoNeeds you');
     expect(cell('fake-c', 'Last change')).toBe('Nothing seen yet');
     const a = within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!);
     expect(a.getByTitle('fake-a lists fake-a/nimbus-2, a model this project does not use yet.').textContent)
-      .toBe('New model, 2 h agoNeeds you');
+      .toBe('New model, 2\u00a0h\u00a0agoNeeds you');
   });
 
   it("sits edge to edge with an admin's row menu: the change, its time and what became of it are one line", async () => {
@@ -98,7 +98,7 @@ describe('vendor list: Your models and Last change', () => {
     // nothing goes under it.
     const seen = screen.getByTitle('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
     expect(seen.classList.contains('vb-one')).toBe(true);
-    expect([...seen.children].map((s) => s.textContent)).toEqual(['New version, 42 min ago', 'Needs you']);
+    expect([...seen.children].map((s) => s.textContent)).toEqual(['New version, 42\u00a0min\u00a0ago', 'Needs you']);
     expect(seen.querySelector('.vb-sub')).toBeNull();
     // The list sits in the kit's list body, edge to edge: no page column and no card.
     const table = screen.getByRole('table', { name: 'Vendors' });

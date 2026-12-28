@@ -6,7 +6,7 @@
 // The keys and the budgets are the get-started row's reads; the other reads are made here, after the row's.
 import { type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, useCallback } from 'react';
 import type { APIKey, SpendReport } from '../../api/types';
-import { ago, count, money, NONE, percent, utcStamp } from '../../lib/format';
+import { ago, costDecimals, count, money, NONE, percent, utcStamp } from '../../lib/format';
 import { useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
@@ -117,7 +117,9 @@ const plain = (e: ReactMouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || 
 // that went on after a failed step is amber "Recovered" in both, and red in neither. Its name links to the trace's
 // own page, the address a new tab opens; a plain click on it opens the trace beside the list, as a click anywhere
 // in its row does and as the trace list's own rows do.
-const TRACES: Column<TraceSummary>[] = [
+// The costs of the table's traces share one precision (digits: costDecimals over them), so their digits line up
+// at the column's right edge; a trace's card writes its cost as money does.
+const traceColumns = (digits: number): Column<TraceSummary>[] => [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (t) => <StatusMark value={summaryStatus(t)} /> },
   { key: 'name', header: 'Trace', after: (t) => failed(t.failed_steps),
     cell: (t) => (
@@ -142,7 +144,7 @@ const TRACES: Column<TraceSummary>[] = [
   // A trace's time and its cost are the kit's measure chips, at the right of their columns as every measure is.
   // A chip says what it is, so its header is left to a screen reader on a phone.
   { key: 'duration', header: 'Duration', align: 'right', phone: 'line', phoneLabel: false, cell: (t) => <DurationChip ms={t.duration_ms} slowMs={5000} /> },
-  { key: 'cost', header: 'Cost', align: 'right', phone: 'hide', cell: (t) => <CostChip usd={t.cost_usd} /> },
+  { key: 'cost', header: 'Cost', align: 'right', phone: 'hide', cell: (t) => <CostChip usd={t.cost_usd} digits={digits} /> },
   { key: 'started', header: 'Started', align: 'right', phone: 'end',
     cell: (t) => <time dateTime={t.started_at} title={`${utcStamp(t.started_at, true)} UTC`}>{ago(t.started_at)}</time> },
 ];
@@ -180,6 +182,19 @@ const BUDGETS: Column<BudgetStatus>[] = [
   ) },
   { key: 'resets', header: 'Resets', align: 'right', phone: 'hide', cell: (b) => b.resets_at && dayIn(b.resets_at, b.spec.timezone) },
 ];
+
+// all is a brief table's last line (the kit's briefFooter): how many the whole list holds, as a link to that list.
+// The table shows the five that spent most; "All 8 agents" says there are more and where. While the number is not
+// read it is the words alone.
+function all(n: number | undefined, [one, many]: [string, string], to: string): ReactElement {
+  return <a className="link" href={to}>{n === undefined ? `All ${many}` : n === 1 ? `1 ${one}` : `All ${count(n)} ${many}`}</a>;
+}
+
+// AllOperations is that line for the operations: the week's query answers five rows and no total, so the number
+// is the registry's, the list the Model column already reads (lib/objects shares the request).
+function AllOperations(): ReactElement {
+  return all(useObjects('operation').data?.length, ['operation', 'operations'], href('operations'));
+}
 
 // part is a block's body: what went wrong with its read, its empty state, or its table in a card.
 function part(reads: Read<unknown>[], rows: number, empty: { icon: IconName; title: string; text: string; action: string; to: string }, table: ReactNode): ReactNode {
@@ -235,19 +250,19 @@ export function Summary({ admin, now, keys, budgets, callers, operations, traces
           {part([keys, callers], rows.length,
             { icon: 'bot', title: 'No agents yet', text: 'An agent is a key a coding tool or a script calls with.', action: 'Connect an agent', to: CONNECT },
             <DataTable brief label="Agents by spend this week" rows={rows.slice(0, ROWS)} columns={agents(now)} rowKey={(a) => a.name}
-              onRowClick={(a) => navigate(agentHref(a))} />)}
+              onRowClick={(a) => navigate(agentHref(a))} briefFooter={all(rows.length, ['agent', 'agents'], href('agents'))} />)}
         </Block>
       )}
       <Block id="hm-ops" icon="ops" title="Operations" sub="by spend this week" all={{ href: href('operations') }}>
         {part([operations], ops.length,
           { icon: 'ops', title: 'No spend this week', text: 'An operation shows here once it is called.', action: 'Open Operations', to: href('operations') },
           <DataTable brief label="Operations by spend this week" rows={ops} columns={OPERATIONS} rowKey={(o) => o.name}
-            onRowClick={(o) => navigate(opHref(o))} />)}
+            onRowClick={(o) => navigate(opHref(o))} briefFooter={<AllOperations />} />)}
       </Block>
       <Block id="hm-traces" icon="trace" title="Recent traces" all={{ href: href('traces') }}>
         {part([traces], recent.length,
           { icon: 'trace', title: 'No traces yet', text: 'A trace lists once your app sends spans. A call on its own shows under Calls.', action: 'Open Traces', to: href('traces') },
-          <DataTable brief label="Recent traces" rows={recent} columns={TRACES} rowKey={(t) => t.trace_id}
+          <DataTable brief label="Recent traces" rows={recent} columns={traceColumns(costDecimals(recent.map((t) => t.cost_usd)))} rowKey={(t) => t.trace_id}
             onRowClick={(t) => navigate(traceHref(t))} />)}
       </Block>
       <Block id="hm-budgets" icon="budget" title="Budgets" sub="nearest their limit" all={{ href: href('budgets') }}>

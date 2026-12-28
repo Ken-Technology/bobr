@@ -10,12 +10,13 @@
 /* the trigger keeps its own box: the wrapper has none */
 .hc-at{display:contents}
 /* The name wraps to a second line before it is cut (a budget's name holds its caller's), and its tooltip holds all
-   of it. The tile and what stands at the right keep to the name's first line: each is as tall as that line. */
+   of it. The tile and what stands at the right keep to the name's first line: each is as tall as that line. What
+   stands at the right keeps its own width (a status word, an id chip, which cuts itself): the name gives way. */
 .hc-h{display:flex;align-items:flex-start;gap:8px;min-width:0}
 .hc-h > b{min-width:0;font-size:13.5px;font-weight:600;line-height:1.35;color:var(--text);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .hc-h > b.mono{font-size:13px;font-weight:500}
 .hc-kind{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:var(--hover);color:var(--text-2);flex:none}
-.hc-as{display:inline-flex;align-items:center;gap:6px;min-width:0;min-height:20px;margin-left:auto;font-size:13px;color:var(--text-2);white-space:nowrap}
+.hc-as{display:inline-flex;align-items:center;gap:6px;flex:none;max-width:60%;min-height:20px;margin-left:auto;font-size:13px;color:var(--text-2);white-space:nowrap}
 .hc-chips{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:10px}
 .hc-l{margin:8px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}
 .hc-rows{display:flex;flex-direction:column;gap:4px;margin-top:10px}

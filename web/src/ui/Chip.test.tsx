@@ -157,5 +157,7 @@ describe('the measure chips', () => {
     const digits = costDecimals(usd);
     render(<>{usd.map((v) => <CostChip key={v} usd={v} digits={digits} />)}<CostChip usd={0.03} /></>);
     expect([...document.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['$0.0300', '$0.0042', '$0.0120', '$0.03']);
+    // A chip of a column has digits of one width, so the decimal points are under one another; a chip alone is as it was.
+    expect([...document.querySelectorAll('.chip')].map((c) => c.className)).toEqual(['chip nums', 'chip nums', 'chip nums', 'chip']);
   });
 });

@@ -201,11 +201,11 @@ describe('the quickstart sheet', () => {
     const card = s.querySelector('.qs-call') as HTMLElement;
     // The card is the call: "Call" and its id, that it arrived just now, then what it ran on as tags and its measures.
     expect(card.querySelector('.qs-call-h')!.textContent).toBe('Callc-1Arrived just now');
-    expect([...card.querySelector('.qs-call-m')!.children].map((c) => c.textContent)).toEqual(['support.reply', 'large-1', 'fake-a', '812 ms', '$0.0042']);
+    expect([...card.querySelector('.qs-call-m')!.children].map((c) => c.textContent)).toEqual(['support.reply', 'large-1', 'fake-a', '812\u00a0ms', '$0.0042']);
     // What it ran on are the kit's tags, each a link to its record, and its measures the kit's chips.
     expect([...card.querySelectorAll('.qs-call-m > a')].map((a) => [a.className, a.getAttribute('href')])).toEqual([
       ['chip ol', '#/operations/support.reply'], ['chip ol', '#/models/large-1'], ['chip ol', '#/vendors/fake-a']]);
-    expect([...card.querySelectorAll('.qs-call-m > span.chip')].map((c) => c.textContent)).toEqual(['812 ms', '$0.0042']);
+    expect([...card.querySelectorAll('.qs-call-m > span.chip')].map((c) => c.textContent)).toEqual(['812\u00a0ms', '$0.0042']);
     // The last step now says what the call is, and the block that it stopped asking. Where it went is the card's
     // tag, a link: the sentence names no operation.
     const last = within(s).getByRole('region', { name: 'First call' });

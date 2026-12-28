@@ -9,8 +9,8 @@
 //   Value     the worst series' value as the kit's measure chip, last in its cell so a column of them has one right
 //             edge: red while the alert fires, amber while it is pending, plain otherwise, with the clock for a
 //             time. "<n> series" is a quiet note before it when there are more.
-//   Channels  each channel as the kit's tag of a record (EntityLink, outlined, the kind's icon), which opens the
-//             channel in Settings > Notifications, or "Inbox only".
+//   Channels  each channel as the kit's tag of a record (EntityLink, outlined, with its type's icon: a Slack
+//             channel's hash, a webhook's globe), which opens the channel in Settings > Notifications, or "Inbox only".
 import type { ReactElement } from 'react';
 import type { ApiObject } from '../../api/types';
 import { count } from '../../lib/format';
@@ -18,6 +18,7 @@ import { useObjects } from '../../lib/objects';
 import { href } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
+import type { IconName } from '../../ui/icons';
 import { type AlertSpec, type AlertStatus, scopeOf, unitOf, valueText, valueTone, worstSeries } from './alerts';
 
 export function Scope({ where }: { where?: string }): ReactElement {
@@ -56,8 +57,10 @@ export function Value({ a }: { a: AlertStatus }): ReactElement | null {
 // ChannelTypes is each channel's type by its name, as the project's settings hold them ("slack", "webhook").
 export type ChannelTypes = Record<string, string>;
 
-// TYPE_WORD is a channel's type in words, for its tag's tooltip: the tag's icon is the kind's, a channel's.
+// TYPE_WORD is a channel's type in words, for its tag's tooltip.
 const TYPE_WORD: Record<string, string> = { slack: 'Slack channel', webhook: 'Webhook' };
+// TYPE_ICON is the icon of a channel's type in its tag; a type the settings do not hold keeps the kind's own.
+const TYPE_ICON: Record<string, IconName> = { slack: 'hash', webhook: 'globe' };
 
 // channelTypes reads the types from the settings objects; none while they are not read, or for a project with no
 // channel.
@@ -73,7 +76,7 @@ export function useChannelTypes(): ChannelTypes {
 
 // Channels with wrap lets the tags take more than one line (a phone's row, the opened alert); without it they
 // stay on a row's one line, the kit's chips that do not wrap. A tag is the one shape a chip that links to a record
-// has on every screen: outlined, with the kind's icon. Its tooltip says the channel's type, when the settings hold it.
+// has on every screen: outlined, with an icon, here its type's. Its tooltip says the type too, when the settings hold it.
 // A row's line has room for every tag only in a wide window. So a row that tells more than one channel also
 // draws a last chip, "+1", that counts the ones after the first and names them in its tooltip: the screen's sheet
 // shows it in place of those tags where the table would otherwise be wider than its page (alerts.css), and
@@ -85,7 +88,7 @@ export function Channels({ names, types, wrap }: { names: string[]; types: Chann
       {names.length ? names.map((c) => {
         const type = Object.hasOwn(types, c) ? types[c] : undefined;
         const word = type && Object.hasOwn(TYPE_WORD, type) ? `${TYPE_WORD[type]}. ` : '';
-        return <EntityLink key={c} kind="channel" name={c} variant="tag" title={`${word}Open the channel`} />;
+        return <EntityLink key={c} kind="channel" name={c} variant="tag" icon={type && Object.hasOwn(TYPE_ICON, type) ? TYPE_ICON[type] : undefined} title={`${word}Open the channel`} />;
       }) : <Chip outline icon="inbox">Inbox only</Chip>}
       {!wrap && rest.length > 0 && (
         <Chip outline className="al-rest" href={href('channels')} title={`Also ${rest.join(', ')}. Open Notifications`} aria-label={`and ${count(rest.length)} more: ${rest.join(', ')}`}>
