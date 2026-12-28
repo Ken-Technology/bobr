@@ -5,10 +5,15 @@
 // names on it that are links.
 import { describe, expect, it } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
-import type { ApiObject } from '../../api/types';
+import { api } from '../../api/client';
+import type { ApiObject, CallList } from '../../api/types';
 import { thinkingFixtures } from '../../fixtures/thinking';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { parseHash } from '../../shell/route';
 import { renderSettled } from '../../test/render';
+import { analyticsFixtures } from '../analytics/fixtures';
+import { placeFromUrl, placeQuery } from '../calls/calls';
+import { fixtures as callFixtures } from '../calls/fixtures';
 import { fixtures as capacity } from '../capacity/fixtures';
 import { fixtures as catalog } from '../catalog/fixtures';
 import { fixtures as spend } from '../spend/fixtures';
@@ -66,13 +71,46 @@ describe("an operation's last 24 hours", () => {
     // One question, of this operation alone: one past the 50 with the most calls has its numbers here too.
     const asked = calls.filter((c) => c.path === '/admin/v1/query').map((c) => JSON.parse(c.body!) as { where: string; since: string });
     expect(asked.map((a) => a.where)).toEqual(['operation:support.reply']);
-    // No call failed: the rate has no list to open.
+    // No call failed: the rate has no list to open. The p95 opens the calls at or above it and the cost the calls
+    // that cost anything, each by a filter the server applies to the whole 24 hours: no tile orders a list, which
+    // would order only the page the Calls page has loaded.
     expect(tiles().map(where)).toEqual([
-      ['operation:support.reply', null, asked[0].since], ['operation:support.reply', '-duration', asked[0].since],
-      [null, null, null], ['operation:support.reply', '-cost', asked[0].since],
+      ['operation:support.reply', null, asked[0].since], ['operation:support.reply latency:>=4100', null, asked[0].since],
+      [null, null, null], ['operation:support.reply cost:>0', null, asked[0].since],
     ]);
     // The tiles come first on the page, over the cards.
     expect(document.querySelector('.content')?.firstElementChild).toBe(document.querySelector('.op-tiles'));
+  });
+
+  it('cuts the p95 its link filters by to whole milliseconds, and opens every call under a p95 below one', async () => {
+    await renderSettled({ routes: [today([1204, 0, 4100.7, 142.33]), ...all], hash: '#/operations/support.reply' });
+    await waitFor(() => expect(said()[1].slice(0, 2)).toEqual(['p95', '4.1\u00a0s']));
+    // Cut, not rounded up: the slowest call, the one the p95 may be, is never left out.
+    expect(where(tiles()[1])[0]).toBe('operation:support.reply latency:>=4100');
+    document.body.innerHTML = '';
+    await renderSettled({ routes: [today([3, 0, 0.4, 0]), ...all], hash: '#/operations/support.reply' });
+    await waitFor(() => expect(said()[0].slice(0, 2)).toEqual(['Calls', '3']));
+    expect(where(tiles()[1])).toEqual(['operation:support.reply', null, where(tiles()[0])[2]]);
+  });
+
+  it("lists behind the demo's p95 and cost only calls the number counts: every one at or above the p95, every one with a cost", async () => {
+    await renderSettled({ routes: [...callFixtures, ...analyticsFixtures(), ...all], hash: '#/operations/support.reply' });
+    await waitFor(() => expect(said()[0][1]).toMatch(/^[1-9]/));
+    const tile = (label: string) => tiles().find((t) => t.querySelector('.tile-l')?.textContent === label)!;
+    // What the Calls page asks the server under a tile's address: the filter alone, no order of its own.
+    const behind = async (label: string) => {
+      const place = placeFromUrl(parseHash(tile(label).getAttribute('href')!).query);
+      expect([place.outcome, place.sort], label).toEqual([undefined, undefined]);
+      return (await api.get<CallList>('/admin/v1/calls', { ...placeQuery(place, new Date()), limit: 500 })).calls;
+    };
+    const least = Number(/latency%3A%3E%3D(\d+)/.exec(tile('p95').getAttribute('href')!)![1]);
+    expect(least).toBeGreaterThan(0);
+    const slow = await behind('p95');
+    expect(slow.length).toBeGreaterThan(0);
+    expect(slow.every((r) => r.operation === 'support.reply' && (r.latency_ms ?? 0) >= least)).toBe(true);
+    const paid = await behind('Cost');
+    expect(paid.length).toBeGreaterThan(0);
+    expect(paid.every((r) => r.operation === 'support.reply' && (r.cost_usd ?? 0) > 0)).toBe(true);
   });
 
   it('says under the error rate what its link lists: the calls with a failed attempt, which the rate does not all count', async () => {
