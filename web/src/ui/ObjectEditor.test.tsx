@@ -2106,7 +2106,7 @@ describe('scrollBox', () => {
   });
 });
 
-// What the design review and the verifier of the sheet found: the bar's chrome, the words and the state of the
+// The sheet's bar and what it holds: the bar's chrome, the words and the state of the
 // filled button, the review step's ways out, the fields' grid and the preview.
 describe('the editor\'s bar and its filled button', () => {
   const bar = () => document.querySelector<HTMLElement>('.sht > .ph-acts')!;

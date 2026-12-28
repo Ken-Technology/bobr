@@ -3,11 +3,12 @@
 
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
 import { Panel } from './kit';
-import { type SaveHow, ViewPicker, ViewRefused, viewSlug, viewWords } from './ViewPicker';
+import { ToastHost } from './Toast';
+import { type OpenView, type SaveHow, useOpenView, ViewPicker, ViewRefused, viewSlug, viewWords } from './ViewPicker';
 
 const VIEWS = [
   { name: 'cost-by-operation', owner: '', preset: true },
@@ -193,6 +194,27 @@ describe('ViewPicker', () => {
     const panel = await open(user);
     const [shared, mine] = within(panel).getAllByRole('button', { name: 'Weekly errors' });
     expect([shared.getAttribute('aria-current'), mine.getAttribute('aria-current')]).toEqual([null, 'true']);
+  });
+
+  it('goes by the owner the page gives for the open view, not by the name: a view the list does not hold in that group is no row and is not written', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn((_name: string, _shared: boolean, _how?: SaveHow) => Promise.resolve());
+    const both = [...VIEWS, { name: 'weekly-errors', owner: 'ana' }];
+    const { rerender } = render(<ViewPicker views={both} me="ana" canChange onPick={pick} onSave={onSave} current="weekly-errors" currentOwner="" dirty />);
+    const panel = await open(user);
+    // The page opened the project's view: that row is the open one, though the person has one of its name.
+    const lit = () => within(panel).getAllByRole('button', { name: /^Weekly errors/ }).map((b) => b.getAttribute('aria-current'));
+    expect(lit()).toEqual(['true', null]);
+    await user.click(within(panel).getByRole('button', { name: 'Save changes' }));
+    expect(onSave).toHaveBeenLastCalledWith('weekly-errors', true, 'changes');
+    // The page opened the person's own, and the list holds only the project's of that name: nothing is lit, and
+    // the one save left is as a new view.
+    rerender(<ViewPicker views={VIEWS} me="ana" canChange onPick={pick} onSave={onSave} current="weekly-errors" currentOwner="ana" dirty />);
+    const again = await open(user);
+    expect(within(again).getAllByRole('button', { name: /^Weekly errors/ }).map((b) => b.getAttribute('aria-current'))).toEqual([null]);
+    expect(within(again).queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(within(again).getByRole('button', { name: 'Save current as a view' })).toBeTruthy();
+    expect(onSave).toHaveBeenCalledTimes(1);
   });
 
   it('says so when a group is empty, and when the list did not load', async () => {
@@ -557,5 +579,141 @@ describe('ViewPicker', () => {
     // The question that takes the row's place names the view in full too.
     await user.click(within(panel).getByRole('button', { name: `Delete ${viewWords(long)}` }));
     expect(within(panel).getByText(`Delete ${viewWords(long)}?`).title).toBe(viewWords(long));
+  });
+});
+
+// The page's memory of its open view: by owner and name, so a list read again never puts the other view of that
+// name in its place.
+describe('useOpenView', () => {
+  type V = { name: string; owner: string };
+  const MINE: V = { name: 'errors', owner: 'ana' };
+  const PROJECTS: V = { name: 'errors', owner: '' };
+  // found is what a page resolves: the person's own before the project's.
+  const found = (name: string | undefined, views: V[]) => views.find((v) => v.name === name && v.owner !== '') ?? views.find((v) => v.name === name && v.owner === '');
+  // A page: its address is name, and letGo takes the name out of it. One page is drawn at a time, so each line
+  // that was said is on the screen once.
+  let drawn: { unmount(): void } | undefined;
+  function page(start: { name?: string; views?: V[] }) {
+    drawn?.unmount();
+    const state = { name: start.name, views: start.views as V[] | undefined, letGo: 0, held: undefined as OpenView<V> | undefined };
+    function Page() {
+      const [, draw] = useState(0);
+      state.held = useOpenView({
+        name: state.name, found: found(state.name, state.views ?? []), list: state.views,
+        letGo: () => {
+          state.letGo++;
+          state.name = undefined;
+          draw((n) => n + 1);
+        },
+      });
+      return <ToastHost />;
+    }
+    const { rerender, unmount } = render(<Page />);
+    drawn = { unmount };
+    const set = (next: { name?: string; views?: V[] }) => {
+      if ('name' in next) state.name = next.name;
+      if ('views' in next) state.views = next.views;
+      act(() => rerender(<Page />));
+    };
+    return { state, set, open: () => [state.held!.name, state.held!.owner, state.held!.view] as const };
+  }
+
+  it('opens the view the list holds under the name and remembers whose it is', () => {
+    const p = page({ name: 'errors', views: [MINE, PROJECTS] });
+    expect(p.open()).toEqual(['errors', 'ana', MINE]);
+    // The same views read again: nothing moves.
+    p.set({ views: [{ ...MINE }, PROJECTS] });
+    expect(p.open()[1]).toBe('ana');
+    expect(p.state.letGo).toBe(0);
+    // With no view of their own the project's is the one opened.
+    const q = page({ name: 'errors', views: [PROJECTS] });
+    expect(q.open()).toEqual(['errors', '', PROJECTS]);
+  });
+
+  it("lets go of the name when the list read again holds only the other owner's view, and says which way it went", () => {
+    const p = page({ name: 'errors', views: [MINE, PROJECTS] });
+    p.set({ views: [PROJECTS] });
+    expect(p.open()).toEqual([undefined, undefined, undefined]);
+    expect(p.state.letGo).toBe(1);
+    expect(screen.getByText('Your own view errors was deleted.')).toBeTruthy();
+    // The other way: the project's was open, and the person's own was made since.
+    const q = page({ name: 'errors', views: [PROJECTS] });
+    q.set({ views: [PROJECTS, MINE] });
+    expect(q.open()).toEqual([undefined, undefined, undefined]);
+    expect(q.state.letGo).toBe(1);
+    expect(screen.getByText("Your own view errors now opens in place of the project's.")).toBeTruthy();
+  });
+
+  it('lets go of a view it had and the list no longer holds with one line, and of a name it never had a view under without a word', () => {
+    const p = page({ name: 'errors', views: [MINE] });
+    p.set({ views: [] });
+    expect(p.state.letGo).toBe(1);
+    expect(screen.getAllByText('The view errors was deleted.')).toHaveLength(1);
+    const q = page({ name: 'gone', views: [MINE] });
+    expect(q.state.letGo).toBe(1);
+    expect(screen.queryByText(/view gone/)).toBeNull();
+    // Until the views answered, or while they are read again, nothing is let go.
+    const r = page({ name: 'gone' });
+    expect([r.state.letGo, r.open()[0]]).toEqual([0, 'gone']);
+  });
+
+  it('starts again under another name, and when the same name is opened anew', () => {
+    const p = page({ name: 'errors', views: [MINE, PROJECTS] });
+    // The address names no view, the person's own is deleted elsewhere, then they open the project's of that name.
+    p.set({ name: undefined });
+    p.set({ views: [PROJECTS] });
+    p.set({ name: 'errors' });
+    expect(p.open()).toEqual(['errors', '', PROJECTS]);
+    expect(p.state.letGo).toBe(0);
+    expect(screen.queryByText(/view errors/)).toBeNull();
+  });
+
+  it('holds a view the page stored itself as open before a list holds it, as its owner, and only until the list is read again', () => {
+    const before = [PROJECTS];
+    const p = page({ views: before });
+    // Stored as the person's own under the project's name: the open view is theirs, which the list does not hold yet.
+    act(() => p.state.held!.saved(MINE));
+    p.set({ name: 'errors' });
+    expect(p.open()).toEqual(['errors', 'ana', undefined]);
+    expect(p.state.letGo).toBe(0);
+    // The list comes back with it.
+    p.set({ views: [PROJECTS, MINE] });
+    expect(p.open()).toEqual(['errors', 'ana', MINE]);
+    // Stored as the project's while the person has their own of that name: their own still opens before it.
+    const q = page({ views: [MINE] });
+    act(() => q.state.held!.saved(PROJECTS));
+    q.set({ name: 'errors' });
+    expect(q.open()).toEqual(['errors', 'ana', MINE]);
+    q.set({ views: [MINE, PROJECTS] });
+    expect(q.open()).toEqual(['errors', 'ana', MINE]);
+    expect(q.state.letGo).toBe(0);
+    // Deleted elsewhere before the list was read after the save: that list decides, and one line says it.
+    const r = page({ views: before });
+    act(() => r.state.held!.saved(MINE));
+    r.set({ views: [PROJECTS] });
+    r.set({ name: 'errors' });
+    expect(r.open()).toEqual([undefined, undefined, undefined]);
+    expect(r.state.letGo).toBe(1);
+    expect(screen.getByText('Your own view errors was deleted.')).toBeTruthy();
+  });
+
+  it('says nothing when the page deleted the open view itself', () => {
+    const p = page({ name: 'errors', views: [MINE, PROJECTS] });
+    act(() => p.state.held!.forget());
+    p.set({ views: [PROJECTS] });
+    expect(p.state.letGo).toBe(0);
+    expect(screen.queryByText(/view errors/)).toBeNull();
+  });
+
+  it('names the view in its lines the way the page does', () => {
+    const state = { views: [MINE] as V[] };
+    function Page() {
+      useOpenView({ name: 'errors', found: found('errors', state.views), list: state.views, letGo: () => undefined, words: viewWords });
+      return <ToastHost />;
+    }
+    const { rerender } = render(<Page />);
+    state.views = [];
+    act(() => rerender(<Page />));
+    expect(screen.getByText('The view Errors was deleted.')).toBeTruthy();
   });
 });

@@ -515,10 +515,19 @@ func TestRefreshRound(t *testing.T) {
 	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != 0 {
 		t.Fatalf("a refresh that took no mark: calls %d, scans %d, err %v; want 1, 0 and boom", st.calls, st.scans, err)
 	}
-	// A failure while marks are waiting ends the round as before: the traces coming in go first, on the next round.
-	st = &refreshStore{answers: []int{1000}, err: boom, batches: 5}
-	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != 0 {
-		t.Fatalf("a failure with marks waiting: calls %d, scans %d, err %v; want 1, 0 and boom", st.calls, st.scans, err)
+	// A failure while marks are waiting ends the round only when the call rebuilt nothing: the database failed, or
+	// every trace of the call did, and another call would do no better.
+	for _, nothing := range []error{boom, &core.TraceRefreshError{Failed: 1000, Err: boom}} {
+		st = &refreshStore{answers: []int{1000}, err: nothing, batches: 5}
+		if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != 0 {
+			t.Fatalf("a call of 1000 marks that rebuilt nothing (%T): calls %d, scans %d, err %v; want 1, 0 and boom", nothing, st.calls, st.scans, err)
+		}
+	}
+	// A call that rebuilt the others goes on: one trace that fails on every round must not hold a busy project to
+	// 1000 traces a round. The round takes the marks that wait, then reads the earlier summaries, and answers the error.
+	st = &refreshStore{answers: []int{1000, 1000, 3}, err: &core.TraceRefreshError{Failed: 1, Err: boom}, batches: 1}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 4 || st.scans != 2 {
+		t.Fatalf("a call of 1000 marks with one trace that fails: calls %d, scans %d, err %v; want 4, 2 and boom", st.calls, st.scans, err)
 	}
 	// A round whose context has ended reads nothing more.
 	ended, cancel := context.WithCancel(ctx)

@@ -25,10 +25,15 @@
 // else changes by itself: the next Save, once the page's list holds that view, asks whether to replace it, as it
 // does for any name the list holds. That question is a confirm of its own, as the one before a delete is: Save
 // only asks, and Replace is another button in another place, so two fast presses never replace a view.
+//
+// A page's address names its open view by name alone, and a name may be two views: the person's own and the
+// project's. useOpenView is the page's memory of which of the two it opened, by owner and name, and the picker
+// takes it as currentOwner: Save changes then writes that view or nothing, whatever the list holds under the name.
 import { type FormEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { Button, Field, Icon, IconButton } from './kit';
 import { Popover } from './Popover';
+import { toast } from './Toast';
 import '../styles/views.css';
 
 interface View { name: string; owner: string; preset?: boolean }
@@ -47,6 +52,9 @@ interface Props {
   me: string; // the signed-in principal's name
   canChange: boolean;
   current?: string; // the open view's name
+  // Whose the open view is, '' for the project's, from a page that remembers it (useOpenView). Without it a name
+  // in both groups is open as the person's own.
+  currentOwner?: string;
   dirty?: boolean; // the page was changed since that view was opened
   defaultLabel?: string; // the name of the view the page shows with none open: "All traces"
   onDefault?(): void; // opens that view; with it the menu lists the default view first
@@ -82,6 +90,82 @@ export function viewSlug(text: string): string {
     .replace(/^[^a-z0-9]+/, '')
     .slice(0, 128)
     .replace(/-+$/, '');
+}
+
+// OpenView is the view a page has open, as useOpenView answers it.
+export interface OpenView<V> {
+  view?: V; // the view as the list last read holds it; one saved here a moment ago may not be in it yet
+  name?: string; // its name, for the picker's current: undefined when the address names no view, or one let go
+  owner?: string; // whose it is, for the picker's currentOwner: '' is the project's
+  saved(v: { name: string; owner: string }): void; // the page stored v a moment ago and opens it
+  forget(): void; // the page deleted the open view itself and takes its name away: no line says it a second time
+}
+
+// useOpenView is the view a page has open under the name its address holds, remembered by its owner and its
+// name. An address names a view by name alone, and the person's own view opens before the project's of that
+// name, so the list alone does not say which one the page opened: read again, it may hold only the other one.
+//
+// name is the view the address names. found is the view the list last read opens under it (the person's own
+// before the project's), list that list as it was answered, undefined until it was, and settled false while it is
+// read again. letGo takes the name out of the address, in place. words is how the page's lines name a view.
+//
+// The first view found under a name is the one the page opened. From then on only that view is open: its owner
+// and its name. When the list read again holds no view under the name, or only the other owner's, the page lets
+// go of the name and says so in one line, and what the page shows stays as it is: nothing takes the place of the
+// view that is gone, so Save changes is no longer offered and the page can only be saved as a new view. A name
+// the page never had a view under (a link to a deleted view, a mistyped one) is let go without a word.
+//
+// A view the page stored itself (saved) is open before a list holds it, but only until the list is read again:
+// from then on the list decides. Stored as the project's while the person has their own of that name, the open
+// view is still their own.
+export function useOpenView<V extends View>({ name, found, list, settled = true, letGo, words = (n) => n }: {
+  name: string | undefined;
+  found: V | undefined;
+  list: unknown;
+  settled?: boolean;
+  letGo(): void;
+  words?(name: string): string;
+}): OpenView<V> {
+  const had = useRef<{ name: string; owner: string }>(undefined);
+  // made is the view stored here a moment ago, with the list as it was then; landed says the address named it since.
+  const made = useRef<{ name: string; owner: string; before: unknown; landed?: boolean }>(undefined);
+  // The memory is of the name in the address: another name, or none, starts again.
+  if (had.current && had.current.name !== name) had.current = undefined;
+  const stored = made.current;
+  let fresh = false;
+  if (stored && stored.name === name) {
+    // The view stored here is the open one, whatever the list holds; the person's own of its name opens before it.
+    fresh = stored.before === list;
+    if (fresh || !had.current) had.current = { name, owner: found && found.owner !== '' ? found.owner : stored.owner };
+    stored.landed = true;
+    if (!fresh) made.current = undefined;
+  } else {
+    if (stored?.landed) made.current = undefined;
+    if (name !== undefined && found && !had.current) had.current = { name, owner: found.owner };
+  }
+  const held = had.current;
+  const view = held && found?.owner === held.owner ? found : undefined;
+  const lost = name !== undefined && !view && !fresh && list !== undefined && settled;
+  useEffect(() => {
+    if (!lost || name === undefined) return;
+    letGo();
+    if (!held) return;
+    had.current = undefined;
+    const label = words(name);
+    // The list holds the project's views and the person's own, so a view with an owner is theirs.
+    if (!found) toast(`The view ${label} was deleted.`);
+    else if (held.owner !== '') toast(`Your own view ${label} was deleted.`);
+    else toast(`Your own view ${label} now opens in place of the project's.`);
+  }, [lost, name]);
+  return {
+    view, name: lost ? undefined : name, owner: lost ? undefined : held?.owner,
+    saved: (v) => {
+      made.current = { name: v.name, owner: v.owner, before: list };
+    },
+    forget: () => {
+      had.current = undefined;
+    },
+  };
 }
 
 // Save is the form that keeps the page as a view.
@@ -199,7 +283,7 @@ function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 
 }
 
 // Body is the popover's content: the two groups, or the save form.
-function Body({ views, me, canChange, current, dirty, defaultLabel, onDefault, taken, error, onPick, onSave, onDelete, close }: Props & { close(): void }) {
+function Body({ views, me, canChange, current, currentOwner, dirty, defaultLabel, onDefault, taken, error, onPick, onSave, onDelete, close }: Props & { close(): void }) {
   const box = useRef<HTMLDivElement>(null);
   // What the focus goes back to when a question or the form closes: a row's id, or "save".
   const back = useRef<string>(undefined);
@@ -209,8 +293,9 @@ function Body({ views, me, canChange, current, dirty, defaultLabel, onDefault, t
   const [message, setMessage] = useState<string>();
   const shared = views.filter((v) => v.owner === '');
   const mine = views.filter((v) => v.owner !== '' && v.owner === me);
-  // A name in both groups opens as the person's own.
-  const currentShared = current !== undefined && !mine.some((v) => v.name === current);
+  // A name in both groups opens as the person's own, unless the page says whose the open view is. A view the
+  // list does not hold in that group (one saved a moment ago) is open and no row: nothing is lit or written over.
+  const currentShared = current !== undefined && (currentOwner === undefined ? !mine.some((v) => v.name === current) : currentOwner === '');
   const open = current === undefined ? undefined : (currentShared ? shared : mine).find((v) => v.name === current);
   // Save changes writes over the open view: the person's own, or a shared one with the role for it, never a preset.
   const overwrite = !!dirty && !!onSave && !!open && !open.preset && (!currentShared || canChange);

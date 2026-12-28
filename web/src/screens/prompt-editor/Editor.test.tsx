@@ -426,7 +426,7 @@ describe('prompt editor', () => {
     expect(button('Save').disabled).toBe(true);
   });
 
-  // The audit found it: typing and then pressing a link dropped the draft without a word.
+  // Typing and then pressing a link dropped the draft without a word.
   it('asks before the page goes elsewhere with unsaved edits', async () => {
     const { user } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
     const view = await editorOf('Template');

@@ -318,7 +318,7 @@ describe('a run: cases', () => {
     expect(history.length).toBe(depth);
   });
 
-  // The graders opened c12 of the demo's run-q2 and read a green check and 1.000 on both sides of its row, then
+  // c12 of the demo's run-q2 showed a green check and 1.000 on both sides of its row, and once opened
   // "Success, score 0.000" and a red cross on the judge's "no" under it. The row reads the code checks' score, as
   // the heading says; the opened case now reads the same field, once per side.
   it('gives each side of an opened case the verdict its row shows, and no mark that contradicts it', async () => {

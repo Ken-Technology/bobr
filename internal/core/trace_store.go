@@ -61,11 +61,14 @@ type TraceStore interface {
 	// MarkMediaUploaded stores an uploaded media item's sealed bytes and its upload time. Task 44. The bytes of a media
 	// item whose trace is capture off are ErrInvalid: they are not stored.
 	MarkMediaUploaded(ctx context.Context, project, id string, sealed []byte, at time.Time) error
-	// RefreshTraces recomputes up to limit summaries of traces_dirty, oldest marks first, and answers how many. Task 45.
+	// RefreshTraces recomputes up to limit summaries of traces_dirty, oldest marks first, and answers how many marks
+	// it took. Task 45. When some of their traces could not be rebuilt its error is a *TraceRefreshError, which says
+	// how many: it rebuilt the others. Any other error means it rebuilt nothing.
 	RefreshTraces(ctx context.Context, limit int) (n int, err error)
 	// ScanTraceSummaries reads the next limit summaries stored before root_status existed, in key order, marks
 	// dirty each that has none, so RefreshTraces rebuilds it, and answers done when none is left to read. The
 	// rebuild of a summary it marked keeps the summary whatever the project's sample rate or tracing setting is now.
+	// One that cannot be rebuilt is not marked again: it keeps its empty root_status until its trace is written again.
 	ScanTraceSummaries(ctx context.Context, limit int) (done bool, err error)
 	// GetTrace answers a trace's summary from traces, or built on the spot (Stale) when it is not there yet. Task 45.
 	GetTrace(ctx context.Context, project, traceID string) (*TraceSummary, error)
@@ -106,3 +109,13 @@ type SpanRef struct {
 	HasText   bool
 	Sensitive bool
 }
+
+// TraceRefreshError is the error of a RefreshTraces call that took its marks and could not rebuild Failed of their
+// traces, while it rebuilt the others. Err is the first failure, and the error's text.
+type TraceRefreshError struct {
+	Failed int
+	Err    error
+}
+
+func (e *TraceRefreshError) Error() string { return e.Err.Error() }
+func (e *TraceRefreshError) Unwrap() error { return e.Err }

@@ -280,11 +280,13 @@ export const HeaderRoot = createContext<{
 //   icons  the filled button is drawn as its icon, when it has one; its words stay in the page as its name.
 // A button that opens a layer of its own (aria-haspopup), one the page wrapped, and anything that is no Button
 // are never folded: they are drawn as they are. A bar that already has a More menu folds nothing into a second
-// one. When the title is cut at every step, the last step leaves it the most room, and the ellipsis is what is
-// left. When no step brings the actions to the title's line, the bar takes the first step that puts them on a
-// line with the id chip or the status: whole, when they share one as the page wrote them, and folded when only
-// that brings them up from a line of their own. The bar measures itself after each draw, and again when its
-// width or the title's box changes. A wide screen measures nothing and draws the actions as given.
+// one. That menu is one the page put straight in actions, as the buttons are: the More of a sheet, a panel or a
+// popover opened from the bar is drawn inside the actions too, and is never the bar's. When the title is cut at
+// every step, the last step leaves it the most room, and the ellipsis is what is left. When no step brings the
+// actions to the title's line, the bar takes the first step that puts them on a line with the id chip or the
+// status: whole, when they share one as the page wrote them, and folded when only that brings them up from a
+// line of their own. The bar measures itself after each draw, and again when its width or the title's box
+// changes. A wide screen measures nothing and draws the actions as given.
 // A bar with a menu of its own and a plain button beside it has no icons step either: a folded bar hides the
 // plain buttons, and no menu would hold that one.
 // The status keeps its word on a phone while it fits on the title's line, and loses it in a step of its own,
@@ -350,12 +352,15 @@ function wordsOf(bar: Element, sel: string): HTMLElement[] {
   return statusOf(bar).flatMap((c) => [...(c.matches(sel) ? [c as HTMLElement] : []), ...c.querySelectorAll<HTMLElement>(sel)]);
 }
 
-// menusOf are the menus the page drew in a bar's actions: every More that is not the bar's own.
+// menusOf are the menus the page put straight in a bar's actions, as FOLDS are the buttons it put there. The
+// bar's own More is in a box of its own (.hdr-more), and a menu deeper in is some other thing's: a sheet or a
+// panel opened from the bar is drawn in the actions (neither has a portal) with a More of its own, and so is a
+// popover's. Such a menu is no menu of the bar: it never takes the bar's rows and never stops the bar folding.
 function menusOf(acts: Element): Element[] {
-  return [...acts.querySelectorAll('.more')].filter((m) => !m.closest('.hdr-more'));
+  return [...acts.querySelectorAll(':scope > .more')];
 }
 // hostOf is the page's menu that takes the rows of a bar's folded buttons: the first that is the kit's MoreMenu,
-// which marks itself in a header (data-hdr) and lists the rows the header hands it.
+// which marks itself under a header (data-hdr) and lists the rows the header hands it.
 function hostOf(acts: Element): Element | null {
   return menusOf(acts).find((m) => m.matches('[data-hdr]')) ?? null;
 }

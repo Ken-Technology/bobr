@@ -70,7 +70,7 @@ describe('the call filter keys', () => {
     expect(isTerm('http://shop.example')).toBe(false);   // an address is not a term
   });
 
-  // Audit finding 1: a model named llama3:8b, an operation named chat:completion and an address are words to
+  // A model named llama3:8b, an operation named chat:completion and an address are words to
   // search for. Only a key the call filter has makes a word a term.
   it('searches for a word with a colon whose key is no filter key, as the trace list does', () => {
     for (const word of ['llama3:8b', 'chat:completion', 'colour:red', 'env:prod', 'http://shop.example']) expect(isTerm(word), word).toBe(false);

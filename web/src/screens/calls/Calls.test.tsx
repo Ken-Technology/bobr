@@ -1528,6 +1528,101 @@ describe('calls: the toolbar', () => {
     expect(views).toEqual([]);
   });
 
+  // The open view is remembered by its owner and its name. A name the person's own view and the project's share
+  // opens whichever the list holds, so a list read again may hold only the other one: the page then lets go of
+  // the name, and no Save changes lands on a view the person did not open.
+  const sharedPuts = (calls: ApiRequest[]) => viewWrites(calls).filter((w) => w[0] === 'PUT' && w[2] === 'shared=true');
+  const rereadByDelete = async (user: UserEvent, button: string) => {
+    const menu = await openViews(user, button);
+    await user.click(within(menu).getByRole('button', { name: 'Delete Slow' }));
+    await user.click(within(menu).getByRole('button', { name: 'Delete' }));
+    return menu;
+  };
+
+  it("never saves changes over the project's view after the person's own view of that name is gone: the page lets go of the name with one line", async () => {
+    const views = [kept('errors', 'ana@example.com', 'status:error'), kept('errors', '', 'vendor:fake-a'), kept('slow', '', 'latency:>5000')];
+    const { user, calls } = renderWithApp({ routes: [...routes, ...viewFixtures(views)], hash: '#/calls?q=status%3Aerror%20tier%3A1&range=all&view=errors' });
+    await rowOf(/support\.reply/);
+    expect(within(bar()).getByRole('button', { name: 'View: Errors, changed' })).toBeTruthy();
+    // The person's own Errors is deleted in another tab. This page reads the list again when a view is deleted here.
+    views.splice(0, 1);
+    const menu = await rereadByDelete(user, 'View: Errors, changed');
+    const toasts = () => within(document.querySelector<HTMLElement>('.toasts')!);
+    expect(await toasts().findByText('Your own view errors was deleted.')).toBeTruthy();
+    expect(toasts().getAllByText(/view errors was/)).toHaveLength(1);
+    // The address lets go of the name in place, and the filter and the range stay.
+    expect(window.location.hash).toBe('#/calls?q=status%3Aerror%20tier%3A1&range=all');
+    expect(within(bar()).getByRole('button', { name: 'View: All calls, changed' })).toBeTruthy();
+    // No view is open: the project's Errors is a row like any other, and nothing offers to save over it.
+    expect(within(menu).queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(within(menu).queryByRole('button', { name: 'Errors, changed' })).toBeNull();
+    expect(within(menu).getByRole('button', { name: 'Errors' }).getAttribute('aria-current')).toBeNull();
+    // What is left is a save as a new view, which stores only where no view is.
+    await user.click(within(menu).getByRole('button', { name: 'Save current as a view' }));
+    const form = await screen.findByRole('form', { name: 'Save view' });
+    await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'Errors');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await toasts().findByText('Saved the view errors.')).toBeTruthy();
+    const mine = { page: 'calls', query: { measures: ['calls'], where: 'status:error tier:1' } };
+    expect(viewWrites(calls).at(-1)).toEqual(['PUT', '/admin/v1/views/errors', '', { ...mine, expected_absent: true }]);
+    // The project's view was never written, and holds what it held.
+    expect(sharedPuts(calls)).toEqual([]);
+    expect(views.find((v) => v.name === 'errors' && v.owner === '')!.query.where).toBe('vendor:fake-a');
+  });
+
+  it("lets go of the project's view too when the person's own of that name was made since: Save changes never lands on the one they did not open", async () => {
+    const views = [kept('errors', '', 'vendor:fake-a'), kept('slow', '', 'latency:>5000')];
+    const { user, calls } = renderWithApp({ routes: [...routes, ...viewFixtures(views)], hash: '#/calls?q=vendor%3Afake-a%20tier%3A1&range=all&view=errors' });
+    await rowOf(/support\.reply/);
+    expect(within(bar()).getByRole('button', { name: 'View: Errors, changed' })).toBeTruthy();
+    // The person saves a view of their own named Errors in another tab.
+    views.push(kept('errors', 'ana@example.com', 'status:error', '2026-11-23T11:00:00Z'));
+    const menu = await rereadByDelete(user, 'View: Errors, changed');
+    const toasts = () => within(document.querySelector<HTMLElement>('.toasts')!);
+    expect(await toasts().findByText("Your own view errors now opens in place of the project's.")).toBeTruthy();
+    expect(window.location.hash).toBe('#/calls?q=vendor%3Afake-a%20tier%3A1&range=all');
+    expect(within(bar()).getByRole('button', { name: 'View: All calls, changed' })).toBeTruthy();
+    expect(within(menu).queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(viewWrites(calls).filter((w) => w[0] === 'PUT')).toEqual([]);
+    expect(views.find((v) => v.owner === 'ana@example.com')!.query.where).toBe('status:error');
+  });
+
+  it("opens a view of the person's own saved under the project's name as their own at once, before the list holds it", async () => {
+    const views = [kept('errors', '', 'vendor:fake-a')];
+    const kit = viewFixtures(views);
+    const list = kit.find((r) => r.method === 'GET')!;
+    // The list read after the save is held back until the test lets it go.
+    let hold: Promise<void> | undefined;
+    const slow: FixtureRoute = { ...list, reply: async (req, m) => {
+      await hold;
+      return list.reply(req, m);
+    } };
+    const { user, calls } = renderWithApp({ routes: [...routes, slow, ...kit], hash: '#/calls?q=status%3Aerror&range=all' });
+    await rowOf(/support\.reply/);
+    await user.click(within(await openViews(user, 'View: All calls, changed')).getByRole('button', { name: 'Save current as a view' }));
+    const form = await screen.findByRole('form', { name: 'Save view' });
+    await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'Errors');
+    let release = () => undefined as void;
+    hold = new Promise((done) => {
+      release = done;
+    });
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved the view errors.')).toBeTruthy();
+    // The page's list still holds only the project's Errors. The open view is the one just saved, which that
+    // list does not hold: nothing is lit, and nothing offers to save over the project's.
+    await user.click(within(bar()).getByRole('button', { name: 'Remove filter: Status is Error' }));
+    const menu = await openViews(user, /^View: Errors/);
+    expect(within(menu).queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(within(within(menu).getByRole('group', { name: 'Presets and shared' })).getByRole('button', { name: 'Errors' }).getAttribute('aria-current')).toBeNull();
+    // The list comes back with both: the person's own is the open one, and Save changes writes it.
+    release();
+    await user.click(await within(menu).findByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(viewWrites(calls)).toHaveLength(2));
+    expect(viewWrites(calls).map((w) => [w[0], w[1], w[2]])).toEqual([['PUT', '/admin/v1/views/errors', ''], ['PUT', '/admin/v1/views/errors', '']]);
+    expect(sharedPuts(calls)).toEqual([]);
+    expect(screen.queryByText(/view errors (was|now)/)).toBeNull();
+  });
+
   it("deletes only the view this page read, and takes the person's own view that is gone as deleted, never the project's of its name", async () => {
     const views = [kept('errors', 'ana@example.com', 'status:error'), kept('errors', '', 'vendor:fake-a'), kept('slow', '', 'latency:>5000')];
     const { user, calls } = renderWithApp({ routes: [...routes, ...viewFixtures(views)], hash: '#/calls?q=status%3Aerror&range=all&view=errors' });
