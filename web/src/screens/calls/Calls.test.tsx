@@ -509,7 +509,7 @@ describe('calls', () => {
     await waitFor(() => expect(rows()).toHaveLength(4));   // A1 joins call A, D is new
     expect(said()).toBe('4 calls');                         // and that was the last page
     expect(more()).toBe('In the last 24 hours');
-    expect(cell(await rowOf(/support\.reply/), 'Cost').textContent).toBe('$0.02');
+    expect(cell(await rowOf(/support\.reply/), 'Cost').textContent).toBe('$0.0163');
     expect(screen.getAllByRole('button', { name: /show attempts$/ })).toHaveLength(1);
     expect(lastList(calls).query.get('cursor')).toBe('p2');
     expect(lastList(calls).query.get('limit')).toBe('100');
