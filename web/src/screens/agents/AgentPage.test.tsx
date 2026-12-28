@@ -173,9 +173,10 @@ describe("an agent's page", () => {
     expect(document.querySelectorAll('.tiles, .cc').length).toBe(4);
     expect(card('Key')).toBeTruthy();
     cleanup();
-    // A word the page has no tab for is the overview.
+    // A word the page has no tab for is no page: the shell says so, as at every address no page reads.
     await renderSettled({ routes: [...traced(ids), ...all()], hash: '#/agents/support-bot/nope' });
-    expect(on()).toEqual(['Overview']);
+    expect(screen.getByText('Nothing here')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
   });
 
   it('names the second tab for what its block lists, on every tab: traces, or calls when none has a listed trace', async () => {

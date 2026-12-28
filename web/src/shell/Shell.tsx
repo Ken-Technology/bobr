@@ -16,6 +16,7 @@ import { copyText } from '../ui/copyByField';
 import { Button, EmptyState, HeaderRoot, Icon, IconButton, type IconName, Kbd, Mark, PageHeader, Segmented } from '../ui/kit';
 import { toast } from '../ui/Toast';
 import { backHref, rememberBack } from './back';
+import { claimed } from './claims';
 import { SectionCounts } from './counts';
 import { goneOf } from './gone';
 import { ShellPalette } from './palette';
@@ -342,10 +343,12 @@ function MoreSheet({ sections, active, onClose, onEscape, onSearch }: { sections
 }
 
 // Placeholder is the page for a path no screen claims: a tab with no screen yet, or nothing. Both are the kit's
-// empty state: an icon, a title, one sentence, and the page's one filled button, which leads home.
-function Placeholder({ path }: { path: string }) {
+// empty state: an icon, a title, one sentence, and the page's one filled button, which leads home. lost is an
+// address under a page that the page does not read (#/spend/x, ./claims.ts): no page has it either, and the
+// state is marked gone, as a deleted object's page is, so the address is no page to come back to.
+function Placeholder({ path, lost }: { path: string; lost?: boolean }) {
   const home = <Button variant="primary" href={href('home')}>Go to Home</Button>;
-  if (sectionOf(path)) {
+  if (!lost && sectionOf(path)) {
     return (
       <>
         <SectionHeader tab={path} />
@@ -356,7 +359,7 @@ function Placeholder({ path }: { path: string }) {
   return (
     <>
       <PageHeader icon="search" title="Not found" />
-      <EmptyState icon="search" title="Nothing here" action={home}>No page has this address. The link may be old, or mistyped.</EmptyState>
+      <EmptyState gone={lost} icon="search" title="Nothing here" action={home}>No page has this address. The link may be old, or mistyped.</EmptyState>
     </>
   );
 }
@@ -489,9 +492,11 @@ export function Shell() {
   );
 
   // An address on its way to its new place draws nothing.
+  // A page is drawn only at an address it reads all of: the rest of an address no page claims is an unknown
+  // address, whatever page its first word names.
   let page: ReactNode = null;
-  if (screen) page = screen.render(route.rest, route.query);
-  else if (!moved) page = <Placeholder path={route.path} />;
+  if (screen && claimed(screen, route.rest)) page = screen.render(route.rest, route.query);
+  else if (!moved) page = <Placeholder path={route.path} lost={screen !== undefined} />;
 
   return (
     <div className="app">
