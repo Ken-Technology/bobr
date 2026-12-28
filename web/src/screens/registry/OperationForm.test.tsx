@@ -616,6 +616,8 @@ async function thinkingCard(model: string, level: string, levels = levelsRoute()
 }
 
 const steps = (card: HTMLElement) => [...card.querySelectorAll('.lad-l span')].map((s) => s.textContent);
+// filled is which segments of the card's scale are filled, by place: the picked level's alone, never the ones under it.
+const filled = (card: HTMLElement) => [...card.querySelectorAll('.ladder i')].flatMap((s, i) => (s.classList.contains('f') ? [i] : []));
 
 describe('operation page in words', () => {
   it("links the names in a drawer's source line: the inherited model and the group it comes from", async () => {
@@ -656,7 +658,7 @@ describe('operation page in words', () => {
     expect(card.querySelector('.rg-level')?.textContent).toBe('Xhigh');
     expect(within(card).getByText('fake-a gets Xhigh, fake-b gets Max')).toBeTruthy();
     expect(card.querySelectorAll('.ladder i')).toHaveLength(4);
-    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(4);
+    expect(filled(card)).toEqual([3]);
     expect((card.querySelector('.ladder') as HTMLElement).style.getPropertyValue('--n')).toBe('4');
     expect(card.querySelector('.rg-warn')).toBeNull();
   });
@@ -668,7 +670,7 @@ describe('operation page in words', () => {
     expect(steps(card)).toEqual(['Low', 'High']);
     expect(card.querySelector('.rg-level')?.textContent).toBe('High');
     expect(within(card).getByText('Sent as High')).toBeTruthy();
-    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(2);
+    expect(filled(card)).toEqual([1]);
   });
 
   it('says on the Thinking card that a level set on a model with no thinking control is not sent', async () => {
@@ -739,7 +741,7 @@ describe('operation page in words', () => {
     expect(asked).toContain('large-1');
     expect(card.querySelector('.rg-level')?.textContent).toBe('High');
     expect(steps(card)).toEqual(['None', 'Minimal', 'Low', 'Medium', 'High', 'Max']);
-    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(5);
+    expect(filled(card)).toEqual([4]);
     expect(within(card).queryByText(/Sent as|gets/)).toBeNull();
   });
 
@@ -784,7 +786,7 @@ describe('operation page in words', () => {
     const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
     expect(steps(card)).toEqual(['None', 'Minimal', 'Low', 'Medium', 'High', 'Max']);
     expect(card.querySelector('.rg-level')?.textContent).toBe('Max');
-    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(6);
+    expect(filled(card)).toEqual([5]);
     expect(calls.filter((c) => c.path === '/admin/v1/thinking/levels')).toEqual([]);
   });
 
@@ -792,7 +794,7 @@ describe('operation page in words', () => {
     const { card } = await thinkingCard('off-1', 'high');
     await within(card).findByText((_, el) => el?.textContent === 'off-1 does not have High. No level is sent.');
     expect(steps(card)).toEqual(['None']);
-    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(0);
+    expect(filled(card)).toEqual([]);
     expect(within(card).queryByText(/Sent as|gets/)).toBeNull();
   });
 

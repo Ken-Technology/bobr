@@ -376,15 +376,32 @@ describe("an agent's page", () => {
     expect(asked.filter((b) => b.by?.[0] === 'vendor').map((b) => [b.measures[0], b.where]).sort()).toEqual([['attempts', 'caller:support-bot'], ['errors', 'caller:support-bot -status:ok']]);
     // The operations' bars beside it were never red.
     expect(screen.getByRole('region', { name: 'Calls by operation' }).querySelector('.hb-t.fail')).toBeNull();
+    // The card says what its red means, under its bars: the red swatch, then the rule.
+    const key = screen.getByRole('region', { name: 'Failed attempts by vendor' }).querySelector('.cc-legend')!;
+    expect(key.textContent).toBe("Over 5.0% of the vendor's attempts failed");
+    expect(key.querySelector('i')!.className).toBe('ch-sw ch-fail');
+    expect(screen.getByRole('region', { name: 'Calls by operation' }).querySelector('.cc-legend')).toBeNull();
+    cleanup();
+    // With no vendor failing no bar is red, and the card has nothing to explain.
+    await renderSettled({ routes: [byVendor({ 'fake-a': 6, 'fake-b': 4 }, { 'fake-a': 600, 'fake-b': 400 }), ...traced([]), ...all()], hash: '#/agents/support-bot' });
+    expect(bars()).toEqual([['fake-a', 'hb-t'], ['fake-b', 'hb-t']]);
+    expect(screen.getByRole('region', { name: 'Failed attempts by vendor' }).querySelector('.cc-legend')).toBeNull();
   });
 
-  it('keeps the cards of a row one height, and no rule that gives a line a capital it was not written with', async () => {
+  it('keeps the chart cards of a row one height and each card of facts as tall as what it holds', async () => {
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const own = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/agent.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(own).toMatch(/\.agp \.agp-three\{[^}]*align-items:stretch/);
-    expect(own).not.toContain('align-items:start');
+    // The cards of facts are not stretched to the tallest: a short one would hold a hole over its buttons.
+    expect(own).toMatch(/\.agp \.agp-cards\{align-items:start\}/);
+    expect(own.indexOf('.agp .agp-cards{')).toBeGreaterThan(own.indexOf('.agp .agp-three{'));
+    expect(own).not.toMatch(/\.agp-body\{[^}]*flex:1/);
+    // No rule that gives a line a capital it was not written with.
     expect(own).not.toContain('first-letter');
+    await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
+    expect(card('Quota').parentElement!.className).toBe('agp-three agp-cards');
+    expect(screen.getByRole('region', { name: 'Spend by day' }).parentElement!.className).toBe('agp-three');
   });
 
   it('puts one error with Try again in place of the tiles when their query fails', async () => {
@@ -666,10 +683,14 @@ describe("an agent's page", () => {
     // No sentence of prose in a narrow column beside a key.
     expect(within(may).queryByText('Role')).toBeNull();
     expect(within(may).queryByText(/^Also change the registry/)).toBeNull();
-    expect(within(may).getByText('Claude Code')).toBeTruthy();
-    // The facts of each card are the kit's table of keys and values.
-    for (const name of ['What it may do', 'Quota', 'Key']) expect(card(name).querySelector('dl.kv.plain'), name).toBeTruthy();
+    // The client the key was made for is a fact of the key, not a thing it may do: it leads the key's facts.
+    expect(within(may).queryByText('Client')).toBeNull();
+    expect(within(may).queryByText('Claude Code')).toBeNull();
+    // The facts of a card are the kit's table of keys and values.
+    for (const name of ['Quota', 'Key']) expect(card(name).querySelector('dl.kv.plain'), name).toBeTruthy();
     const key = card('Key');
+    expect([...key.querySelectorAll('dl.kv dt')].map((dt) => dt.textContent)).toEqual(['Client', 'Prefix', 'Last used', 'Created']);
+    expect(key.querySelector('dl.kv dd')!.textContent).toBe('Claude Code');
     expect(within(key).getByText(/^bobr_Tf6pAa2/)).toBeTruthy();
     expect(within(key).getByText('Last used')).toBeTruthy();
     expect(within(key).getByText(/ by bo@example\.com$/)).toBeTruthy();
@@ -690,7 +711,18 @@ describe("an agent's page", () => {
     // A grant's budget is a link to it too, in the line that says the grant.
     expect(within(may).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/budget/support');
     expect(may.querySelector('.agp-may .mono')).toBeNull();
-    expect(within(quota).getAllByRole('button').map((b) => b.textContent)).toEqual(['Set quota', 'Remove quota']);
+    // Set quota is the header's filled button, once on the page: the card changes the quota it shows.
+    expect(within(quota).getAllByRole('button').map((b) => b.textContent)).toEqual(['Change quota', 'Remove quota']);
+    expect(screen.getAllByRole('button', { name: 'Set quota' })).toHaveLength(1);
+  });
+
+  it('has Set quota once on the page of a key in use with no quota: the filled button, and no button in the card', async () => {
+    await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/ops-agent' });
+    expect(within(card('Quota')).getByText('No quota. It may spend without a limit of its own.')).toBeTruthy();
+    expect(within(card('Quota')).queryAllByRole('button')).toEqual([]);
+    expect(card('Quota').querySelector('.agp-foot')).toBeNull();
+    const set = screen.getAllByRole('button', { name: 'Set quota' });
+    expect(set.map((b) => [b.className, header().contains(b)])).toEqual([['btn pri sm', true]]);
   });
 
   it("writes a key's role with the word the roles table has for it, and checks what that role may do", async () => {
@@ -737,7 +769,7 @@ describe("an agent's page", () => {
     };
     const { user } = await renderSettled({ routes: [budgets, ...traced([]), ...all()], hash: '#/agents/support-bot' });
     expect(within(card('Quota')).getByText('Resets Jan 1, 00:00 UTC')).toBeTruthy();
-    await user.click(within(card('Quota')).getByRole('button', { name: 'Set quota' }));
+    await user.click(within(card('Quota')).getByRole('button', { name: 'Change quota' }));
     const dialog = screen.getByRole('dialog', { name: 'Set quota · support-bot' });
     await user.click(within(dialog).getByRole('button', { name: 'Day' }));
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
@@ -778,7 +810,9 @@ describe("an agent's page", () => {
     const { user } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/ci-deploy' });
     expect(within(header()).getByText('Not used yet')).toBeTruthy();
     expect(within(card('Quota')).getByText('No quota. It may spend without a limit of its own.')).toBeTruthy();
+    // Its filled button is Connect, so the card is where Set quota is.
     expect(within(card('Quota')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Set quota']);
+    expect(screen.getAllByRole('button', { name: 'Set quota' })).toHaveLength(1);
     expect(within(card('Key')).getByText('Never')).toBeTruthy();
     // An action is on the card of what it changes, and in the header's menu, which holds them all.
     expect(within(card('What it may do')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Change role']);
@@ -1035,7 +1069,7 @@ describe("an agent's page", () => {
     const fromCard = screen.getByRole('dialog', { name: 'Change role · support-bot' });
     await user.click(within(fromCard).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await user.click(within(card('Quota')).getByRole('button', { name: 'Set quota' }));
+    await user.click(within(card('Quota')).getByRole('button', { name: 'Change quota' }));
     expect(screen.getByRole('dialog', { name: /^Set quota/ })).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

@@ -64,12 +64,15 @@ describe('dashboards', () => {
     ]);
     const tiles = screen.getAllByRole('link').filter((a) => a.classList.contains('tile'));
     expect(tiles.map((t) => t.getAttribute('aria-label')!.split(',')[0])).toEqual(['Calls', 'Cost', 'Error rate', 'Latency p95']);
-    // Every tile of the row has the same lines: the number, its change, and a note. The note is the value of the
-    // window before; the error rate says what its link lists after it, in its name and as the note's tooltip.
-    expect(tiles[0].getAttribute('aria-label')).toMatch(/^Calls, [\d,]+, [+−]?\d+\.\d%, vs the 7 days before, [\d,]+ before$/);
-    expect(tiles[1].getAttribute('aria-label')).toMatch(/, vs the 7 days before, \$[\d,]+\.\d\d before$/);
-    expect(tiles[2].getAttribute('aria-label')).toMatch(/, vs the 7 days before, \d+\.\d% before, [\d,]+ calls with a failed attempt$/);
-    expect(tiles[3].getAttribute('aria-label')).toMatch(/, vs the 7 days before, \d+\.\d\u00a0s before$/);
+    // Every tile of the row has the same lines: the number, and under it its change and the value of the window
+    // before, on one line ("−4.1% · 13,040 before"). Which window that is stands in the tooltip and the tile's name;
+    // the error rate says there what its link lists too.
+    expect(tiles[0].getAttribute('aria-label')).toMatch(/^Calls, [\d,]+, [+−]?\d+\.\d%, [\d,]+ before, Compared with the 7 days before$/);
+    expect(tiles[1].getAttribute('aria-label')).toMatch(/%, \$[\d,]+\.\d\d before, Compared with the 7 days before$/);
+    expect(tiles[2].getAttribute('aria-label')).toMatch(/%, \d+\.\d% before, Compared with the 7 days before\. Opens [\d,]+ calls with a failed attempt$/);
+    expect(tiles[3].getAttribute('aria-label')).toMatch(/%, \d+\.\d\u00a0s before, Compared with the 7 days before$/);
+    for (const t of tiles) expect(t.textContent).not.toContain('vs ');
+    expect(tiles[0].closest('.dash-tiles')!.className).toBe('tiles dash-tiles dash-noted');
     expect(tiles.map((t) => t.querySelectorAll('.tile-d').length)).toEqual([2, 2, 2, 2]);
     expect(tiles[1].getAttribute('href')).toBe(`#/calls?since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
     // The error rate counts the calls that ended failed or refused. Its link lists every call with an attempt that
@@ -81,13 +84,13 @@ describe('dashboards', () => {
     const listed = (answer(count, Date.now()).body as { totals: { values: number[] } }).totals.values[0];
     const failed = (answer({ grain: 'calls', measures: ['failed_calls'], ...window }, Date.now()).body as { totals: { values: number[] } }).totals.values[0];
     expect(listed).toBeGreaterThan(failed);
-    expect(tiles[2].getAttribute('aria-label')).toMatch(new RegExp(`^Error rate, \\d+\\.\\d%, [+−]?\\d+\\.\\d%, vs the 7 days before, \\d+\\.\\d% before, ${listed.toLocaleString('en-US')} calls with a failed attempt$`));
+    expect(tiles[2].getAttribute('aria-label')).toMatch(new RegExp(`^Error rate, \\d+\\.\\d%, [+−]?\\d+\\.\\d%, \\d+\\.\\d% before, Compared with the 7 days before\\. Opens ${listed.toLocaleString('en-US')} calls with a failed attempt$`));
     // The change is bold as in the tiles beside it, and the note line is the rate before, as its three neighbours'
     // is their value before: the count is that line's tooltip, and takes no line.
     const notes = [...tiles[2].querySelectorAll<HTMLElement>('.tile-d')];
     expect(notes.map((l) => l.querySelector('b')?.textContent ?? l.textContent)).toEqual([expect.stringMatching(/^[+−]?\d+\.\d%$/), expect.stringMatching(/^\d+\.\d% before$/)]);
-    expect(notes[1].title).toBe(`${listed.toLocaleString('en-US')} calls with a failed attempt`);
-    expect(tiles.map((t) => [...t.querySelectorAll<HTMLElement>('.tile-d')].at(-1)!.title)).toEqual(['', '', notes[1].title, '']);
+    expect(notes[1].title).toBe(`Compared with the 7 days before. Opens ${listed.toLocaleString('en-US')} calls with a failed attempt`);
+    expect(tiles.map((t) => [...t.querySelectorAll<HTMLElement>('.tile-d')].at(-1)!.title)).toEqual(['Compared with the 7 days before', 'Compared with the 7 days before', notes[1].title, 'Compared with the 7 days before']);
     expect(tiles[2].getAttribute('href')).toBe(`#/calls?q=${encodeURIComponent('-status:ok')}&since=${encodeURIComponent(window.since)}&until=${encodeURIComponent(window.until)}`);
     expect(card('Cost').getByText('Per day')).toBeTruthy();
     // Under the tiles' comparison a chart that is not split draws the window before as a second, dashed line.
@@ -183,7 +186,7 @@ describe('dashboards', () => {
     expect(queries(calls)[0].measures).toEqual(['cost_usd', 'reasoning_tokens', 'input_tokens', 'output_tokens', 'wasted_cost_usd']);
     // The charts over every call draw one line, or the two parts of a bar, from the answer split by operation.
     expect(card('Wasted cost').getByText('Per day')).toBeTruthy();
-    expect([...box('Wasted cost').querySelectorAll('.ch-legend li')].map((l) => l.textContent)).toEqual(['Today so far']);
+    expect([...box('Wasted cost').querySelectorAll('.ch-legend li')].map((l) => l.textContent)).toEqual(['Wasted cost', 'Today so far']);
     expect([...box('Tokens').querySelectorAll('.ch-legend li')].map((l) => l.textContent!.split(',')[0])).toEqual(expect.arrayContaining(['Input tokens', 'Output tokens']));
     expect(card('Cost').getByText('By operation, per day')).toBeTruthy();
     // The parts of a sum are stacked bars: each day's bar is the day's spend, a part per key. Every such card names
@@ -207,11 +210,11 @@ describe('dashboards', () => {
     expect(box('Tokens').querySelector('.ch-b')).toBeTruthy();
     expect(names('Tokens')).toEqual(['Input tokens', 'Output tokens', 'Today so far']);
     // A trend is one line for every call, which its card names: split by operation, all but one line would lie on
-    // zero. Its legend is the one entry that explains its dashed step into the day that still runs.
+    // zero. Its legend names the line, then the dashed step into the day that still runs: the solid and the dashed.
     for (const title of ['Cost per call', 'Wasted cost']) {
       expect(box(title).querySelector('.ch-b'), title).toBeNull();
       expect(box(title).querySelectorAll('path[data-series]'), title).toHaveLength(1);
-      expect(names(title), title).toEqual(['Today so far']);
+      expect(names(title), title).toEqual([title, 'Today so far']);
       expect(card(title).getByText('Per day'), title).toBeTruthy();
     }
     // A split chart has no comparison line, and its legend names carry no value.
@@ -324,7 +327,7 @@ describe('dashboards', () => {
     expect(queries(calls).map((q) => [q.since, q.until, q.interval])).toEqual([
       ['2026-11-10T00:00:00Z', '2026-11-12T00:00:00Z', 'hour'], ['2026-11-10T00:00:00Z', '2026-11-12T00:00:00Z', 'hour'],
     ]);
-    expect(screen.getAllByRole('link').filter((a) => a.classList.contains('tile'))[0].getAttribute('aria-label')).toMatch(/vs the window before, [\d,]+ before$/);
+    expect(screen.getAllByRole('link').filter((a) => a.classList.contains('tile'))[0].getAttribute('aria-label')).toMatch(/%, [\d,]+ before, Compared with the window before$/);
   });
 
   it('offers the last hour and a custom range in the range chip: a window of the address, or From and To as a fixed one', async () => {
@@ -367,7 +370,7 @@ describe('dashboards', () => {
     await user.click(card('Calls').getByRole('button', { name: 'Try again' }));
     expect(await card('Calls').findByRole('list', { name: 'Legend' })).toBeTruthy();
     expect(queries(calls).length).toBe(asked + 2);
-    expect(tiles()[0]).toMatch(/^Calls, [\d,]+, [+−]?\d+\.\d%, vs the 7 days before, [\d,]+ before$/);
+    expect(tiles()[0]).toMatch(/^Calls, [\d,]+, [+−]?\d+\.\d%, [\d,]+ before, Compared with the 7 days before$/);
   });
 
   it('says once when the server refuses the filter, and clears it', async () => {

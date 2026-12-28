@@ -59,18 +59,36 @@ describe('tilesOf', () => {
     expect(tiles.map((t) => [t.label, t.value])).toEqual([
       ['Spend, 7 days', '$120.00'], ['Calls, 7 days', '1,500'], ['Error rate, 7 days', '4.0%'], ['p95 latency, 7 days', '2.4\u00a0s'],
     ]);
-    expect(tiles.map((t) => t.hint)).toEqual(['vs $100.00', 'vs 1,500', 'vs 2.0%', 'vs 3.0\u00a0s']);
+    expect(tiles.map((t) => t.hint)).toEqual(['vs $100.00', 'No change vs 1,500', 'vs 2.0%', 'vs 3.0\u00a0s']);
     // Spend and calls change by a share of the value before, and a change is neither good nor bad.
     expect(tiles[0].delta).toEqual({ text: '+20.0%', tone: 'neutral' });
-    expect(tiles[1].delta).toEqual({ text: '0.0%', tone: 'neutral' });
+    // The same calls as the week before: the line says so, and writes no change of nothing.
+    expect([tiles[1].delta, tiles[1].hint]).toEqual([undefined, 'No change vs 1,500']);
     // A rate changes in points and a time in seconds. More errors is worse, a faster agent is better.
     expect(tiles[2].delta).toEqual({ text: '+2.0\u00a0pts', tone: 'fail' });
     expect(tiles[3].delta).toEqual({ text: '\u22120.6\u00a0s', tone: 'ok' });
   });
 
-  it('has no color for a change that rounds to nothing', () => {
-    expect(tilesOf(answer([1, 10, 0.02001, 3004], [1, 10, 0.02, 3000])).map((t) => t.delta)).toEqual([
-      { text: '0.0%', tone: 'neutral' }, { text: '0.0%', tone: 'neutral' }, { text: '0.0\u00a0pts', tone: 'neutral' }, { text: '0.0\u00a0s', tone: 'neutral' },
+  it('says no change, with no color, where the value is written as the week before is', () => {
+    expect(tilesOf(answer([1, 10, 0.02001, 3004], [1, 10, 0.02, 3000])).map((t) => [t.delta, t.hint])).toEqual([
+      [undefined, 'No change vs $1.00'], [undefined, 'No change vs 10'], [undefined, 'No change vs 2.0%'], [undefined, 'No change vs 3.0\u00a0s'],
+    ]);
+  });
+
+  it('never writes a change of nothing between two values that are written apart', () => {
+    // 3.96 s after 3.94 s: the tile says 4.0 s and the line 3.9 s, so the change is the tenth between them.
+    const time = tilesOf(answer([1, 10, 0.02, 3960], [1, 10, 0.02, 3940]))[3];
+    expect([time.value, time.delta, time.hint]).toEqual(['4.0\u00a0s', { text: '+0.1\u00a0s', tone: 'fail' }, 'vs 3.9\u00a0s']);
+    const faster = tilesOf(answer([1, 10, 0.02, 3940], [1, 10, 0.02, 3960]))[3];
+    expect([faster.value, faster.delta, faster.hint]).toEqual(['3.9\u00a0s', { text: '\u22120.1\u00a0s', tone: 'ok' }, 'vs 4.0\u00a0s']);
+    // A rate is written to a tenth of a point under 10%: 2.66% after 2.64% is 2.7% after 2.6%.
+    const rate = tilesOf(answer([1, 10, 0.0266, 900], [1, 10, 0.0264, 900]))[2];
+    expect([rate.value, rate.delta, rate.hint]).toEqual(['2.7%', { text: '+0.1\u00a0pts', tone: 'fail' }, 'vs 2.6%']);
+    // Two times under a second are written to the millisecond, finer than a change in seconds is: the line keeps
+    // the time before alone, as it does for a spend or a count that moved by less than a tenth of a percent.
+    const quick = tilesOf(answer([100.01, 10001, 0.02, 820], [100, 10000, 0.02, 790]));
+    expect(quick.map((t) => [t.value, t.delta, t.hint])).toEqual([
+      ['$100.01', undefined, 'vs $100.00'], ['10,001', undefined, 'vs 10,000'], ['2.0%', undefined, 'No change vs 2.0%'], ['820\u00a0ms', undefined, 'vs 790\u00a0ms'],
     ]);
   });
 

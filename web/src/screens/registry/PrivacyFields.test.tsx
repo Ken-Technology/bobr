@@ -212,9 +212,14 @@ describe('privacy block', () => {
     expect([...sel('Tenant keys').options].map((o) => o.textContent)).toEqual(['Not set', 'Use', 'Required', 'Off']);
     expect(screen.getByText("A tenant's own key first; when it fails, the operator's key serves unless that key is exclusive.")).toBeTruthy();
     expect(sourceOf('tenant_keys')).toBe("Not set: use a tenant's own key first");
+    // Not set, the line of what the option does is the one line under the select: where the value comes from says
+    // the same, so it is for a screen reader alone.
+    const src = () => document.querySelector('[data-field="settings.tenant_keys"] .sf-src') as HTMLElement;
+    expect(src().className).toBe('sf-src sr');
     await user.selectOptions(sel('Tenant keys'), 'required');
     expect(seen.at(-1)).toEqual({ tenant_keys: 'required' });
     expect(screen.getByText("Calls need the tenant's own key.")).toBeTruthy();
+    expect(src().className).toBe('sf-src sr');
     await user.selectOptions(sel('Tenant keys'), 'inherit');
     expect(seen.at(-1)).toBeUndefined();
   });

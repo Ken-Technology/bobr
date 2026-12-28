@@ -54,6 +54,22 @@ describe('alerts stylesheet', () => {
     expect(fold).toMatch(/^@media \(min-width:768px\) and \(max-width:1359px\)\{\s*\.al \.al-chans > :nth-child\(n\+2\):not\(\.al-rest\)\{display:none\}\s*\.al \.al-chans > \.al-rest\{display:inline-flex\}\s*\}/);
   });
 
+  it('lets the rule give way from the phone\'s width up to 1359px, so the table is never wider than its page', () => {
+    // A table reads a cell with max-width 0 as needing no room: the rule takes what the other columns leave.
+    const narrow = css.split('@media (min-width:768px) and (max-width:1359px){').slice(1).map((x) => x.split('@media')[0]).join('');
+    expect(narrow).toMatch(/\.al \.peek-list td:has\(> \.dtbl-cut\)\{width:100%;min-width:180px;max-width:0\}/);
+  });
+
+  it('on a phone ends the scope\'s line with the value, and gives the rule and the channels a line of their own', () => {
+    const phone = css.split('@media (max-width:767px){')[1].split('@media')[0];
+    expect(phone).toMatch(/\.al \.peek-list td:has\(> \.dtbl-cut\)\{flex:0 0 100%\}/);
+    // The scope grows, so the value after it ends at the row's right edge.
+    expect(phone).toMatch(/\.al \.peek-list td:has\(\.al-scope\)\{flex:1 1 auto;min-width:148px\}/);
+    // The channels ask for more than a scope of that least width leaves, so they never join its line, and for no
+    // more than a value before them does.
+    expect(phone).toMatch(/\.al \.peek-list td:has\(\.al-tells\)\{flex:1 1 calc\(100% - 140px\)\}/);
+  });
+
   it('ends every value of the list on one edge: the note first, then the chip', () => {
     expect(css).toMatch(/\.al \.al-value\{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;vertical-align:middle\}/);
     // The note keeps no margin of its own that would push the chip off the edge.

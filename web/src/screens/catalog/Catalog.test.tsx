@@ -52,9 +52,11 @@ describe('catalog list', () => {
     // The release date is written as the app writes a date, the stored day in its hover.
     expect(cells(row as HTMLElement).filter((c) => c && c !== '–')).toEqual(['nimbus/cirrus-1', 'nimbus/cirrus', dayText('2026-10-02'), '128k']);
     expect(within(row).getByText(dayText('2026-10-02')).getAttribute('title')).toBe('2026-10-02');
-    // A catalog family is a link in the code font to the catalog filtered by it, as the Families list draws one.
-    const family = within(row).getByRole('link', { name: 'nimbus/cirrus' });
-    expect([family.getAttribute('href'), family.className]).toEqual(['#/catalog?family=nimbus%2Fcirrus', 'ent mono']);
+    // A catalog family is the chip a model's own page draws for it: its icon, the name in the code font, and a
+    // link to the catalog filtered by it.
+    const family = within(row).getByRole('link', { name: 'Catalog family nimbus/cirrus' });
+    expect([family.getAttribute('href'), family.textContent, family.querySelector('svg') !== null]).toEqual(['#/catalog?family=nimbus%2Fcirrus', 'nimbus/cirrus', true]);
+    expect(['chip', 'ol', 'mono'].every((c) => family.classList.contains(c))).toBe(true);
     const ga = rowOf('acme/swift-1');
     expect(within(ga).getByRole('img', { name: 'Available' })).toBeTruthy();
     expect(within(ga).queryByText('Available')).toBeNull();
@@ -86,6 +88,8 @@ describe('catalog list', () => {
     ]);
     const rest = within(at('acme/swift-3', 'Vendors')).getByLabelText('1 more vendor: fake-c');
     expect([rest.textContent, rest.getAttribute('title')]).toEqual(['+1', 'fake-c']);
+    // The count is the kit's ring chip, as the tags before it are.
+    expect([...rest.classList]).toEqual(['chip', 'ol']);
     // Each is the kit's tag for its kind, as the Models list draws a route's vendors and every list a model.
     expect(vendors.every((a) => a.classList.contains('chip') && a.classList.contains('ol') && a.querySelector('svg') !== null)).toBe(true);
     const model = within(at('acme/swift-3', 'Your model')).getByRole('link', { name: 'large-1' });

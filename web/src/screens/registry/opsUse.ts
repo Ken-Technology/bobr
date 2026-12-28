@@ -41,6 +41,10 @@ export interface OpUse {
 export interface OpsUse {
   of(name: string): OpUse;
   unread: boolean; // the 24 hours could not be read
+  // whole is every call of the 24 hours and what they cost, the answer's totals: also the calls under a name the
+  // project has no operation for (ingested from an app's own spans, or made before an operation was deleted), which
+  // no row of the list holds. Only the list's own read gives it, once it is answered.
+  whole?: { calls: number; cost: number };
 }
 
 // Named is what the numbers need of a registry object: its name, and the names it had.
@@ -113,7 +117,12 @@ const waiting = (error: unknown): OpUse => (error === undefined ? { loading: tru
 export function useOpsUse(operations?: readonly Named[]): OpsUse {
   const day = useQuery(daySpec());
   const former = formerOf(operations);
-  return { unread: day.error !== undefined, of: (name) => (day.data ? useIn(day.data, namesOf(name, former.get(name))) : waiting(day.error)) };
+  const [calls, , , cost] = day.data?.totals?.values ?? [];
+  return {
+    unread: day.error !== undefined,
+    of: (name) => (day.data ? useIn(day.data, namesOf(name, former.get(name))) : waiting(day.error)),
+    whole: typeof calls === 'number' ? { calls, cost: cost ?? 0 } : undefined,
+  };
 }
 
 // useOpUse is one operation's numbers, for its page. It asks for that operation alone, so one past the TOP of the

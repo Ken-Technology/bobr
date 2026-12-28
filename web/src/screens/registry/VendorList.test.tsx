@@ -150,7 +150,7 @@ describe('vendor list: the header, the toolbar and the table', () => {
     expect(kind.className).toBe('vb-kind');
     expect(kind.closest('.muted')).toBeTruthy();
     expect(rowOf('fake-j').querySelector('.vb-ad .chip')).toBeNull();
-    for (const h of ['Adapter and host', 'Key and headers', 'Privacy', 'Price changes', 'Last change', 'Your models']) expect(heads()).toContain(h);
+    for (const h of ['Adapter and host', 'Key and headers', 'Privacy', 'On a price change', 'Last change', 'Your models']) expect(heads()).toContain(h);
     expect(heads().some((h) => h.startsWith('Vendor'))).toBe(true);
     // The numbers sit at the right: Your models is the last column before the row menu.
     expect(heads().indexOf('Your models')).toBeGreaterThan(heads().indexOf('Last change'));
@@ -160,7 +160,7 @@ describe('vendor list: the header, the toolbar and the table', () => {
   it('says where each column goes on a phone: a row is its name and one line, the adapter and the last change', async () => {
     await renderSettled({ routes: all, hash: '#/vendors' });
     const hidden = [...table().querySelectorAll('tr.dtbl-hd > th.hide-phone')].map((h) => h.textContent);
-    expect(hidden).toEqual(['Key and headers', 'Privacy', 'Price changes', 'Your models']);
+    expect(hidden).toEqual(['Key and headers', 'Privacy', 'On a price change', 'Your models']);
     const cells = [...rowOf('fake-a').children];
     const at = (header: string) => cells[heads().indexOf(header)];
     // Neither shows its header: a tag and "New model, 2 h ago" say what they are, and the line stays one line.
@@ -184,12 +184,17 @@ describe('vendor list: the header, the toolbar and the table', () => {
     expect([why('fake-c')?.textContent, why('fake-c')?.getAttribute('href')]).toEqual(['Account has no money', '#/vendors/fake-c']);
     // So the wait is said where the change is, as its state, and the mark's words end on it.
     expect(mark('fake-c').getAttribute('aria-label')).toMatch(/ Price change needs you, in the inbox\.$/);
-    expect(last('fake-c').textContent).toBe('Price change, 2\u00a0h\u00a0agoNeeds you');
+    // It is the kit's amber state, its mark and its words, first in the cell: never grey words after the time.
+    expect(last('fake-c').textContent).toBe('Needs youPrice change, 2\u00a0h\u00a0ago');
+    const state = last('fake-c').firstElementChild as HTMLElement;
+    expect([state.className, state.getAttribute('data-tone'), state.textContent]).toEqual(['si-w', 'warn', 'Needs you']);
+    expect(state.querySelector('.si')?.getAttribute('data-tone')).toBe('warn');
+    expect(last('fake-c').querySelector('.muted')).toBeNull();
     const link = within(last('fake-c')).getByRole('link');
     expect([link.textContent, link.getAttribute('aria-label'), link.getAttribute('href')])
       .toEqual(['Price change, 2\u00a0h\u00a0ago', 'Price change, 2\u00a0h\u00a0ago: Needs you, open it in the inbox', '#/inbox?group=models&kind=price_change']);
-    // The link's name says the state, so the words beside it are not read a second time.
-    expect(last('fake-c').querySelector('.muted')?.getAttribute('aria-hidden')).toBe('true');
+    // The link's name says the state, so the state beside it is not read a second time.
+    expect(state.getAttribute('aria-hidden')).toBe('true');
     // Where the wait is the row's reason, it is said once, after the name.
     expect(why('fake-b')?.textContent).toBe('New version needs you');
     expect(last('fake-b').textContent).toBe('New version, 42\u00a0min\u00a0ago');
@@ -205,16 +210,21 @@ describe('vendor list: the header, the toolbar and the table', () => {
     expect(host.getAttribute('title')).toBe('https://fake-b.example.com/v1');
     expect(host.closest('.vb-one')?.getAttribute('title')).toBe('openai · https://fake-b.example.com/v1');
     // The first claim is a pill, the rest a count whose tooltip and name say them.
-    const pills = [...row.querySelectorAll('.rg-badges .pill')].map((x) => x.textContent);
-    expect(pills).toEqual(['Zero retention on request', '+2']);
+    const pills = [...row.querySelectorAll('.rg-badges > *')].map((x) => x.textContent);
+    // In a row the pill names the claim alone, so it is never cut in a word; its tooltip has the whole of it.
+    expect(pills).toEqual(['Zero retention', '+2']);
+    expect(within(row).getByText('Zero retention').getAttribute('title')).toBe('Zero retention on request. zdr: request. Asked for on each call that needs it');
+    // The count is the kit's ring chip, the one shape every list counts the rest in.
     const more = within(row).getByText('+2');
+    expect([...more.classList]).toEqual(['chip', 'ol']);
     expect(more.getAttribute('title')).toBe('No training on request, Region us');
-    expect(more.getAttribute('aria-label')).toBe('and No training on request, Region us');
+    expect(more.getAttribute('aria-label')).toBe('2 more privacy claims: No training on request, Region us');
     // The key is the secret's name; how many headers go with it follows on the same line, said in words to a
     // screen reader and in the cell's tooltip.
     const key = within(row).getByText('fake-b-key').closest('.vb-one') as HTMLElement;
     expect(key.textContent).toBe('fake-b-key+1');
-    expect(within(key).getByText('+1').getAttribute('aria-label')).toBe('1 extra header');
+    expect(within(key).getByText('+1').getAttribute('aria-label')).toBe('1 more header: X-Region');
+    expect([...within(key).getByText('+1').classList]).toEqual(['chip', 'ol']);
     expect(key.getAttribute('title')).toBe('Key from secret fake-b-key. 1 extra header.');
     // A change that waits is plain text, a link to the inbox, alone on its line: the row's mark and the words after
     // the name say that it waits.
@@ -433,18 +443,19 @@ describe('vendor list: the columns a window has room for', () => {
   afterEach(() => vi.unstubAllGlobals());
   // named is each column a person reads the name of, without the sort arrow and the host's part of Adapter.
   const named = () => heads().filter((h) => h && h !== 'Status' && h !== 'Select').map((h) => h.replace(' and host', ''));
-  const WHOLE = ['Vendor', 'Adapter', 'Key and headers', 'Privacy', 'Price changes', 'Last change', 'Your models'];
+  const WHOLE = ['Vendor', 'Adapter', 'Key and headers', 'Privacy', 'On a price change', 'Last change', 'Your models'];
 
-  // A row says why its mark is not green after the vendor's name, so the least needed columns leave one step
-  // earlier than they did: the reason and the privacy claim are read whole in a 1280px window.
-  it('shows every column from 1440px up', async () => {
-    windowOf(1440);
+  // A row says why its mark is not green after the vendor's name and what waits at the vendor in its last change,
+  // so the least needed column leaves earlier than it did: the reason and the first privacy claim are read whole
+  // from a 1280px window up.
+  it('shows every column from 1600px up', async () => {
+    windowOf(1600);
     await renderSettled({ routes: all, hash: '#/vendors' });
     expect(named()).toEqual(WHOLE);
   });
 
-  it('leaves out Key and headers under 1440px, and Price changes too under 1280px, so the list does not scroll sideways', async () => {
-    const w = windowOf(1439);
+  it('leaves out Key and headers under 1600px, and On a price change too under 1280px, so the list does not scroll sideways', async () => {
+    const w = windowOf(1599);
     await renderSettled({ routes: all, hash: '#/vendors' });
     expect(named()).toEqual(WHOLE.filter((h) => h !== 'Key and headers'));
     w.resize(1280);
@@ -455,7 +466,7 @@ describe('vendor list: the columns a window has room for', () => {
     expect(named()).toEqual(['Vendor', 'Adapter', 'Privacy', 'Last change', 'Your models']);
     // The row's menu stays at every width, and the columns come back with the room.
     expect(within(table()).getByRole('button', { name: 'More for vendor fake-a' })).toBeTruthy();
-    w.resize(1440);
+    w.resize(1600);
     expect(named()).toEqual(WHOLE);
   });
 
@@ -465,7 +476,7 @@ describe('vendor list: the columns a window has room for', () => {
     await user.click(screen.getByRole('button', { name: 'Columns' }));
     const offered = [...document.querySelectorAll('.cols-row > span')].map((b) => b.textContent);
     expect(offered).not.toContain('Key and headers');
-    expect(offered).not.toContain('Price changes');
+    expect(offered).not.toContain('On a price change');
     expect(offered).toContain('Privacy');
   });
 

@@ -13,6 +13,10 @@
 /* The price cells, In and Out: right-aligned figures on one line, so the two share a baseline and a row is one line
    high. How the price is kept is in the In cell's tooltip. */
 .rg .mb-rate,.rg .mb-out{white-space:nowrap;font-variant-numeric:tabular-nums}
+/* Used by: the first operation's tag and the count of the rest, on one line. The calls and the cost of the last 24
+   hours are figures of one width, as the prices are. */
+.rg .mb-used{display:inline-flex;align-items:center;gap:4px;min-width:0;vertical-align:middle}
+.rg .mb-n{white-space:nowrap;font-variant-numeric:tabular-nums}
 /* A phone row is two lines, so there the In cell is both prices in one sentence; the kit's only-phone shows it and
    hide-phone takes the wide screen's figure away. */
 .rg .mb-phone{font-variant-numeric:tabular-nums}

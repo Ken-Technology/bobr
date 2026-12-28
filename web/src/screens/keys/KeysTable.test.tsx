@@ -283,15 +283,17 @@ describe('agents, API keys and people', () => {
     expect(other.querySelector('[role="meter"]')).toBeNull();
   });
 
-  it("places each cell in a phone's card of at most five lines: the name, the client and the role, the calls and the spend, the quota, the last use", async () => {
+  it("places each cell in a phone's card of at most four lines: the name, the client and the role with the last use at their right, the calls and the spend, the quota", async () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });
     withCreated();
     const marks = (h: string) => ['dtbl-title', 'dtbl-aside', 'dtbl-named', 'hide-phone'].filter((c) => cell('support-bot', h).classList.contains(c)).join(' ');
     expect(marks('Agent')).toBe('dtbl-title');
     // The client's icon, the role's chip, a number with its noun and the quota's bar say what they are: no label.
     for (const h of ['Client', 'Role', 'Spend this month', 'Quota', 'Calls, 7 days']) expect([h, marks(h)]).toEqual([h, '']);
-    // The last use is a date, which a label names.
-    expect(marks('Last used')).toBe('dtbl-named');
+    // The last use is the time alone, as a list's time is: no label, so no line of its own. A screen reader still
+    // hears what it is.
+    expect(marks('Last used')).toBe('');
+    expect(cell('support-bot', 'Last used').querySelector('.dtbl-lbl')!.textContent).toBe('Last used');
     // The error rate and who made the key are a wider screen's, and the key's page's.
     for (const h of ['Error rate, 7 days', 'Created']) expect([h, marks(h)]).toEqual([h, 'hide-phone']);
     // A number is followed by what it counts, where no header stands over it.
@@ -304,11 +306,12 @@ describe('agents, API keys and people', () => {
     expect(css.slice(0, css.indexOf('@media (max-width:767px)'))).not.toContain('.ky-n::after');
     // The quota's link has no least width there.
     expect(phone).toMatch(/\.ky \.ky-quota\{min-width:0\}/);
-    // The lines in their order: the row's own break after the client and the role, then the numbers on one line,
-    // the quota on its own with its bar beside its words, and the dates last.
+    // The lines in their order: the last use ends the client's line, at its right; the row's own break after it;
+    // then the numbers on one line, the quota on its own with its bar beside its words, and when a key was revoked.
     expect(phone).toMatch(/\.ky \.ky-n::after\{content:" " attr\(data-unit\)/);
-    expect(phone).toMatch(/\.dtbl-row::after\{content:"";order:5;flex-basis:100%/);
-    expect([...phone.matchAll(/td:has\(\.(ky-[a-z]+)\)\{order:(\d)/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(['ky-n 6', 'ky-quota 7', 'ky-gone 8', 'ky-used 9']);
+    expect(phone).toMatch(/td:has\(\.ky-used\)\{order:5;margin-left:auto;/);
+    expect(phone).toMatch(/\.dtbl-row::after\{content:"";order:6;flex-basis:100%/);
+    expect([...phone.matchAll(/td:has\(\.(ky-[a-z]+)\)\{order:(\d)/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(['ky-used 5', 'ky-n 7', 'ky-quota 8', 'ky-gone 9']);
     expect(phone).toMatch(/td:has\(\.ky-quota\) \.qt\{display:flex;flex-direction:row/);
     cleanup();
     // A kind says what it is by itself: no label before it.

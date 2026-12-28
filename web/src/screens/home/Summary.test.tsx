@@ -12,7 +12,6 @@ import { statusOf } from '../../ui/status';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
 import { clientLabel } from '../agents/clients';
 import { type BudgetList, shownState, STATE_WORDS, usedText } from '../budgets/budgets';
-import { kindOf } from '../keys/spenders';
 import { summaryStatus, type TraceSummary } from '../traces/list';
 import { agentRows, budgetRows, modelOf, operationRows, tilesOf } from './summary';
 
@@ -87,12 +86,12 @@ describe("Home's summary on the demo", () => {
       ['Needs you', 'Last 24 hours', 'Agents', 'Operations', 'Recent traces', 'Budgets']);
   });
 
-  it("lists the week's agents with the keys page's kinds, the spend route's numbers, a status first and a pill where one is not green", async () => {
+  it("lists the week's connected agents, the spend route's numbers, a status first and a pill where one is not green", async () => {
     const { calls } = await renderSettled({ hash: '#/home', routes: demo });
     const since = callerSpend(calls).query.get('since')!;
     const keys = await api.get<APIKey[]>('/admin/v1/keys');
     const rows = agentRows(keys, await api.get<SpendReport>('/admin/v1/spend', { by: 'caller', since, limit: 1000 }), await api.get<BudgetList>('/admin/v1/budgets'), new Date());
-    expect(rows.length).toBe(keys.filter((k) => !k.revoked_at && kindOf(k) === 'agent').length);
+    expect(rows.length).toBe(keys.filter((k) => !k.revoked_at && k.client).length);
     const name = TABLES[0];
     // A list of agents heads its name column "Agent", as the Agents list does: "Caller" is a column of a list of calls.
     expect(headers(name)).toEqual(['Status', 'Agent', 'Client', 'Calls', 'Spend']);
@@ -108,17 +107,16 @@ describe("Home's summary on the demo", () => {
     expect(within(block).getByRole('link', { name: 'See all Agents' }).getAttribute('href')).toBe('#/agents');
   });
 
-  it('ends the Agents and the Operations tables with how many the whole list holds, as a link to that list', async () => {
+  it('ends the Agents and the Operations tables with a link to the whole list, which says how many operations there are', async () => {
     await renderSettled({ hash: '#/home', routes: demo });
-    const agents = (await api.get<APIKey[]>('/admin/v1/keys')).filter((k) => !k.revoked_at && kindOf(k) === 'agent').length;
     const operations = (await api.get<ApiObject[]>('/admin/v1/objects/operation')).length;
-    expect(agents).toBeGreaterThan(5);
     const foot = (table: string) => {
       const a = screen.getByRole('table', { name: table }).querySelector<HTMLAnchorElement>('tfoot.dtbl-bfoot a')!;
       return [a.textContent, a.getAttribute('href')];
     };
-    // The table shows the five that spent most: its last line says there are more, and where.
-    expect(foot(TABLES[0])).toEqual([`All ${count(agents)} agents`, '#/agents']);
+    // The table shows the five that spent most: its last line says where the others are. The Agents list also holds
+    // the keys with a role that were made for no client, which are no rows here, so that line names no number.
+    expect(foot(TABLES[0])).toEqual(['All agents', '#/agents']);
     await waitFor(() => expect(foot(TABLES[1])).toEqual([`All ${count(operations)} operations`, '#/operations']));
     // The traces and the budgets have no such line: the traces are read five at a time.
     expect(screen.getByRole('table', { name: TABLES[2] }).querySelector('tfoot')).toBeNull();

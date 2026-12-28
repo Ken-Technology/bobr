@@ -162,8 +162,9 @@ function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: ()
   );
 }
 
-// ThinkingCard is the operation's thinking level on its model's ladder. Once the levels of the model the operation
-// names are read (GET /admin/v1/thinking/levels), it draws only that model's levels, each in the word its route's
+// ThinkingCard is the operation's thinking level among its model's levels: a row of segments, one a level, where the
+// level in force alone is filled and named in bold, and the others are quiet. It is a pick of one, not a meter that
+// fills up to it. Once the levels of the model the operation names are read (GET /admin/v1/thinking/levels), it draws only that model's levels, each in the word its route's
 // first vendor is sent, with what each vendor gets, and says when the level set is one the model lacks and what
 // calls send instead, or that no level is sent (a model with only none, asked another: core.MapThinking never
 // turns thinking off). The words and the vendors follow the operation's vendor order in force. A line under the
@@ -192,7 +193,7 @@ function ThinkingCard({ v, model, run, onChange }: { v: OpView; model?: ModelSpe
         {levels.length > 0 ? (
           <>
             <div className="ladder" style={n}>
-              {levels.map((l, i) => <i key={l} className={cx(i <= at && 'f')} title={labels[l]} />)}
+              {levels.map((l, i) => <i key={l} className={cx(i === at && 'f')} title={labels[l]} />)}
             </div>
             <div className="lad-l" style={n}>
               {levels.map((l, i) => <span key={l} className={cx(i === at && 'on')}>{labels[l]}</span>)}
@@ -235,7 +236,7 @@ function LadderCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; onCh
       </CardHeader>
       <div className="cb">
         <div className="ladder">
-          {THINKING_LADDER.map((l, i) => <i key={l} className={cx(i <= at && 'f', faint(l) && 'x')} title={cap(l)} />)}
+          {THINKING_LADDER.map((l, i) => <i key={l} className={cx(i === at && 'f', faint(l) && 'x')} title={cap(l)} />)}
         </div>
         <div className="lad-l">
           {THINKING_LADDER.map((l, i) => <span key={l} className={cx(i === at && 'on', faint(l) && 'x')}>{cap(l)}</span>)}
@@ -378,13 +379,21 @@ function TenancyCard({ v, onEdit, onEditOverride }: { v: OpView; onEdit?: () => 
 // A setting not listed here says NOT_SET alone.
 const UNSET: Partial<Record<SettingKey, string>> = { vendors: `${NOT_SET}: the model's route`, eval_gate: `${NOT_SET}: off` };
 
-// settingValue is a setting in words as settingWords says it, with each vendor's and the prompt's name a link.
-function settingValue(k: SettingKey, v: unknown): ReactNode {
+// settingValue is a setting in words as settingWords says it, with each vendor's and the prompt's name a link. tag
+// draws the prompt as the kit's tag, the one chip every page names a prompt with: its icon, its name, then the
+// version a call is pinned to ("v3") or the label it follows, where a version stands. In a sentence (what a variant
+// sets) the prompt stays words.
+function settingValue(k: SettingKey, v: unknown, tag?: boolean): ReactNode {
   if (k === 'vendors' && Array.isArray(v)) {
     return v.map((x, i) => <Fragment key={i}>{i > 0 && ', '}<EntityLink kind="vendor" name={String(x)} preview={false} /></Fragment>);
   }
   if (k === 'prompt' && v && typeof v === 'object' && typeof (v as PromptRef).name === 'string') {
     const p = v as PromptRef;
+    if (tag) {
+      return p.version
+        ? <EntityLink kind="prompt" name={p.name} variant="tag" version={p.version} />
+        : <EntityLink kind="prompt" name={p.name} variant="tag">{p.name}{' '}<span className="mono ent-ver">{p.label || 'production'}</span></EntityLink>;
+    }
     // The name breaks only after a slash and before the @, as settingWords breaks it.
     return (
       <span>
@@ -406,7 +415,7 @@ function OperationSettings({ effective, group }: { effective: Partial<Record<Set
           <div key={k} className="rg-kvr">
             <dt>{SETTING_LABEL[k]}</dt>
             <dd className={e ? undefined : 'faint'}>
-              {e ? settingValue(k, e.value) : UNSET[k] ?? NOT_SET}
+              {e ? settingValue(k, e.value, true) : UNSET[k] ?? NOT_SET}
               {e && <FromNote source={e.source} group={group} />}
             </dd>
           </div>

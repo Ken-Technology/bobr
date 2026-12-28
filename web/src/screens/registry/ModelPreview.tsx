@@ -4,8 +4,12 @@
 // ModelCard is the card a model's tag opens on the registry's lists (EntityLink's card): the model's types, the
 // vendors of its first tier, how many tiers it falls back to and its price, from the registry the list already
 // holds, and its calls of the last 24 hours as measure chips: how many, what they cost, and the p95 of a call's time
-// with the clock. The vendors and the tiers are of the route a live call runs on (effectiveRoute), as the row's
-// Vendors column beside the card is: a vendor that takes batch or flex calls only is no vendor of a live call. The
+// with the clock. The three are short, so the card's line holds them and none wraps alone: the range they are of is
+// said once, beside the model's name, and in each chip's tooltip. The card counts every call that ran on the model,
+// also one under a name the project has no operation for (ingested from an app's own spans): the Operations list's
+// footer says those apart from its rows (Operations.tsx, totals), so the two never disagree. The vendors and the
+// tiers are of the route a live call runs on (effectiveRoute), as the row's Vendors column beside the card is: a
+// vendor that takes batch or flex calls only is no vendor of a live call. The
 // range is the one the Operations list's numbers are of (opsUse.ts), so a card over that list and the row under it
 // count the same calls, those made under a name the model had too; its link to the calls starts at the same hour.
 import { Fragment } from 'react';
@@ -59,16 +63,17 @@ export function ModelCard({ r, name, note }: { r: Pick<Registry, 'models'>; name
   const folded = !mine.length && day.data?.rows.some((x) => x.keys[0] === OTHER);
   const [calls, p95, cost] = rowsAsOne(mine, { p95: 1 });
   const n = calls ?? 0;
-  const chips = day.data === undefined || folded ? undefined : n === 0 ? <Chip>No calls, {RANGE}</Chip> : (
+  const inRange = `in the last ${RANGE}`;
+  const chips = day.data === undefined || folded ? undefined : n === 0 ? <Chip title={`No calls ${inRange}`}>No calls</Chip> : (
     <>
-      <Chip>{howMany(n, 'call')}, {RANGE}</Chip>
-      {cost != null && <CostChip usd={cost} />}
-      {p95 != null && <Chip icon="clock" title={`The p95 of a call's time in the last ${RANGE}`}>{duration(p95)} p95</Chip>}
+      <Chip title={`Calls ${inRange}`}>{howMany(n, 'call')}</Chip>
+      {cost != null && <CostChip usd={cost} title={`What they cost ${inRange}`} />}
+      {p95 != null && <Chip icon="clock" title={`The p95 of a call's time ${inRange}`}>{duration(p95)} p95</Chip>}
     </>
   );
   return (
     <HoverCard
-      title={name} icon="model" rows={rows} chips={chips}
+      title={name} icon="model" rows={rows} chips={chips} aside={chips && <span className="muted">Last {RANGE}</span>}
       note={o ? note : 'Not in the registry. Calls can still name it.'}
       links={[
         { label: 'Open model', href: entityHref('model', name) },

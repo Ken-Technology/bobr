@@ -102,6 +102,48 @@ describe('useFirstCall', () => {
     expect(reads).toHaveLength(3);
   });
 
+  it('goes on asking after a call that failed, keeps it on screen, and stops at the next one that went through', async () => {
+    for (const caller of ['quickstart', undefined]) {
+      const old = row('old', '2026-11-23T11:00:00Z');
+      const { reads, state } = ledger(caller ? [] : [old]);
+      const { result, unmount } = renderHook(() => useFirstCall({ caller }));
+      await tick(0);
+      state.rows = [row('refused', '2026-11-23T12:00:05Z', { caller, status: 'refused' }), ...state.rows];
+      await tick();
+      expect(result.current.call?.id).toBe('refused');
+      // The same row again is the same wait: nothing is drawn anew.
+      const shown = result.current;
+      const asks = reads.length;
+      await tick();
+      expect(reads).toHaveLength(asks + 1);
+      expect(result.current).toBe(shown);
+      // A poll that fails keeps the call, and says why.
+      state.fail = true;
+      await tick();
+      expect([result.current.call?.id, result.current.error?.message]).toEqual(['refused', 'ledger is down']);
+      state.fail = false;
+      await tick();
+      expect(result.current.error).toBeUndefined();
+      state.rows = [row('ok', '2026-11-23T12:01:05Z', { caller }), ...state.rows];
+      await tick();
+      expect(result.current.call?.id).toBe('ok');
+      const last = reads.length;
+      await tick(POLL_MS * 3);
+      expect(reads).toHaveLength(last);
+      unmount();
+    }
+  });
+
+  it('takes the last attempt of a call that moved on to another vendor, not the first one that failed', async () => {
+    const { state } = ledger([row('old', '2026-11-23T11:00:00Z')]);
+    const { result } = renderHook(() => useFirstCall());
+    await tick(0);
+    state.rows = [row('other', '2026-11-23T12:00:09Z'), row('c2', '2026-11-23T12:00:06Z', { call_id: 'c1', attempt: 2, vendor: 'fake-b' }),
+      row('c1', '2026-11-23T12:00:05Z', { status: 'error' }), ...state.rows];
+    await tick();
+    expect([result.current.call?.id, result.current.call?.status]).toEqual(['c2', 'ok']);
+  });
+
   it('asks nothing while off, starts over for a new caller, and stops when it is gone', async () => {
     type Opts = { caller?: string; off?: boolean };
     const { reads } = ledger([row('x', '2026-11-23T12:00:05Z', { caller: 'a' })]);

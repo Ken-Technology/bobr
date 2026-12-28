@@ -7,7 +7,7 @@
 // the snippet, then opens the call. In a project with no chat model the snippet cannot run yet: a warning over the
 // snippet says so, with "Add a model" as an outline button. The key lives in this component's state only, so
 // closing the sheet forgets it.
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useEffect, useRef, useState } from 'react';
 import type { CallList } from '../../api/types';
 import { NAME, useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
@@ -17,7 +17,7 @@ import { Button, Icon } from '../../ui/kit';
 import { RadioCards } from '../../ui/RadioCards';
 import { Sheet, SheetExtra } from '../../ui/Sheet';
 import { fillSnippet, Snippet } from '../../ui/Snippet';
-import { toast } from '../../ui/Toast';
+import { dismissToast, toast } from '../../ui/Toast';
 import { FirstCall } from './FirstCall';
 import { KeyStep, type MadeKey, toastKeyCreated } from './KeyStep';
 import { type How, HOWS, NO_MODEL, snippetTabs, snippetValues, targetOf } from './snippets';
@@ -59,14 +59,20 @@ function useQuick(picked?: How, onHow?: (how: How) => void): Quick {
   const [made, keep] = useState<MadeKey>();
   // The write ends with the toast of a made key (KeyStep's, the one Connect says), as every write says what it
   // did. It is said here, where the sheet takes the key: a create that outlives the sheet is said by the step.
+  const said = useRef<string>(undefined);
   const setMade = (key: MadeKey) => {
     keep(key);
-    toastKeyCreated(key.name);
+    said.current = toastKeyCreated(key.name);
   };
   const operations = useObjects('operation');
   const models = useObjects('model');
   // With a key made here the wait asks for that key's calls; without one, for the project's next call.
   const wait = useFirstCall({ caller: made?.name });
+  // That toast lies over the foot of the sheet, where the call shows: it goes when the call arrives.
+  const arrived = wait.call !== undefined;
+  useEffect(() => {
+    if (arrived && said.current) dismissToast(said.current);
+  }, [arrived]);
   const listed = targetOf(operations.data, models.data);
   // The model the snippet names is one the project has: the one its lists give, else the one the call that
   // arrived ran on. The stand-in shows only while neither names one. A call names a model only when it went

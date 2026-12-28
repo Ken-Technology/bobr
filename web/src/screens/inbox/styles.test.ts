@@ -45,6 +45,13 @@ describe('inbox stylesheet', () => {
     expect(css).not.toContain('Select all');
   });
 
+  it('keeps three buttons on one line of a phone: closer, narrower, and the last one ending at the row\'s edge', () => {
+    const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
+    expect(phone).toMatch(/\.ib \.ib-acts:has\(> :nth-child\(3\)\)\{gap:4px\}/);
+    expect(phone).toMatch(/\.ib \.ib-acts:has\(> :nth-child\(3\)\) > \*\{padding-inline:8px\}/);
+    expect(phone).toMatch(/\.ib \.ib-acts > :nth-child\(3\):last-child\{margin-right:-8px\}/);
+  });
+
   it("lines a row's mark, buttons and tick box up with its first line on a wide screen", () => {
     const wide = css.slice(css.indexOf('@media (min-width:768px)'), css.lastIndexOf('@media (max-width:767px)'));
     expect(wide).toMatch(/\.ib \.ib-list \.dtbl-row > th,\.ib \.ib-list \.dtbl-row > td\{vertical-align:top;padding-top:10px;padding-bottom:10px\}/);

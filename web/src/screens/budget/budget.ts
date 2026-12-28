@@ -312,13 +312,13 @@ export function alertWords(a: BudgetAlert): string {
   }
 }
 
-// delivery says where an alert went: delivered, the error that stopped it, kept because the budget
+// delivery says where an alert went: delivered, the error that stopped it, to no one because the budget
 // names no channel (notify is the budget's channels; undefined while they are not known), or still
 // on its way.
 export function delivery(a: BudgetAlert, notify: string[] | undefined): { text: string; tone: 'ok' | 'warn' | 'muted' } {
   if (a.delivered_at) return { text: `Delivered ${dateTime(a.delivered_at)}`, tone: 'ok' };
   if (a.delivery_error) return { text: a.delivery_error, tone: 'warn' };
-  if (notify && !notify.length) return { text: 'Kept, no channel named', tone: 'muted' };
+  if (notify && !notify.length) return { text: 'No one was notified: the budget names no channel.', tone: 'muted' };
   return { text: 'Not delivered yet', tone: 'muted' };
 }
 

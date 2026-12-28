@@ -212,7 +212,9 @@ export function PrivacyFields({ value, onChange, level, inherited, admin, disabl
         )}
       </SettingLine>
       <SettingLine field={field('tenant_keys')} id={id('keys')} label="Tenant keys" what="How calls use a tenant's own vendor key."
-        source={sourceText(use, inherited.tenant_keys, useWord, UNSET_RUNS.tenant_keys)} notes={<div className="sf-note" id={id('keys-line')}>{USE_LINE[inForce]}</div>}>
+        source={sourceText(use, inherited.tenant_keys, useWord, UNSET_RUNS.tenant_keys)} notes={<div className="sf-note" id={id('keys-line')}>{USE_LINE[inForce]}</div>}
+        // No level sets it: the line of what the option in force does says what calls do, once.
+        quiet={use === undefined && !inherited.tenant_keys}>
         <Select<'inherit' | Use> id={id('keys')} aria-describedby={describedBy(id('keys'), true, true, id('keys-line'))} value={use ?? 'inherit'}
           options={[{ value: 'inherit', label: notSetWords(page, UNSET_RUNS.tenant_keys) }, ...USES]}
           disabled={disabled} onChange={(v) => write({ tenant_keys: v === 'inherit' ? undefined : v })} />
