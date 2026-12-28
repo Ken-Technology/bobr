@@ -132,8 +132,8 @@ export function Exporters({ o, edit, onEdit, editHref, link }: {
   // leftOut is what the columns the window has no room for would say, in the columns' words. A person who may not edit
   // an exporter has no sheet to read them in.
   const leftOut = (r: Row) => [
-    noSetup && `Protocol ${protocolOf(r)}`, noSetup && `Content ${contentOf(r)}`, noSample && `Sample ${sampleOf(r)}`,
-    noSuccess && successOf(r) && `Last success ${successOf(r)}`,
+    noSetup && `Protocol: ${protocolOf(r)}`, noSetup && `Content: ${contentOf(r)}`, noSample && `Sample: ${sampleOf(r)}`,
+    noSuccess && successOf(r) && `Last success: ${successOf(r)}`,
   ].filter(Boolean).join(' \u00b7 ');
 
   // under is what a row says under itself, across the table: that no process reported it, its last error with when

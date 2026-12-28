@@ -149,7 +149,7 @@ export function Channels({ o, edit, onEdit, editHref }: {
   const under = (r: Row) => {
     const test = tests.of(r.name);
     const rest = [
-      noType && `Type ${TYPE_WORD[r.spec.type] ?? r.spec.type}`, noSigned && r.spec.secret_ref && `Signed with secret ${r.spec.secret_ref}`,
+      noType && `Type: ${TYPE_WORD[r.spec.type] ?? r.spec.type}`, noSigned && r.spec.secret_ref && `Signed with secret ${r.spec.secret_ref}`,
     ].filter(Boolean).join(' \u00b7 ');
     if (!test.text && !rest) return undefined;
     return (

@@ -340,6 +340,8 @@ describe('budgets screen', () => {
     // gap, so on a phone the line brings the same 5px itself.
     expect(await cssOf('budgets.css')).toMatch(/\.bud \.bud-used\{display:flex;flex-direction:column;gap:5px;width:clamp\(312px,calc\(100vw - 968px\),330px\)\}/);
     expect(phone).toMatch(/\.bud \.bud-used > \.bud-line\{margin-top:5px\}/);
+    // The line wraps between its words there: a phone has no tooltip to say whose calls are blocked.
+    expect(phone).toMatch(/\.bud \.bud-line\{display:block;white-space:normal;overflow-wrap:anywhere\}/);
     expect(await cssOf('../../styles/datatable.css')).toContain('.dtbl:is(:not(.brief),.two) .dtbl-row > td:has([role="meter"]) > .dtbl-v > *{display:block');
   });
 

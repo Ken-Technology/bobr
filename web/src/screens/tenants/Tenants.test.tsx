@@ -671,6 +671,33 @@ describe('tenants', () => {
     expect(await screen.findByText(/^No live keys\./)).toBeTruthy();
   });
 
+  it('moves what a narrow window has no room for in the keys to a line under the key, and nothing on a phone', async () => {
+    const at = async (width: number) => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: width <= Number(/^\(max-width: (\d+)px\)$/.exec(query)?.[1] ?? 0), addEventListener: () => {}, removeEventListener: () => {},
+      }));
+      renderWithApp({ routes: routes({ me: { role: 'read' } }), hash: '#/tenants/acme' });
+      await screen.findByText('fake-k');
+      const heads = within(table('Keys')).getAllByRole('columnheader').map((h) => h.textContent);
+      const under = keyRow('fake-k').nextElementSibling?.querySelector('.tn-under')?.textContent;
+      cleanup();
+      return [heads, under] as const;
+    };
+    const all = ['Status', 'Vendor', 'Verified', 'Mode', 'Claims', 'Created', 'Last OK', 'Last error', 'Calls, 30 days'];
+    try {
+      expect(await at(1236)).toEqual([all, undefined]);
+      const [heads, under] = await at(1235);
+      expect(heads).toEqual(all.filter((h) => h !== 'Claims' && h !== 'Created'));
+      expect(under).toMatch(/^Created .+ by \S+/);
+      const [narrow, more] = await at(899);
+      expect(narrow).toEqual(['Status', 'Vendor', 'Verified', 'Mode', 'Calls, 30 days']);
+      expect(more).toMatch(/^Last OK .+ \u00b7 Created /);
+      expect(await at(767)).toEqual([all, undefined]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('an admin revokes a key with an empty note, sent as no header', async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ routes: routes({ writes }), hash: '#/tenants/acme' });

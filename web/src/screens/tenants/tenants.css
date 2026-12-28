@@ -40,6 +40,10 @@
 .tn .tn-claims{display:flex;flex-wrap:wrap;gap:4px}
 /* a key's two buttons: side by side where the table has room, one over the other where it is full */
 .tn .tn-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+/* what a key's row says under itself where the window has no room for its columns: a quiet line from the vendor's
+   left edge, with no line between it and its row */
+.tn tr:has(+ tr > td > .tn-under) > *{border-bottom:0}
+.tn .tn-under{margin:0;padding:0 16px 10px 22px;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
 /* a pick's model, and beside it why a stale one is not used: quiet words, which take a line under the model where the
    column is too narrow for both */
 .tn .tn-pick{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}

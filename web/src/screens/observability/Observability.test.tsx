@@ -257,17 +257,17 @@ describe('observability', () => {
       const all = ['State', 'Name', 'Endpoint', 'Protocol', 'Content', 'Sample', 'Sent', 'Dropped', 'Failed', 'Last success'];
       expect(under(await open(1280, '#/observability', 'local'))).toBeNull();
       expect(heads('Exporters')).toEqual(all);
-      expect(under(await open(1279, '#/observability', 'local'))!.textContent).toBe('Protocol http/protobuf \u00b7 Content Link');
+      expect(under(await open(1279, '#/observability', 'local'))!.textContent).toBe('Protocol: http/protobuf \u00b7 Content: Link');
       expect(heads('Exporters')).toEqual(all.filter((h) => h !== 'Protocol' && h !== 'Content'));
-      expect(under(await open(1024, '#/observability', 'local'))!.textContent).toBe('Protocol http/protobuf \u00b7 Content Link \u00b7 Sample 100%');
+      expect(under(await open(1024, '#/observability', 'local'))!.textContent).toBe('Protocol: http/protobuf \u00b7 Content: Link \u00b7 Sample: 100%');
       expect(heads('Exporters')).toEqual(['State', 'Name', 'Endpoint', 'Sent', 'Dropped', 'Failed', 'Last success']);
-      expect(under(await open(899, '#/observability', 'local'))!.textContent).toMatch(/ \u00b7 Last success 1\u00a0min\u00a0ago$/);
+      expect(under(await open(899, '#/observability', 'local'))!.textContent).toMatch(/ \u00b7 Last success: 1\u00a0min\u00a0ago$/);
       expect(under(await open(767, '#/observability', 'local'))).toBeNull();
       expect(heads('Exporters')).toEqual(all);
       expect(under(await open(1110, '#/channels', 'ops-hook'))).toBeNull();
       expect(heads('Channels')).toEqual(['State', 'Name', 'Type', 'Sends to', 'Signed with', 'Used by']);
       expect(under(await open(1109, '#/channels', 'ops-hook'))!.textContent).toBe('Signed with secret hook-secret');
-      expect(under(await open(952, '#/channels', 'ops-hook'))!.textContent).toBe('Type Webhook \u00b7 Signed with secret hook-secret');
+      expect(under(await open(952, '#/channels', 'ops-hook'))!.textContent).toBe('Type: Webhook \u00b7 Signed with secret hook-secret');
       expect(heads('Channels')).toEqual(['State', 'Name', 'Sends to', 'Used by']);
     } finally {
       vi.unstubAllGlobals();
