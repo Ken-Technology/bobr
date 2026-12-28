@@ -100,9 +100,9 @@ describe('the agents table', () => {
   const budgets = { budgets: [spentQuota('billing-bot'), { name: 'ci-deploy', used: 1, state: 'exhausted', spec: { hard: true, limit: 50, match: { operation: ['ci.deploy'] } } }] } as unknown as BudgetList;
 
   it('lists live agents by their week, highest spend first, each with its status and why it is not green', () => {
+    // dashboard-reader spent the most and was made for no client: a key with a role, not an agent.
     // The mark's tone is the kit's for that status word.
     expect(agentRows(keys, week, budgets, NOW).map((a) => [a.name, a.client, a.calls, a.cost, a.status, statusOf(a.status).tone, a.label, a.why])).toEqual([
-      ['dashboard-reader', undefined, 4, 7, 'idle', 'none', 'Idle: last used 3\u00a0h\u00a0ago', undefined],
       ['support-bot', 'claude-code', 40, 2.5, 'active', 'ok', 'Active: used 10\u00a0min\u00a0ago', undefined],
       ['billing-bot', 'codex', 12, 1, 'blocked', 'fail', 'Blocked: its quota is used up', { text: 'quota blocked', tone: 'fail' }],
       ['ci-deploy', 'codex', 0, 0, 'unused', 'none', 'Not used yet', undefined],

@@ -92,9 +92,9 @@ An old address still opens the right place, so a link in a mail or a chat keeps 
 Home (`#/home`) is one page of what to look at first:
 
 - **Needs you** has the three most urgent open items of the inbox, each with the buttons it has there, and a link to the rest. What fails now, a firing alert or a refused vendor key, comes before what only waits for a decision, and the newest comes first in each.
-- **Get started** is a checklist for a new project: Add a vendor key, Add a model, Send your first call, Connect an agent (for an admin), Set a budget and Run your first eval. A step that is done shows what was found, such as how many vendors the project has, and the others each open the place where the step is done. Once the project has calls the list folds to one row. Dismiss hides it, with an Undo, and it goes by itself when every step is done.
+- **Get started** is a checklist for a new project: Add a vendor key, Add a model, Send your first call, Connect an agent (for an admin), Set a budget and Run your first eval. A step that is done shows what was found, such as how many vendors the project has, and the others each open the place where the step is done. Add a vendor key is done when a vendor has a key, or when a call went through at one that has none, as a vendor that needs no key does. Send your first call is done when a call went through: one that was refused or failed leaves it open. Connect an agent is done when an agent has called. Once a call went through the list folds to one row. Dismiss hides it, with an Undo, and it goes by itself when every step is done.
 - **Last 24 hours** has four figures, Spend, Calls, Error rate and p95 latency, each against the 24 hours before. A figure opens its chart by operation on the dashboards. With no call in the window each figure is a dash, and the heading says No calls yet, or No calls in a project that has older ones.
-- Four short lists of at most five rows, each with a link to the whole list: the agents and the operations by spend this week, the recent traces, and the budgets nearest their limit. Only an admin sees the agents. A project with nothing to list yet has one block in their place, with Send a call and a link to the written quickstart.
+- Four short lists of at most five rows, each with a link to the whole list: the agents and the operations by spend this week, the recent traces, and the budgets nearest their limit. Only an admin sees the agents: the live keys made for a client, as Connect an agent makes them. The project's admin key is made for none, so it is not one of them, though the Agents page lists it, as it lists every key with a role above call. A project with nothing to list yet has one block in their place, with Send a call and a link to the written quickstart.
 
 ## Send your first call
 
@@ -103,7 +103,7 @@ Send your first call is a sheet (`#/quickstart`) over the page it was opened fro
 1. **How you call**: curl, an SDK or a framework, or an agent. An agent goes to Connect an agent instead.
 2. **Key**: an admin makes a key here (Create a key), and sees it once to copy. Anyone else is told to ask an admin for one and set it as `$BOBR_KEY`.
 3. **Snippet**: the call, with the server's address, one of the project's models and the key filled in. Copy snippet copies it. A project with no chat model is told so over the snippet, with a button to add one.
-4. **First call**: the sheet checks every 3 seconds for a call. When one arrives it says so, and the button becomes Open the call.
+4. **First call**: the sheet checks every 3 seconds for a call. When one arrives the sheet scrolls to it, and the button becomes Open the call. A call that went through is green, and the checks stop. One that was refused or failed is red, with the server's reason and what to do: for a model the project does not have, Add a model, then run it again. The checks then go on, and the next call takes its place.
 
 [Quickstart](../quickstart.md) does the same from a terminal.
 
