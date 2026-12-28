@@ -9,8 +9,8 @@
 //                numbers, all of the last 24 hours (opsUse.ts). A row heads each group: its name, a link to the group,
 //                how many operations it holds, and what the group sets. Group by heads the rows by the first part of
 //                their name, by model or by type instead, or not at all. Thinking and Type start hidden: the columns
-//                menu shows them. A phone row is the name and the cost, then the model, the vendors, the flags, the
-//                calls, the p95 and the error rate.
+//                menu shows them. A phone row has one shape: the name, its flags and the cost; then the model and
+//                the vendors; then the calls, the p95 and the error rate (operations.css).
 // The filter lives in the address as it always has (group, type, model, q), through useListTools, and beside it the
 // sort (order), as the trace list writes its own, and what the rows are grouped by (by). A group has no
 // page: the list filtered to it is its page, so when the address names one group a line over the list shows what
@@ -33,7 +33,6 @@ import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable, type RowGroup, type Sort } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
-import { RouteTags } from '../../ui/RouteView';
 import { type Filter, filterHref, parseTerm, splitTerms, termOf } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Button, Segmented } from '../../ui/kit';
@@ -46,14 +45,16 @@ import { dismissApplied, SetApplied } from '../../ui/SetApplied';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { GroupEditor } from './GroupForm';
+import { ModelCard } from './ModelPreview';
 import { OperationEditor, TYPE_LABEL } from './OperationForm';
 import './operations.css';
 import { opsActions } from './OpsBulk';
 import { runModel } from './opsThinking';
-import { FAILING, health, type OpsUse, type OpUse, RANGE, SLOW_MS, useOpsUse } from './opsUse';
+import { FAILING, health, type OpsUse, type OpUse, RANGE, slow, useOpsUse } from './opsUse';
 import {
   byName, editRole, effectiveRoute, levelSource, modelsRun, type OpView, opView, type Registry, served, SETTING_KEYS, specOf,
 } from './registry';
+import { RouteChips } from './RouteChips';
 import { FROM_LABEL, SETTING_LABEL, settingWords } from './Settings';
 
 export const TYPES: OperationSpec['type'][] = ['chat', 'embedding', 'rerank', 'transcription', 'speech', 'image', 'video', 'ocr', 'evaluation', 'external', 'realtime'];
@@ -88,13 +89,24 @@ function GroupSets({ r, set }: { r: Pick<Registry, 'models' | 'families'>; set: 
 // withGroup is the list's address with the group filter set to g ('' takes it away) and the rest of it kept.
 const withGroup = (query: URLSearchParams, g: string) => filterHref('operations', { ...Object.fromEntries(query), group: g });
 
+// FROM_NOTE says where an operation's model comes from when it is not its own, in the tag's card and tooltip. The
+// list has no room for the words beside the tag, and a line under it would make the row two lines high.
+const FROM_NOTE: Record<string, string> = {
+  group: 'The operation takes this model from its group.',
+  project: "The operation takes this model from the project's settings.",
+  variant: 'The one variant of the operation sets this model.',
+};
+
 // ModelTag is a model setting's value on the list: a model as its tag, which opens its page and shows its card on
-// hover; a family as its tag, to the family's page; a name the registry does not hold as plain mono. text draws it
-// as a link in a sentence, with no tag round it.
-export function ModelTag({ r, name, text }: { r: Pick<Registry, 'models' | 'families'>; name: string; text?: boolean }) {
+// hover (ModelCard: the registry's own, whose numbers are of the last 24 hours as the list's are); a family as its
+// tag, to the family's page; a name the registry does not hold as plain mono. text draws it as a link in a sentence,
+// with no tag round it. from is where an operation takes the model from when it does not set it itself (a Source):
+// the card says so, and a family's tooltip.
+export function ModelTag({ r, name, text, from }: { r: Pick<Registry, 'models' | 'families'>; name: string; text?: boolean; from?: string }) {
   const variant = text ? undefined : 'tag';
-  if (byName(r.models, name)) return <EntityLink kind="model" name={name} variant={variant} />;
-  if (byName(r.families, name)) return <EntityLink kind="family" name={name} variant={variant} title={`Family ${name}`} />;
+  const note = from === undefined ? undefined : FROM_NOTE[from];
+  if (byName(r.models, name)) return <EntityLink kind="model" name={name} variant={variant} card={<ModelCard r={r} name={name} note={note} />} />;
+  if (byName(r.families, name)) return <EntityLink kind="family" name={name} variant={variant} title={note ? `Family ${name}. ${note}` : `Family ${name}`} />;
   return <span className="mono">{name}</span>;
 }
 
@@ -102,7 +114,7 @@ export function ModelTag({ r, name, text }: { r: Pick<Registry, 'models' | 'fami
 const noSort = () => 0;
 
 // A number of the last 24 hours that an operation with no call has not: the table's dash on a wide screen, and
-// nothing in a phone row, whose one line then ends at the calls.
+// nothing in a phone row, whose last line then ends at the calls.
 const noNumber = <span className="none hide-phone">{NONE}</span>;
 // headed is a header with its range, in words as every list writes it ("Calls, 24 hours"). A phone's sort line has
 // no room for the range, and the footer says it. It is one piece: a right-aligned header's button draws its
@@ -123,6 +135,7 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
     { key: 'name', header: 'Name', sort: noSort, hideable: false, cell: (v) => v.name },
     {
       // No header: the columns menu names it Flags. The span is drawn with no flag too, so the cell is not a dash.
+      // On a phone they follow the name on its line (operations.css).
       key: 'flags', header: '', label: 'Flags', phone: 'line', phoneLabel: false,
       cell: (v) => (
         <span className="rg-flags">
@@ -137,27 +150,27 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
         const model = v.settings.model;
         if (!model) return <span className="faint">No model</span>;
         return (
-          // The tag, then where the model comes from, which wraps under the tag whole (operations.css) and is
-          // left off a phone row.
+          // The tag alone, so every row is one line high and the columns fit a 1280px window: where a model that is
+          // not the operation's own comes from is in the tag's card, and after the tag for a screen reader.
           <span className="rg-model">
-            <ModelTag r={r} name={String(model.value)} />
-            {model.source !== 'operation' && <span className="muted rg-src hide-phone">{FROM_LABEL[model.source]}</span>}
+            <ModelTag r={r} name={String(model.value)} from={model.source === 'operation' ? undefined : model.source} />
+            {model.source !== 'operation' && <span className="sr">{FROM_LABEL[model.source]}</span>}
           </span>
         );
       },
     },
     {
       // The vendors its calls go to, in route order: the live route of the model it runs (a family's current model),
-      // narrowed to its own vendor order when it sets one, as the operation's Model card says it. The width is the
-      // room for the three tags of a common route on one line; a narrower table takes it back and they wrap.
-      key: 'vendors', header: 'Vendors', width: '264px', phone: 'line', phoneLabel: false,
+      // narrowed to its own vendor order when it sets one, as the operation's Model card says it. A route stays on
+      // one line on a wide screen (registry.css), so a row is one line high; a phone row wraps it.
+      key: 'vendors', header: 'Vendors', nowrap: true, phone: 'line', phoneLabel: false,
       cell: (v) => {
         const model = v.settings.model;
         const spec = model ? served(r, String(model.value)).spec : undefined;
         if (!spec) return '';
         const { tiers, missing } = effectiveRoute(spec, v.settings.vendors?.value as string[] | undefined);
         if (missing) return <span className="rg-warn"><EntityLink kind="vendor" name={missing} preview={false} /> is not on the route</span>;
-        return <RouteTags tiers={tiers} />;
+        return <RouteChips tiers={tiers} />;
       },
     },
     {
@@ -181,22 +194,24 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
     },
     // The type in the words the operation's page and form say it in.
     { key: 'type', header: 'Type', phone: 'hide', hidden: true, cell: (v) => <span className="muted">{TYPE_LABEL[v.spec.type] ?? v.spec.type}</span> },
-    // The numbers are plain, at the right and in digits of one width: a measure chip is one call's, in a list of
-    // calls. The first press on a number's header puts the highest first. The first and the last header name the
-    // range; the p95 and the error rate between them are of the same calls. A phone row has no room for a header, so
-    // a number there is followed by its noun (operations.css).
+    // The numbers are at the right. A count, a rate and a total of money are plain, in digits of one width; the p95
+    // is a time, so it is the measure chip with the clock, amber when it is the row's state (slow: the status mark
+    // says it too). The first press on a number's header puts the highest first. The first and the last header name
+    // the range; the p95 and the error rate between them are of the same calls. A phone row's last line holds the
+    // three in this order, the calls and the error rate after their label (operations.css) and the chip as it is.
     {
       key: 'calls', header: headed('Calls'), label: `Calls, ${RANGE}`, align: 'right', nowrap: true, sort: noSort, sortFirst: 'desc', phone: 'line', phoneLabel: false,
       cell: (v) => {
         const n = use.of(v.name).calls;
-        return n === undefined ? null : <span className="rg-n" data-unit={n === 1 ? 'call' : 'calls'}>{count(n)}</span>;
+        return n === undefined ? null : <span className="rg-n" data-label={`Calls, ${RANGE}`}>{count(n)}</span>;
       },
     },
     {
       key: 'p95', header: 'p95', align: 'right', nowrap: true, sort: noSort, sortFirst: 'desc', phone: 'line', phoneLabel: false,
       cell: (v) => {
-        const ms = use.of(v.name).p95;
-        return ms === undefined ? noNumber : <span className={ms >= SLOW_MS ? 'rg-n dtbl-bad' : 'rg-n'} data-unit="p95">{duration(ms)}</span>;
+        const u = use.of(v.name);
+        if (u.p95 === undefined) return noNumber;
+        return <Chip icon="clock" className="rg-p95" tone={slow(u) ? 'warn' : 'neutral'} title={slow(u) ? 'Slow: a p95 of 5 s or more' : undefined}>{duration(u.p95)}</Chip>;
       },
     },
     {
@@ -205,7 +220,7 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
         const rate = use.of(v.name).errorRate;
         if (rate === undefined) return noNumber;
         // Red says failing, in the number itself: the status mark's words say why, so no tooltip holds it alone.
-        return <span className={rate >= FAILING ? 'rg-n dtbl-bad' : 'rg-n'} data-unit="errors">{percent(rate)}</span>;
+        return <span className={rate >= FAILING ? 'rg-n dtbl-bad' : 'rg-n'} data-label="Errors">{percent(rate)}</span>;
       },
     },
     {
@@ -282,7 +297,8 @@ function ordered(rows: OpView[], sort: Sort, use: OpsUse, by: (v: OpView) => str
 
 // totals is the footer's part after the count: how many groups the shown rows are in (withGroups: not when the list
 // shows one, nor when its rows are headed by something else), then their calls and their cost of the last 24 hours. A
-// sum some row's number is not known for is left out, so the footer never says less than there was.
+// sum some row's number is not known for is left out, so the footer never says less than there was. The footer has
+// one separator, the list body's dot after the count: the two parts here are joined by a comma.
 function totals(rows: OpView[], use: OpsUse, withGroups: boolean): string {
   const uses = rows.map((v) => use.of(v.name));
   const sum = (of: (u: OpUse) => number | undefined) => uses.reduce<number | undefined>((n, u) => {
@@ -295,7 +311,7 @@ function totals(rows: OpView[], use: OpsUse, withGroups: boolean): string {
   return [
     withGroups && howMany(new Set(rows.map((v) => v.spec.group)).size, 'group'),
     used && `${used} in the last ${RANGE}`,
-  ].filter(Boolean).join(' · ');
+  ].filter(Boolean).join(', ');
 }
 
 // GroupRows is the way to one group, under the choices of Group by: every group with how many operations it holds,
@@ -491,7 +507,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
         )}
       />
       {!bare && (
-        <Toolbar label="Operations" filters={type ? 1 : 0} onClear={tools.clear} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+        <Toolbar label="Operations" filters={types.some((t) => t === type) ? 1 : 0} onClear={tools.clear} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           {types.length > 0 && (
             <Segmented label="Types" value={type} onChange={setType}
               options={[

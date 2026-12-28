@@ -93,7 +93,7 @@ function Connection({ v }: { v: VendorSpec }) {
       <CardHeader title="Connection" />
       <div className="cb">
         <dl className="kv rg-conn">
-          {row('Adapter', <><span className="mono">{v.adapter}</span>{where && <span className="vf-sub muted">{where}</span>}</>)}
+          {row('Adapter', <><span>{v.adapter}</span>{where && <span className="vf-sub muted">{where}</span>}</>)}
           {row('Base URL', v.base_url, 'mono rg-url')}
           {row('Key', v.key_ref ? <>From secret <span className="mono">{v.key_ref}</span></> : <span className="muted">No key</span>)}
           {row('Headers', `${headersText(headers)}${headers === 0 ? '' : headers === 1 ? ', value hidden' : ', values hidden'}`)}
@@ -196,7 +196,7 @@ function LimitsAndLoad({ r, name, cap }: { r: Registry; name: string; cap: Retur
     { key: 'id', header: 'Vendor id', mono: true, cell: (e) => <span className="ld-nw">{e.v.vendor_model}</span> },
     // The place in words, on one line: "Tier 0, first choice" is short, and a row that wraps for it is twice as high.
     { key: 'place', header: 'Place', cell: (e) => <span className="ld-nw">{tierName(e.tier)}</span> },
-    { key: 'limits', header: 'Route limits', cell: (e) => limitsText(e.v.limits) },
+    { key: 'limits', header: 'Route limits', cell: (e) => <Whole text={limitsText(e.v.limits)} /> },
     {
       key: 'load', header: 'Load now',
       cell: (e) => {

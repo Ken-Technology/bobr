@@ -42,6 +42,8 @@
    are on the vendor's page. */
 @media (max-width:767px){
   .rg .vb-list .vb-host,.rg .vb-list .vb-where{display:none}
+  /* the row's menu makes its first line 30px tall: the checkbox sits on that line's middle, as the mark does */
+  .rg .vb-list .dtbl-row:has(> .dtbl-aside .more) > .dtbl-ck{top:6px}
 }
 
 /* The New vendor sheet (VendorPreset.tsx): a sentence over the cards. The picked preset's fields are the kit's

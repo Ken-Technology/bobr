@@ -100,11 +100,11 @@ export function priceJump(item: ReviewItem): number {
   return Math.max(1, ...held, ...said);
 }
 
-// GUARDED is the price move past which skipping the guard is no longer the row's first choice.
+// GUARDED is the price move past which the form that skips the guard warns.
 export const GUARDED = 10;
 
-// guarded: accepting the item would move a price more than GUARDED times. Its row then highlights the choice that
-// keeps the guard, and the form that skips it warns first.
+// guarded: accepting the item would move a price more than GUARDED times. The form that skips the guard warns
+// first; the row keeps its two actions where every row has them.
 // The margin is for a ratio of two decimals: 24 / 2.4 is a hair over 10, and is not "more than 10 times".
 export const guarded = (item: ReviewItem): boolean => priceJump(item) > GUARDED * (1 + 1e-9);
 

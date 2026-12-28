@@ -24,6 +24,7 @@
 /* the row's last line: its kind, what it is about and when it opened */
 .rv .rv-sub{margin-top:2px;font-size:12.5px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
 .rv .rv-sub .mono{font-size:11.8px;color:var(--text-2)}
+.rv .rv-when{white-space:nowrap}
 .rv .rv-acts{display:flex;gap:6px;justify-content:flex-end;white-space:nowrap}
 
 /* accept, reject and reopen: the form under its row, from the sentence's left edge to the buttons' right edge */
@@ -60,6 +61,8 @@
 @media (max-width:767px){
   /* a row's buttons: the second line, wrapping from the sentence's left edge */
   .rv .rv-acts{flex-wrap:wrap;justify-content:flex-start}
+  /* a quiet button that leads has no edge: its word starts where the sentence does */
+  .rv .rv-acts > .btn.gh:first-child{margin-left:-10px}
   .rv .rv-list .dtbl-row:has(+ .dtbl-sub){border-bottom-color:transparent}
   .rv .rv-form{padding:2px 16px 14px}
   .rv .rv-fields{grid-template-columns:1fr}

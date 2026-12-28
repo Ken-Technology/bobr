@@ -26,20 +26,21 @@
 @media (min-width:1100px){
   .rg .dtbl[aria-label="Operations"] :is(th,td).r + :is(th,td).r{padding-left:14px}
 }
-/* The model on the operation's Model card is the tag the list draws, in the tag's own size. */
-.rg .model a .mono{font-size:inherit;font-weight:inherit}
 /* The operation page's tiles stand over its cards, as far from them as the cards are from each other. */
 .rg .op-tiles{margin-bottom:16px}
 
-/* A phone row is the name and the cost, then the model, the vendors, the flags, the calls, the p95 and the error
-   rate, which wrap. The headers "Calls, 24 hours" and "Error rate" are too long for that line, so each number is
-   followed by its noun. A row with no flag, or with no p95 and error rate, draws no empty cell there. A group's row
-   wraps, so what the group sets is read whole. */
+/* A phone row has one shape, as the mock's card: the name, its flags and the cost; then the model and the vendors;
+   then the calls, the p95 chip and the error rate, the two numbers after their label. A second break keeps the
+   three numbers a line of their own whatever the line over them holds, and a row with no flag, or with no p95 and
+   error rate, draws no empty cell. A group's row wraps, so what the group sets is read whole. */
 @media (max-width:767px){
-  .rg .rg-n::after{content:" " attr(data-unit);font-size:12.5px;font-weight:400;color:var(--faint)}
-  .rg .dtbl-row > td:has(.rg-flags){order:5}
+  .rg .dtbl[aria-label="Operations"] .dtbl-row > .dtbl-title{flex:0 1 auto}
+  .rg .dtbl[aria-label="Operations"] .dtbl-row > .dtbl-aside{margin-left:auto}
+  .rg .dtbl-row > td:has(.rg-flags){order:1;flex:none}
   .rg .dtbl-row > td:is(:has(.rg-flags:empty),:has(.none.hide-phone)){display:none}
-  .rg .dtbl-row > td:has(.rg-n){order:6}
+  .rg .dtbl[aria-label="Operations"] .dtbl-row::after{content:"";order:5;flex-basis:100%;height:0;margin-top:-6px}
+  .rg .dtbl-row > td:is(:has(.rg-n),:has(.rg-p95)){order:6}
+  .rg .rg-n::before{content:attr(data-label) " ";font-size:12.5px;font-weight:400;color:var(--muted)}
   .rg .dtbl[aria-label="Operations"] tbody .dtbl-band > td{height:auto}
   .rg .rg-band{flex-wrap:wrap;gap:0 8px;padding:5px 0}
   .rg .rg-band-set{margin-left:0;overflow-wrap:anywhere;white-space:normal}

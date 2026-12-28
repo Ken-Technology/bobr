@@ -11,19 +11,27 @@
 .ct .ct-hint{font-size:12.5px}
 .ct .ct-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-/* the week's changes: one line above the toolbar, the kit's folding section, which unfolds, so the list under it
-   keeps its height. A week with no change is the line alone */
+/* the week's changes. On a phone: one line above the toolbar, the kit's folding section, which unfolds. A week with
+   no change is the line alone. Wider, they are a button in the toolbar (its chip takes no pointer of its own) that
+   opens the lines under the toolbar (ct-week-open) */
 .ct .ct-week{flex:none;padding:0 14px 0 20px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
 .ct .ct-week-h{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:44px;padding:4px 0}
 .ct .ct-week-t{font-size:14px;font-weight:600;color:var(--text)}
 .ct .ct-lines{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--text-2)}
 .ct .ct-lines li{overflow-wrap:anywhere}
 .ct .ct-week .ct-note{padding:0;font-size:13px}
+.ct .ct-week-open{padding:10px 20px 12px;font-size:13px}
+.ct .ct-week-open .ct-note{margin-top:6px}
+.ct .ct-week-b{gap:8px}
+.ct .ct-week-n{pointer-events:none}
 
 /* the list (ListBody's ct-list). An identity keeps the normal weight on a phone too, where a row's title is medium,
    which the code font draws as bold; the chip after it (a status that is not Available) is a word, in the text font */
 .ct .ct-list .dtbl-title{font-weight:400}
 .ct .ct-word{font-family:var(--sans)}
+/* a status with its word in a table's cell or a fact's row: a box as high as the mark and its word, so the word is on
+   the row's text line and the row is as high as its neighbours (inline, the mark hangs from the line's top) */
+.ct .ct-st{display:flex;align-items:center}
 
 /* one identity. Its facts are the kit's key and value rows, two lists side by side in the page-wide card; the
    Offers table is the kit's, in which Retires is the day and then the successor, each on its own line, and the

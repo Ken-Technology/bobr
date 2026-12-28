@@ -20,6 +20,7 @@ export interface VendorStatus {
   word: string; // the short words beside the icon in a vendor's header; '' draws no mark there
   tone?: StatusTone; // the mark's tone when the checks alone do not say it (a refused key, a change that waits)
   why?: string; // why the mark is not green, for the row to say after the vendor's name; '' when it has no reason to give
+  inbox?: boolean; // the reason is a change that waits in the inbox: the row's words open it there
 }
 
 // VendorMore is what a vendor's status reads beyond the check of its model list: the billing holds on the keys bobr
@@ -31,10 +32,12 @@ export interface VendorMore { vendor?: string; holds?: VendorHold[]; waiting?: s
 // account: the operator key held (red: calls skip the vendor), the model list check failing (red), tenants' own keys
 // held (amber: those tenants' calls skip it), a change that waits for a person (amber), then how the last check
 // went. loaded says the checks were read: a vendor in none of them has no list to check. why is the reason in a few
-// words for a row; a change that waits gives none, since the row's Last change cell says it.
+// words for a row: the row says a state once, after the vendor's name, so a change that waits is said there too and
+// not beside its time. A hold that has ended is no hold: the list is open longer than a hold lasts.
 export function vendorStatus(check: VendorList | undefined, loaded: boolean, now = new Date(), more: VendorMore = {}): VendorStatus {
   const vendor = more.vendor ?? check?.vendor;
-  const holds = (more.holds ?? []).filter((h) => h.vendor === vendor);
+  const holds = (more.holds ?? []).filter((h) => h.vendor === vendor && Date.parse(h.held_until) > now.getTime());
+  const waits = more.waiting ? `${more.waiting} needs you` : undefined;
   const operator = holds.find((h) => h.key_id === '');
   if (operator) {
     const word = operator.reason === 'billing' ? 'Account has no money' : 'Held by bobr';
@@ -50,12 +53,9 @@ export function vendorStatus(check: VendorList | undefined, loaded: boolean, now
     const money = holds.every((h) => h.reason === 'billing');
     const one = holds.length === 1;
     const word = `${one ? '1 tenant key' : `${count(holds.length)} tenant keys`} ${money ? (one ? 'has no money' : 'have no money') : (one ? 'is held' : 'are held')}`;
-    return { value: undefined, tone: 'warn', label: `${word}: their calls skip this vendor.`, word, why: word };
+    return { value: undefined, tone: 'warn', label: `${word}: their calls skip this vendor.${waits ? ` ${waits}, in the inbox.` : ''}`, word, why: word };
   }
-  if (more.waiting) {
-    const word = `${more.waiting} needs you`;
-    return { value: undefined, tone: 'warn', label: `${word}, in the inbox.`, word, why: '' };
-  }
+  if (waits) return { value: undefined, tone: 'warn', label: `${waits}, in the inbox.`, word: waits, why: waits, inbox: true };
   if (!check) return { value: undefined, label: loaded ? 'No model list to check' : undefined, word: '', why: '' };
   return { value: check.last_ok_at ? 'ok' : undefined, label: text, word: text ?? '', why: '' };
 }

@@ -40,6 +40,7 @@ import {
   effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, needWords, type PickPolicy, type PrivacyCheck, privacyText, reasonWords,
   type Source, unmetHeadline,
 } from './registry';
+import { RouteChips } from './RouteChips';
 import { RouteEditorDrawer } from './RouteEditor';
 import { breakable, FromNote, type PromptRef, SETTING_LABEL, settingWords } from './Settings';
 import type { BulkResult } from '../../lib/changeSets';
@@ -55,15 +56,16 @@ const TAG = ['a', 'b', 'c'];
 const tag = (i: number) => TAG[Math.min(i, 2)];
 const letter = (i: number) => String.fromCharCode(65 + (i % 26));
 
-// RunningExperiments links each running experiment on the operation to its page, as links in a
-// card header, or on a line of its own. With none, or when the request fails, nothing shows.
+// RunningExperiments links each running experiment on the operation to its page, each the experiment's tag after
+// its label, in a card header or on a line of its own. With none, or when the request fails, nothing shows.
 function RunningExperiments({ name, line }: { name: string; line?: boolean }) {
   const running = useApi<components['schemas']['ExperimentList']>('/admin/v1/experiments', { operation: name, state: 'running' });
   const list = running.data?.experiments ?? [];
   if (!list.length) return null;
   const links = list.map((e) => (
     <span key={e.name} className="rg-exp">
-      Experiment <EntityLink kind="experiment" name={e.name} preview={false} aria-label={`Experiment ${e.name}`} />
+      <span className="rg-exp-l">Experiment</span>
+      <EntityLink kind="experiment" name={e.name} variant="tag" aria-label={`Experiment ${e.name}`} />
     </span>
   ));
   return line ? <div className="rg-acts rg-gap">{links}</div> : <>{links}</>;
@@ -116,52 +118,46 @@ function ABTest({ r, v, onEdit }: { r: Registry; v: OpView; onEdit?: () => void 
   );
 }
 
-// ModelCard shows the model the operation names, as the tag the list draws, or the family it names and the model that
-// family runs now, and the vendors that serve it.
+// ModelCard is what the operation's calls run on, a labelled line each, every record its tag as the lists draw it:
+// the model (the one its family runs now, when the operation names a family), the family, and the vendors of the
+// route in force, tier by tier with the arrow before each next tier. Where the setting comes from follows the record
+// the operation names. The lines fill the card beside Thinking, so it has no blank band under one sentence.
 function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: () => void }) {
   const m = v.settings.model;
   const name = run.model;
   const model = run.spec;
   const { tiers, missing } = effectiveRoute(model, v.settings.vendors?.value as string[] | undefined);
-  const by = tiers.map((t) => (t.vendors ?? []).map((x) => x.vendor).join(' and ')).join(', then ');
+  const family = run.family ?? model?.family;
+  const from = m && <FromNote source={m.source} group={v.spec.group} />;
   return (
     <Card>
       <CardHeader title="Model">
-        {onChange && <Button size="xs" aria-label="Change model" onClick={onChange}>Change</Button>}
+        {onChange && <Button size="xs" onClick={onChange}>Change model</Button>}
       </CardHeader>
       <div className="cb">
         {name ? (
-          <div className="model">
-            {run.family ? (
-              <span>
-                Family <EntityLink kind="family" name={run.family} preview={false} />, on{' '}
-                <EntityLink kind="model" name={name} variant="tag" />
-              </span>
-            ) : (
-              <EntityLink kind="model" name={name} variant="tag" />
+          <dl className="kv rg-set op-model">
+            <div className="rg-kvr">
+              <dt>Model</dt>
+              <dd><EntityLink kind="model" name={name} variant="tag" />{!run.family && from}</dd>
+            </div>
+            {family && (
+              <div className="rg-kvr">
+                <dt>Family</dt>
+                <dd><EntityLink kind="family" name={family} variant="tag" />{run.family && from}</dd>
+              </div>
             )}
-            {m && <FromNote source={m.source} group={v.spec.group} />}
-          </div>
+            {model && !missing && tiers.length > 0 && (
+              <div className="rg-kvr">
+                <dt>Vendors</dt>
+                <dd><RouteChips tiers={tiers} /></dd>
+              </div>
+            )}
+          </dl>
         ) : (
           <p className="muted rg-plain">No model is set for this operation.</p>
         )}
         {name && !model && <div className="foot rg-warn">This model is not in the registry.</div>}
-        {model && !missing && by && (
-          <div className="foot">
-            {model.family && !run.family
-              ? <>Family <EntityLink kind="family" name={model.family} preview={false} />, served</>
-              : 'Served'}
-            {' by '}
-            {tiers.map((t, i) => (
-              <Fragment key={i}>
-                {i > 0 && ', then '}
-                {(t.vendors ?? []).map((x, j) => (
-                  <Fragment key={j}>{j > 0 && ' and '}<EntityLink kind="vendor" name={x.vendor} preview={false} /></Fragment>
-                ))}
-              </Fragment>
-            ))}
-          </div>
-        )}
       </div>
     </Card>
   );
@@ -191,7 +187,7 @@ function ThinkingCard({ v, model, run, onChange }: { v: OpView; model?: ModelSpe
       <CardHeader title="Thinking">
         {t && <FromNote source={t.source} group={v.spec.group} />}
         <span className="rg-level">{sent ? labels[sent] : level ? (LEVEL_WORDS[level] ?? level) : NOT_SET}</span>
-        {onChange && <Button size="xs" aria-label="Change thinking" onClick={onChange}>Change</Button>}
+        {onChange && <Button size="xs" onClick={onChange}>Change thinking</Button>}
       </CardHeader>
       <div className="cb">
         {levels.length > 0 ? (
@@ -236,7 +232,7 @@ function LadderCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; onCh
       <CardHeader title="Thinking">
         {t && <FromNote source={t.source} group={v.spec.group} />}
         <span className="rg-level">{level ? cap(level) : NOT_SET}</span>
-        {onChange && <Button size="xs" aria-label="Change thinking" onClick={onChange}>Change</Button>}
+        {onChange && <Button size="xs" onClick={onChange}>Change thinking</Button>}
       </CardHeader>
       <div className="cb">
         <div className="ladder">
@@ -340,7 +336,7 @@ function TenancyCard({ v, onEdit, onEditOverride }: { v: OpView; onEdit?: () => 
   return (
     <Card className="rg-gap">
       <CardHeader title="Privacy and picks">
-        {onEdit && <Button size="xs" aria-label={`Edit privacy and picks of ${v.name}`} onClick={onEdit}>Edit</Button>}
+        {onEdit && <Button size="xs" onClick={onEdit}>Change privacy and picks</Button>}
       </CardHeader>
       <div className="cb">
         <dl className="kv rg-set">
@@ -470,7 +466,7 @@ function Overview({ r, v, day, onTenancy, onOperation }: {
         : <RunningExperiments name={v.name} line />}
       <Card className="rg-gap">
         <CardHeader title="Settings">
-          {onOperation && <Button size="xs" aria-label={`Edit settings of ${v.name}`} onClick={() => onOperation('model')}>Edit</Button>}
+          {onOperation && <Button size="xs" onClick={() => onOperation('model')}>Change settings</Button>}
         </CardHeader>
         <div className="cb">
           <OperationSettings effective={v.settings} group={v.spec.group} />
@@ -607,7 +603,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
             title={`Version ${o.version}, open its changes`}>
             v{o.version}
           </Chip>
-          {state && <StatusMark value={mark.value} word={state} title={mark.label} />}
+          {state && <StatusMark value={mark.value} tone={mark.tone} word={state} title={mark.label} />}
         </>
       )}
       tabs={o && <Tabs value={tab} tabs={tabs} />}
