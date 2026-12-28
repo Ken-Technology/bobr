@@ -128,8 +128,8 @@ func TestForecastSkipsNotInWindow(t *testing.T) {
 func TestForecastJobOneProcess(t *testing.T) {
 	for _, j := range New(Options{Store: &fakeStore{}}).Jobs() {
 		if j.Name == "budget.forecast" {
-			if j.Every != time.Minute || j.PerProcess {
-				t.Errorf("budget.forecast: every %v, per process %v; want 1m, false", j.Every, j.PerProcess)
+			if j.Every != 10*time.Minute || j.PerProcess {
+				t.Errorf("budget.forecast: every %v, per process %v; want 10m, false", j.Every, j.PerProcess)
 			}
 			return
 		}

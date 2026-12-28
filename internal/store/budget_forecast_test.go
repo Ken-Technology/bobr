@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"net/url"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -25,8 +27,15 @@ const forecastDay = 24 * time.Hour
 // support, operations support.forecast and support.other, and the budgets given as JSON specs by name.
 func forecastStore(t *testing.T, budgets map[string]string) *store.PG {
 	t.Helper()
-	ctx := context.Background()
 	st := testdb.Store(t)
+	forecastSetup(t, st, budgets)
+	return st
+}
+
+// forecastSetup gives st what forecastStore's store holds.
+func forecastSetup(t *testing.T, st *store.PG, budgets map[string]string) {
+	t.Helper()
+	ctx := context.Background()
 	newProject(t, st, "demo")
 	put := func(kind core.Kind, name, spec string) {
 		in := core.PutObject{Project: "demo", Kind: kind, Name: name, Spec: json.RawMessage(spec), Reason: "test", Actor: "admin", ActorKind: "key"}
@@ -43,7 +52,6 @@ func forecastStore(t *testing.T, budgets map[string]string) *store.PG {
 	for name, spec := range budgets {
 		put(core.KindBudget, name, spec)
 	}
-	return st
 }
 
 // forecastRow is a trusted, operator-paid ok row of support.forecast on vendor at at, costing cost.
@@ -138,6 +146,92 @@ func TestForecastShortWindow(t *testing.T) {
 	// month: the 1st is more than 7 days ago.
 	wantForecast(t, "monthly", got["monthly"][0], core.BudgetForecast{Spent: 2, Remaining: 998, RatePerDay: 2.0 / 7,
 		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow.Add(time.Duration(998 / (2.0 / 7) * float64(forecastDay))))})
+}
+
+// Budgets whose rates are measured over different periods are forecast from one read of the ledger, and each
+// gets the numbers it gets alone. The costs are powers of two, so each sum names the rows in it.
+func TestForecastOneRead(t *testing.T) {
+	ctx := context.Background()
+	const scope = `"match":{"operation":["support.forecast"]},"limit":1000`
+	budgets := map[string]string{
+		"daily":   `{` + scope + `,"window":"day"}`,                                      // the last 24 hours
+		"total":   `{` + scope + `,"window":"total","starts_at":"2026-11-15T10:00:00Z"}`, // since it started, 3 days ago
+		"monthly": `{` + scope + `,"window":"month"}`,                                    // the last 7 days
+	}
+	// One connection, so its own counts of what it read are in what it reads back.
+	u, err := url.Parse(testdb.New(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("pool_max_conns", "1")
+	u.RawQuery = q.Encode()
+	st, err := store.Open(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+	forecastSetup(t, st, budgets)
+	// A row before each period, one at its first instant and one inside it.
+	var rows []core.CallRow
+	for i, ago := range []time.Duration{time.Hour, forecastDay, 2 * forecastDay, 3 * forecastDay, 5 * forecastDay, 7 * forecastDay, 8 * forecastDay} {
+		rows = append(rows, forecastRow("fake-a", "", float64(int(1)<<i), forecastNow.Add(-ago)))
+	}
+	insertRows(t, st, rows...)
+
+	// reads is how many times the database has read the ledger, by table scan or by index.
+	reads := func() (n int64) {
+		t.Helper()
+		if _, err := st.Pool().Exec(ctx, `SELECT pg_stat_force_next_flush()`); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Pool().QueryRow(ctx, `SELECT seq_scan + idx_scan FROM pg_stat_user_tables WHERE relname = 'calls'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := reads()
+	got := forecastOf(t, st, budgets)
+	if n := reads() - before; n != 1 {
+		t.Errorf("the forecast of %d budgets read the ledger %d times, want once", len(budgets), n)
+	}
+	for name, rate := range map[string]float64{"daily": 1 + 2, "total": (1 + 2 + 4 + 8) / 3.0, "monthly": (1 + 2 + 4 + 8 + 16 + 32) / 7.0} {
+		alone := forecastOf(t, st, map[string]string{name: budgets[name]})[name]
+		if len(got[name]) != 1 || len(alone) != 1 {
+			t.Fatalf("budget %s: forecasts %+v with the others and %+v alone, want one each", name, got[name], alone)
+		}
+		wantForecast(t, name, got[name][0], alone[0])
+		if math.Abs(got[name][0].RatePerDay-rate) > 1e-9 {
+			t.Errorf("budget %s: %v a day, want %v", name, got[name][0].RatePerDay, rate)
+		}
+	}
+}
+
+// More periods than one statement sums: each budget still gets the rows of its own period.
+func TestForecastManyPeriods(t *testing.T) {
+	st := forecastStore(t, nil)
+	// 250 total budgets, started a minute apart from 2 days ago back: budget i's period starts i minutes before that.
+	first := forecastNow.Add(-2 * forecastDay)
+	budgets := map[string]string{}
+	for i := range 250 {
+		budgets[strconv.Itoa(i)] = `{"match":{"operation":["support.forecast"]},"limit":1000,"window":"total","starts_at":"` +
+			first.Add(time.Duration(-i)*time.Minute).Format(time.RFC3339) + `"}`
+	}
+	// 2 USD in every period, and 1 USD only in those of budgets 126 and up.
+	insertRows(t, st, forecastRow("fake-a", "", 2, forecastNow.Add(-time.Hour)), forecastRow("fake-a", "", 1, first.Add(-125*time.Minute-time.Second)))
+	got := forecastOf(t, st, budgets)
+	for i := range 250 {
+		name, since, usd := strconv.Itoa(i), first.Add(time.Duration(-i)*time.Minute), 2.0
+		if i >= 126 {
+			usd = 3
+		}
+		if len(got[name]) != 1 {
+			t.Fatalf("budget %s: forecasts %+v, want one", name, got[name])
+		}
+		rate := usd / (forecastNow.Sub(since).Hours() / 24)
+		wantForecast(t, name, got[name][0], core.BudgetForecast{Remaining: 1000, RatePerDay: rate, Since: since,
+			RunsOutAt: forecastAt(forecastNow.Add(time.Duration(1000 / rate * float64(forecastDay))))})
+	}
 }
 
 func TestForecastRules(t *testing.T) {
