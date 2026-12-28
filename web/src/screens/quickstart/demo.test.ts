@@ -57,7 +57,7 @@ describe("the demo's first call", () => {
     expect(await all()).toHaveLength(before);
   });
 
-  it("makes no call for a read of a caller's newest failed call by its status: the kit's card of an agent asks that", async () => {
+  it("makes no call for a read of a caller's newest failed call by the status parameter", async () => {
     const before = (await all()).length;
     for (let i = 0; i < 4; i++) expect((await api.get<CallList>(CALLS, { q: 'caller:previewed-agent', status: 'error', limit: 1 })).calls).toEqual([]);
     expect(await all()).toHaveLength(before);
@@ -68,8 +68,9 @@ describe("the demo's first call", () => {
   describe("under the card of an agent's name in a list", () => {
     afterEach(cleanup);
 
-    // opened opens the card of a never-used agent's name as the keyboard does, waits for its last failure, and
-    // closes it again. It answers the read the card sent for it.
+    // opened opens the card of a never-used agent's name as the keyboard does, waits for its last failed attempt,
+    // and closes it again. It answers the read the card sent for it. The card is the kit's line in a list's card
+    // and in the kit's own (ui/EntityLink.tsx, LastFailure), so both send this read.
     async function opened(caller: string): Promise<ApiRequest> {
       const sent: ApiRequest[] = [];
       const answer = fixtureTransport(fixtures);
@@ -83,15 +84,15 @@ describe("the demo's first call", () => {
       const name = screen.getByRole('link', { name: caller });
       act(() => name.focus());
       const card = await screen.findByRole('dialog', { name: caller });
-      // A caller with no call has no failure, once the read has answered.
-      await within(card).findByText('None kept');
+      // A caller with no call has no failed attempt, once the read has answered.
+      await within(card).findByText('None in 7 days');
       act(() => name.blur());
       cleanup();
       expect(sent.map((r) => r.path)).toEqual([CALLS]);
       return sent[0];
     }
 
-    it("makes no call for the read its last failure is: the card's own request, each time it opens", async () => {
+    it("makes no call for the read its last failed attempt is: the card's own request, each time it opens", async () => {
       const before = (await all()).length;
       let read: ApiRequest | undefined;
       for (let i = 0; i < 4; i++) read = await opened('hovered-agent');
