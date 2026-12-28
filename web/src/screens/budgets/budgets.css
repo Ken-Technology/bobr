@@ -18,14 +18,17 @@
    long for its column goes on to a second line, which the row's height has room for beside the bar and its amounts,
    so every row is one height; it is cut only after that. It is wider in a wider window */
 .bud .bud-scope{display:block;width:clamp(168px,calc(50vw - 472px),300px)}
-.bud .bud-scope-l{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin-block:-3px;line-height:17px;overflow:hidden}
+.bud .bud-scope-l{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin-block:-3px;line-height:16px;overflow:hidden}
 .bud .bud-k{font-size:12.5px;color:var(--muted)}
+/* the kind is in a smaller face than the names: at the line's own height its box stands half a pixel out of the line
+   and makes each line 17px, so it takes a line-height under the line's and the two lines are 32px */
+.bud .bud-scope-l .bud-k{line-height:15px}
 /* a name is never broken at a hyphen or a dot: it goes to the next line whole, and one wider than the column is cut */
 .bud .bud-n{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 
-/* the window, with when it starts again on a small line under it: the two lines are as tall as the bar and its
-   line, so the row is one height, and neither is cut. A time zone that is not UTC is the tooltip's here */
-.bud .bud-win{display:block;margin-block:-3px;line-height:17px;white-space:nowrap}
+/* the window, with when it starts again on a small line under it. Two lines of a cell (a window, a long scope, a
+   long name) are 16px each, so they stand 6px clear of the row's hairlines, centered in its 44px, and neither is cut. A time zone that is not UTC is the tooltip's here */
+.bud .bud-win{display:block;margin-block:-3px;line-height:16px;white-space:nowrap}
 .bud .bud-win-w,.bud .bud-when{display:block}
 .bud .bud-when{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 .bud .bud-zone{display:none}
@@ -41,9 +44,10 @@
 /* used: the bar, then one small line: the amounts, then why the row matters now (it runs out, whose calls it
    blocks). At 1280px and wider the cell holds the longest line a row writes, whole, in 312px, and gives the name
    the rest until the window has room for both. In a narrower window the reason gives way first and ends in an
-   ellipsis, then the amounts; the line's tooltip says all of it */
+   ellipsis, then the amounts; the line's tooltip says all of it. The line ends where the bar ends, short of the
+   percent's column (its 34px and the 8px before it): the percent stands beside the bar alone */
 .bud .bud-used{display:flex;flex-direction:column;gap:5px;width:clamp(312px,calc(100vw - 968px),330px)}
-.bud .bud-line{display:flex;min-width:0;font-size:12px;color:var(--muted);white-space:nowrap}
+.bud .bud-line{display:flex;min-width:0;padding-right:42px;font-size:12px;line-height:16px;color:var(--muted);white-space:nowrap}
 .bud .bud-amt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .bud .bud-why{flex:0 100000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .bud .bud-why::before{content:"\00b7";margin:0 6px}
@@ -61,7 +65,7 @@
    the room that came free */
 @media (min-width:768px){
   .bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0;padding-right:2px;white-space:normal}
-  .bud .dtbl .dtbl-row > .dtbl-title > .dtbl-link{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin-block:-3px;line-height:17px;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+  .bud .dtbl .dtbl-row > .dtbl-title > .dtbl-link{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin-block:-3px;line-height:16px;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
   .bud .dtbl .dtbl-name{max-width:100%}
 }
 @media (min-width:768px) and (max-width:1279px){
@@ -115,6 +119,6 @@
      with a meter holds as a block (styles/datatable.css), which drops the column's gap, so the line brings it */
   .bud .bud-used > .bud-line{margin-top:5px}
   /* and it wraps between words: a phone has no tooltip to say whose calls are blocked */
-  .bud .bud-line{display:block;white-space:normal;overflow-wrap:anywhere}
+  .bud .bud-line{display:block;padding-right:0;white-space:normal;overflow-wrap:anywhere}
   .bud .bud-notes{padding:8px 16px}
 }

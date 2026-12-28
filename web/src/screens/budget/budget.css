@@ -11,17 +11,19 @@
 .bdt .bdt-card .card-h{padding-bottom:10px}
 .bdt .bdt-card > .empty{padding:16px 16px 24px}
 
-/* the summary: what it counts and its facts on the left, what it spent on the right. The facts are a line each:
-   the sentence and three facts are as tall as the figure, its bar and its line, so no empty band is left under
-   either side. With a fourth fact, or a sentence of two lines, the left side is the taller one: the right side is
-   a column as tall as the card's row, its figure at the top beside the sentence and its bar with the line under it
-   at the foot beside the last fact (.bdt-sum-foot), so neither side ends before the other */
+/* the summary: the budget in label and value rows on the left (the kit's key and value list, as an alert's panel
+   lists its details), what it spent on the right. The rows start and end at the card's own padding, so the first has
+   no room over it and the last none under it. With four rows or five the left side is the taller one: the right side
+   is a column as tall as the card's row, its figure at the top beside the first row and its bar with the line under
+   it at the foot beside the last (.bdt-sum-foot), so neither side ends before the other */
 .bdt .bdt-sum{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:24px;padding:18px 20px}
-/* the sentence is in the regular weight and the secondary tone, so a name in it that opens a page reads as the link it
-   is: heavier and in the text color, with the underline the kit gives it under a pointer */
-.bdt .bdt-sentence{margin:0 0 10px;font-size:14.5px;line-height:1.45;color:var(--text-2);overflow-wrap:anywhere}
-.bdt .bdt-sentence a{font-weight:500;color:var(--text)}
-.bdt .bdt-facts{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--text-2)}
+.bdt .bdt-facts{grid-template-columns:112px minmax(0,1fr)}
+.bdt .bdt-facts > :nth-child(-n+2){padding-top:0}
+.bdt .bdt-facts > :nth-last-child(-n+2){padding-bottom:0}
+/* what it counts is a sentence in the value's own size; a name in it that opens a page reads as the link it is:
+   heavier, with the underline the kit gives it under a pointer */
+.bdt .bdt-sentence{overflow-wrap:anywhere}
+.bdt .bdt-sentence a,.bdt .bdt-facts dd a{font-weight:500;color:var(--text)}
 .bdt .bdt-asked{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:12px 0 0;font-size:13px;overflow-wrap:anywhere}
 .bdt .bdt-sum-used{display:flex;flex-direction:column}
 .bdt .bdt-sum-foot{margin-top:auto}
@@ -53,6 +55,8 @@
 .bdt .bdt-ev-d.ok{color:var(--text-2)}
 .bdt .bdt-ev-d.warn{color:var(--amber)}
 .bdt .bdt-ev-d.muted{color:var(--muted)}
+/* the link that ends the line goes to the next line whole, never broken between its words */
+.bdt .bdt-ev-d .link{white-space:nowrap}
 .bdt .bdt-explain{display:flex;flex-direction:column;gap:12px;padding:0 16px 16px}
 .bdt .bdt-explain .bdt-quiet{padding:0}
 .bdt .bdt-drift{margin:0;font-size:13px}
@@ -74,6 +78,7 @@
 @media (max-width:767px){
   .bdt .bdt-badges{margin-left:6px;gap:6px}
   .bdt .bdt-sum{grid-template-columns:minmax(0,1fr);gap:16px;padding:16px}
+  .bdt .bdt-facts{grid-template-columns:96px minmax(0,1fr)}
   .bdt .bdt-search{max-width:none}
   .bdt .bdt-ev{grid-template-columns:minmax(0,1fr);gap:2px}
 }

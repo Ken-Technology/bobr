@@ -44,13 +44,19 @@ export function ValueChip({ value, spec, tone = 'neutral' }: { value: number; sp
 
 // Value is nothing for an alert with no series: a table draws its dash there, and the opened alert leaves the row out.
 // The chip is last, so the values of a column end on one edge; the count of series is the note before it.
-export function Value({ a }: { a: AlertStatus }): ReactElement | null {
+// With named, where there is room (the opened alert), the note also says whose value the chip is: the series it was
+// read from, as the rule's by names it ("fake-a, the worst of 2 series"). An alert with one series and no by has no
+// name to say.
+export function Value({ a, named }: { a: AlertStatus; named?: boolean }): ReactElement | null {
   const states = a.states ?? [];
   const worst = worstSeries(states);
   if (!worst) return null;
+  const whose = named && worst.series ? worst.series : '';
+  const many = states.length > 1 ? `${count(states.length)} series` : '';
+  const note = whose && many ? `${whose}, the worst of ${many}` : whose || many;
   return (
     <span className="al-value">
-      {states.length > 1 && <small className="al-sub">{count(states.length)} series</small>}
+      {note && <small className="al-sub">{note}</small>}
       <ValueChip value={worst.value} spec={a.spec} tone={valueTone(a)} />
     </span>
   );

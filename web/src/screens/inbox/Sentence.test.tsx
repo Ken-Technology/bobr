@@ -27,6 +27,20 @@ describe('inbox sentence', () => {
     expect([...el.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['small-1-1214']);
   });
 
+  it("writes a model's name in the text face, also one spelled as its vendor's id: only the id of a model the project does not have is in the code font", () => {
+    // bobr added embed-2 itself, so the project has a model of that name: the sentence links it as a name.
+    const added = byId('new_model:fake-b/embed-2');
+    const el = draw(added);
+    const model = screen.getByRole('link', { name: 'embed-2' });
+    expect([model.getAttribute('href'), model.className]).toEqual([entityHref('model', 'embed-2'), 'ent']);
+    expect(el.querySelector('.mono')).toBeNull();
+    // The same sentence before the model is added names what the vendor lists: its id, in the code font.
+    const { new_model: _none, ...listed } = added;
+    const open = draw(listed);
+    expect([...open.querySelectorAll('.mono')].map((e) => [e.tagName, e.textContent])).toEqual([['SPAN', 'embed-2']]);
+    expect(open.querySelector('a[href="' + entityHref('model', 'embed-2') + '"]')).toBeNull();
+  });
+
   it('leaves a name whose kind has no page as plain words', () => {
     const el = draw({ ...byId(VERSION), title: 'The family swift moved.', subject: { kind: 'family', name: 'swift' }, touches: [] });
     expect(el.textContent).toBe('The family swift moved.');

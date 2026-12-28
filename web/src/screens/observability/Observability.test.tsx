@@ -424,8 +424,11 @@ describe('observability', () => {
     const card = link.closest('.card') as HTMLElement;
     expect(within(card).queryByRole('button')).toBeNull();
     expect(within(card).queryByLabelText('Note (optional)')).toBeNull();
-    // Nothing changed yet: the header holds the page's filled button alone.
-    expect([...document.querySelectorAll('header.hdr .btn')].map((x) => x.textContent)).toEqual(['New exporter']);
+    // Nothing changed yet: Save changes stands in the header all the same, off, as on Settings > General, so the
+    // page says how the field is saved; a press saves nothing. New exporter is the page's filled button.
+    expect([...document.querySelectorAll('header.hdr .btn')].map((x) => [x.textContent, x.className, x.getAttribute('aria-disabled'), x.getAttribute('title')])).toEqual([
+      ['Save changes', 'btn out', 'true', 'Nothing changed yet.'], ['New exporter', 'btn pri', null, null],
+    ]);
   });
 
   it("saves the trace link with the header's Save changes, after a dialog that takes a note; an empty note is sent as no header", async () => {
@@ -446,9 +449,9 @@ describe('observability', () => {
     expect(await toasts().findByText('Saved the trace link.')).toBeTruthy();
     expect(s.puts[0].headers).not.toHaveProperty('X-Bobr-Reason');
     expect('trace_url' in putBody(s).spec.observability).toBe(false);
-    // Saved: the dialog and the header's two buttons are gone.
+    // Saved: the dialog and Discard are gone, and Save changes is off again.
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect([...document.querySelectorAll('header.hdr .btn')].map((x) => x.textContent)).toEqual(['New exporter']));
+    await waitFor(() => expect([...document.querySelectorAll('header.hdr .btn')].map((x) => [x.textContent, x.getAttribute('aria-disabled')])).toEqual([['Save changes', 'true'], ['New exporter', null]]));
   });
 
   it('sends the note of a saved trace link, opens the dialog on Enter in the field, and Discard puts the stored link back', async () => {
@@ -459,7 +462,7 @@ describe('observability', () => {
     await user.type(link, 'https://tempo.example.com/trace/{{trace_id}');
     await user.click(await inHeader('Discard'));
     expect(link.value).toBe('http://localhost:16686/trace/{trace_id}');
-    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save changes' }).getAttribute('aria-disabled')).toBe('true');
     await user.clear(link);
     await user.type(link, 'https://tempo.example.com/trace/{{trace_id}{Enter}');
     const ask = await sheet('Save the trace link?');
@@ -492,18 +495,23 @@ describe('observability', () => {
     expect(within(await sheet('Save the trace link?')).queryByText('trace_url: not a URL')).toBeNull();
   });
 
-  it("puts the focus on the trace link's field when the header's Save changes goes", async () => {
+  it("keeps the focus on the header's Save changes, off again, once the trace link is saved", async () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
     const link = await traceLink();
     await user.type(link, '?x=1');
     await user.click(await inHeader('Save changes'));
     await user.click(within(await sheet('Save the trace link?')).getByRole('button', { name: 'Save trace link' }));
-    // The dialog gives the focus back to Save changes, which the header draws no more once the save has landed:
-    // the focus is not left on the page's body, it goes to the field the two buttons were about.
-    await waitFor(() => expect([...document.querySelectorAll('header.hdr .btn')].map((x) => x.textContent)).toEqual(['New exporter']));
-    await waitFor(() => expect(document.activeElement).toBe(link));
+    // The dialog gives the focus back to Save changes, which is off once the save has landed and still holds it:
+    // the focus is never left on the page's body. A press on it there saves nothing and asks nothing.
+    const save = await inHeader('Save changes');
+    await waitFor(() => expect(save.getAttribute('aria-disabled')).toBe('true'));
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(save));
     expect(link.value).toBe('http://localhost:16686/trace/{trace_id}?x=1');
+    await user.click(save);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(s.puts).toHaveLength(1);
   });
 
   it("puts the focus on the trace link's field when the header's Discard goes", async () => {
@@ -586,8 +594,9 @@ describe('observability', () => {
     await user.click(await inHeader('Save changes'));
     await user.click(within(await sheet('Save the trace link?')).getByRole('button', { name: 'Save trace link' }));
     await waitFor(() => expect(link.value).toBe(theirs));
-    // Nothing of this page's is unsaved: the header's two buttons are gone.
-    await waitFor(() => expect([...document.querySelectorAll('header.hdr .btn')].map((x) => x.textContent)).toEqual(['New exporter']));
+    // Nothing of this page's is unsaved: Discard is gone, and Save changes is off again.
+    await waitFor(() => expect([...document.querySelectorAll('header.hdr .btn')].map((x) => x.textContent)).toEqual(['Save changes', 'New exporter']));
+    expect((await inHeader('Save changes')).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('a second save before the reload is back builds on the first', async () => {
