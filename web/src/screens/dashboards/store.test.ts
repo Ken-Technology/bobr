@@ -263,6 +263,25 @@ describe("a page's saved views, written as a dashboard is", () => {
     expect(stored).toEqual([]);
   });
 
+  it('delete no view the page never read: nothing is sent, the list is read again, and what it holds decides', async () => {
+    // The page's list holds the person's own Errs. The project's Errs was stored since: the list does not hold it,
+    // so a delete has no updated_at to name, and one by name alone would take a view nobody here has seen.
+    const { read, stored, sent, writes } = open(view('errs', ME, 'calls'));
+    stored.push({ ...view('errs', '', 'calls'), query: { measures: ['calls'], where: 'vendor:fake-a' } });
+    const kept = await deleteView({ name: 'errs', shared: true, page: 'calls' }, read).catch((e: unknown) => e);
+    expect(kept).toBeInstanceOf(ViewRefused);
+    expect((kept as Error).message).toBe('The view Errs was saved since this page read its views. Look at what it holds now, then delete it again.');
+    expect(sent.map((r) => [r.method, r.path])).toEqual([['GET', '/admin/v1/views']]);
+    expect(stored).toHaveLength(2);
+    // A view no list holds is deleted already, which is what the person asked for: still nothing is sent.
+    expect(await deleteView({ name: 'team', shared: true, page: 'calls' }, read)).toBe(false);
+    // Another page's view of the name is not this page's to delete: it stays, and for this page the view is gone.
+    stored.push(view('board', ME, 'analytics'));
+    expect(await deleteView({ name: 'board', shared: false, page: 'calls' }, read)).toBe(false);
+    expect(writes()).toEqual([]);
+    expect(stored).toHaveLength(3);
+  });
+
   // The person's own view is gone while the project has one of its name: 409 with a sentence that names shared=true
   // from one server, 404 from another. Neither sends the person on to the project's view.
   const refusals: [string, FixtureRoute[]][] = [

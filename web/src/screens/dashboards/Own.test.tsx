@@ -835,10 +835,14 @@ describe("the project's own dashboards", () => {
     // Plain words in, the stored name derived: a comma cannot be kept, so the field says how the name will read.
     await user.type(name, 'Support, team');
     expect(dialog.getByText('It will read "Support team".')).toBeTruthy();
-    expect(dialog.getByRole('switch', { name: 'Everyone in the project sees it' }).getAttribute('aria-checked')).toBe('true');
+    // It is the person's own until they say otherwise: the switch starts off for who may change the project too, as
+    // "Shared" does when a view is saved.
+    const everyone = dialog.getByRole('switch', { name: 'Everyone in the project sees it' });
+    expect(everyone.getAttribute('aria-checked')).toBe('false');
+    expect(document.getElementById(everyone.getAttribute('aria-describedby')!)!.textContent).toBe('On, everyone in the project sees it.');
     await user.click(create);
     await waitFor(() => expect(location.hash).toBe('#/dashboards/support-team'));
-    expect(writes(calls)).toEqual([['PUT', '/admin/v1/views/support-team?shared=true', '', []]]);
+    expect(writes(calls)).toEqual([['PUT', '/admin/v1/views/support-team', '', []]]);
     // The write only creates: the server refuses it when a dashboard of the name was stored meanwhile.
     expect(JSON.parse(calls.find((c) => c.method === 'PUT')!.body!)).toEqual({ page: 'dashboard', query: {}, charts: [], expected_absent: true });
     expect(await screen.findByText('Created the dashboard Support team.')).toBeTruthy();
@@ -849,6 +853,28 @@ describe("the project's own dashboards", () => {
     expect(filled()).toEqual(['Add chart']);
     expect(screen.getByRole('button', { name: 'Add chart' }).closest('.empty')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'More for Support team' })).toBeTruthy();
+  });
+
+  it("make the project's dashboard only when the switch is turned on, and start it off again the next time", async () => {
+    const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards' });
+    const everyone = () => screen.getByRole('switch', { name: 'Everyone in the project sees it' });
+    await user.click(strip().getByRole('button', { name: 'New dashboard' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'New dashboard' }));
+    await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Support team');
+    await user.click(everyone());
+    expect(everyone().getAttribute('aria-checked')).toBe('true');
+    await user.click(dialog.getByRole('button', { name: 'Create dashboard' }));
+    await waitFor(() => expect(location.hash).toBe('#/dashboards/support-team'));
+    expect(writes(calls)).toEqual([['PUT', '/admin/v1/views/support-team?shared=true', '', []]]);
+    // The next one is the person's own again: the choice made for one dashboard is not kept for another.
+    await user.click(strip().getByRole('button', { name: 'New dashboard' }));
+    await screen.findByRole('dialog', { name: 'New dashboard' });
+    expect(everyone().getAttribute('aria-checked')).toBe('false');
+    await user.click(everyone());
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(strip().getByRole('button', { name: 'New dashboard' }));
+    await screen.findByRole('dialog', { name: 'New dashboard' });
+    expect(everyone().getAttribute('aria-checked')).toBe('false');
   });
 
   it('delete a dashboard after asking, go back to Overview, and put it back from the toast', async () => {
@@ -880,6 +906,9 @@ describe("the project's own dashboards", () => {
     await user.click(strip().getByRole('button', { name: 'New dashboard' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New dashboard' }));
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Team');
+    // The project's, by the switch: off, the dashboard would be the person's own, and Team would be free.
+    await user.click(dialog.getByRole('switch', { name: 'Everyone in the project sees it' }));
+    expect(dialog.getByRole('switch', { name: 'Everyone in the project sees it' }).getAttribute('aria-checked')).toBe('true');
     await user.click(dialog.getByRole('button', { name: 'Create dashboard' }));
     // The page's own list has no Team, so the name passes its check; the server refuses the write.
     expect(await dialog.findByText('A dashboard named Team exists now.')).toBeTruthy();

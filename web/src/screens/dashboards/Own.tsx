@@ -23,10 +23,12 @@ import {
 
 const said = (e: unknown, fallback: string): string => (e instanceof Error ? e.message : fallback);
 
-// New dashboard asks for a name, and who sees it, on a small dialog: one field is no sheet's worth. A person
-// types plain words; the store keeps viewSlug of them and every page shows viewWords of that. The name is checked
-// against the list the page read, and the server stores the dashboard only when the name is still free: when
-// someone took it since, the dialog says so and the list is read again, so the page shows what has it.
+// New dashboard asks for a name, and who sees it, on a small dialog: one field is no sheet's worth. A new one is
+// the person's own until they say otherwise: the switch starts off each time the dialog opens, whoever opens it,
+// as "Shared" does when a view is saved (ui/ViewPicker.tsx). A person types plain words; the store keeps viewSlug
+// of them and every page shows viewWords of that. The name is checked against the list the page read, and the
+// server stores the dashboard only when the name is still free: when someone took it since, the dialog says so
+// and the list is read again, so the page shows what has it.
 export function NewDashboard({ views, me, canShare, onMade, onChanged }: {
   views: SavedView[];
   me: string;
@@ -36,7 +38,7 @@ export function NewDashboard({ views, me, canShare, onMade, onChanged }: {
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
-  const [shared, setShared] = useState(canShare);
+  const [shared, setShared] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const name = viewSlug(typed);
@@ -46,6 +48,7 @@ export function NewDashboard({ views, me, canShare, onMade, onChanged }: {
   const close = () => {
     setOpen(false);
     setTyped('');
+    setShared(false);
     setError('');
   };
   const make = () => {
@@ -77,7 +80,7 @@ export function NewDashboard({ views, me, canShare, onMade, onChanged }: {
                 onChange={(e) => { setTyped(e.target.value); setError(''); }} />
             </Field>
             {canShare && (
-              <Switch label="Everyone in the project sees it" hint="Off, it is yours alone." checked={shared}
+              <Switch label="Everyone in the project sees it" hint="On, everyone in the project sees it." checked={shared}
                 onChange={(v) => { setShared(v); setError(''); }} />
             )}
           </form>

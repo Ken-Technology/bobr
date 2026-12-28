@@ -286,19 +286,28 @@ export async function saveView(
 // that view: stored again since, it stays (409) and a ViewRefused says so. As in deleteDashboard, a view the server
 // has none of (404) is gone, and a refusal reads the list again, where what the list holds decides: the person's
 // own view that is gone while the project has one of its name is gone, and nothing here asks for the project's.
+// A view of that name and group the list read does not hold was never read, as in saveView: there is no updated_at
+// to name, and a delete by name alone would take a view nobody here has seen. Nothing is sent. The list is read
+// again and decides the same way: a view it holds now stays, with a ViewRefused, and one it does not hold is gone.
 export async function deleteView(v: { name: string; shared: boolean; page: ViewPage }, read: SavedView[]): Promise<boolean> {
-  try {
-    await api.send<Deleted>('DELETE', pathOf({ name: v.name, shared: false }), undefined, {
-      query: { shared: v.shared ? 'true' : undefined, expected_updated_at: listed(read, v)?.updated_at },
-    });
-    return true;
-  } catch (e) {
-    if (!(e instanceof ApiError) || (e.status !== 409 && e.status !== 404)) throw e;
-    if (e.status === 404) return false;
+  const was = listed(read, v);
+  if (was) {
+    try {
+      await api.send<Deleted>('DELETE', pathOf({ name: v.name, shared: false }), undefined, {
+        query: { shared: v.shared ? 'true' : undefined, expected_updated_at: was.updated_at },
+      });
+      return true;
+    } catch (e) {
+      if (!(e instanceof ApiError) || (e.status !== 409 && e.status !== 404)) throw e;
+      if (e.status === 404) return false;
+    }
   }
   const { views } = await api.get<ViewList>('/admin/v1/views');
   if (!listed(views.filter((x) => x.page === v.page), v)) return false;
-  throw new ViewRefused(`Someone changed the view ${viewWords(v.name)} since this page read it. Look at what it holds now, then delete it again.`);
+  const label = viewWords(v.name);
+  throw new ViewRefused(was
+    ? `Someone changed the view ${label} since this page read it. Look at what it holds now, then delete it again.`
+    : `The view ${label} was saved since this page read its views. Look at what it holds now, then delete it again.`);
 }
 
 // moved is the list with the item at from put at to; a place outside the list leaves it as it is.
