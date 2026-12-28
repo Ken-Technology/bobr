@@ -71,7 +71,8 @@ export function Bound({ name, bindings, shown = 2, fit }: { name: string; bindin
   );
   if (!fit) return tags;
   // The sizer is the cell's tags as they were before the row fitted, drawn by the stylesheet from data-w, with no
-  // text of its own: nothing reads it, finds it or tabs to it. It takes no height and gives the cell its width.
+  // text of its own: nothing reads it, finds it or tabs to it. It is one line high, as the row over it, and gives the
+  // cell its width.
   return (
     <span className="pr-fit">
       <span className="pr-fit-size" aria-hidden="true">
