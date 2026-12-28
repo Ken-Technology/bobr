@@ -35,7 +35,9 @@ describe('kit.css on a phone', () => {
     // The icon before the title is drawn on a phone too, and never squeezed.
     expect(rules).toContain('.hdr-bar > svg{flex:none}');
     const css = await sheet('kit.css');
-    expect(css).toContain('.hdr .title{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis}');
+    // The box that cuts reaches a sliver past the text, and its margin takes the sliver back: the title's tight
+    // spacing would end the box inside the last letter's ink, and an r or a y would lose its right edge.
+    expect(css).toContain('.hdr .title{margin:0 -.12em 0 0;padding-right:.12em;min-width:0;overflow:hidden;text-overflow:ellipsis}');
     expect(css).toContain('.hdr .title{font-size:16px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}');
   });
 

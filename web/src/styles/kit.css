@@ -338,7 +338,10 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
 /* the mark, the header and the shell's own pieces */
 .mark{display:block;flex:none}
 .proj-btn .mark{color:var(--text)}
-.hdr .title{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* the title's tight spacing ends its box inside the ink of the last letter (the arm of an r, the tail of a y), and
+   the box cuts what is past it: a sliver of padding, which the margin takes back, keeps the letter whole and what
+   follows the title where it was */
+.hdr .title{margin:0 -.12em 0 0;padding-right:.12em;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .me{position:relative}
 .me-btn{display:flex;align-items:center;gap:8px;flex:1;min-width:0;height:40px;margin-left:-6px;padding:0 6px;border:0;border-radius:8px;background:transparent;text-align:left;transition:background-color 150ms var(--ease)}
 .me-btn:hover,.me-btn[aria-expanded="true"]{background:var(--hover)}
