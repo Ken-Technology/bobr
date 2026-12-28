@@ -97,7 +97,7 @@ describe('connect an agent: the grid', () => {
     act(() => navigate('#/agents?connect=cursor'));
     await screen.findByRole('dialog', { name: 'Connect Cursor' });
     expect(on()).toEqual([['Cursor', 'true']]);
-    // "Just a key" is picked the same way.
+    // "Just a key" is the outlined card: picked the same way.
     act(() => navigate('#/agents?connect=key'));
     await screen.findByRole('dialog', { name: 'Create a key' });
     expect(on()).toEqual([['Just a key', 'true']]);
@@ -111,29 +111,24 @@ describe('connect an agent: the grid', () => {
     expect(document.activeElement).toBe(picked);
   });
 
-  it('draws "Just a key" as the cards beside it are at rest: the kit\'s card, in a grid of its own beside theirs', async () => {
+  it('draws "Just a key" with the border of the cards beside it at rest: the ring is for the picked one', async () => {
     await renderSettled({ routes: routes(), hash: '#/agents?connect=' });
     const key = within(await screen.findByRole('group', { name: 'Start from scratch' })).getByRole('button', { name: 'Just a key' });
-    const client = within(screen.getByRole('group', { name: 'Start from a client' })).getByRole('button', { name: 'Codex' });
-    // One class, so one border and one ground at rest: the outlined card "from scratch" is not drawn here.
-    expect([key.className, client.className]).toEqual(['tcard', 'tcard']);
-    expect(document.querySelector('.tcard.scratch')).toBeNull();
-    // The two grids are the screen's own two columns, the key's after the clients', and its one card fills its column.
-    const pick = document.querySelector('.cn-pick')!;
-    expect([...pick.children].map((c) => c.querySelector('h3')!.textContent)).toEqual(['Start from a client', 'Start from scratch']);
-    expect(pick.children[1].className).toBe('cn-key');
+    expect([key.className, key.getAttribute('aria-current')]).toEqual(['tcard scratch', null]);
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
-    const own = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/agents.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(own).toContain('.cn .cn-pick{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:32px;align-items:start}');
-    expect(own).toContain('.cn .cn-key button{grid-column:1 / -1}');
-    // On a phone it leads, as the kit's card from scratch does.
-    expect(own).toMatch(/@media \(max-width:767px\)\{[^@]*\.cn \.cn-key\{order:-1\}/);
-    // The kit's card is not restyled from here: a screen's sheet names no class of it.
-    expect(own).not.toMatch(/\.tcard|\.tgrid|\.tpl/);
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const sheet = (file: string) => fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // The kit's card "from scratch" takes no edge and no fill of its own at rest or under the pointer, so it has
+    // the ones every card has, and this screen's sheet gives it none either: only the picked card is ringed.
+    const kit = sheet('../../styles/cards.css');
+    const own = [...kit.matchAll(/([^{}]*)\{([^}]*)\}/g)].filter((m) => /\.tcard\.scratch(:hover)?\s*$/.test(m[1].trim()) && !m[1].includes(','));
+    expect(own.map((m) => m[2]).join(';')).not.toMatch(/box-shadow|background|border/);
+    expect(kit).toMatch(/\.tcard\.scratch\.on[^{]*\{box-shadow:0 0 0 1\.5px var\(--violet\)\}/);
+    expect(sheet('agents.css')).not.toMatch(/\.tcard/);
   });
 
-  it('opens "Just a key" from its card', async () => {
+  it('opens "Just a key" from the scratch card', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=' });
     await user.click(screen.getByRole('button', { name: 'Just a key' }));
     expect(location.hash).toBe('#/agents?connect=key');

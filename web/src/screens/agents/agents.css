@@ -42,13 +42,3 @@
 .cn .cn-plain{margin:0;font-size:13px;color:var(--text-2)}
 .cn .cn-live{margin:0;font-size:13px}
 .cn .cn-live:not(:empty){margin-bottom:10px}
-/* The clients' cards and, beside them, "Just a key": two of the kit's grids in the kit's own two columns, two
-   thirds and one. Its one card is as wide as its column. On a phone they are one column and "Just a key" leads:
-   after the clients it is a screen down. */
-.cn .cn-pick{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:32px;align-items:start}
-.cn .cn-key{min-width:0}
-.cn .cn-key button{grid-column:1 / -1}
-@media (max-width:767px){
-  .cn .cn-pick{grid-template-columns:minmax(0,1fr);gap:24px}
-  .cn .cn-key{order:-1}
-}
