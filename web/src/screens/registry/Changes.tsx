@@ -63,10 +63,11 @@ function refusal(e: unknown): string {
 // The server writes c's before, so every change after c is undone with it: later says how many there are.
 // A rename made alone is reverted by renaming the object back, with its spec from before.
 function RevertPreview({ c, now, later }: { c: Change; now: unknown; later: number }) {
-  const lines = [
-    ...(renames(c) ? [`Renames ${c.kind} ${code(c.name)} back to ${code(c.renamed_from ?? '')}.`] : []),
-    ...describeChange(c.kind, now, c.before),
-  ];
+  // The rename's line holds two names and nothing else. The rest mix the vendors and models the revert names with
+  // ids and values: only those names are in the text face.
+  const back = renames(c) ? [`Renames ${c.kind} ${code(c.name)} back to ${code(c.renamed_from ?? '')}.`] : [];
+  const lines = [...back, ...describeChange(c.kind, now, c.before)];
+  const names = namesIn(now, c.before);
   return (
     <>
       {later > 0 && (
@@ -77,7 +78,7 @@ function RevertPreview({ c, now, later }: { c: Change; now: unknown; later: numb
       {lines.length ? (
         <>
           <p className="rg-plain">Reverting makes these changes:</p>
-          <ul className="rg-rv">{lines.map((l, i) => <li key={i}><ChangeLine text={l} /></li>)}</ul>
+          <ul className="rg-rv">{lines.map((l, i) => <li key={i}><ChangeLine text={l} names={i < back.length ? undefined : names} links={false} /></li>)}</ul>
         </>
       ) : (
         <p className="rg-plain"><ChangeLine text={`Nothing to change: ${c.kind} ${code(c.name)} already holds the state before this change.`} /></p>

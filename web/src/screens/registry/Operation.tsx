@@ -105,7 +105,7 @@ function ABTest({ r, v, onEdit }: { r: Registry; v: OpView; onEdit?: () => void 
           <div key={x.name} className="var">
             <div className="vh">
               <span className={cx('vtag', tag(i))}>{letter(i)}</span>
-              <span className="vn mono">{x.name}</span>
+              <span className="vn">{x.name}</span>
               <span className="muted rg-hint">{percent(x.weight / total)}</span>
             </div>
             <div className="spec"><OwnSettings r={r} settings={x.settings} /></div>
@@ -389,8 +389,8 @@ function settingValue(k: SettingKey, v: unknown): ReactNode {
     const p = v as PromptRef;
     // The name breaks only after a slash and before the @, as settingWords breaks it.
     return (
-      <span className="mono">
-        <EntityLink kind="prompt" name={p.name} preview={false}>{breakable(p.name)}</EntityLink><wbr />@{p.version ? `v${p.version}` : p.label || 'production'}
+      <span>
+        <EntityLink kind="prompt" name={p.name} preview={false}>{breakable(p.name)}</EntityLink><wbr /><span className="mono">@{p.version ? `v${p.version}` : p.label || 'production'}</span>
       </span>
     );
   }
@@ -522,7 +522,7 @@ function Route({ r, v }: { r: Registry; v: OpView }) {
         </>
       ) : (
         <p className="rg-note">
-          {name ? <>No model named <span className="mono">{name}</span> is in the registry.</> : 'No model is set for this operation.'}
+          {name ? <>No model named <span className="nm">{name}</span> is in the registry.</> : 'No model is set for this operation.'}
         </p>
       )}
       {editing && model && (
@@ -615,7 +615,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
         <>
           <Fact label="Group"><EntityLink kind="group" name={spec.group} preview={false} /></Fact>
           <Fact label="Type">{TYPE_LABEL[spec.type] ?? spec.type}</Fact>
-          {o.former_names?.length ? <Fact label="Formerly"><span className="mono">{o.former_names.join(', ')}</span>, which calls can still use</Fact> : null}
+          {o.former_names?.length ? <Fact label="Formerly"><span className="nm">{o.former_names.join(', ')}</span>, which calls can still use</Fact> : null}
           <Fact label="Sensitive">{spec.sensitive ? 'Yes, never stored' : 'No'}</Fact>
           <Fact label="Updated">{o.updated_by}, {ago(o.updated_at)}</Fact>
         </>

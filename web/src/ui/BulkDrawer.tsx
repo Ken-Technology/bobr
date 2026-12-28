@@ -14,12 +14,13 @@ import { createContext, type ReactElement, type ReactNode, useContext, useEffect
 import { type ApiCheck, ApiError } from '../api/client';
 import type { Change } from '../api/types';
 import type { BulkResult, SendOptions } from '../lib/changeSets';
-import { describeChange } from '../lib/describeChange';
+import { describeChange, namesIn } from '../lib/describeChange';
 import { count } from '../lib/format';
 import { mismatchText } from '../lib/mismatchText';
 import { headerProblem } from '../lib/objects';
 import { renameLine } from '../lib/renames';
 import { ChangeLine } from './ChangeLine';
+import type { EntityKind } from './EntityLink';
 import { Button, Icon } from './kit';
 import { NoteField } from './NoteField';
 import { useBehalf } from './ObjectEditor';
@@ -72,7 +73,9 @@ function refusal(e: unknown): Refusal {
 // checkText is a check's message, else its name in words.
 const checkText = (c: ApiCheck) => c.message || c.name.replace(/_/g, ' ');
 
-export interface ReviewItem { key: string; kind: string; name: string; lines: string[] }
+// names are the vendors and models the change names: its sentences mix them with ids, values and fields, so ChangeLine
+// sets only these in the text face. renamed: the first line is the rename's, which holds a name and nothing else.
+export interface ReviewItem { key: string; kind: string; name: string; lines: string[]; names?: ReadonlyMap<string, EntityKind>; renamed?: boolean }
 
 // reviewItems is each changed object with what changed, in sentences: describe's for a kind it knows (a key,
 // a quota), else describeChange's. A rename comes first.
@@ -82,7 +85,7 @@ export function reviewItems(r: BulkResult, describe?: (c: Change) => string[] | 
     const renamed = renameLine(c);
     if (renamed) lines = [renamed, ...lines];
     if (lines.length === 0) lines = [c.after === null || c.after === undefined ? 'Deleted.' : c.before === null || c.before === undefined ? 'Created.' : 'Changed.'];
-    return { key: `${c.kind}/${c.name}/${i}`, kind: c.kind, name: c.name, lines };
+    return { key: `${c.kind}/${c.name}/${i}`, kind: c.kind, name: c.name, lines, names: namesIn(c.before, c.after), renamed: renamed !== undefined };
   });
 }
 
@@ -104,8 +107,8 @@ export function ReviewList({ result, describe }: { result: BulkResult; describe?
           <ul className="bulk-items" aria-labelledby={id}>
             {shown.map((it) => (
               <li key={it.key}>
-                <div className="bulk-obj"><span className="mono">{it.name}</span>{mixed && <span className="bulk-kind">{it.kind.replace(/_/g, ' ')}</span>}</div>
-                <ul className="bulk-lines">{it.lines.map((l, i) => <li key={i}><ChangeLine text={l} /></li>)}</ul>
+                <div className="bulk-obj"><span className="nm">{it.name}</span>{mixed && <span className="bulk-kind">{it.kind.replace(/_/g, ' ')}</span>}</div>
+                <ul className="bulk-lines">{it.lines.map((l, i) => <li key={i}><ChangeLine text={l} names={it.renamed && i === 0 ? undefined : it.names} links={false} /></li>)}</ul>
               </li>
             ))}
           </ul>
@@ -115,7 +118,7 @@ export function ReviewList({ result, describe }: { result: BulkResult; describe?
       )}
       {items.length > 0 && same.length > 0 && (
         <p className="bulk-same">
-          Already as asked, left as is: {same.slice(0, SAME_SHOWN).map((s, i) => <span key={s}>{i > 0 && ', '}<span className="mono">{s}</span></span>)}
+          Already as asked, left as is: {same.slice(0, SAME_SHOWN).map((s, i) => <span key={s}>{i > 0 && ', '}<span className="nm">{s}</span></span>)}
           {same.length > SAME_SHOWN && ` and ${count(same.length - SAME_SHOWN)} more`}.
         </p>
       )}
@@ -159,6 +162,17 @@ function titleOf(title: string, noun: string, one: string | undefined): string {
   return /\s/.test(title.trim()) ? `${title} · ${one}` : `${title} ${one}`;
 }
 
+// LandsFocus keeps the focus off the body once the drawer is gone. The panel gives the focus back to what opened
+// it; after an apply that is often gone (the bulk bar leaves with the selection) or takes none (a button turned
+// off), and the focus would fall to the body: it goes to the table's first row, or the page's heading (landFocus).
+// It is drawn inside the sheet, so React runs its cleanup after the panel's own, in the same pass: the panel has
+// had its say, or has queued it, and this asks right behind it. No timer, which could run after React drew
+// something else.
+function LandsFocus(): null {
+  useEffect(() => () => queueMicrotask(landFocus), []);
+  return null;
+}
+
 export function BulkDrawer(p: BulkDrawerProps): ReactElement {
   const [review, setReview] = useState<BulkResult>();
   const [note, setNote] = useState('');
@@ -173,13 +187,6 @@ export function BulkDrawer(p: BulkDrawerProps): ReactElement {
   // The one row's name: the caller's, else the list's when the caller counts one row or wrote that name itself.
   const picked = useContext(BulkOne);
   const one = p.name ?? (/^1\s/.test(p.noun) || p.noun === picked ? picked : undefined);
-
-  // When the drawer is gone the panel gives the focus back to what opened it. After an apply that is often
-  // gone too (the bulk bar leaves with the selection), and the focus would fall to the body: it goes to the
-  // table's first row, or the page's heading. Asked a moment later, once the panel has had its say.
-  useEffect(() => () => {
-    window.setTimeout(landFocus, 0);
-  }, []);
 
   useEffect(() => {
     if (!refocus.current) return;
@@ -230,6 +237,7 @@ export function BulkDrawer(p: BulkDrawerProps): ReactElement {
       cancelLabel={review ? 'Back' : 'Cancel'} onCancel={review ? back : undefined} primary={primary}
       footer={review && n > 0 ? <span className="bulk-foot"><Icon name="hist" size={14} />{p.footnote ?? FOOTNOTE}</span> : undefined}>
       <div ref={step} className="bulk-step" tabIndex={-1}>
+        <LandsFocus />
         <div className="bulk-fields" hidden={review !== undefined}>{p.children}</div>
         {!review ? (
           <>
