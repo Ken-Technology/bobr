@@ -23,6 +23,10 @@
 /* what a fold holds, at the right of its title while it is closed: open, its hint says it */
 .fsec > .fsec-h > .sf-in{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;line-height:1.45;color:var(--muted)}
 .fsec:not(.closed) > .fsec-h > .sf-in{display:none}
+/* a phone has no room for it beside the title: every fold says it on a line of its own, under the title's text */
+@media (max-width:767px){
+  .fsec > .fsec-h > .sf-in{flex:1 1 100%;padding-left:22px}
+}
 
 /* Prose, not figures: the app's tabular figures draw a hyphen as wide as a digit ("eu - west - 1"). */
 .sf :is(.sf-bd,.sf-what,.sf-note,.sf-src){font-variant-numeric:normal;font-feature-settings:"cv11" 1}

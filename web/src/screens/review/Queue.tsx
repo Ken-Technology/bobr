@@ -358,7 +358,7 @@ function What({ item, editor }: { item: ReviewItem; editor: boolean }) {
         </span>
         {item.project === '' && <> · <span className="rv-shared">Shared catalog</span></>}
         {' · '}
-        {isOpen ? when : <>Opened {when}</>}
+        <span className="rv-when">{isOpen ? when : <>Opened {when}</>}</span>
       </div>
     </div>
   );

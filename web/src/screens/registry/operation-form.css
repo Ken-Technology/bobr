@@ -48,7 +48,8 @@
   .of .of-vt td[data-k]::before{content:attr(data-k);display:block;margin-bottom:3px;font-size:11.5px;color:var(--faint)}
   .of .of-name{grid-area:name}
   .of .of-weight{grid-area:weight}
-  .of .of-vt .of-share{grid-area:share;padding:0;text-align:left}
+  .of .of-vt .of-share{grid-area:share;padding:0;text-align:left;line-height:36px}
+  .of .of-vt .of-share::before{line-height:1.5}
   .of .of-set{grid-area:set}
   .of .of-acts{grid-area:acts;display:flex;justify-content:space-between;align-items:center}
   .of .of-ownrow{display:block}

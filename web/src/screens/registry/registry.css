@@ -86,6 +86,7 @@
 /* A model's upstream state that needs a look, above its Price card: the amber box, its links on the same line. */
 .rg .rg-upn{margin:0 0 16px}
 .rg .rg-upn-a{margin-left:12px;font-weight:400;white-space:nowrap}
+.rg .rg-upn :is(.nm,.ent){white-space:nowrap}
 .rg .rg-set dd.faint{font-weight:400}
 .rg .rg-price{grid-template-columns:minmax(0,1fr) auto}
 .rg .rg-zero{font-weight:400}
