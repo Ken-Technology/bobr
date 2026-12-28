@@ -40,6 +40,12 @@
 .pe .pe-scroll-x{overflow-x:auto;border-top:1px solid var(--line)}
 .pe .pe-table{width:100%;border-collapse:collapse;font-size:13px}
 .pe .pe-table th{height:34px;padding:0 8px;font-size:12px;font-weight:500;color:var(--muted);text-align:left;white-space:nowrap}
+/* The header row stands on the ground every table's header has (styles/datatable.css): the tinted surface, and in
+   the dark theme, where that is too close to the card to read, the kit's mix. A phone draws no row of headers. */
+@media (min-width:768px){
+  .pe .pe-table th{background:var(--well)}
+  .dark .pe .pe-table th{background:color-mix(in srgb,var(--text) 4%,var(--surface))}
+}
 .pe .pe-table :is(th,td):first-child{padding-left:16px}
 .pe .pe-table :is(th,td):last-child{width:46px;padding-right:12px;text-align:right}
 .pe .pe-table td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}
