@@ -7,7 +7,9 @@
 .ev-run .srun-form{display:flex;flex-direction:column;gap:18px}
 /* the sheet's form: the lede over the sections, a refusal and the preview under them */
 .ev-run .srun-sheet{display:flex;flex-direction:column}
-.ev-run .srun-sheet > .srun-lede{padding:18px 0 2px}
+.ev-run .srun-sheet > .srun-lede{padding:18px 0 0}
+/* the lede is the first section's opening line: no rule between them for its last line to sit on */
+.ev-run .srun-sheet > .srun-lede + .fsec{border-top:0}
 .ev-run .srun-sheet > .dlg-err{margin:4px 0 16px}
 .ev-run .srun-sheet > .srun-pv{margin-top:8px}
 .ev-run .srun-lede{margin:0;font-size:13px;color:var(--muted);line-height:1.45}
