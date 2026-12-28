@@ -24,7 +24,9 @@
 .dtbl-sort svg{opacity:0;transition:opacity 150ms var(--ease)}
 .dtbl-sort:hover svg,.dtbl-sort:focus-visible svg,.dtbl-sort.on svg{opacity:1}
 [aria-sort="ascending"] > .dtbl-sort svg{transform:rotate(180deg)}
-/* in a right-aligned column the arrow goes first, so the name lines up with the numbers under it */
+/* in a right-aligned column the arrow goes first, so the name ends where the numbers under it end and the arrow
+   is inside the column: after the name it would hang in the cell's padding, past the numbers ("Saved" over
+   "$38.81") and, in the last column, at the page's edge. No screen's sheet moves it (DataTable.test.tsx). */
 .dtbl .r .dtbl-sort{flex-direction:row-reverse}
 /* a column's help (Column.help): the kit's Flag after the header's name, beside the sort button and not in it */
 .dtbl thead .dtbl-help{margin-left:6px}
@@ -106,10 +108,8 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
 .dtbl .dtbl-tag{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2);transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
 .dtbl a.dtbl-tag:hover,.dtbl a.dtbl-tag:focus-visible{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text)}
 /* a record's link in a cell is a name, not a number: it keeps the proportional figures and the narrow hyphen
-   ("fake-a", "support-gold") in a value cell, whose numbers are tabular (tokens.css). So does text with a hyphen
-   in it ("chunk-2", dtbl-word): a number is never written with one. */
+   ("fake-a", "support-gold") in a number column too, whose figures are tabular (tokens.css). */
 .dtbl .ent{font-variant-numeric:normal}
-.dtbl .dtbl-v.dtbl-word{font-variant-numeric:normal}
 /* a total that is the row's problem (an error rate over its limit): red, and nothing else in the row is */
 .dtbl .dtbl-bad{color:var(--red);font-weight:500}
 /* a cell's label is for a phone; on a wide screen its column header says it */
@@ -236,6 +236,16 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
      the first line of text of a value that takes several. A cell that says what it is by itself (a chip, a
      status mark: phoneLabel false) stays in the line of such cells. Not in a brief table's one-line row. */
   .dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named:not(.dtbl-nil){display:grid;grid-template-columns:minmax(0,124px) minmax(0,1fr);column-gap:12px;align-items:baseline;flex:0 0 100%}
+  /* A column that says phoneInline (dtbl-inl) gives that line up: its cell rides in the line of chips under the
+     name, its label before its value ("Vendor fake-a"), 5px apart, closer than two cells of the line are, and
+     centred on it as the chips of the line are (a value with an icon or a chip has no baseline of its text to sit
+     on). The label is never broken. So a list can keep its card to two or three lines. In a table with such a
+     column (has-inl) the cells that keep a line of their own, a labelled one or a bar, come after that line: a
+     labelled line between two inline cells would else break it in two. A bar keeps its line whatever its column
+     says, and the end cell stays on the first. */
+  .dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named.dtbl-inl:not(.dtbl-nil):not(:has([role="meter"])){display:inline-flex;align-items:center;column-gap:5px;flex:0 1 auto}
+  .dtbl .dtbl-inl > .dtbl-lbl{white-space:nowrap}
+  .dtbl.has-inl:is(:not(.brief),.two) .dtbl-row > :is(.dtbl-named:not(.dtbl-inl):not(.dtbl-aside),td:has([role="meter"])){order:5}
   /* A bar (a quota, a budget: the kit's Meter) has a line of its own, as wide as the card, under its label and
      over its caption: whatever box the screen drew it in is as wide as the row here. */
   .dtbl:is(:not(.brief),.two) .dtbl-row > td:has([role="meter"]):not(.dtbl-nil){display:grid;grid-template-columns:minmax(0,1fr);row-gap:6px;flex:0 0 100%}
@@ -276,6 +286,7 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
   .dtbl.brief.two .dtbl-row > .dtbl-aside{order:2;color:var(--muted);font-size:12.5px}
   .dtbl.brief.two .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil){display:inline-flex}
   .dtbl.brief.two .dtbl-row:has(.dtbl-after) > td.dtbl-named:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil){display:grid}
+  .dtbl.brief.two .dtbl-row:has(.dtbl-after) > td.dtbl-named.dtbl-inl:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil):not(:has([role="meter"])){display:inline-flex}
   .dtbl.brief.two .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none}
   .dtbl.brief.two .dtbl-row > .dtbl-named{align-items:baseline}
   .dtbl .dtbl-empty td,.dtbl .dtbl-more td{display:block;border-bottom:0}

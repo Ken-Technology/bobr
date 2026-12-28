@@ -315,13 +315,13 @@ describe('cache: responses', () => {
   });
 
   // The stylesheet is read from disk: Vitest hands a test every stylesheet as an empty string.
-  it('draws the sort arrow after the label, as Traces does, also in a column of numbers', async () => {
+  it('leaves the sort arrow where the kit draws it: before the label of a column of numbers, inside the column', async () => {
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
     const css = fs.readFileSync(`${dir}/cache.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    // The arrow hangs in the cell's padding, so the label still lines up with the numbers under it.
-    expect(css).toMatch(/@media \(min-width:768px\)\{\s*\.cr \.dtbl \.r \.dtbl-sort\{flex-direction:row;margin-right:-19px\}/);
+    // After the label it hung in the cell's padding, past the numbers under "Saved" and at the page's edge.
+    expect(css).not.toContain('dtbl-sort');
     // The page hand-rolls no part the kit has: no red label of its own, no list or warning box of its own.
     expect(css).not.toMatch(/cr-danger|cr-warn|cr-err|cr-reasons|cr-why/);
     expect(css).not.toContain('--red');

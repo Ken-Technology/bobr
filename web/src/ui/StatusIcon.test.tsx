@@ -60,17 +60,20 @@ describe('StatusIcon', () => {
     expect([tone.className, tone.getAttribute('data-tone'), tone.getAttribute('aria-label'), tone.textContent]).toEqual(['si', 'off', 'Revoked Dec 9', '']);
   });
 
-  it('draws a glyph for ok, fail, warn and off, each its own, and none for running and none', () => {
+  it('draws a glyph for ok, fail, warn, off and none, each its own, and none for running', () => {
     const glyph = (tone: 'ok' | 'fail' | 'warn' | 'off' | 'run' | 'running' | 'none') => {
       const { container, unmount } = render(<StatusIcon tone={tone} label={tone} />);
       const d = container.querySelector('svg[aria-hidden="true"] path')?.getAttribute('d') ?? null;
       unmount();
       return d;
     };
-    const drawn = [glyph('ok'), glyph('fail'), glyph('warn'), glyph('off')];
+    const drawn = [glyph('ok'), glyph('fail'), glyph('warn'), glyph('off'), glyph('none')];
     expect(drawn.every((d) => typeof d === 'string' && d.length > 0)).toBe(true);
-    expect(new Set(drawn).size).toBe(4);
-    expect([glyph('run'), glyph('running'), glyph('none')]).toEqual([null, null, null]);
+    expect(new Set(drawn).size).toBe(5);
+    expect([glyph('run'), glyph('running')]).toEqual([null, null]);
+    // The neutral mark (undecided, a draft, no status) is a short dash in its ring: an empty ring beside a row's
+    // checkbox read as a radio button. The dash is level and centred on the 16px grid, shorter than the warning's.
+    expect(glyph('none')).toBe('M5.6 8h4.8');
   });
 
   it('is 16px by default and 14px when asked, and keeps the caller\'s class and attributes', () => {
@@ -97,7 +100,7 @@ describe('StatusIcon', () => {
     expect(screen.getByRole('img', { name: 'Paused' }).getAttribute('data-tone')).toBe('off');
   });
 
-  it('draws every tone from the stylesheet: a solid circle for ok, fail, warn and off, a ring for run and none', async () => {
+  it('draws every tone from the stylesheet: a solid circle for ok, fail, warn and off, a ring for run, a quiet ring with a dash for none', async () => {
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/chip.css`, 'utf8');
@@ -106,6 +109,8 @@ describe('StatusIcon', () => {
     }
     expect(css).toMatch(/\.si\[data-tone="run"\],\.si\[data-tone="running"\]\{background:transparent;border:2px solid var\(--track\)/);
     expect(css).toContain('.si[data-tone="none"]{background:transparent;box-shadow:inset 0 0 0 1.5px var(--line-strong)}');
+    // Its dash is grey, as its ring is: the colors say failing, warning and passing, and this says none of them.
+    expect(css).toContain('.si[data-tone="none"] svg{stroke:var(--muted)}');
   });
 });
 

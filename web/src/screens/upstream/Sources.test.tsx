@@ -40,14 +40,14 @@ describe('sources in words', () => {
 
   it('says how the last check went', () => {
     expect(sourceState({ ...named('modelsdev'), state: { name: 'modelsdev', failures: 0, last_ok_at: at(120) } }, NOW))
-      .toEqual({ text: 'Checked 2 h ago', tone: 'ok' });
+      .toEqual({ text: 'Checked 2\u00a0h\u00a0ago', tone: 'ok' });
     expect(sourceState({ ...named('demo'), state: { name: 'demo', failures: 2, last_error: 'demo.yaml: bad price', last_ok_at: at(90) } }, NOW))
-      .toEqual({ text: 'Failed: demo.yaml: bad price. Last good check 1 h ago.', tone: 'fail' });
+      .toEqual({ text: 'Failed: demo.yaml: bad price. Last good check 1\u00a0h\u00a0ago.', tone: 'fail' });
     expect(sourceState(named('openrouter'), NOW)).toEqual({ text: 'Off', tone: 'none' });
     expect(sourceState({ ...named('modelsdev'), skipped: 'offline' }, NOW)).toEqual({ text: 'Off: this server fetches nothing (offline)', tone: 'none' });
     expect(sourceState({ ...named('modelsdev'), last_status: '' }, NOW)).toEqual({ text: 'Never checked', tone: 'none' });
     expect(vendorState({ vendor: 'fake-c', failures: 3, last_error: 'GET https://fake-c.example.com/v1/models: HTTP 401', listed: 14, last_ok_at: at(60 * 3) }, NOW))
-      .toEqual({ text: 'Failed: the key was refused (HTTP 401). Last listed 3 h ago.', tone: 'fail' });
+      .toEqual({ text: 'Failed: the key was refused (HTTP 401). Last listed 3\u00a0h\u00a0ago.', tone: 'fail' });
     expect(sourceState({ ...named('modelsdev'), last_status: 'failed', state: { name: 'modelsdev', failures: 3, last_error: 'GET https://models.dev/api.json: HTTP 401' } }, NOW))
       .toEqual({ text: 'Failed: access was refused (HTTP 401).', tone: 'fail' });
     expect(sourceState({ ...named('vendors'), last_status: 'failed', state: { name: 'vendors', failures: 3,

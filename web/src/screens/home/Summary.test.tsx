@@ -16,6 +16,9 @@ import { kindOf } from '../keys/spenders';
 import { summaryStatus, type TraceSummary } from '../traces/list';
 import { agentRows, budgetRows, modelOf, operationRows, tilesOf } from './summary';
 
+// The tests run on Node, which reads TZ again when it is set.
+declare const process: { env: Record<string, string | undefined> };
+
 const demo = Object.values(import.meta.glob<{ fixtures?: FixtureRoute[] }>('../*/fixtures.ts', { eager: true })).flatMap((m) => m.fixtures ?? []);
 const get = (path: string, body: unknown): FixtureRoute => ({ method: 'GET', path, reply: () => ({ body }) });
 const signedInAs = (role: 'read' | 'admin'): FixtureRoute =>
@@ -89,8 +92,8 @@ describe("Home's summary on the demo", () => {
     const rows = agentRows(keys, await api.get<SpendReport>('/admin/v1/spend', { by: 'caller', since, limit: 1000 }), await api.get<BudgetList>('/admin/v1/budgets'), new Date());
     expect(rows.length).toBe(keys.filter((k) => !k.revoked_at && kindOf(k) === 'agent').length);
     const name = TABLES[0];
-    // The column names who sent the calls in the call list's word for it; the block keeps the section's name.
-    expect(headers(name)).toEqual(['Status', 'Caller', 'Client', 'Calls', 'Spend']);
+    // A list of agents heads its name column "Agent", as the Agents list does: "Caller" is a column of a list of calls.
+    expect(headers(name)).toEqual(['Status', 'Agent', 'Client', 'Calls', 'Spend']);
     expect(rowsOf(name).map((r) => [nameOf(r), whyOf(r), valueOf(r, 3), valueOf(r, 4)])).toEqual(
       rows.slice(0, 5).map((a) => [a.name, a.why?.text, count(a.calls), money(a.cost)]));
     // The client reads as the Agents list reads it: its icon and its words, never the slug the key holds.
@@ -148,6 +151,11 @@ describe("Home's summary on the demo", () => {
     expect(traces).toHaveLength(5);
     const name = TABLES[2];
     expect(headers(name)).toEqual(['Status', 'Trace', 'Duration', 'Cost', 'Started']);
+    // A trace's time and cost are the kit's measure chips, at the right of their columns, as its start is.
+    for (const r of rowsOf(name)) {
+      expect([2, 3, 4].map((i) => r.children[i].classList.contains('r'))).toEqual([true, true, true]);
+      expect([2, 3].map((i) => r.children[i].querySelector('.dtbl-v > .chip') !== null)).toEqual([true, true]);
+    }
     // The name's address is the trace's own page, the one a new tab opens.
     expect(rowsOf(name).map((r) => [markOf(r), nameOf(r), whyOf(r), link(r).getAttribute('href')])).toEqual(traces.map((t) => [
       MARK[summaryStatus(t)], t.name || t.trace_id,
@@ -164,20 +172,24 @@ describe("Home's summary on the demo", () => {
     const rows = budgetRows(list);
     const name = TABLES[3];
     expect(headers(name)).toEqual(['Status', 'Budget', 'Used', 'Resets']);
-    // The state is the Budgets page's own, in the kit's words for it, and the used cell says it after the amounts.
-    expect(rowsOf(name).map((r) => [markOf(r), nameOf(r), r.querySelector('.hm-used b')!.textContent, r.querySelector('.hm-used small')!.textContent])).toEqual(
+    // The state is the Budgets page's own, in the kit's words for it, said once, by the row's mark: the used cell
+    // has the percent and the amounts, and its tooltip the same with the state, whole.
+    expect(rows.some((b) => shownState(b.spec, b.state) !== 'ok')).toBe(true);
+    expect(rowsOf(name).map((r) => [markOf(r), nameOf(r), r.querySelector('.hm-used b')!.textContent, r.querySelector('.hm-used small')!.textContent,
+      r.querySelector('.hm-used')!.getAttribute('title')])).toEqual(
       rows.map((b) => {
         const st = shownState(b.spec, b.state);
         // the mark's name is the kit's word for a budget's state: a budget that is over says it is not blocking
-        return [statusOf(st, { of: 'budget' }).word, b.name, percent(b.used), st === 'ok' ? usedText(b) : `${usedText(b)}, ${STATE_WORDS[st]}`];
+        return [statusOf(st, { of: 'budget' }).word, b.name, percent(b.used), usedText(b),
+          `${percent(b.used)} used: ${usedText(b)}${st === 'ok' ? '' : `, ${STATE_WORDS[st]}`}`];
       }));
     expect(rowsOf(name).some((r) => whyOf(r) !== undefined)).toBe(false);
     expect(link(rowsOf(name)[0]).getAttribute('href')).toBe(`#/budget/${rows[0].name}`);
     expect(within(screen.getByRole('region', { name: 'Budgets' })).getByRole('link', { name: 'See all Budgets' }).getAttribute('href')).toBe('#/budgets');
-    // A row is the bar across the cell and, under it, one line of text: the percent, then the amounts and the state.
+    // A row is the bar across the cell and, under it, one line of text: the percent, then the amounts.
     for (const r of rowsOf(name)) {
-      // the name's link may wrap: a long budget name is whole in the two-line row
-      expect(link(r).className).toBe('ent hm-wrap');
+      // the name is one line, cut where its cell ends: its tooltip holds it whole, and a phone lets it wrap
+      expect([link(r).className, link(r).title]).toEqual(['ent hm-long', nameOf(r)]);
       const used = r.querySelector('.hm-used')!;
       expect([...used.children].map((c) => c.className)).toEqual(['mtr sm hm-mtr', 'hm-used-t']);
       expect([...used.children[1].children].map((c) => c.tagName)).toEqual(['B', 'SMALL']);
@@ -187,16 +199,21 @@ describe("Home's summary on the demo", () => {
     }
   });
 
-  it("shows a budget's words whole under its bar: the line wraps where the cell ends and nothing cuts it", () => {
+  it("keeps a budget's row one line, as tall as every other row: the name and the amounts never wrap, and what is cut is whole in a tooltip", () => {
     expect(rule('.hm-used')).toContain('flex-direction:column');
+    // No padding of its own: the bar and the one line under it fit the table's row.
+    expect(rule('.hm-used')).not.toContain('padding');
     expect(rule('.hm-mtr')).toContain('width:100%');
-    expect(rule('.hm-used-t')).toContain('white-space:normal');
-    expect(rule('.hm-grid .dtbl .hm-wrap')).toBe('{white-space:normal;overflow-wrap:anywhere}');
-    for (const selector of ['.hm-used', '.hm-used-t', '.hm-used small', '.hm-used b']) expect(rule(selector), selector).not.toMatch(/text-overflow|overflow:hidden|nowrap/);
-    // A phone row keeps the short bar and the percent, as the mock's does.
+    for (const part of ['white-space:nowrap', 'overflow:hidden', 'text-overflow:ellipsis']) expect(rule('.hm-used-t')).toContain(part);
+    // On a wide screen no rule lets a budget's name wrap: the table's own cut applies to it as to every name.
+    const wide = css.slice(0, css.lastIndexOf('@media (max-width:767px)'));
+    expect(wide).not.toContain('.hm-long');
+    expect(css).not.toContain('.hm-wrap');
+    // A phone row keeps the short bar and the percent, as the mock's does, and its name wraps: a phone has no tooltip.
     const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
     expect(phone).toContain('.hm-used small{display:none}');
     expect(phone).toContain('.hm-used{flex-direction:row;');
+    expect(phone).toContain('.hm-grid .dtbl .hm-long{white-space:normal;overflow-wrap:anywhere}');
   });
 
   it("names the model each operation's calls run on, as the Operations list works it out, in a tag that opens the model", async () => {
@@ -280,6 +297,10 @@ describe("Home's summary on the demo", () => {
     expect(rule('.hm-grid .dtbl .dtbl-n')).toContain('max-width:100%');
     // The table gives the name the room the other columns leave (max-width:0 in a cell as wide as the table leaves).
     expect(rule('.hm-grid .dtbl .dtbl-row > .dtbl-title')).toContain('max-width:0');
+    // On a phone a row with a pill keeps its middle cells, which the kit's one-line row would drop for the pill: a
+    // trace with a failed step shows its duration as every other trace does, and its pill where it still fits.
+    const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.hm-grid .dtbl.brief .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil):not(.hide-phone){display:inline-flex}');
   });
 
   it('keeps a number at the right clear of the words before it, and shows a tile\'s chevron on every screen', () => {
@@ -368,17 +389,22 @@ describe("Home's summary on a project with less", () => {
     const { calls } = await renderSettled({ hash: '#/home', routes: nothing });
     const block = screen.getByRole('region', { name: 'Last 24 hours' });
     expect(within(block).queryByRole('link')).toBeNull();
+    // Each tile is its name and a dash. Why is said once for the four, beside the heading, and nowhere else on the page.
     expect(within(block).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(
-      ['Spend', 'Calls', 'Error rate', 'p95 latency'].map((l) => `${l}, –, No calls in 24 hours`));
+      ['Spend', 'Calls', 'Error rate', 'p95 latency'].map((l) => `${l}, –`));
+    expect(block.querySelector('.tile-d')).toBeNull();
+    expect(block.querySelector('.blk-h .blk-sub')!.textContent).toBe('No calls yet');
+    expect(document.querySelector('main')!.textContent!.match(/No calls/g)).toHaveLength(1);
     expect(within(block).queryByText('against the 24 hours before')).toBeNull();
     expect(screen.getByText('Nothing to list yet')).toBeTruthy();
-    // The row above holds the next step, so the block's one way on is quiet: the written quickstart.
+    // The row above holds the page's filled step, so the block's next step is an outline button, "Send a call",
+    // which opens the sheet, beside the quiet link to the written quickstart.
     const empty = screen.getByText('Agents, operations, traces and budgets show here after the first call.').closest('.empty')!;
     expect(empty.querySelector('.empty-i')).toBeTruthy();
-    expect(empty.querySelector('.btn')).toBeNull();
     const links = [...empty.querySelectorAll('a')];
-    expect(links.map((a) => [a.textContent, a.className, a.getAttribute('href'), a.target])).toEqual(
-      [['Read the quickstart', 'qlink', 'https://github.com/Ken-Technology/bobr/blob/main/docs/quickstart.md', '_blank']]);
+    expect(links.map((a) => [a.textContent, a.className, a.getAttribute('href'), a.target])).toEqual([
+      ['Send a call', 'btn out sm', '#/quickstart', ''],
+      ['Read the quickstart', 'qlink', 'https://github.com/Ken-Technology/bobr/blob/main/docs/quickstart.md', '_blank']]);
     for (const name of TABLES) expect(screen.queryByRole('table', { name })).toBeNull();
     // With no operation to list, the Model column's lists are not read.
     expect(calls.filter((c) => REGISTRY.includes(c.path))).toEqual([]);
@@ -427,12 +453,37 @@ describe("Home's summary on a project with less", () => {
     // A call sent alone through the gateway has a trace page and is not listed: the block says where it is.
     expect(within(block).getByText('A trace lists once your app sends spans. A call on its own shows under Calls.')).toBeTruthy();
     expect(within(block).getByRole('link', { name: 'Open Traces' }).getAttribute('href')).toBe('#/traces');
-    // The budget that blocks is red, and says so in words.
+    // The budget that blocks is red, and says so once, in its mark: the line under the bar is the amounts, and the
+    // cell's tooltip the whole sentence.
     const row = rowsOf(TABLES[3])[0];
     const bar = within(row).getByRole('meter', { name: 'quota.caller.ci-deploy used' });
-    expect([markOf(row), toneOf(row), bar.querySelector('i')!.className, bar.getAttribute('aria-valuenow'), row.querySelector('.hm-used-t')!.textContent]).toEqual(
-      ['Blocking', 'fail', 'mtr-fill fail', '100', '100% $50.00 of $50.00, blocking']);
+    expect([markOf(row), toneOf(row), bar.querySelector('i')!.className, bar.getAttribute('aria-valuenow'), row.querySelector('.hm-used-t')!.textContent,
+      row.querySelector('.hm-used')!.getAttribute('title')]).toEqual(
+      ['Blocking', 'fail', 'mtr-fill fail', '100', '100% $50.00 of $50.00', '100% used: $50.00 of $50.00, blocking']);
     expect(valueOf(row, 3)).toBe('Jan 1');
+  });
+
+  it("says a budget's reset day in the budget's time zone, in its row and in its card, wherever the browser is", async () => {
+    const budget = (name: string, timezone: string | undefined, resets_at: string) => ({
+      name, spec: { limit: 50, window: 'month', timezone, match: { vendor: ['fake-a'] } }, state: 'ok', spent: 5, limit: 50, used: 0.1, bucket_counts: {}, resets_at,
+    });
+    // Midnight of Jan 1 in each budget's zone. West of UTC the first two are still Dec 31 on the browser's clock,
+    // and the third is Dec 31 on every clock but its own.
+    const budgets = [budget('utc-monthly', 'UTC', '2027-01-01T00:00:00Z'), budget('plain-monthly', undefined, '2027-01-01T00:00:00Z'), budget('tokyo-monthly', 'Asia/Tokyo', '2026-12-31T15:00:00Z')];
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      const { user } = await renderSettled({ hash: '#/home', routes: withRoute('/admin/v1/budgets', { budgets }) });
+      const rows = rowsOf(TABLES[3]);
+      expect(rows.map((r) => [nameOf(r), valueOf(r, 3)]).sort()).toEqual([['plain-monthly', 'Jan 1'], ['tokyo-monthly', 'Jan 1'], ['utc-monthly', 'Jan 1']]);
+      const row = rows.find((r) => nameOf(r) === 'utc-monthly')!;
+      await user.hover(link(row));
+      const c = await card('Budget utc-monthly');
+      expect(within(c).getByText('Resets').nextElementSibling!.textContent).toBe('Jan 1');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 
   it("draws a budget's bar in the color of the state the server gave it: a budget exactly at its alert mark is amber, as its mark is", async () => {

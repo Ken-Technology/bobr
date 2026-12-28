@@ -99,8 +99,9 @@
   /* The bar's measures are the design's at 390px: the chevron 6px in, the title at its 16px, the buttons 36px
      tall with 12px inside, 8px apart and 10px from the edge. */
   .sht > .ph-x{margin-left:6px}
-  /* Close says so here: an outline button with the word, as high as the bar's other buttons, where the chevron
-     alone did not read as the way out. The title measures itself beside it (Sheet). Two sheets keep the chevron:
+  /* The way out says its word here (Cancel beside a submit button, Close in a sheet that only shows something:
+     the word a wide screen's outline button says): an outline button with the word, as high as the bar's other
+     buttons, where the chevron alone did not read as the way out. The title measures itself beside it (Sheet). Two sheets keep the chevron:
      one whose last step is a filled button that only closes (data-done: Done says it), and one whose own button
      says Close, where the chevron is for the pointer only. So a bar never says the way out twice. */
   .sht:not([data-done]) > .ph-x:not([aria-hidden]){width:auto;height:36px;padding:0 12px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);color:var(--text);font-size:13px;font-weight:500}

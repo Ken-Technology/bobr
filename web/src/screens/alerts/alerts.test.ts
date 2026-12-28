@@ -150,12 +150,22 @@ describe('the chart', () => {
   it('asks for the last 24 hours by hour, in calls grain for a calls measure', () => {
     const q = chartQuery(spec({ where: 'operation:support.reply', by: 'vendor' }), NOW);
     expect(q).toEqual({
-      measures: ['error_rate'], where: 'operation:support.reply', by: ['vendor'], since: '2026-11-24T12:00:00Z', until: '2026-11-25T12:00:00Z',
-      interval: 'hour', grain: 'calls',
+      measures: ['error_rate', 'calls'], where: 'operation:support.reply', by: ['vendor'], since: '2026-11-24T12:00:00Z', until: '2026-11-25T12:00:00Z',
+      interval: 'hour', grain: 'calls', limit: 50,
     });
     const plain = chartQuery(spec({ measure: 'cost_usd' }), NOW);
     expect(plain.by).toEqual([]);
     expect(plain.grain).toBeUndefined();
+  });
+
+  it('asks as the rule is checked: the count its minimum reads beside the measure, and as many series', () => {
+    // The server watches the top 50 series and decides nothing under the minimum of calls (internal/alerts).
+    expect(chartQuery(spec({ measure: 'cost_usd', by: 'operation' }), NOW)).toMatchObject({ measures: ['cost_usd', 'calls'], limit: 50 });
+    // The count is not asked twice, and a measure of traces or of steps is counted in its own rows.
+    expect(chartQuery(spec({ measure: 'calls' }), NOW).measures).toEqual(['calls']);
+    expect(chartQuery(spec({ measure: 'trace_error_rate' }), NOW).measures).toEqual(['trace_error_rate', 'traces']);
+    expect(chartQuery(spec({ measure: 'tool_error_rate' }), NOW).measures).toEqual(['tool_error_rate', 'spans']);
+    expect(chartQuery(spec({ measure: 'spans' }), NOW).measures).toEqual(['spans']);
   });
 
   it('starts on the hour, so only the current hour is cut short', () => {
@@ -192,7 +202,30 @@ describe('the chart', () => {
       rows: [{ keys: ['2026-11-25T11:00:00Z'], values: [7] }],
       totals: { keys: [], values: [] }, filters: [], source: 'raw', approximate: false,
     }, hours);
-    expect(lines).toEqual([{ key: '', values: [0, 7] }]);
+    // The measure is the count itself: each hour's calls are its value.
+    expect(lines).toEqual([{ key: '', values: [0, 7], calls: [0, 7] }]);
+  });
+
+  it('reads as many lines as it is asked for, each with the calls of its hours when the answer counts them', () => {
+    const hours = buckets('2026-11-25T09:00:00Z', '2026-11-25T12:00:00Z');
+    const keys = Array.from({ length: 12 }, (_, i) => `k${i + 1}`);
+    const res = {
+      columns: [
+        { name: 'vendor', kind: 'key' as const }, { name: 'hour', kind: 'time' as const },
+        { name: 'error_rate', kind: 'measure' as const }, { name: 'calls', kind: 'measure' as const, additive: true },
+      ],
+      rows: [...keys, '_other'].map((k, i) => ({ keys: [k, '2026-11-25T10:00:00Z'], values: [0.5, i + 1] })),
+      totals: { keys: [], values: [] }, filters: [], source: 'raw' as const, approximate: false,
+    };
+    // The chart draws 8; the preview reads the rule against every series the server watches.
+    expect(seriesFrom(res, hours).map((l) => l.key)).toEqual(keys.slice(0, 8));
+    const all = seriesFrom(res, hours, 50);
+    expect(all.map((l) => l.key)).toEqual(keys);
+    // An hour with no row has no value for a rate, and no calls.
+    expect(all[11]).toEqual({ key: 'k12', values: [null, 0.5, null], calls: [0, 12, 0] });
+    // An answer that counts nothing has no calls to read.
+    const bare = { ...res, columns: res.columns.slice(0, 3), rows: res.rows.map((r) => ({ ...r, values: [r.values[0]] })) };
+    expect(seriesFrom(bare, hours)[0]).toEqual({ key: 'k1', values: [null, 0.5, null] });
   });
 });
 
@@ -341,6 +374,27 @@ describe('firedRuns', () => {
     expect(firedRuns([line('', [1, 2, 3, 3, 3, 3])], HOURS, { op: '<=', value: 1 })).toEqual([{ key: '', from: 0, to: 0, peak: 1, peakAt: 0 }]);
     // An op the rule does not take holds nowhere.
     expect(firedRuns([line('', [9, 9, 9, 9, 9, 9])], HOURS, { op: '==', value: 9 })).toEqual([]);
+  });
+
+  it('decides nothing in an hour under the minimum of calls, as the rule does: it starts no run and ends none', () => {
+    const counted = (values: (number | null)[], calls: number[]) => ({ key: '', values, calls });
+    // One call that failed in a quiet hour is 100%, and no reason to fire.
+    const night = counted([1, 0.02, 0.03, 0.02, 0.02, 0.02], [1, 40, 40, 40, 40, 40]);
+    expect(firedRuns([night], HOURS, { op: '>', value: 0.05 })).toHaveLength(1);
+    expect(firedRuns([night], HOURS, { op: '>', value: 0.05 }, HOURS.length, 20)).toEqual([]);
+    // Calls under 5 can never fire under a minimum of 20 calls; with no minimum every quiet hour does.
+    const calls = counted([0, 0, 3, 30, 0, 0], [0, 0, 3, 30, 0, 0]);
+    expect(firedRuns([calls], HOURS, { op: '<', value: 5 }, HOURS.length, 20)).toEqual([]);
+    expect(firedRuns([calls], HOURS, { op: '<', value: 5 }, HOURS.length, 0)).toEqual([
+      { key: '', from: 0, to: 2, peak: 0, peakAt: 0 }, { key: '', from: 4, to: 5, peak: 0, peakAt: 4 },
+    ]);
+    // A firing rule stays as it is through an hour it cannot decide: one time, not two. An hour that decides ends it.
+    const dip = counted([0.3, 0.9, 0.4, 0.01, 0.9, 0.3], [50, 2, 50, 50, 3, 50]);
+    expect(firedRuns([dip], HOURS, { op: '>', value: 0.2 }, HOURS.length, 20)).toEqual([
+      { key: '', from: 0, to: 2, peak: 0.4, peakAt: 2 }, { key: '', from: 5, to: 5, peak: 0.3, peakAt: 5 },
+    ]);
+    // Lines that came with no calls are read by their values alone.
+    expect(firedRuns([line('', [1, 0, 0, 0, 0, 0])], HOURS, { op: '>', value: 0.05 }, HOURS.length, 20)).toHaveLength(1);
   });
 
   it('leaves out the hours past last: an hour still running holds only part of a sum', () => {

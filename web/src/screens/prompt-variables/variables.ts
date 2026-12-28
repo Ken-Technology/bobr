@@ -5,6 +5,7 @@
 import { csvText } from '../../lib/download';
 import { count } from '../../lib/format';
 import { href } from '../../shell/route';
+import { needWord } from '../prompts/shared/template';
 import type { PromptVariableIn, PromptVariableUse } from '../prompts/shared/types';
 
 export type { PromptVariableList, PromptVariableUse } from '../prompts/shared/types';
@@ -16,12 +17,20 @@ export const many = (n: number, noun: string) => `${count(n)} ${noun}${n === 1 ?
 export const promptText = (p: { prompt: string; version: number }) => `${p.prompt} v${p.version}`;
 export const promptHref = (p: { prompt: string; version: number }) => `${href('prompts', p.prompt)}?version=${p.version}`;
 
-// optionalWords says how many of the prompts that use v leave it optional, as the list's cell does: "optional" when every one
-// does, "optional in 2 of 3" when some do, and nothing when every one requires it.
+// optionalWords says how many of the prompts that use v leave it optional, inside a sentence (the peek's line under
+// the name): "optional" when every one does, "optional in 2 of 3" when some do, and nothing when every one requires it.
 export function optionalWords(v: PromptVariableUse): string | undefined {
   const n = v.prompts.length - requiredIn(v);
   if (n === 0) return undefined;
   return n === v.prompts.length ? 'optional' : `optional in ${count(n)} of ${count(v.prompts.length)}`;
+}
+
+// needWords is the list's Required cell: the word the prompt's page and the editor say of a variable (needWord)
+// when every prompt that uses v agrees, else in how many of them it is optional: "Optional in 2 of 3".
+export function needWords(v: PromptVariableUse): string {
+  const n = v.prompts.length - requiredIn(v);
+  if (n === 0 || n === v.prompts.length) return needWord({ required: n === 0 });
+  return `${needWord({ required: false })} in ${count(n)} of ${count(v.prompts.length)}`;
 }
 
 // requiredIn is how many of the prompts that use v require it.

@@ -12,7 +12,6 @@ import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { ChartRest } from '../../ui/charts/frame';
 import type { Rest } from '../../ui/charts/fold';
 import { termOf } from '../../ui/filter';
 import { Button, EmptyState } from '../../ui/kit';
@@ -64,21 +63,21 @@ const WORDS: Record<string, [string, string]> = {
 
 // useCards sends what a dashboard's cards draw and gives each card its own answer, by the chart's key: its request's,
 // with the keys the card does not name added up where they can be (cardOf). restOf is what each chart then says of
-// its rest, by its title, as ChartRest reads it; two charts of one title whose rests differ say nothing.
+// its rest, by the chart's key too: a title is any text, and two charts of a dashboard may have the same one.
 export function useCards(charts: ChartDef[], plan: Plan, waiting = false): {
-  answerOf(id: string): Answer; reload(): void; cards: { plan: Plan; answerOf(key: string): Answer }; restOf(title: string): Rest | undefined;
+  answerOf(id: string): Answer; reload(): void; cards: { plan: Plan; answerOf(key: string): Answer }; restOf(key: string): Rest | undefined;
 } {
   const { answerOf, reload } = useDashboard(waiting ? [] : everyKey(plan.requests));
   const answers: Record<string, Answer> = {};
-  const rests: Record<string, Rest | undefined> = {};
+  const rests = new Map<string, Rest | undefined>();
   for (const c of charts) {
     const a = answerOf(plan.of[c.key]);
     const card = a.data && cardOf(c, a.data);
     answers[c.key] = card ? { ...a, data: card.data } : a;
-    rests[c.title] = c.title in rests && JSON.stringify(rests[c.title]) !== JSON.stringify(card?.rest) ? undefined : card?.rest;
+    rests.set(c.key, card?.rest);
   }
   return {
-    answerOf, reload, restOf: (title) => rests[title],
+    answerOf, reload, restOf: (key) => rests.get(key),
     cards: { plan: { ...plan, of: Object.fromEntries(charts.map((c) => [c.key, c.key])) }, answerOf: (key) => answers[key] ?? { loading: true } },
   };
 }
@@ -196,11 +195,9 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
                   })}
                 </div>
               )}
-              <ChartRest.Provider value={restOf}>
-                <DashGrid charts={d.charts} scope={scope} plan={cards.plan} answerOf={cards.answerOf} reload={reload} now={clock.now}
-                  expandFor={expandFor} byLabel={byLabel} cardActions={cardActions}
-                  words={words} />
-              </ChartRest.Provider>
+              <DashGrid charts={d.charts} scope={scope} plan={cards.plan} answerOf={cards.answerOf} restOf={restOf} reload={reload} now={clock.now}
+                expandFor={expandFor} byLabel={byLabel} cardActions={cardActions}
+                words={words} />
               {again && (
                 <p className="dash-again">
                   <span>Calls made through bobr show up here within a minute.</span>

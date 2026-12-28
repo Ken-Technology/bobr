@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The variables of a draft. With no variables list, every variable the template uses is inferred
-// and required; with one, each declared variable is a row of fields to edit under Name, Default and
-// Description, and each variable the template uses but the list lacks is a row with a Declare button.
+// and required; with one, each declared variable is a row of fields to edit under Name, Required, Default and
+// Description, the columns of the prompt's page in its order, and each variable the template uses but the list
+// lacks is a row with a Declare button. Every row is one line: the table runs the page's width, the description
+// takes what the other columns leave, and it is an input, which never wraps.
 import { useEffect, useRef } from 'react';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { Switch, TextArea } from '../../ui/form';
+import { Switch } from '../../ui/form';
 import { Button, Field, IconButton } from '../../ui/kit';
-import { usedVariables } from '../prompts/shared/template';
+import { needWord, usedVariables } from '../prompts/shared/template';
 import type { PromptSpec, PromptVariable } from '../prompts/shared/types';
 
 const NAME = /^[A-Za-z0-9_]{1,64}$/;
@@ -24,9 +26,11 @@ function without(v: PromptVariable): PromptVariable {
   return out;
 }
 
+// An inferred variable is required: the word, under the header a declared one's switch has, and on a phone at
+// the right of the name, as the prompt's page has it.
 const INFERRED: Column<string>[] = [
   { key: 'name', header: 'Name', mono: true, cell: (name) => name },
-  { key: 'as', header: 'Declared as', phoneLabel: false, cell: () => 'Inferred, required' },
+  { key: 'required', header: 'Required', phone: 'end', phoneLabel: false, cell: () => needWord({}) },
 ];
 
 export function VariablesTable({ spec, onChange }: {
@@ -63,7 +67,7 @@ export function VariablesTable({ spec, onChange }: {
         {used.length > 0 && <DataTable label="Variables" rows={used} columns={INFERRED} rowKey={(name) => name} />}
         <div className="pe-acts">
           <Button size="sm" className="pe-declare" disabled={used.length === 0} onClick={() => declare(used)}>Declare variables</Button>
-          {used.length > 0 && <span className="field-hint">Declare them to make one optional, give it a default or describe it.</span>}
+          {used.length > 0 && <span className="field-hint">Inferred from the template. Declare them to make one optional, give it a default or describe it.</span>}
         </div>
       </div>
     );
@@ -77,9 +81,9 @@ export function VariablesTable({ spec, onChange }: {
         <thead>
           <tr>
             <th>Name</th>
+            <th>Required</th>
             <th>Default</th>
             <th>Description</th>
-            <th>Required</th>
             <th><span className="sr">Remove</span></th>
           </tr>
         </thead>
@@ -97,21 +101,22 @@ export function VariablesTable({ spec, onChange }: {
                   </Field>
                 </td>
                 <td>
+                  {/* The switch keeps one name; the word beside it is the one the prompt's page says for the variable. */}
+                  <Switch label={needWord(v)} aria-label={`Variable ${n} required`} checked={v.required !== false}
+                    onChange={(on) => set(i, { required: on ? undefined : false })} />
+                </td>
+                <td>
                   <Field label="Default" error={clash ? REQUIRED_DEFAULT : undefined}>
                     <input className="input" aria-label={`Variable ${n} default`} value={v.default ?? ''} autoComplete="off"
                       onChange={(e) => set(i, { default: e.target.value })} />
                   </Field>
                 </td>
                 <td>
-                  {/* One paragraph, shown whole: the box wraps and grows with it. */}
+                  {/* One line, as wide as the row leaves: a text longer than that scrolls in the box, and its tooltip holds all of it. */}
                   <Field label="Description">
-                    <TextArea rows={1} aria-label={`Variable ${n} description`} value={v.description ?? ''}
-                      onChange={(text) => set(i, { description: text.replace(/\s*\n\s*/g, ' ') })} />
+                    <input className="input" type="text" aria-label={`Variable ${n} description`} value={v.description ?? ''} autoComplete="off"
+                      title={v.description || undefined} onChange={(e) => set(i, { description: e.target.value })} />
                   </Field>
-                </td>
-                <td>
-                  <Switch label="Required" aria-label={`Variable ${n} required`} checked={v.required !== false}
-                    onChange={(on) => set(i, { required: on ? undefined : false })} />
                 </td>
                 <td>
                   <IconButton icon="trash" className="pe-var-x" label={`Remove variable ${v.name || n}`} onClick={() => remove(i)} />

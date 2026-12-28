@@ -929,6 +929,70 @@ describe('DataTable, the refreshed row', () => {
     expect(phone).toContain('.dtbl.brief .dtbl-row > .dtbl-named{align-items:center}');
   });
 
+  it('lets a column ride inline on a phone card\'s second line, its name before its value, and draws the lines of their own after it', async () => {
+    // A list of seven labelled lines is a card 265px high, two to a screen. A column that says phoneInline rides
+    // in the line of chips under the name ("Vendor fake-a"), so the card is two or three lines.
+    const cols: Column<Op>[] = [COLUMNS[0], { ...COLUMNS[1], phone: 'end' }, v('took', { phoneLabel: false }), v('note'), v('vendor', { phoneInline: true })];
+    const { container } = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" />);
+    const [, calls, took, note, vendor] = container.querySelector('tbody tr')!.children;
+    // The inline cell still shows its name and still carries it for a screen reader.
+    expect(vendor.className).toBe('dtbl-named dtbl-inl');
+    expect(vendor.querySelector('.dtbl-lbl')!.textContent).toBe('Vendor');
+    // Nothing else is marked: the end cell, the chip and the labelled line are as they were.
+    expect([calls.className, took.className || '', note.className]).toEqual(['r dtbl-aside', '', 'dtbl-named']);
+    expect(container.querySelector('table')!.classList.contains('has-inl')).toBe(true);
+    cleanup();
+    // A list that sets nothing is as it was: no cell and no table is marked.
+    const plain = render(<DataTable rows={OPS.slice(0, 1)} columns={[COLUMNS[0], v('took', { phoneLabel: false }), v('note')]} rowKey={key} label="Operations" />);
+    expect(plain.container.querySelector('.dtbl-inl')).toBeNull();
+    expect(plain.container.querySelector('table')!.classList.contains('has-inl')).toBe(false);
+    cleanup();
+    // The flag is for a cell on the second line that shows its name: it does nothing to the end cell, to a cell
+    // a phone leaves off, or to one that shows no name (a chip is in that line already).
+    const off: Column<Op>[] = [COLUMNS[0], { ...COLUMNS[1], phone: 'end', phoneInline: true }, v('a', { phone: 'hide', phoneInline: true }), v('b', { phoneLabel: false, phoneInline: true })];
+    const none = render(<DataTable rows={OPS.slice(0, 1)} columns={off} rowKey={key} label="Operations" />);
+    expect(none.container.querySelector('.dtbl-inl')).toBeNull();
+    expect(none.container.querySelector('table')!.classList.contains('has-inl')).toBe(false);
+
+    const css = await sheet();
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    const own = '.dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named:not(.dtbl-nil){display:grid;';
+    // A bar keeps its line, as wide as the card, whatever its column says.
+    const inline = '.dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named.dtbl-inl:not(.dtbl-nil):not(:has([role="meter"])){display:inline-flex;align-items:center;column-gap:5px;flex:0 1 auto}';
+    // The inline cell takes back the line of chips: its rule comes after the labelled line's and outweighs it.
+    expect(phone).toContain(inline);
+    expect(phone.indexOf(inline)).toBeGreaterThan(phone.indexOf(own));
+    // Its name stays whole beside its value.
+    expect(phone).toContain('.dtbl .dtbl-inl > .dtbl-lbl{white-space:nowrap}');
+    // In a table with an inline column the cells that keep a line of their own (a labelled one, a bar) come after
+    // the second line, so a labelled line between two inline cells does not break it in two.
+    // The end cell that shows its name stays on the first line.
+    expect(phone).toContain('.dtbl.has-inl:is(:not(.brief),.two) .dtbl-row > :is(.dtbl-named:not(.dtbl-inl):not(.dtbl-aside),td:has([role="meter"])){order:5}');
+    // Nothing about it reaches a wide screen.
+    expect(css.slice(0, css.indexOf('@media (max-width:767px)'))).not.toContain('dtbl-inl');
+  });
+
+  it('puts the sort arrow before the name of a right-aligned column, inside the column, and after the name of any other', async () => {
+    render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" sort={{ key: 'calls', dir: 'desc' }} />);
+    // The arrow is in the button with the name, so it is inside the header cell whichever side it is on.
+    const calls = screen.getByRole('columnheader', { name: 'Calls' });
+    expect(calls.className).toBe('r can-sort');
+    expect(calls.querySelector('.dtbl-sort svg')).not.toBeNull();
+    const css = await sheet();
+    const wide = css.slice(0, css.indexOf('@media (max-width:767px)'));
+    // After the name it would hang past the numbers under it ("Saved" over "$38.81"): the name ends where they end.
+    expect(wide).toContain('.dtbl .r .dtbl-sort{flex-direction:row-reverse}');
+    // The button reaches 4px past the name on each side and no further, so the arrow never sits in the cell's padding.
+    expect(/\.dtbl-sort\{([^}]*)\}/.exec(wide)![1]).toContain('margin:0 -4px;padding:0 4px');
+    // No screen's sheet moves the arrow: one that put it after a right-aligned name hung it over the page's edge.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string; readdirSync(path: string, options: { recursive: true }): string[] };
+    const src = `${(import.meta as ImportMeta & { dirname: string }).dirname}/..`;
+    const moved = fs.readdirSync(src, { recursive: true }).filter((f) => f.endsWith('.css') && f.replaceAll('\\', '/') !== 'styles/datatable.css')
+      .filter((f) => /\.dtbl-sort[^{}]*\{[^}]*(flex-direction|margin)/.test(fs.readFileSync(`${src}/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')));
+    expect(moved).toEqual([]);
+  });
+
   it('gives the title line one end cell: the first column that asks, by phone or by the older phoneAside', () => {
     const cols: Column<Op>[] = [COLUMNS[0], v('model', { phoneAside: true }), v('steps', { phone: 'end' })];
     const { container } = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" />);
@@ -1416,22 +1480,27 @@ describe('DataTable, the refreshed row', () => {
     expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.dtbl .dtbl-row .dtbl-cut,.dtbl .dtbl-row .dtbl-held{max-width:100%}');
   });
 
-  it('draws a name in a value cell with the narrow hyphen: an entity\'s link, and text with a hyphen in it', async () => {
-    // .dtbl-v sets tabular figures for the numbers of a column (tokens.css), which also widen a hyphen: "fake-a",
-    // "support-gold". A record's link is a name wherever it stands in a row.
-    expect(await sheet()).toContain('.dtbl .ent{font-variant-numeric:normal}');
-    // Text with a hyphen in it is a name too ("chunk-2", "eu-west-1"): format.ts writes a minus and a range with
-    // their own signs, never a hyphen. A number column, at the right, keeps its figures.
+  it('sets tabular figures in a number column alone, so a name in any other cell keeps the narrow hyphen', async () => {
+    // Tabular figures also widen a hyphen: "held-out" read "held - out" in a cell that names something. Only a
+    // number column, at the right, has them (tokens.css names .dtbl .r, and not a table's every cell or .dtbl-v),
+    // whatever a cell draws: text, or a node of its own.
     const cols: Column<Op>[] = [
       COLUMNS[0],
       { key: 'chunk', header: 'Chunk', cell: (r) => (r.calls > 100 ? 'chunk-2' : 'chunk 2') },
       { key: 'left', header: 'Left', cell: (r) => `${r.calls}-1`, align: 'right' },
-      { key: 'node', header: 'Node', cell: () => <b>chunk-2</b> },
+      { key: 'node', header: 'Node', cell: () => <b>needs 11 more held-out labels</b> },
     ];
     const { container } = render(<DataTable rows={OPS.slice(0, 2)} columns={cols} rowKey={key} label="Operations" />);
-    const boxes = [...container.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('.dtbl-v')].map((b) => b.className));
-    expect(boxes).toEqual([['dtbl-v dtbl-word', 'dtbl-v', 'dtbl-v'], ['dtbl-v', 'dtbl-v', 'dtbl-v']]);
-    expect(await sheet()).toContain('.dtbl .dtbl-v.dtbl-word{font-variant-numeric:normal}');
+    const cells = [...container.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll(':scope > td')].map((c) => c.classList.contains('r')));
+    expect(cells).toEqual([[false, true, false], [false, true, false]]);
+    // No cell is marked as a word any longer: there is nothing to undo where no figures are set.
+    expect(container.querySelector('.dtbl-word')).toBeNull();
+    const numeric = /\n([^{}\n]*)\{font-variant-numeric:tabular-nums\}/.exec(await tokens())![1].split(',');
+    expect(numeric).toContain('.dtbl .r');
+    for (const sel of ['table td', 'table th', '.dtbl-v']) expect(numeric, sel).not.toContain(sel);
+    expect(await sheet()).not.toContain('dtbl-word');
+    // A record's link is a name wherever it stands in a row, in a number column too.
+    expect(await sheet()).toContain('.dtbl .ent{font-variant-numeric:normal}');
     expect((await tokens()).replace(/\/\*[\s\S]*?\*\//g, '')).toContain('table .dtbl-title,table .pill{font-variant-numeric:normal}');
   });
 

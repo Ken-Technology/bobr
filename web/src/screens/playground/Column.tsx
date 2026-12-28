@@ -6,8 +6,11 @@
 // settings of a single column, under them when several stand side by side (playground.css). Three or four
 // columns are narrow and their fields stack, so there the overrides (model, thinking, max tokens, temperature)
 // fold into one line, closed while none is set: the output's place is then in view without a scroll.
+// An override nobody set says what the call takes instead, the same way in all four: in the placeholder's tone,
+// the operation's with an operation picked and the model's default with none (the model itself is then to pick).
+// An output with nothing in it yet is the kit's small empty state in the middle of its place.
 import { useState } from 'react';
-import { Button, Card, CardHeader, Field, IconButton, Segmented } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, Field, IconButton, Kbd, Segmented } from '../../ui/kit';
 import { NumberField, Section, Select } from '../../ui/form';
 import { ObjectPicker } from '../../ui/pickers';
 import { StatusMark } from '../../ui/StatusIcon';
@@ -33,6 +36,9 @@ function DraftEditor(props: Parameters<typeof CodeEditor>[0]) {
   const [first] = useState(props.value);
   return <CodeEditor {...props} value={first} />;
 }
+
+// MOD is the key that runs with Enter, as the keyboard names it: Cmd on a Mac, else Ctrl (Playground.tsx hears both).
+const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '\u2318' : 'Ctrl';
 
 const defaultLabel = (s?: PromptSummary) => (s && 'production' in s.labels ? 'production' : (Object.keys(s?.labels ?? {})[0] ?? 'latest'));
 
@@ -86,6 +92,9 @@ export function Column({ n, col, spec, detail, summaries, models, opModel, resul
   // What the column's call overrides of its operation. With three or four columns side by side these four fold
   // into one line (compact), so the output's place is in view under what the column runs.
   const overridden = [col.model, col.thinking, col.maxTokens, col.temperature].filter((v) => v !== undefined && v !== '').length;
+  // What a field nobody set takes. With no operation there is no model to take: the call needs one picked.
+  const inherits = col.operation ? "The operation's" : "Model's default";
+  const noModel = col.operation ? inherits : 'Pick a model';
   const operation = (
     <Field label="Operation" className="pg-wide" hint={col.source === 'none' ? "The operation's own prompt fills the call, if it binds one." : undefined}>
       <ObjectPicker kind="operation" value={col.operation || null} allowCustom clearable placeholder="No operation" onChange={(v) => set({ ...col, operation: (v ?? '').trim() })} />
@@ -93,22 +102,23 @@ export function Column({ n, col, spec, detail, summaries, models, opModel, resul
   );
   const model = (
     <Field label="Model" className="pg-wide">
-      <Select value={col.model} onChange={(m) => set({ ...col, model: m })}
-        options={[{ value: '', label: "the operation's" },
+      {/* Unset is the field with nothing picked: the placeholder's tone (.sel-ph), as the thinking select beside it. */}
+      <Select value={col.model} className={col.model ? undefined : 'sel-ph'} onChange={(m) => set({ ...col, model: m })}
+        options={[{ value: '', label: noModel },
           ...(col.model && !models.includes(col.model) ? [col.model, ...models] : models).map((m) => ({ value: m, label: m }))]} />
     </Field>
   );
   const limits = (
     <div className="pg-row">
       <Field label="Thinking">
-        <ThinkingSelect model={col.model || opModel} value={col.thinking || undefined} unsetLabel="the operation's"
+        <ThinkingSelect model={col.model || opModel} value={col.thinking || undefined} unsetLabel={inherits}
           onChange={(t) => set({ ...col, thinking: (t ?? '') as ThinkingLevel | '' })} />
       </Field>
       <Field label="Max tokens" error={errorOf('maxTokens')}>
-        <NumberField integer min={1} value={col.maxTokens ?? null} placeholder="the operation's" onChange={(v) => set({ ...col, maxTokens: v ?? undefined })} />
+        <NumberField integer min={1} value={col.maxTokens ?? null} placeholder={inherits} onChange={(v) => set({ ...col, maxTokens: v ?? undefined })} />
       </Field>
       <Field label="Temperature">
-        <NumberField min={0} step={0.1} value={col.temperature ?? null} placeholder="the operation's" onChange={(v) => set({ ...col, temperature: v ?? undefined })} />
+        <NumberField min={0} step={0.1} value={col.temperature ?? null} placeholder={inherits} onChange={(v) => set({ ...col, temperature: v ?? undefined })} />
       </Field>
     </div>
   );
@@ -214,7 +224,11 @@ export function Column({ n, col, spec, detail, summaries, models, opModel, resul
         <h3 className="pg-out-h">Output</h3>
         {result ? <Result result={result} />
           : busy ? <StatusMark value="running" word="Running" className="pg-out-w" />
-            : <p className="pg-note pg-out-w">Run to see the output</p>}
+            : (
+              <EmptyState className="sm" icon="play" title="No output yet">
+                Press Run<span className="hide-phone"> or <Kbd>{MOD}</Kbd> <Kbd>Enter</Kbd></span> to send the variables and messages to this column.
+              </EmptyState>
+            )}
       </div>
     </Card>
   );
