@@ -311,10 +311,10 @@ function QuotaFact({ q, of }: { q: Quota; of: string }) {
 }
 
 // LastFailure is the value of an agent's "Last failure" row: the newest call of the caller that failed in the
-// last 24 hours, the window every card counts, as what went wrong, a link to that call, and when, which goes to a line of its own whole when the
-// two do not fit one. It is asked for by the caller's name, with a
-// start, so the server stops at the first failed row of the day and never walks the whole ledger for a caller
-// that has none.
+// last 24 hours, the window every card counts, as what went wrong, a link to that call, and when, which goes to
+// a line of its own whole when the two do not fit one. It is asked for by the caller's name, with a start, so
+// the server stops at the first failed row of the day and never walks the whole ledger for a caller that has
+// none.
 function LastFailure({ caller }: { caller: string }) {
   const list = useSharedGet<CallList>('/admin/v1/calls', { q: `caller:${quoted(caller)}`, status: 'error', since: cardWindow().since, limit: 1 });
   if (list.error !== undefined) return <span className="faint">Could not be read</span>;
