@@ -182,6 +182,31 @@ describe('format', () => {
     expect(delta(20, 's')).toBe('0.0\u00a0s');
   });
 
+  it('takes a change from the two values as they are written when given them, and writes none for one that rounds away', () => {
+    // 3.96 s after 3.94 s is written 4.0 s after 3.9 s: the change a person reads off the two is a tenth.
+    expect(delta(20, 's', { now: 3960, before: 3940 })).toBe('+0.1\u00a0s');
+    expect(delta(-20, 's', { now: 3940, before: 3960 })).toBe('\u22120.1\u00a0s');
+    // 4.06 s after 3.94 s is 4.1 s after 3.9 s: two tenths, where the change itself rounds to one.
+    expect(delta(120, 's', { now: 4060, before: 3940 })).toBe('+0.2\u00a0s');
+    // Two values written the same have no change, and neither have two under a second, written to the millisecond.
+    expect(delta(4, 's', { now: 3004, before: 3000 })).toBe('');
+    expect(delta(30, 's', { now: 820, before: 790 })).toBe('');
+    // From ten seconds a time is written to the second.
+    expect(delta(800, 's', { now: 12_400, before: 11_600 })).toBe('');
+    expect(delta(1200, 's', { now: 12_600, before: 11_400 })).toBe('+2.0\u00a0s');
+    // A share is written to a tenth of a point under 10% and to the point from there.
+    expect(delta(0.0002, 'pts', { now: 0.0266, before: 0.0264 })).toBe('+0.1\u00a0pts');
+    expect(delta(0.00001, 'pts', { now: 0.02001, before: 0.02 })).toBe('');
+    expect(delta(0.003, 'pts', { now: 0.102, before: 0.099 })).toBe('+0.1\u00a0pts');
+    expect(delta(0.02, 'pts', { now: 0.04, before: 0.02 })).toBe('+2.0\u00a0pts');
+    // A share of the value before is the change as given, and still none when it rounds away.
+    expect(delta(0.2, undefined, { now: 120, before: 100 })).toBe('+20.0%');
+    expect(delta(0.0001, undefined, { now: 100.01, before: 100 })).toBe('');
+    expect(delta(0, undefined, { now: 1500, before: 1500 })).toBe('');
+    // Without the two values it writes the change it is given, as it did.
+    expect([delta(20, 's'), delta(0.00001, 'pts'), delta(0.0001)]).toEqual(['0.0\u00a0s', '0.0\u00a0pts', '0.0%']);
+  });
+
   it('writes durations', () => {
     expect(duration(820)).toBe('820\u00a0ms');
     expect(duration(1400)).toBe('1.4\u00a0s');

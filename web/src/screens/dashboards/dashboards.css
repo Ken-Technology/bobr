@@ -29,19 +29,6 @@
    refused) sits in the middle of the room that is left */
 .dash-body{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;padding:6px 20px 56px}
 .dash-tiles{flex:none;margin-bottom:14px}
-/* a tile's change and the value before it are one line, "−4.1% · 13,040 before": the tile's last two lines share a
-   row, with the dot between them, and the value before takes the next one only in a tile too narrow for both. A tile
-   is its name, its number, its change and that value, in this order (ui/StatTile.tsx). */
-.dash-tiles.dash-noted > *{flex-flow:row wrap;align-content:flex-start;gap:2px 5px}
-.dash-tiles.dash-noted > * > :nth-child(-n+2){flex:0 0 100%}
-.dash-tiles.dash-noted > * > :nth-child(n+3){flex-wrap:nowrap;white-space:nowrap}
-.dash-tiles.dash-noted > * > :nth-child(3):not(:last-child)::after{content:"\00b7"}
-/* a tile of 139 to 160px (two across on a phone, four at 1024px): the line is a little smaller and closer, so an
-   amount in dollars ("−13.3% · $866.83 before") keeps it whole */
-@container (max-width:160px){
-  .dash-tiles.dash-noted > * > :nth-child(n+3){gap:0 3px;font-size:11.5px}
-  .dash-tiles.dash-noted > * > :nth-child(4){margin:0 -4px 0 -2px}
-}
 .dash-grid{flex:none}
 /* Under the cards of a dashboard whose every card is empty: when calls show up, and the way to ask again. */
 .dash-again{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 12px;flex:none;margin:18px 0 0;color:var(--muted);font-size:13px;line-height:1.5}

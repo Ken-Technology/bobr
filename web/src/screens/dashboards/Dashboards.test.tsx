@@ -72,7 +72,9 @@ describe('dashboards', () => {
     expect(tiles[2].getAttribute('aria-label')).toMatch(/%, \d+\.\d% before, Compared with the 7 days before\. Opens [\d,]+ calls with a failed attempt$/);
     expect(tiles[3].getAttribute('aria-label')).toMatch(/%, \d+\.\d\u00a0s before, Compared with the 7 days before$/);
     for (const t of tiles) expect(t.textContent).not.toContain('vs ');
-    expect(tiles[0].closest('.dash-tiles')!.className).toBe('tiles dash-tiles dash-noted');
+    // The one line is the kit's (StatTile noteBeside): the row has no class for it, and the screen's sheet no rule.
+    expect(tiles[0].closest('.dash-tiles')!.className).toBe('tiles dash-tiles');
+    expect(tiles.map((t) => t.className)).toEqual(['tile beside', 'tile beside', 'tile beside', 'tile beside']);
     expect(tiles.map((t) => t.querySelectorAll('.tile-d').length)).toEqual([2, 2, 2, 2]);
     expect(tiles[1].getAttribute('href')).toBe(`#/calls?since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
     // The error rate counts the calls that ended failed or refused. Its link lists every call with an attempt that

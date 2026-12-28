@@ -30,7 +30,11 @@ function cx(...names: (string | false | undefined)[]): string {
 // legend is deprecated: LineChart and BarChart draw their own legend, with swatches, in the card's body, and
 // a card draws one legend only. With such a chart in it the card draws nothing from this slot; it is still
 // drawn under a plot that has no legend of its own (a bar list, a chart with legend={false}).
-export function ChartCard({ title, subtitle, total, totalHref, onExpand, expandHref, legend, actions, loading, error, onRetry, empty, emptyAction, span = 1, children, className, ...rest }: {
+//
+// caption is a line under the chart that says how to read it ("Over 5.0% of the vendor's attempts failed", beside
+// the swatch of the bars it speaks of). It is not a legend: it is drawn under any plot, also one with a legend of
+// its own, and with the plot only, dimmed with it while the next one loads.
+export function ChartCard({ title, subtitle, total, totalHref, onExpand, expandHref, legend, caption, actions, loading, error, onRetry, empty, emptyAction, span = 1, children, className, ...rest }: {
   title: string;
   subtitle?: string;
   total?: ReactNode;
@@ -39,6 +43,7 @@ export function ChartCard({ title, subtitle, total, totalHref, onExpand, expandH
   expandHref?: string;
   /** @deprecated The chart draws its own legend; this slot draws nothing beside one. */
   legend?: ReactNode;
+  caption?: ReactNode;
   actions?: ReactNode;
   loading?: boolean;
   error?: unknown;
@@ -97,6 +102,7 @@ export function ChartCard({ title, subtitle, total, totalHref, onExpand, expandH
               : <ChartFrame.Provider value>{children}</ChartFrame.Provider>}
       </div>
       {(plot || kept) && legend && !own && <div className={cx('cc-legend', kept !== null && 'cc-stale')}>{legend}</div>}
+      {(plot || kept) && caption ? <div className={cx('cc-cap', kept !== null && 'cc-stale')}>{caption}</div> : null}
     </section>
   );
 }

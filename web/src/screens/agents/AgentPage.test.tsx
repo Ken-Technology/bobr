@@ -139,11 +139,12 @@ describe("an agent's page", () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Recent calls' })).toBeTruthy();
     const acts = header().querySelector('.acts')!;
     expect([...acts.querySelectorAll(':scope > .btn, :scope .more, :scope > * > .more')].length).toBeGreaterThan(0);
-    expect([...acts.querySelectorAll('a.btn, button.btn')].map((b) => [b.textContent, b.classList.contains('pri')])).toEqual([['See its calls', false], ['Set quota', true]]);
+    expect([...acts.querySelectorAll('a.btn, button.btn')].map((b) => [b.textContent, b.classList.contains('pri')])).toEqual([['See its calls', false], ['Change quota', true]]);
     expect(within(header()).getByRole('link', { name: 'See its calls' }).getAttribute('href')).toBe(MONTH);
     expect(within(header()).getByRole('button', { name: 'More for agent support-bot' })).toBeTruthy();
     // The filled button is the last thing in the bar, and the page's only one.
-    expect(acts.lastElementChild?.textContent).toBe('Set quota');
+    // support-bot has a quota, so the button changes it, in the words of its Quota card.
+    expect(acts.lastElementChild?.textContent).toBe('Change quota');
     expect(document.querySelectorAll('.btn.pri')).toHaveLength(1);
     // The page keeps to the kit's column.
     expect(document.querySelector('.scroll > .content.agp')).toBeTruthy();
@@ -377,15 +378,28 @@ describe("an agent's page", () => {
     // The operations' bars beside it were never red.
     expect(screen.getByRole('region', { name: 'Calls by operation' }).querySelector('.hb-t.fail')).toBeNull();
     // The card says what its red means, under its bars: the red swatch, then the rule.
-    const key = screen.getByRole('region', { name: 'Failed attempts by vendor' }).querySelector('.cc-legend')!;
+    // It is the card's caption, not the legend slot the kit no longer takes.
+    const key = screen.getByRole('region', { name: 'Failed attempts by vendor' }).querySelector('.cc-cap')!;
     expect(key.textContent).toBe("Over 5.0% of the vendor's attempts failed");
     expect(key.querySelector('i')!.className).toBe('ch-sw ch-fail');
-    expect(screen.getByRole('region', { name: 'Calls by operation' }).querySelector('.cc-legend')).toBeNull();
+    expect(document.querySelector('.cc-legend')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Calls by operation' }).querySelector('.cc-cap')).toBeNull();
     cleanup();
     // With no vendor failing no bar is red, and the card has nothing to explain.
     await renderSettled({ routes: [byVendor({ 'fake-a': 6, 'fake-b': 4 }, { 'fake-a': 600, 'fake-b': 400 }), ...traced([]), ...all()], hash: '#/agents/support-bot' });
     expect(bars()).toEqual([['fake-a', 'hb-t'], ['fake-b', 'hb-t']]);
-    expect(screen.getByRole('region', { name: 'Failed attempts by vendor' }).querySelector('.cc-legend')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Failed attempts by vendor' }).querySelector('.cc-cap')).toBeNull();
+    cleanup();
+    // A call that failed before it reached a vendor has none: its bar says so, and leads to no vendor's page.
+    await renderSettled({ routes: [byVendor({ 'fake-a': 6, '': 9 }, { 'fake-a': 600, '': 9 }), ...traced([]), ...all()], hash: '#/agents/support-bot' });
+    const card = screen.getByRole('region', { name: 'Failed attempts by vendor' });
+    expect([...card.querySelectorAll('.hb-row')].map((r) => [r.querySelector('.hb-l')!.textContent, r.tagName, r.getAttribute('href')])).toEqual([
+      ['No vendor', 'DIV', null], ['fake-a', 'A', '#/vendors/fake-a'],
+    ]);
+    expect(card.querySelector('a[href="#/vendors/"]')).toBeNull();
+    // It is no vendor, so it is not a vendor that is failing, whatever share of its attempts failed.
+    expect(card.querySelector('.hb-t.fail')).toBeNull();
+    expect(card.querySelector('.cc-cap')).toBeNull();
   });
 
   it('keeps the chart cards of a row one height and each card of facts as tall as what it holds', async () => {
@@ -711,9 +725,12 @@ describe("an agent's page", () => {
     // A grant's budget is a link to it too, in the line that says the grant.
     expect(within(may).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/budget/support');
     expect(may.querySelector('.agp-may .mono')).toBeNull();
-    // Set quota is the header's filled button, once on the page: the card changes the quota it shows.
+    // The key has a quota, so the header's filled button and the card both change it, in the same words: nothing
+    // on the page offers to set what is set.
     expect(within(quota).getAllByRole('button').map((b) => b.textContent)).toEqual(['Change quota', 'Remove quota']);
-    expect(screen.getAllByRole('button', { name: 'Set quota' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Set quota' })).toBeNull();
+    const change = within(header()).getByRole('button', { name: 'Change quota' });
+    expect(change.className).toBe('btn pri sm');
   });
 
   it('has Set quota once on the page of a key in use with no quota: the filled button, and no button in the card', async () => {
@@ -1074,7 +1091,7 @@ describe("an agent's page", () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // The header's filled button opens the same drawer, and its menu the rest: every action but the filled one.
-    await user.click(within(header()).getByRole('button', { name: 'Set quota' }));
+    await user.click(within(header()).getByRole('button', { name: 'Change quota' }));
     expect(screen.getByRole('dialog', { name: /^Set quota/ })).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

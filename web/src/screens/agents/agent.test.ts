@@ -84,6 +84,9 @@ describe('tilesOf', () => {
     // A rate is written to a tenth of a point under 10%: 2.66% after 2.64% is 2.7% after 2.6%.
     const rate = tilesOf(answer([1, 10, 0.0266, 900], [1, 10, 0.0264, 900]))[2];
     expect([rate.value, rate.delta, rate.hint]).toEqual(['2.7%', { text: '+0.1\u00a0pts', tone: 'fail' }, 'vs 2.6%']);
+    // The change is always the one between the two as written: 4.06 s after 3.94 s is 4.1 s after 3.9 s, two tenths.
+    const wider = tilesOf(answer([1, 10, 0.02, 4060], [1, 10, 0.02, 3940]))[3];
+    expect([wider.value, wider.delta, wider.hint]).toEqual(['4.1\u00a0s', { text: '+0.2\u00a0s', tone: 'fail' }, 'vs 3.9\u00a0s']);
     // Two times under a second are written to the millisecond, finer than a change in seconds is: the line keeps
     // the time before alone, as it does for a spend or a count that moved by less than a tenth of a percent.
     const quick = tilesOf(answer([100.01, 10001, 0.02, 820], [100, 10000, 0.02, 790]));

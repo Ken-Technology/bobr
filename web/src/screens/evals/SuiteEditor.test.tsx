@@ -10,6 +10,7 @@ import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { asReview, describeChange } from '../../lib/describeChange';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
+import { ICONS } from '../../ui/icons';
 import type { RegistryObject, SuiteSpec } from './evals';
 import { calibrationRoute, fixtures, suiteObjects } from './fixtures';
 import { suiteFixtures } from './fixtures.suites';
@@ -907,6 +908,8 @@ describe('new suite: start from a template', () => {
     const { grid } = await openGrid();
     expect(grid.querySelector('fieldset.oe-fields')).toBeNull();
     expect(within(grid).getByRole('heading', { level: 3, name: 'What should it check?' })).toBeTruthy();
+    // The question stands beside the icon of a suite, in the square a card's icon has, as New operation's does.
+    expect(grid.querySelector('.stf-intro > .tcard-kind svg')!.innerHTML.replace(/><\/\w+>/g, '/>')).toBe(ICONS.suite);
     expect(within(grid).getByText(/^A template fills the checks and the gate\. You pick what it tests/)).toBeTruthy();
     const templates = within(grid).getByRole('group', { name: 'Start from a template' });
     expect(within(templates).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(SUITE_TEMPLATES.map((t) => t.title));

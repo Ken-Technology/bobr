@@ -119,6 +119,21 @@ describe('KeyStep', () => {
     await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(SECRET));
   });
 
+  it('leaves the field of a made key out when told to, and keeps its card, its Copy key and the warning', async () => {
+    const { user } = mount({ defaultName: 'ci-runner', keyField: false });
+    await nameField();
+    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    const mark = await screen.findByRole('img', { name: 'Created' });
+    // For a caller that shows the key in a place of its own: here it is in no field, so on the screen once.
+    expect(screen.queryByLabelText('Key')).toBeNull();
+    expect(document.querySelector('.ag-shown-row')).toBeNull();
+    expect(document.body.textContent).not.toContain(SECRET);
+    expect(screen.getByText('This key is shown once. Copy it now.')).toBeTruthy();
+    // The done card still copies it.
+    await user.click(within(mark.closest('.qs-made') as HTMLElement).getByRole('button', { name: 'Copy key' }));
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(SECRET));
+  });
+
   it('moves no focus for a key its caller already held', () => {
     setTransport(fixtureTransport(baseFixtures()));
     render(<SessionProvider><KeyStep made={{ name: 'quickstart', secret: SECRET }} onMade={() => undefined} /></SessionProvider>);

@@ -718,6 +718,41 @@ describe('kit', () => {
     expect(Array.from(container.firstElementChild!.children).map((el) => el.tagName.toLowerCase())).toEqual(['h2', 'span']);
   });
 
+  it('draws what a card header is given beside its title after the title, before the spacer that sends the rest right', () => {
+    const { container, rerender } = render(<CardHeader title="Cases" beside={<span className="muted">Pass and fail on the code checks</span>}><button type="button">All</button></CardHeader>);
+    const head = container.firstElementChild!;
+    expect(Array.from(head.children).map((el) => el.className || el.tagName.toLowerCase())).toEqual(['h2', 'muted', 'sp', 'button']);
+    // The heading's name is the title alone.
+    expect(screen.getByRole('heading', { name: 'Cases' })).toBeTruthy();
+    // Nothing to draw there (false, as a condition leaves it) is no part, and a header without one is as it was.
+    rerender(<CardHeader title="Cases" beside={false}><button type="button">All</button></CardHeader>);
+    expect(Array.from(container.firstElementChild!.children).map((el) => el.className || el.tagName.toLowerCase())).toEqual(['h2', 'sp', 'button']);
+    rerender(<CardHeader title="Cases"><button type="button">All</button></CardHeader>);
+    expect(Array.from(container.firstElementChild!.children).map((el) => el.className || el.tagName.toLowerCase())).toEqual(['h2', 'sp', 'button']);
+  });
+
+  it('writes a tab\'s count after its label, and "50+" for a count that is at least that many, read as "50 or more"', () => {
+    const tabs = [
+      { value: 'runs', label: 'Runs', href: '#/evals', count: 50, atLeast: true },
+      { value: 'suites', label: 'Suites', href: '#/suites', count: 1204 },
+      { value: 'judges', label: 'Judges', href: '#/judges', count: 0, atLeast: true },
+      { value: 'labels', label: 'Labels', href: '#/labels' },
+    ];
+    const { container } = render(<Tabs value="runs" tabs={tabs} />);
+    // The name says what the mark means; the mark itself is not read.
+    const runs = screen.getByRole('link', { name: 'Runs 50 or more' });
+    expect(runs.querySelector('.n')!.textContent).toBe('50+50 or more');
+    expect(runs.querySelector('.n [aria-hidden="true"]')!.textContent).toBe('50+');
+    expect(runs.querySelector('.n .sr')!.textContent).toBe('50 or more');
+    // An exact count is its number alone, as a caller's own count in the label is.
+    const suites = screen.getByRole('link', { name: 'Suites 1,204' });
+    expect(suites.innerHTML).toBe('Suites <span class="n">1,204</span>');
+    // No count, and a count of nothing, are the label alone.
+    expect(screen.getByRole('link', { name: 'Judges' }).innerHTML).toBe('Judges');
+    expect(screen.getByRole('link', { name: 'Labels' }).innerHTML).toBe('Labels');
+    expect(container.querySelectorAll('.n')).toHaveLength(2);
+  });
+
   it('keeps a button without an address a button', () => {
     const { container } = render(<Button variant="ghost" size="xs" icon="copy">Copy</Button>);
     const button = container.firstElementChild!;
@@ -1111,7 +1146,7 @@ describe('kit', () => {
       const page = (open: boolean) => (
         <PageHeader icon="scale" title="helpful" actions={(
           <>
-            <Button>Edit judge</Button>
+            <Button>Edit</Button>
             {open && (
               <div className="host">
                 <Sheet title="Judge helpful" onClose={() => {}} more={<MoreMenu items={[{ key: 'copy', label: 'Copy as JSON', run: () => {} }]} />}>
@@ -1138,7 +1173,7 @@ describe('kit', () => {
       const own = bar.querySelector<HTMLElement>(':scope > .acts > .hdr-more')!;
       expect(own).toBeTruthy();
       await user.click(within(own).getByRole('button', { name: 'More' }));
-      expect(within(own).getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['Edit judge', 'Calibrate']);
+      expect(within(own).getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['Edit', 'Calibrate']);
     });
 
     it("counts only a menu straight in the actions as the bar's: one inside a popover there is the popover's", async () => {

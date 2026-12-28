@@ -12,6 +12,7 @@ import { asReview, describeChange } from '../../lib/describeChange';
 import { expectFormFirst } from '../../test/formFirst';
 import { SessionProvider } from '../../session/session';
 import { renderWithApp } from '../../test/render';
+import { ICONS } from '../../ui/icons';
 import { budgetDetailFixtures } from '../budget/fixtures';
 import { fixtures as registry } from '../registry/fixtures';
 import { type BudgetSpec, dayKeyIn } from './budgets';
@@ -1034,6 +1035,8 @@ describe('new budget: start from a template', () => {
     const { grid } = await openGrid();
     expect(grid.querySelector('fieldset.oe-fields')).toBeNull();
     expect(within(grid).getByRole('heading', { level: 3, name: 'What should it limit?' })).toBeTruthy();
+    // The question stands beside the icon of a budget, in the square a card's icon has, as New operation's does.
+    expect(grid.querySelector('.stf-intro > .tcard-kind svg')!.innerHTML.replace(/><\/\w+>/g, '/>')).toBe(ICONS.budget);
     expect(within(grid).getByText(/^A template fills the limit, the window and what happens when it is spent\./)).toBeTruthy();
     const templates = group(grid, 'Start from a template');
     expect(within(templates).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(BUDGET_TEMPLATES.map((t) => t.title));

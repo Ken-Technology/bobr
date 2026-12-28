@@ -53,6 +53,25 @@ describe('StatTile', () => {
     expect(screen.getByRole('group').querySelector<HTMLElement>('.tile-d')!.hasAttribute('title')).toBe(false);
   });
 
+  it('draws its note on the change\'s line when told to, by classes of its own parts, and is as it was when not', async () => {
+    const { rerender } = render(<StatTile label="Calls" value="12,580" delta={{ text: '\u22123.5%', tone: 'neutral' }} note="13,040 before" noteTitle="Compared with the 7 days before" noteBeside href="#/calls" />);
+    const tile = screen.getByRole('link', { name: 'Calls, 12,580, \u22123.5%, 13,040 before, Compared with the 7 days before' });
+    expect(tile.className).toBe('tile beside');
+    // The same two lines in the same order: the sheet puts them on one row, with the dot after the change.
+    expect([...tile.querySelectorAll('.tile-d')].map((l) => l.textContent)).toEqual(['\u22123.5%', '13,040 before']);
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/cards.css`, 'utf8');
+    expect(css).toContain('.tile.beside > :not(.tile-d){flex:0 0 100%}');
+    expect(css).toContain('.tile.beside > .tile-d:not(:last-child)::after{content:"\\00b7"}');
+    // A tile with nothing to show keeps its faint dash, and one that loads its skeleton.
+    rerender(<StatTile label="Calls" value={NONE} noteBeside />);
+    expect(screen.getByRole('group').className).toBe('tile blank beside');
+    // Without the prop the tile has no such class, whatever else it is given.
+    rerender(<StatTile label="Calls" value="12,580" delta={{ text: '\u22123.5%' }} note="13,040 before" />);
+    expect(screen.getByRole('group').className).toBe('tile');
+  });
+
   it('is a group, with no arrow, when it leads nowhere', () => {
     render(<StatTile label="Calls" value="3,902" />);
     const tile = screen.getByRole('group', { name: 'Calls, 3,902' });

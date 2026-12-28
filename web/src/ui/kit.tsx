@@ -108,12 +108,15 @@ export function Card({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
 }
 
 // CardHeader is a card's title, with children on the right. icon is drawn before the title, muted and outside the
-// heading, so the heading's name is the title alone.
-export function CardHeader({ title, icon, children, className, ...rest }: { title: ReactNode; icon?: IconName } & Omit<HTMLAttributes<HTMLDivElement>, 'title'>) {
+// heading, so the heading's name is the title alone. beside is what follows the title on its side of the header, a
+// note on what the card shows ("Pass and fail on the code checks"): after the heading, before the spacer that sends
+// the children right.
+export function CardHeader({ title, icon, beside, children, className, ...rest }: { title: ReactNode; icon?: IconName; beside?: ReactNode } & Omit<HTMLAttributes<HTMLDivElement>, 'title'>) {
   return (
     <div {...rest} className={cx('card-h', className)}>
       {icon && <Icon name={icon} size={16} />}
       <h2>{title}</h2>
+      {beside}
       <span className="sp" />
       {children}
     </div>
@@ -202,8 +205,11 @@ export function Segmented<T extends string>({ value, options, onChange, iconOnly
 
 // Tabs are underline tabs; each is a link. A label is text, or text with a count beside it. A row narrower than its tabs scrolls sideways (on a phone), shows the tab that is on and fades at an edge with more past it (useSideScroll).
 // In a page header on a phone the row runs from one edge of the header to the other, so a tab cut there fades out at the header's own edge (styles/kit.css).
+// A tab's count is how many things its page lists, written after the label ("Alerts 7"); none and 0 write nothing.
+// atLeast says the count is a lower bound, the rows of a list read so far with more to read: it is written "50+"
+// and read "50 or more", so it is not taken for the whole number.
 export function Tabs<T extends string>({ value, tabs, className, ...rest }:
-  { value: T; tabs: { value: T; label: ReactNode; href: string }[] } & HTMLAttributes<HTMLDivElement>) {
+  { value: T; tabs: { value: T; label: ReactNode; href: string; count?: number; atLeast?: boolean }[] } & HTMLAttributes<HTMLDivElement>) {
   const row = useRef<HTMLDivElement>(null);
   const more = useSideScroll(row, '.tab.on', value);
   return (
@@ -211,6 +217,14 @@ export function Tabs<T extends string>({ value, tabs, className, ...rest }:
       {tabs.map((t) => (
         <a key={t.value} href={t.href} className={cx('tab', t.value === value && 'on')} aria-current={t.value === value ? 'page' : undefined}>
           {t.label}
+          {!!t.count && (
+            <>
+              {' '}
+              {t.atLeast
+                ? <span className="n"><span aria-hidden="true">{`${n(t.count)}+`}</span><span className="sr">{`${n(t.count)} or more`}</span></span>
+                : <span className="n">{n(t.count)}</span>}
+            </>
+          )}
         </a>
       ))}
     </div>

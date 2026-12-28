@@ -3,7 +3,7 @@
 
 // The parts the ways to make a key share (Connect an agent, New key and the quickstart's key step): a key just
 // made and shown once, and the skills the server carries with the command that installs them.
-import { createContext, useContext, useState } from 'react';
+import { useState } from 'react';
 import type { components } from '../../api/schema';
 import { useApi } from '../../lib/useApi';
 import { Chip } from '../../ui/Chip';
@@ -84,20 +84,17 @@ export async function copyKey(value: string): Promise<void> {
   else toast({ message: 'Could not copy the key. Select it in the field and copy it.', tone: 'fail' });
 }
 
-// KeyShownInConfig says the surface that made a key shows it in a place of its own: Connect an agent fills it
-// into the command to copy. A ShownOnce under it then draws no field, so the key is on the screen once, and keeps
-// the warning. Whatever made the key still copies it (the key step's Copy key).
-export const KeyShownInConfig = createContext(false);
-
 // ShownOnce is a key just made: a read-only field that selects itself, a Copy button and the warning that it is
-// not shown again. It is the one way the app shows a new key outside the code that holds it (KeyShownInConfig).
+// not shown again. It is the one way the app shows a new key outside the code that holds it.
 // The caller holds the key in its own state only, and drops it when its surface closes. button false leaves the
 // Copy button out, for a caller that draws its own over the field (the key step's done card, with copyKey).
-export function ShownOnce({ value, button = true }: { value: string; button?: boolean }) {
-  const inConfig = useContext(KeyShownInConfig);
+// field false leaves the field and its button out and keeps the warning, for a surface that shows the key in a
+// place of its own: Connect an agent fills it into the command to copy, so the key is on the screen once.
+// Whatever made the key still copies it (the key step's Copy key).
+export function ShownOnce({ value, button = true, field = true }: { value: string; button?: boolean; field?: boolean }) {
   return (
     <div className="ag-shown">
-      {!inConfig && (
+      {field && (
         <div className="ag-shown-row">
           <Field label="Key">
             <input className="input mono" readOnly value={value} spellCheck={false} onFocus={(e) => e.currentTarget.select()} />
