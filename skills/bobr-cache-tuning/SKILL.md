@@ -62,7 +62,7 @@ bobr cache report --op <op> --since 7d --json > bobr-receipts/report-before.json
 
 In `op.json`, read `spec.settings.model`, `spec.settings.cache` (`plan`, `hold_ms`, `predict`; `predict` false means bobr records no fingerprints for the operation, so there is nothing to explain) and `spec.sensitive`.
 
-Each of `rows` in the report is one variant and vendor: `calls`, `predicted_read`, `modeled_read`, `achieved_read`, `tier`, `error_30d` (how far predictions missed over 30 days) and `plan_id` (0 for none). Rows are by UTC day. A background job writes today's predicted share every 10 minutes, and a day's achieved share once, after the day ends. So when the window falls in today, `rows` is empty or `computed_at` is old, recompute the window (needs a `change` key, though it writes no change row), then read the report again:
+Each of `rows` in the report is one variant and vendor: `calls`, `predicted_read`, `modeled_read`, `achieved_read`, `tier`, `error_30d` (how far predictions missed over 30 days) and `plan_id` (0 for none). Rows are by UTC day. A background job writes today's predicted share every hour, and a day's achieved share once, after the day ends. So when the window falls in today, `rows` is empty or `computed_at` is old, recompute the window (needs a `change` key, though it writes no change row), then read the report again:
 
 ```sh
 bobr cache refresh --op <op> --since <D> --json > bobr-receipts/refresh.json

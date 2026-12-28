@@ -6,6 +6,7 @@ package store
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -28,9 +29,18 @@ type forecastBudget struct {
 	period     map[string]float64 // each bucket's spend in the period, in the budget's metric
 }
 
-// forecastGroup is one group of the period's ledger rows that share every field a budget matches on.
+// forecastPeriods is how many periods one statement sums: each adds three columns, and Postgres takes 1,664.
+const forecastPeriods = 100
+
+// forecastGroup is one group of the ledger rows that share every field a budget matches on, with its sums
+// over each period read.
 type forecastGroup struct {
-	row    core.CallRow
+	row  core.CallRow
+	sums []forecastSums // by period, in the order of their starts
+}
+
+// forecastSums are a group's sums over one period.
+type forecastSums struct {
 	usd    float64
 	tokens float64
 	calls  int64
@@ -50,7 +60,7 @@ type forecastGroup struct {
 func (s *PG) BudgetForecast(ctx context.Context, project string, budgets map[string]core.BudgetSpec, now time.Time) (map[string][]core.BudgetForecast, error) {
 	now = now.UTC()
 	out := map[string][]core.BudgetForecast{}
-	bySince := map[time.Time][]*forecastBudget{} // every key is UTC, so equal times are equal keys
+	var sinces []time.Time
 	all := make([]*forecastBudget, 0, len(budgets))
 	for name, spec := range budgets {
 		spec = spec.Defaults()
@@ -65,24 +75,30 @@ func (s *PG) BudgetForecast(ctx context.Context, project string, budgets map[str
 		if now.Sub(since) < 24*time.Hour {
 			since = now.Add(-24 * time.Hour)
 		}
-		b := &forecastBudget{name: name, hash: spec.CountHash(), spec: spec, start: start, end: end, since: since, period: map[string]float64{}}
-		bySince[since] = append(bySince[since], b)
-		all = append(all, b)
+		sinces = append(sinces, since)
+		all = append(all, &forecastBudget{name: name, hash: spec.CountHash(), spec: spec, start: start, end: end, since: since, period: map[string]float64{}})
 	}
 	if len(all) == 0 {
 		return out, nil
 	}
 
-	// The period's spend: one query per distinct since, matched in Go so counting and forecasting share
-	// one matching rule.
-	for since, group := range bySince {
-		groups, err := s.forecastGroups(ctx, project, since, now)
+	// The periods' spend: one query for every distinct since, up to forecastPeriods of them, matched in Go so
+	// counting and forecasting share one matching rule.
+	slices.SortFunc(sinces, time.Time.Compare)
+	sinces = slices.CompactFunc(sinces, time.Time.Equal)
+	for part := range slices.Chunk(sinces, forecastPeriods) {
+		groups, err := s.forecastGroups(ctx, project, part, now)
 		if err != nil {
 			return nil, err
 		}
-		for _, b := range group {
+		for _, b := range all {
+			i, ok := slices.BinarySearchFunc(part, b.since, time.Time.Compare)
+			if !ok {
+				continue
+			}
 			for _, g := range groups {
-				if !b.spec.MatchesRow(g.row) {
+				sums := g.sums[i]
+				if sums.calls == 0 || !b.spec.MatchesRow(g.row) {
 					continue
 				}
 				bucket, ok := b.spec.BucketOfRow(g.row)
@@ -91,11 +107,11 @@ func (s *PG) BudgetForecast(ctx context.Context, project string, budgets map[str
 				}
 				switch b.spec.Metric {
 				case core.BudgetTokens:
-					b.period[bucket] += g.tokens
+					b.period[bucket] += sums.tokens
 				case core.BudgetCalls:
-					b.period[bucket] += float64(g.calls) * b.spec.RowAmount(g.row)
+					b.period[bucket] += float64(sums.calls) * b.spec.RowAmount(g.row)
 				default:
-					b.period[bucket] += g.usd
+					b.period[bucket] += sums.usd
 				}
 			}
 		}
@@ -144,27 +160,39 @@ func (s *PG) BudgetForecast(ctx context.Context, project string, budgets map[str
 	return out, nil
 }
 
-// forecastGroups reads the project's trusted ledger rows from since to now, grouped by every field a
-// budget matches on, buckets by or counts by.
-func (s *PG) forecastGroups(ctx context.Context, project string, since, now time.Time) ([]forecastGroup, error) {
+// forecastGroups reads the project's trusted ledger rows from the first of sinces, which are sorted, to now,
+// once, grouped by every field a budget matches on, buckets by or counts by. Each group has its sums from each
+// since to now. The period is a filter on each sum and not one more key to group by: Postgres would expect
+// a group per row from such a key, and sort the rows instead of hashing them.
+func (s *PG) forecastGroups(ctx context.Context, project string, sinces []time.Time, now time.Time) ([]forecastGroup, error) {
+	args := []any{project, now}
+	var sums strings.Builder
+	for _, since := range sinces {
+		args = append(args, since)
+		fmt.Fprintf(&sums, `,
+			COALESCE(SUM(cost_usd) FILTER (WHERE started_at >= $%[1]d), 0)::float8,
+			COALESCE(SUM(input_tokens + cache_read_tokens + cache_write_tokens + cache_write_long_tokens + reasoning_tokens + output_tokens)
+				FILTER (WHERE started_at >= $%[1]d), 0)::float8,
+			COUNT(*) FILTER (WHERE started_at >= $%[1]d)`, len(args))
+	}
 	rows, _ := s.pool.Query(ctx, `
-		SELECT vendor, model, grp, operation, tenant, payer, caller, status, error_kind,
-			SUM(cost_usd)::float8,
-			SUM(input_tokens + cache_read_tokens + cache_write_tokens + cache_write_long_tokens + reasoning_tokens + output_tokens)::float8,
-			COUNT(*)
+		SELECT vendor, model, grp, operation, tenant, payer, caller, status, error_kind`+sums.String()+`
 		FROM calls
-		WHERE project = $1 AND trusted AND started_at >= $2 AND started_at < $3
-		GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9`, project, since, now)
+		WHERE project = $1 AND trusted AND started_at >= $3 AND started_at < $2
+		GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9`, args...)
 	defer rows.Close()
 	var out []forecastGroup
 	for rows.Next() {
 		// A group spans days: its row starts now, so a live exempt entry keeps its models out of the rate and
 		// an expired one puts them back.
-		g := forecastGroup{row: core.CallRow{Trusted: true, StartedAt: now}}
+		g := forecastGroup{row: core.CallRow{Trusted: true, StartedAt: now}, sums: make([]forecastSums, len(sinces))}
 		r := &g.row
 		var errorKind string
-		if err := rows.Scan(&r.Vendor, &r.Model, &r.Group, &r.Operation, &r.Tenant, &r.Payer, &r.Caller, &r.Status, &errorKind,
-			&g.usd, &g.tokens, &g.calls); err != nil {
+		dest := []any{&r.Vendor, &r.Model, &r.Group, &r.Operation, &r.Tenant, &r.Payer, &r.Caller, &r.Status, &errorKind}
+		for i := range g.sums {
+			dest = append(dest, &g.sums[i].usd, &g.sums[i].tokens, &g.sums[i].calls)
+		}
+		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
 		r.ErrorKind = core.ErrorKind(errorKind)
