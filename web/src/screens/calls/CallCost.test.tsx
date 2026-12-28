@@ -3,7 +3,7 @@
 
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { CallCost, costDigits, costText, hasCost } from './CallCost';
+import { CallCost, costDigits, costFact, costText, hasCost } from './CallCost';
 
 const said = (usd: number | undefined, status: string) => render(<CallCost usd={usd} status={status} />).container.querySelector('.chip')!;
 
@@ -38,6 +38,23 @@ describe('a column of costs', () => {
     expect(costText(0.00002, 4)).toBe('<$0.0001');
     // Without digits it is money's own.
     expect(costText(0.000059)).toBe('$0.000059');
+  });
+
+  it('a fact has no tooltip, so it never rounds an amount away: money\'s own text where the digits would', () => {
+    // The column's digits where they hold the amount, as the row beside the open call says it.
+    expect(costFact(0.0114, 4)).toBe('$0.0114');
+    expect(costFact(0.0114, 2)).toBe('$0.01');
+    expect(costFact(0.25, 4)).toBe('$0.2500');
+    expect(costFact(0.01234, 4)).toBe('$0.0123'); // money has no more to say of it: "$0.01"
+    expect(costFact(0, 4)).toBe('$0.0000');
+    // An amount under a cent that the digits would write as "<$0.01", round up to "$0.01" or cut short.
+    expect(costFact(0.0034, 2)).toBe('$0.0034');
+    expect(costFact(0.0074, 2)).toBe('$0.0074');
+    expect(costFact(0.00002, 4)).toBe('$0.000020');
+    expect(costFact(0.000059, 4)).toBe('$0.000059');
+    // Without digits it is money's own, as costText is.
+    expect(costFact(0.0034)).toBe('$0.0034');
+    expect(costFact(12)).toBe('$12.00');
   });
 
   it('keeps the whole amount in the chip\'s tooltip when the digits cut it', () => {

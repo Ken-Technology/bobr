@@ -21,7 +21,7 @@ import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues, ValueRows } from '../../ui/ValueRows';
 import type { TenantKeyList } from '../registry/registry';
 import { CallerLink } from './CallerLink';
-import { CallCost, costText, hasCost } from './CallCost';
+import { CallCost, costFact, hasCost } from './CallCost';
 import { errorWords, finishNote, pickOf, span, thinkingLine, traceLink, traceTool, zeroRetention } from './calls';
 import { StepFrame, StepHolder, StepSection, type StepTab, TextSection } from './CallParts';
 import { CallRoute } from './CallRoute';
@@ -242,7 +242,8 @@ function useCaptured(id: string, attempts: CallRow[]) {
 // factRows are a call's facts, a label and a value each, as a span's step has them: when it started, its id and its
 // trace, how long it took and what it cost, its variant and its prompt, who it ran for and who called it, who paid,
 // the privacy it asked for and whether it was met, and the model a pick chose. costDigits is how many digits the
-// cost has after the point where a list said it first (StepProps): without it, it is money's own text.
+// cost has after the point where a list said it first (StepProps): without it, and for an amount those digits would
+// round away, it is money's own text (costFact). A fact has no tooltip to hold the whole amount.
 function factRows(id: string, attempts: CallRow[], traceUrl?: string, costDigits?: number): [string, ReactNode][] {
   const first = attempts[0];
   const last = attempts[attempts.length - 1];
@@ -254,7 +255,7 @@ function factRows(id: string, attempts: CallRow[], traceUrl?: string, costDigits
     ['Call id', <span className="mono">{first.call_id || id}</span>],
     trace && ['Trace', <TraceValue id={trace} template={traceUrl} />],
     ['Duration', duration(span(first, last))],
-    ['Cost', hasCost(cost, last.status) ? costText(cost, costDigits) : NONE],
+    ['Cost', hasCost(cost, last.status) ? costFact(cost, costDigits) : NONE],
     ['Variant', last.variant || 'default'],
     last.prompt_name && ['Prompt', <><EntityLink kind="prompt" name={last.prompt_name} />{last.prompt_version ? ` v${last.prompt_version}` : ''}</>],
     last.tenant && ['Tenant', <EntityLink kind="tenant" name={last.tenant} />],
@@ -315,7 +316,8 @@ export type Call = ReturnType<typeof useCall>;
 // open and switching are not read: the frame (CallParts.tsx) always shows one panel under its tabs, and none folds.
 // costDigits is how many digits after the point the call's cost has: the ones the list beside the call writes its
 // Cost column with (CallCost.tsx's costDigits of the rows shown), so the open call says the amount its row says,
-// "$0.0114" beside a row that reads "$0.0114". Without it (the call's own page, a trace's step) it is money's text.
+// "$0.0114" beside a row that reads "$0.0114". Without it (the call's own page, a trace's step, a call opened over a
+// list it is no row of) it is money's text.
 type StepProps = { traceUrl?: string; tab?: StepTab; onTab?(tab: StepTab): void; header?: boolean; open?: StepTab[]; switching?: boolean; costDigits?: number };
 
 // NoCall is what stands in for a call the ledger does not have: the kit's empty state, with the way back to the
@@ -404,7 +406,7 @@ export function CallStep({ id, ...step }: { id: string } & StepProps): ReactElem
 // a StepHolder, else the operation, else the call id), the id to copy, the start time and Copy link. onPrev, onNext and position come from a list that knows the call's place;
 // without them the bar has no moves. name is what that list's row calls the call: the bar says it until the
 // call is read, so a move to the next call (J, K) never shows the word "Call" in between. costDigits is that list's
-// too: the digits its Cost column has, which the call's cost keeps here (StepProps).
+// too, for a call that is one of its rows: the digits its Cost column has, which the call's cost keeps here (StepProps).
 export function CallPanel({ id, traceUrl, onClose, onPrev, onNext, position, name, costDigits }: {
   id: string; traceUrl?: string; onClose(): void; onPrev?(): void; onNext?(): void; position?: string; name?: string; costDigits?: number;
 }): ReactElement {
