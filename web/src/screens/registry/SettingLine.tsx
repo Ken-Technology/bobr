@@ -12,6 +12,7 @@ import { cloneElement, createContext, type HTMLAttributes, type ReactElement, ty
 import type { Settings } from '../../api/types';
 import { specKey } from '../../lib/objects';
 import { EntityLink } from '../../ui/EntityLink';
+import { Flag } from '../../ui/Flag';
 import { Field } from '../../ui/kit';
 import { NOT_SET } from '../../ui/form';
 import type { FromAbove, Inherited, SettingsLevel } from './SettingsForm';
@@ -48,6 +49,22 @@ export const usePageForm = (): boolean => useContext(PageForm);
 // notSetWords is an empty control's words: "Not set" in a sheet, whose line under the field says what that does, and
 // "Not set: the model's default" on the page.
 export const notSetWords = (page: boolean, runs: string): string => (page ? `${NOT_SET}: ${runs}` : NOT_SET);
+
+// SheetSection is true inside a block the settings form draws as a section of a sheet (the kit's Section: its title
+// and one line of help in the sheet's left column, its fields in the right one). A field there is the kit's field:
+// its label, its control and what is to be said about its value under it. What the field is stands behind the help
+// mark after its label, as the kit's Field keeps what one line cannot hold, and still describes the control.
+export const SheetSection = createContext(false);
+export const useSheetSection = (): boolean => useContext(SheetSection);
+
+// unsetShown is the line under a control nobody set, "Not set: use a tenant's own key first", as a sheet draws it:
+// the control already reads "Not set", so the two words are for a screen reader, and a person reads what calls then
+// do, from its first letter. Any other line is drawn as it is.
+function unsetShown(source: ReactNode): ReactNode {
+  const lead = `${NOT_SET}: `;
+  if (typeof source !== 'string' || !source.startsWith(lead)) return <span>{source}</span>;
+  return <span><span className="sr">{lead}</span><span className="sf-more">{source.slice(lead.length)}</span></span>;
+}
 
 // PageRow is a field as a row of the page, the kit's Field with its label at the left: the label, with a help mark
 // for what one line cannot hold (more) and what stands beside it (by), and the line under it (what), then the control
@@ -88,9 +105,10 @@ export function FormRow({ label, hint, more, error, below, children, ...rest }: 
   );
 }
 
-// SettingLine is one field, in the two parts SettingsForm's own fields have (sf-fl, sf-fc: a sheet draws them side
-// by side): its label (for the control id, or naming a group of controls) and one line of what it is, then the
-// control, its error, notes, and where its value comes from. field is the wrapper's data-field, the
+// SettingLine is one field, in the two parts SettingsForm's own fields have (sf-fl, sf-fc): its label (for the
+// control id, or naming a group of controls) and one line of what it is, then the control, its error, notes, and
+// where its value comes from. In a section of a sheet (SheetSection) the line of what it is stands behind the help
+// mark after the label. field is the wrapper's data-field, the
 // full dot path a problem names: "settings.picks", "settings.cache.buckets". A control that shows the error
 // points aria-describedby at `${id}-err`.
 export function SettingLine({ field, id, label, what, group, source, error, notes, children }: {
@@ -104,6 +122,7 @@ export function SettingLine({ field, id, label, what, group, source, error, note
   notes?: ReactNode;
   children: ReactNode;
 }): ReactElement {
+  const section = useSheetSection();
   if (usePageForm()) {
     // The control says what an unset value does, and Set here says nothing on a page with one level: the line stays
     // for a screen reader, whose control is described by it. Any other word about the value is drawn.
@@ -117,14 +136,17 @@ export function SettingLine({ field, id, label, what, group, source, error, note
       </PageRow>
     );
   }
+  // The mark says a help that is words; one with a link in it stays a line of the form.
+  const marked = section && typeof what === 'string';
   return (
     <div className="field sf-f" data-field={field}>
       <div className="sf-fl">
         <div className="sf-lh">
           {group ? <span className="sf-l" id={`${id}-l`}>{label}</span> : <label htmlFor={id} id={`${id}-l`}>{label}</label>}
+          {marked && <Flag compact icon="info" label={`About ${label}`} help={what} />}
           {source === 'Set here' && <span className="sf-set" aria-hidden="true">Set here</span>}
         </div>
-        {what && <div className="sf-what" id={`${id}-what`}>{what}</div>}
+        {what && <div className={marked ? 'sf-what sr' : 'sf-what'} id={`${id}-what`}>{what}</div>}
       </div>
       <div className="sf-fc">
         {children}
@@ -132,7 +154,7 @@ export function SettingLine({ field, id, label, what, group, source, error, note
         {notes}
         {/* A plain "Set here" is on the label's row, as SettingsForm's own fields say it: the line stays for a
             screen reader, whose control it describes. */}
-        {source !== undefined && <div className={source === 'Set here' ? 'sf-src sr' : 'sf-src'} id={`${id}-src`}><span>{source}</span></div>}
+        {source !== undefined && <div className={source === 'Set here' ? 'sf-src sr' : 'sf-src'} id={`${id}-src`}>{unsetShown(source)}</div>}
       </div>
     </div>
   );
