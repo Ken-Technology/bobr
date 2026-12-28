@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // One tenant, #/tenants/<tenant>: a header with its state, what it has and its actions; its spend of the last 30
-// days in tiles; its quota; then its keys, its stored picks, the overrides that name it and its spend by payer and
+// days in tiles, and its quota as the last of them; then its keys, its stored picks, the overrides that name it and its spend by payer and
 // by model, each a section that folds. Each part reads on its own, so one failing read never hides the others.
 // Revoking a key, switching its mode and deleting a pick are final: each asks first, the server audits them, and
 // nothing reverts them.
@@ -10,7 +10,7 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject, SpendReport, SpendRow } from '../../api/types';
 import { type BulkResult, howMany } from '../../lib/changeSets';
-import { ago, count, money, NONE } from '../../lib/format';
+import { ago, count, money, NONE, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
@@ -18,14 +18,16 @@ import { Chip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { callsHref, EntityLink } from '../../ui/EntityLink';
 import { ConfirmDialog, Section } from '../../ui/form';
-import { Button, Card, CardHeader, ErrorState, PageHeader } from '../../ui/kit';
+import { Button, Card, CardHeader, ErrorState, Icon, PageHeader } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { dismissApplied, SetApplied } from '../../ui/SetApplied';
 import { StatTile } from '../../ui/StatTile';
 import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
-import { QuotaCell, useQuotas } from '../keys/quota';
+import type { BudgetStatus } from '../budgets/budgets';
+import { windowLines } from '../budgets/budgets';
+import { atLimitWords, overWords, type Quota, QuotaBar, quotaText, useQuotas } from '../keys/quota';
 import { QuotaDrawer, RemoveQuotaDrawer } from '../keys/QuotaDrawer';
 import { headerProblem } from '../registry/registry';
 import {
@@ -170,10 +172,11 @@ function deletePickPath(p: Pick): string {
   return '/admin/v1/picks?' + q.toString();
 }
 
-// STALE_WHY is what a stale pick means, as its mark and its word say on hover.
+// STALE_WHY is what a stale pick means, as its mark says on hover.
 const STALE_WHY = "The operation no longer allows this model: calls run on the operation's model";
 
 // pickColumns are a stored pick's cells, its state first: amber when stale, an empty ring when nothing checked it.
+// The mark says the state, once: no column repeats "Stale" in words beside it.
 function pickColumns(stale: Map<string, boolean | undefined>, del: ((p: Pick) => void) | undefined): Column<Pick>[] {
   return [
     { key: 'state', header: <span className="sr">Status</span>, label: 'Status', icon: true, cell: (p) => {
@@ -183,11 +186,6 @@ function pickColumns(stale: Map<string, boolean | undefined>, del: ((p: Pick) =>
     { key: 'scope', header: 'Scope', phone: 'title', cell: (p) => <Target operation={p.operation} group={p.group} entity={p.entity} /> },
     { key: 'model', header: 'Model', phone: 'line', cell: (p) => <EntityLink kind="model" name={p.model} /> },
     { key: 'set', header: 'Set', phone: 'line', cell: (p) => `by ${p.set_by}, ${ago(p.set_at)}` },
-    { key: 'stale', header: 'Stale', phone: 'end', cell: (p) => {
-      const s = stale.get(pickId(p));
-      if (s === false) return undefined;
-      return s ? <span title={STALE_WHY}>Stale</span> : <span className="tn-quiet">Not checked</span>;
-    } },
     ...(del ? [{
       key: 'acts', header: '', label: 'Actions', align: 'right' as const, phone: 'line' as const,
       cell: (p: Pick) => <Button size="xs" aria-label={`Delete pick ${scopeText(p)}`} onClick={() => del(p)}>Delete</Button>,
@@ -217,6 +215,38 @@ const MODEL_COLUMNS = spendColumns('Model', (r) => (r.key ? <EntityLink kind="mo
 const spendKey = (r: SpendRow) => (r.others ? '\u0000others' : r.key);
 
 type Read<T> = { data?: T; error?: unknown; loading: boolean; reload(): void };
+
+// QuotaTile is the tenant's quota as the last tile of the row of tiles, as wide as what it says and no wider: its
+// bar over one line, the amounts and when the window starts again ("$17.88 of $2,000.00 a month · Resets Jan 1"),
+// and under it what a spent quota does to the calls. The whole tile opens the quota's budget, as the first tiles
+// open the tenant's calls. when comes from the budget's own read and is left out until that answers. A tenant with
+// no quota has a plain tile that says so.
+function QuotaTile({ q, read, when }: { q?: Quota; read: { data?: unknown; error?: unknown; reload(): void }; when?: string }) {
+  if (read.error) {
+    return (
+      <div className="tile tn-quota" role="group" aria-label="Quota">
+        <span className="tile-l">Quota</span>
+        <span className="tn-q-err">
+          {isNotBuilt(read.error) ? 'Quotas are not built yet.' : <>{refusal(read.error)} <Button size="xs" onClick={read.reload}>Try again</Button></>}
+        </span>
+      </div>
+    );
+  }
+  if (!read.data) return <StatTile label="Quota" value={NONE} loading />;
+  if (!q) return <StatTile label="Quota" value="None" />;
+  const text = quotaText(q);
+  const name = `Quota, ${text}${when ? `, ${when.charAt(0).toLowerCase()}${when.slice(1)}` : ''}. Opens its budget, ${q.budget}`;
+  return (
+    <a className="tile tn-quota" href={href('budget', q.budget)} aria-label={name} title={`${percent(q.share)} used. At the limit: ${atLimitWords(q)}. Opens the budget ${q.budget}.`}>
+      <span className="tile-l">Quota<Icon name="chevr" size={14} className="go" /></span>
+      <span className="qt tn-q">
+        <QuotaBar q={q} />
+        <span className="qt-t">{text}{when && <span className="tn-q-when">{when}</span>}</span>
+        {q.share >= 1 && <span className="qt-over">{overWords(q)}</span>}
+      </span>
+    </a>
+  );
+}
 
 function SpendTable({ title, read, columns }: { title: string; read: Read<SpendReport>; columns: Column<SpendRow>[] }) {
   return (
@@ -255,6 +285,9 @@ export function TenantDetail({ tenant }: { tenant: string }) {
   const mine = useMemo(() => overridesFor(tenant, objects.data ?? []), [tenant, objects.data]);
   const privacy = mine.some((o) => !!overrideSpec(o).settings?.privacy);
   const q = quotas.of('tenant', tenant);
+  // The quota's budget says when its window starts again; the quota itself does not.
+  const budget = useApi<BudgetStatus>(q ? '/admin/v1/budgets/' + encodeURIComponent(q.budget) : null);
+  const resets = budget.data ? windowLines(budget.data).when : undefined;
   const total = payer.data?.total;
   const paidBy = (who: string) => payer.data?.rows.find((r) => r.key === who)?.cost_usd ?? 0;
   const calls = callsHref({ tenant, since });
@@ -292,10 +325,16 @@ export function TenantDetail({ tenant }: { tenant: string }) {
     setDone(undefined);
     setDrawer(which);
   };
+  // A changed quota keeps its budget's name, so the budget is asked for again too: its window may be another now,
+  // and the tile says when that one starts again.
+  const reread = () => {
+    quotas.reload();
+    budget.reload();
+  };
   const applied = (result: BulkResult, message: string) => {
     setDrawer(null);
     setDone({ result, message });
-    quotas.reload();
+    reread();
   };
   const noSpend = payer.data && model.data && !payer.data.rows.length && !model.data.rows.length;
 
@@ -329,18 +368,13 @@ export function TenantDetail({ tenant }: { tenant: string }) {
       />
       <div className="scroll">
         <div className="content tn-page">
-          <div className="tiles">
+          <div className="tiles tn-tiles">
             <StatTile label={SPEND_WORD.all} value={total ? money(total.cost_usd) : NONE} loading={!answered(payer)} href={calls} />
             <StatTile label="Calls, 30 days" value={total ? count(total.calls) : NONE} loading={!answered(payer)} href={calls} />
             <StatTile label={SPEND_WORD.operator} value={total ? money(paidBy('operator')) : NONE} loading={!answered(payer)} />
             <StatTile label={SPEND_WORD.tenant} value={total ? money(paidBy('tenant')) : NONE} loading={!answered(payer)} />
+            <QuotaTile q={q} read={quotas} when={resets} />
           </div>
-          <Card role="group" aria-label="Quota">
-            <CardHeader title="Quota" />
-            <Guard label="Quota" loading={!quotas.data} error={quotas.error} stub="Quotas are not built yet." onRetry={quotas.reload}>
-              {() => <div className="tn-qt"><QuotaCell q={q} /></div>}
-            </Guard>
-          </Card>
           <div className="tn-secs">
             <Block title="Keys" n={keys.data ? live.length : undefined}>
               {dotted ? <p className="tn-note">This tenant's keys cannot be read: its name is a path segment.</p> : (
@@ -381,7 +415,7 @@ export function TenantDetail({ tenant }: { tenant: string }) {
       {ask && <Confirm key={ask.title} ask={ask} onClose={() => setAsk(null)} />}
       {drawer === 'set' && <QuotaDrawer tenants={[tenant]} quotas={quotas.data ?? []} onClose={() => setDrawer(null)} onApplied={applied} />}
       {drawer === 'remove' && q && <RemoveQuotaDrawer quotas={[q]} onClose={() => setDrawer(null)} onApplied={applied} />}
-      {done && <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} onUndone={quotas.reload} />}
+      {done && <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} onUndone={reread} />}
     </>
   );
 }

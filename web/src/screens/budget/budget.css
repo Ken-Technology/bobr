@@ -11,10 +11,12 @@
 .bdt .bdt-card .card-h{padding-bottom:10px}
 .bdt .bdt-card > .empty{padding:16px 16px 24px}
 
-/* the summary: what it counts and its facts on the left, what it spent on the right */
+/* the summary: what it counts and its facts on the left, what it spent on the right. The facts are a line each:
+   the sentence and three facts are as tall as the figure, its bar and its line, so no empty band is left under
+   either side */
 .bdt .bdt-sum{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:24px;padding:18px 20px}
 .bdt .bdt-sentence{margin:0 0 10px;font-size:14.5px;font-weight:500;line-height:1.45;overflow-wrap:anywhere}
-.bdt .bdt-facts{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--text-2)}
+.bdt .bdt-facts{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--text-2)}
 .bdt .bdt-asked{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:12px 0 0;font-size:13px;overflow-wrap:anywhere}
 .bdt .bdt-sum-used .lb{font-size:13px;color:var(--muted)}
 .bdt .bdt-sum-used .big{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:2px 0 10px}
@@ -25,12 +27,10 @@
 .bdt .bdt-caption{margin:0;padding:0 0 8px;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
 .bdt .bdt-burn .bdt-caption:last-child{padding:8px 0 0}
 
-/* buckets: the kit's brief table under its search. The Used cell is the meter and the share beside it */
+/* buckets: the kit's brief table under its search. The Used cell is the list's bar with its percent beside it */
 .bdt .bdt-count{font-size:12px;color:var(--muted)}
 .bdt .bdt-search{display:grid;max-width:452px;padding:0 16px 12px}
-.bdt .bdt-u{display:flex;align-items:center;gap:10px;min-width:170px}
-.bdt .bdt-u .bud-bar{flex:1}
-.bdt .bdt-pct{width:42px;text-align:right;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bdt .bdt-u{display:block;min-width:170px}
 .bdt .bdt-more{display:flex;align-items:center;gap:12px;padding:12px 16px 16px;border-top:1px solid var(--line)}
 .bdt .bdt-more .bdt-quiet{padding:0}
 

@@ -22,6 +22,14 @@ describe('tenants stylesheet', () => {
     expect(phone()).not.toMatch(/dtbl-row|dtbl-aside|dtbl-lbl/);
   });
 
+  it('gives the quota tile twice a figure\'s width only when it holds a quota, and styles the row by its own class', () => {
+    // Five even tiles; the fifth is wide only around a quota's line, not around the one word "None".
+    expect(css).toMatch(/\.tn \.tn-tiles\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\)\}/);
+    expect(css).toMatch(/@media \(min-width:1100px\)\{\s*\.tn \.tn-tiles:has\(> \.tn-quota\)\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\) minmax\(0,2fr\)\}/);
+    // The row of tiles is the kit's (cards.css): this sheet names its own class on it.
+    expect(css).not.toMatch(/\.tiles[\s{,.:>]/);
+  });
+
   it('colors nothing itself and names no kit mark or chip', () => {
     expect(css).not.toMatch(/var\(--(red|amber|green|violet)/);
     expect(css).not.toMatch(/\.(si|si-w|chip)[\s{,.:>]/);

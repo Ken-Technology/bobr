@@ -38,7 +38,7 @@ import { QUICKSTART } from '../quickstart/Quickstart';
 import { Chart } from './Chart';
 import { NearLimit } from './NearLimit';
 import {
-  callsLink, dailyCost, deltaText, isoMidnight, type KeyTotal, type Month, monthOf, nextMonth, previousMonth, type Row, sameDays, totalsByKey,
+  callsLink, changeText, dailyCost, deltaText, isoMidnight, type KeyTotal, type Month, monthOf, nextMonth, previousMonth, type Row, sameDays, shareText, totalsByKey,
 } from './data';
 
 type By = 'group' | 'operation' | 'model' | 'vendor' | 'tenant' | 'caller' | 'variant';
@@ -72,11 +72,6 @@ function sum<T>(items: T[], f: (t: T) => number): number {
 // short is a day of m as "Nov 23"; dateShort reads local time, so it gets a local date.
 function short(m: Month, day: number): string {
   return dateShort(new Date(m.start.getUTCFullYear(), m.start.getUTCMonth(), day).toISOString());
-}
-
-// change is "+8.4%" or "−2.6%" for cur against prev, or nothing when prev is 0.
-function change(cur: number, prev: number): string {
-  return prev > 0 ? deltaText(cur / prev - 1) : '';
 }
 
 // Total is the month's total, which counts each call once. The demo's fixtures and an older server send
@@ -416,10 +411,16 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
     { key: 'share', header: 'Share', align: 'right', width: '132px', phone: 'line', phoneLabel: true,
       cell: (t) => {
         const share = total > 0 ? t.cost / total : 0;
-        return <span className="sp-share"><span className="sp-bar"><i style={{ width: `${Math.min(100, share * 100)}%` }} /></span>{percent(share)}</span>;
+        // A share too small to write is "<0.1%" (shareText), never the "0.0%" of a key that spent nothing.
+        return <span className="sp-share"><span className="sp-bar"><i style={{ width: `${Math.min(100, share * 100)}%` }} /></span><span className="sp-share-n">{shareText(t.cost, total)}</span></span>;
       } },
-    { key: 'change', header: `vs ${prevShort}`, align: 'right', width: '104px', phone: 'line', phoneLabel: true,
-      cell: (t) => (t.others ? null : change(t.cost, before.get(t.key) ?? 0)) },
+    // A change too large to compare reads "over 1,000%", with the number in its tooltip (changeText).
+    { key: 'change', header: `vs ${prevShort}`, align: 'right', width: '116px', phone: 'line', phoneLabel: true,
+      cell: (t) => {
+        if (t.others) return null;
+        const c = changeText(t.cost, before.get(t.key) ?? 0);
+        return c.exact ? <span className="sp-chg" title={c.exact}>{c.text}</span> : c.text;
+      } },
     // The button that shows a key on the daily chart has a column of its own, so the header says what the icon does.
     // A phone row has no header: there the button says it itself (sp-pick's words).
     { key: 'chart', header: 'Chart', align: 'right', width: '80px', phone: 'line', phoneLabel: false,
