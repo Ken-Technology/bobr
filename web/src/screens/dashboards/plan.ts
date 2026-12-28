@@ -23,13 +23,15 @@ export interface Request { id: string; spec: QuerySpec }
 // the buckets of each key (a bar list, from the answer over time of the same grouping).
 export type Read = 'whole' | 'range';
 // Plan is the requests in the order to send them, the request each chart reads (by chart key), the bucket starts
-// of the window, and for a chart that reads another shape of answer than its own, how (reads, by chart key).
-export interface Plan { requests: Request[]; of: Record<string, string>; buckets: string[]; reads?: Record<string, Read> }
+// of the window, and for a chart that reads another shape of answer than its own, how (reads, by chart key). sides
+// is the grain each chart's request is asked at, by chart key: a chart of a measure both ledger grains read rides
+// either, and what may be added up from its answer depends on which (distinctAt).
+export interface Plan { requests: Request[]; of: Record<string, string>; buckets: string[]; reads?: Record<string, Read>; sides?: Record<string, Side> }
 
 // LIMIT is the keys a grouped chart names; the server folds the rest into _other.
 export const LIMIT = 8;
 
-type Side = NonNullable<QuerySpec['grain']>;
+export type Side = NonNullable<QuerySpec['grain']>;
 
 // windowOf is the window and the bucket of a range ("24h", "7d", "30d", any window a saved view holds), or of
 // fixed dates: whole buckets, the last one still open.
@@ -85,6 +87,14 @@ const DISTINCT = new Set(['calls', 'unpriced_calls']);
 const adds = (c: ChartDef, side: Side): boolean =>
   (c.query.measures?.length ?? 0) > 0
   && c.query.measures!.every((m) => MEASURES.some((x) => x.name === m && x.additive) && !(side === 'attempts' && DISTINCT.has(m)));
+// distinctAt says a chart of one measure draws a count of distinct calls: its answer's column says it adds up, and
+// neither its keys nor its buckets do. side is the grain its answer was asked at, as the plan says it (Plan.sides).
+// Without one it is the chart's own, and a chart that names none is taken at the attempts grain, the server's
+// default: where nobody knows, nothing is added up.
+export function distinctAt(c: ChartDef, side: Side | undefined = sideOf(c)): boolean {
+  const measures = c.query.measures?.length ? c.query.measures : ['calls'];
+  return measures.length === 1 && DISTINCT.has(measures[0]) && (side ?? 'attempts') === 'attempts';
+}
 // slotOf is what charts must agree on, the grain aside, to share a request.
 const slotOf = (c: ChartDef, scope: Scope): string => JSON.stringify([groupOf(c, scope) ?? '', whereOf(c, scope), timed(c)]);
 
@@ -103,6 +113,7 @@ export function planFor(d: Pick<Dashboard, 'lead' | 'charts'>, scope: Scope): Pl
   const leads = (side: Side): boolean => (side === 'attempts' || side === 'calls') && (leadGrain === 'both' || leadGrain === side);
   const requests: Request[] = [];
   const of: Record<string, string> = {};
+  const sides: Record<string, Side> = {};
   // What each request is: its grain, grouping and filter, and whether it is a series.
   const shapes = new Map<string, { side: Side; by?: string; where: string; timed: boolean }>();
   for (const c of d.charts) {
@@ -133,6 +144,7 @@ export function planFor(d: Pick<Dashboard, 'lead' | 'charts'>, scope: Scope): Pl
     }
     for (const m of c.query.measures ?? []) if (!r.spec.measures!.includes(m)) r.spec.measures!.push(m);
     of[c.key] = id;
+    sides[c.key] = side;
   }
   // A request whose charts all draw sums is not sent when a series split by a key, on its grain and filter, is:
   // that answer holds the same sums. A series over every call is its keys added up in each bucket, as the server
@@ -160,7 +172,7 @@ export function planFor(d: Pick<Dashboard, 'lead' | 'charts'>, scope: Scope): Pl
   // Every request ranks its keys by its first measure: the lead for the ledger's, so the cards agree on them.
   // A request with no measure at all (a chart that names none) leaves the order to the server.
   for (const r of requests) if (r.spec.measures!.length) r.spec.order = `-${r.spec.measures![0]}`;
-  return { requests, of, buckets: bucketsOf(scope.since, scope.until, scope.interval), ...(Object.keys(reads).length ? { reads } : {}) };
+  return { requests, of, buckets: bucketsOf(scope.since, scope.until, scope.interval), ...(Object.keys(reads).length ? { reads } : {}), sides };
 }
 
 // readAs is an answer as a chart that did not ask for it reads it (Read); with no read it is the answer itself.
@@ -208,7 +220,9 @@ export function readAs(read: Read | undefined, res: QueryResult): QueryResult {
 // Shape is what one chart draws from its request's answer. lines are a line chart's, in rank order; rows a
 // bar list's or a table's, one per key over the window; total (and previous, with compare) the stat of its
 // first measure, or of every measure summed when a chart of several draws them as the parts of one whole (the
-// Tokens card: input plus output). by is the dimension of the keys when the chart is split by one. before is the window before,
+// Tokens card: input plus output). A line of a chart of several measures has its measure's own total over the
+// window, the answer's: the number its legend says, which for a count of distinct calls is not its buckets added up.
+// by is the dimension of the keys when the chart is split by one. before is the window before,
 // one value per bucket, for a time chart of one measure that is not split, under compare: the comparison line.
 // A row's value, and the total, is null when the answer has none (a percentile of no calls): the chart draws
 // the dash for it, as a line draws a gap, and never 0.
@@ -216,14 +230,15 @@ export interface Shape {
   unit: Unit;
   additive: boolean;
   by?: string;
-  lines: { key: string; label: string; points: (number | null)[]; tone?: 'other' }[];
+  lines: { key: string; label: string; points: (number | null)[]; tone?: 'other'; total?: number | null }[];
   rows: { key: string; label: string; value: number | null }[];
   total: number | null;
   previous?: number;
   before?: (number | null)[];
 }
 
-export function shapeOf(c: ChartDef, scope: Scope, given: QueryResult, buckets: string[]): Shape {
+// side is the grain the answer was asked at (Plan.sides), for a chart whose plan was made with other charts.
+export function shapeOf(c: ChartDef, scope: Scope, given: QueryResult, buckets: string[], side?: Side): Shape {
   // An answer in another shape than the chart's own is one the plan had it share (Read): a series split by a key
   // for a chart that is not split, or a series for a chart of the range. It is read as the chart's own would be.
   const split = (c.query.measures?.length ?? 0) > 1 ? undefined : groupOf(c, scope);
@@ -243,14 +258,15 @@ export function shapeOf(c: ChartDef, scope: Scope, given: QueryResult, buckets: 
   if (timed(c) && many) {
     // One line per measure. Its request has no grouping (groupOf), so the answer's one line is the measure over
     // every call, a ratio or a percentile too. A bucket with no value stays a gap.
-    lines = measures.map((m) => ({ key: m, label: measureLabel(m), points: linesFrom(res, buckets, m)[0]?.values ?? buckets.map(() => null) }));
+    lines = measures.map((m) => ({ key: m, label: measureLabel(m), points: linesFrom(res, buckets, m)[0]?.values ?? buckets.map(() => null), total: totalOf(res, m).value }));
   } else if (timed(c)) {
     lines = linesFrom(res, buckets, first).map((l) => ({
       key: l.key, label: by ? labelFor(l.key) : c.title, points: l.values, ...(l.key === OTHER ? { tone: 'other' as const } : {}),
     }));
     // The rows of a measure that adds up are the sums of its lines; a ratio or a percentile per key needs the
-    // table query, which the expanded chart asks.
-    if (by && col.additive) rows = lines.map((l) => ({ key: l.key, label: l.label, value: l.points.reduce<number>((s, v) => s + (v ?? 0), 0) }));
+    // table query, which the expanded chart asks. So does a count of distinct calls: a call with attempts in two
+    // buckets is one call in each, and one call of its key over the window, which no sum of the line gives.
+    if (by && col.additive && !distinctAt(c, side)) rows = lines.map((l) => ({ key: l.key, label: l.label, value: l.points.reduce<number>((s, v) => s + (v ?? 0), 0) }));
     // Under compare a chart that is not split has the window before too, when the answer's rows carry it.
     if (!by && scope.compare && res.rows.some((r) => r.previous)) before = linesFrom(res, buckets, first, true)[0]?.values;
   } else {

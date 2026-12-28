@@ -314,7 +314,7 @@ describe('a count of distinct calls', () => {
   // drawn is what each chart of a dashboard draws from the answers its plan asks for.
   const drawn = (ledger: Attempt[], charts: ChartDef[]) => {
     const p = planFor({ lead: 'calls', charts }, WEEK);
-    const shapes = charts.map((c) => shapeOf(c, WEEK, readAs(p.reads?.[c.key], serve(ledger, p.requests.find((r) => r.id === p.of[c.key])!.spec)), p.buckets));
+    const shapes = charts.map((c) => shapeOf(c, WEEK, readAs(p.reads?.[c.key], serve(ledger, p.requests.find((r) => r.id === p.of[c.key])!.spec)), p.buckets, p.sides?.[c.key]));
     return { p, shapes };
   };
 
@@ -352,6 +352,38 @@ describe('a count of distinct calls', () => {
     expect(calls.total).toBe(1);
     expect(p.requests.map((r) => r.spec.interval)).toEqual([undefined, 'day']);
     expect(p.reads).toBeUndefined();
+  });
+
+  it("is never added up over the buckets of a split line either: a call sent again the next day is not two calls of its key", () => {
+    const twoDays: Attempt[] = [{ call: 'c1', at: TUE, status: 'error', model: 'large-1' }, { call: 'c1', at: WED, status: 'ok', model: 'large-1' }];
+    const byModel = (measure: string, grain?: 'calls') =>
+      keyed([{ title: `${measure} by model`, type: 'line', span: 1, query: { ...(grain ? { grain } : {}), measures: [measure], by: ['model'] } }]);
+    const { p, shapes: [calls] } = drawn(twoDays, byModel('calls'));
+    // The line is the call in each day it has an attempt in, and the total the answer's own: one call.
+    expect(calls.lines.map((l) => [l.key, l.points.filter((v) => v)])).toEqual([['large-1', [1, 1]]]);
+    expect(calls.total).toBe(1);
+    // No row says 2 calls of large-1: the number of a key over the window is the table query's, which the open chart asks.
+    expect(calls.rows).toEqual([]);
+    expect(p.sides).toEqual({ c1: 'attempts' });
+    // Attempts are rows and add up: two of them.
+    expect(drawn(twoDays, byModel('attempts')).shapes[0].rows.map((r) => [r.key, r.value])).toEqual([['large-1', 2]]);
+    // At the calls grain a row is a call, in one bucket: the chart that asks for that grain keeps its sums, and so
+    // does one that rides the calls request of its dashboard, which the plan says (sides).
+    const one = serve([twoDays[0]], { measures: ['calls'], by: ['model'], interval: 'day' });
+    const [own] = byModel('calls', 'calls');
+    expect(shapeOf(own, WEEK, one, p.buckets).rows.map((r) => [r.key, r.value])).toEqual([['large-1', 1]]);
+    const [rides] = byModel('calls');
+    expect(shapeOf(rides, WEEK, one, p.buckets, 'calls').rows.map((r) => [r.key, r.value])).toEqual([['large-1', 1]]);
+    expect(shapeOf(rides, WEEK, one, p.buckets).rows).toEqual([]);
+    const mixed = planFor({ lead: 'calls', charts: keyed([...byModel('calls'), { title: 'Error rate', type: 'line', span: 1, query: { measures: ['error_rate'], by: ['model'] } }]) }, WEEK);
+    expect(mixed.sides).toEqual({ c1: 'calls', c2: 'calls' });
+  });
+
+  it("says each measure's own total in a chart of several: the legend of a count is the answer's, not its buckets added up", () => {
+    const twoDays: Attempt[] = [{ call: 'c1', at: TUE, status: 'error', model: 'large-1' }, { call: 'c1', at: WED, status: 'ok', model: 'large-1' }];
+    const charts = keyed([{ title: 'Calls and attempts', type: 'line', span: 1, query: { measures: ['calls', 'attempts'] } }]);
+    const { shapes: [both] } = drawn(twoDays, charts);
+    expect(both.lines.map((l) => [l.key, l.points.filter((v) => v), l.total])).toEqual([['calls', [1, 1], 1], ['attempts', [1, 1], 2]]);
   });
 
   it('still shares an answer where a count adds up: the rows of the calls grain are one per call, and attempts are rows', () => {

@@ -51,7 +51,7 @@ export function DashGrid({ charts, scope, plan, answerOf, restOf, reload, now, e
     <div className="cgrid dash-grid">
       {charts.map((c) => {
         const a = answerOf(plan.of[c.key]);
-        const shape = a.data && shapeOf(c, scope, a.data, plan.buckets);
+        const shape = a.data && shapeOf(c, scope, a.data, plan.buckets, plan.sides?.[c.key]);
         const none = a.data !== undefined && a.data.rows.length === 0;
         return (
           <ChartCard key={c.key} title={c.title} subtitle={subtitleOf(c, scope, byLabel)} span={c.span} expandHref={expandFor(c)}

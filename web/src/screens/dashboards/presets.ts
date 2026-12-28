@@ -15,7 +15,7 @@
 import type { components } from '../../api/schema';
 import type { Rest } from '../../ui/charts/fold';
 import { columnOf, labelFor, measureAt, measureLabel, OTHER, type QueryResult, type QueryRow } from '../analytics/analytics';
-import type { Request } from './plan';
+import { distinctAt, type Request, type Side } from './plan';
 
 export type DashboardChart = components['schemas']['DashboardChart'];
 
@@ -121,15 +121,24 @@ export function everyKey(requests: Request[]): Request[] {
 // cardOf is the answer a card draws its chart from, and what the chart says of its rest. A measure that adds up names
 // the first TOP keys that have a value over the range: a key at zero gives its place to the next, and every key not
 // named is summed into the answer's own Others, bucket by bucket. The rest of a rate or a percentile has no value to
-// be worked out from its keys', so its answer stays whole and the plot draws those keys apart. A chart that is not a
-// line, not split, or of several measures is drawn from the answer as it is, and has no rest.
-export function cardOf(c: ChartDef, res: QueryResult): { data: QueryResult; rest?: Rest } {
+// be worked out from its keys', so its answer stays whole and the plot draws those keys apart. Nor has the rest of a
+// count of distinct calls (distinctAt; side is the grain the answer was asked at, Plan.sides): a call with attempts
+// under two keys is one call under each, and one call of the rest, so its keys are drawn apart too, those with a
+// value over the range first, as the plot names the first TOP it is given. A chart that is not a line, not split, or
+// of several measures is drawn from the answer as it is, and has no rest.
+export function cardOf(c: ChartDef, res: QueryResult, side?: Side): { data: QueryResult; rest?: Rest } {
   const measure = c.query.measures?.[0];
   if (c.type !== 'line' || !measure || c.query.measures!.length > 1 || res.columns[0]?.kind !== 'key' || res.columns[1]?.kind !== 'time') return { data: res };
   if (!columnOf(res, measure).additive) return { data: res, rest: { sums: false, top: TOP } };
   const at = measureAt(res, measure);
   const places = [...new Set(res.rows.map((r) => r.keys[0]))].filter((k) => k !== OTHER);
   const live = places.filter((k) => res.rows.some((r) => r.keys[0] === k && r.values[at]));
+  if (distinctAt(c, side)) {
+    // The rows keep their order within each part: the keys with a value, then those at zero, then the answer's rest.
+    const part = (r: QueryRow) => (r.keys[0] === OTHER ? 2 : live.includes(r.keys[0]) ? 0 : 1);
+    const rows = live.length && live.length < places.length ? [0, 1, 2].flatMap((p) => res.rows.filter((r) => part(r) === p)) : res.rows;
+    return { data: rows === res.rows ? res : { ...res, rows }, rest: { sums: false, top: TOP } };
+  }
   // With no value anywhere the names are all the chart has.
   const top = new Set((live.length ? live : places).slice(0, TOP));
   const past = places.filter((k) => !top.has(k));

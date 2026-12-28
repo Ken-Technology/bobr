@@ -180,6 +180,37 @@ describe('the keys a card names', () => {
     expect(cardOf(perCall, res)).toEqual({ data: res, rest: { sums: false, top: 4 } });
   });
 
+  it('never add up a count of distinct calls: a call with attempts under two keys the card does not name is one call of the rest, not two', () => {
+    // Six vendors on one day. One call failed at e and was answered by f: it is a call of each, as the server counts
+    // the calls of a key at the attempts grain, and one of the 12 calls of the day.
+    const byVendor = (measure: string, grain?: 'calls'): ChartDef =>
+      ({ key: 'c1', title: `${measure} by vendor`, type: 'line', span: 1, query: { ...(grain ? { grain } : {}), measures: [measure], by: ['vendor'] } });
+    const of = (measure: string, values: Record<string, number>): QueryResult => ({
+      columns: [{ name: 'vendor', kind: 'key' }, { name: 'day', kind: 'time' }, { name: measure, kind: 'measure', unit: 'count', additive: true }],
+      rows: Object.entries(values).map(([k, v]) => ({ keys: [k, DAYS[0]], values: [v] })),
+      totals: { keys: [], values: [12] }, filters: [], source: 'raw', approximate: false,
+    });
+    const res = of('calls', { a: 4, b: 3, c: 2, d: 2, e: 1, f: 1 });
+    const card = cardOf(byVendor('calls'), res, 'attempts');
+    // No row adds e and f up to 2: each key keeps its own line, and the plot draws the ones past the top apart.
+    expect(card).toEqual({ data: res, rest: { sums: false, top: 4 } });
+    expect(card.data.rows.some((r) => r.keys[0] === '_other')).toBe(false);
+    // A chart that names no grain is asked at the server's default, attempts, unless its plan says otherwise.
+    expect(cardOf(byVendor('calls'), res)).toEqual(card);
+    // At the calls grain a row is a call under one key: e and f are two calls there, and the rest is their sum.
+    for (const summed of [cardOf(byVendor('calls'), res, 'calls'), cardOf(byVendor('calls', 'calls'), res)]) {
+      expect(summed.rest).toEqual({ sums: true, names: ['e', 'f'], places: ['a', 'b', 'c', 'd', 'e', 'f'] });
+      expect(summed.data.rows.at(-1)).toEqual({ keys: ['_other', DAYS[0]], values: [2] });
+    }
+    // Attempts are rows: they add up at their own grain.
+    expect(cardOf(byVendor('attempts'), of('attempts', { a: 4, b: 3, c: 2, d: 2, e: 1, f: 1 }), 'attempts').data.rows.at(-1)).toEqual({ keys: ['_other', DAYS[0]], values: [2] });
+    // The calls that ran without a price are counted distinct too. A key with none gives its place to the next, as
+    // in a chart that adds up: the keys with a value come first, and the plot names the first four.
+    const unpriced = cardOf(byVendor('unpriced_calls'), of('unpriced_calls', { a: 0, b: 3, c: 0, d: 2, e: 1, f: 1 }));
+    expect(unpriced.rest).toEqual({ sums: false, top: 4 });
+    expect(unpriced.data.rows.map((r) => [r.keys[0], r.values[0]])).toEqual([['b', 3], ['d', 2], ['e', 1], ['f', 1], ['a', 0], ['c', 0]]);
+  });
+
   it('leave the answer as it is with four keys or fewer, and for a chart with no rest to speak of', () => {
     const four = answer(['a', 'b', 'c', 'd']);
     expect(cardOf(cost, four)).toEqual({ data: four, rest: { sums: true, names: [], places: ['a', 'b', 'c', 'd'] } });

@@ -79,7 +79,7 @@ export function useCards(charts: ChartDef[], plan: Plan, waiting = false): {
   const rests = new Map<string, Rest | undefined>();
   for (const c of charts) {
     const a = answerOf(plan.of[c.key]);
-    const card = a.data && cardOf(c, readAs(plan.reads?.[c.key], a.data));
+    const card = a.data && cardOf(c, readAs(plan.reads?.[c.key], a.data), plan.sides?.[c.key]);
     answers[c.key] = card ? { ...a, data: card.data } : a;
     rests.set(c.key, card?.rest);
   }
