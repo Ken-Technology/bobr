@@ -5,13 +5,14 @@
 // they are (byUrgency): what fails now leads what only waits. useNeedsYou picks them, from the sidebar's read and,
 // when that leaves out something that fails, one more. What an action says goes to a toast, the Inbox's own
 // (notifyToast): its words, its Undo, and one toast at a time. On a phone an item's Dismiss is the x at its top
-// right (DismissX), so the words do not take a line of their own under the item's other buttons.
+// right (DismissX), so the words do not take a line of their own under the item's other buttons, and the block
+// lists two items, so the day's numbers under it are on the first screen too.
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { ago, count } from '../../lib/format';
 import { usePhone } from '../../lib/usePhone';
 import { href } from '../../shell/route';
-import { Card, IconButton } from '../../ui/kit';
+import { Card, Icon, IconButton } from '../../ui/kit';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { type ActionProps, dismissedText, dismissItems, ItemActions, notDone, notifyToast } from '../inbox/actions';
 import { INBOX, useInboxFirst } from '../inbox/count';
@@ -20,8 +21,9 @@ import { Sentence } from '../inbox/Sentence';
 import { GROUP_LABEL, type InboxItem, type InboxList } from '../inbox/types';
 import { Block, SEE_ALL } from './Block';
 
-// SHOWN is how many items the block lists.
+// SHOWN is how many items the block lists, and ON_PHONE how many of them a phone shows.
 const SHOWN = 3;
+const ON_PHONE = 2;
 
 // RANK is a mark's place in the list: red first, then amber, then anything else.
 const RANK: Partial<Record<string, number>> = { fail: 0, warn: 1 };
@@ -103,12 +105,16 @@ export function NeedsYou({ items, open, canChange, reload }: { items: InboxItem[
   const phone = usePhone();
   // Only a person who may dismiss, and only an item that can be: the Inbox draws Dismiss by the same rule.
   const x = (it: InboxItem) => phone && canChange && it.actions.includes('dismiss');
+  const shown = byUrgency(items).slice(0, phone ? ON_PHONE : SHOWN);
+  // On a phone the way to the rest is the card's last line, which says how many they are: "1 more in the Inbox". The
+  // heading then has no second link to the same list.
+  const more = phone ? open - shown.length : 0;
   return (
-    <Block id="hm-needs" icon="inbox" title="Needs you" sub={`${count(items.length)} of ${count(open)}`}
-      all={{ label: SEE_ALL, href: href('inbox') }}>
+    <Block id="hm-needs" icon="inbox" title="Needs you" sub={`${count(shown.length)} of ${count(open)}`}
+      all={more > 0 ? undefined : { label: SEE_ALL, href: href('inbox') }}>
       <Card>
         <ul className="hm-items" role="list">
-          {byUrgency(items).map((it) => (
+          {shown.map((it) => (
             <li key={it.id} className="hm-it">
               <span className="hm-it-i">
                 <StatusIcon {...itemStatus(it)} />
@@ -124,6 +130,7 @@ export function NeedsYou({ items, open, canChange, reload }: { items: InboxItem[
             </li>
           ))}
         </ul>
+        {more > 0 && <p className="hm-more"><a className="qlink" href={href('inbox')}>{count(more)} more in the Inbox<Icon name="chevr" size={14} /></a></p>}
       </Card>
     </Block>
   );

@@ -97,7 +97,7 @@ export function Home(): ReactElement {
   // through, as the row's step and the sheet's own title say, and "Send another call" after.
   const way = { label: passedCall(start.reads) ? 'Send another call' : 'Send your first call', href: QUICKSTART };
   // The card "Send your first call" opens the sheet until the first call; after it the card leads to the calls,
-  // and a quiet link under the day's numbers is Home's way to the sheet. It is also the way once the row is hidden.
+  // and a quiet link in the day's heading is Home's way to the sheet. It is also the way once the row is hidden.
   // It waits for the reads that tell it whether a call went through, so it is drawn once, with its words. With the
   // row hidden and nothing to list, the block of a new project holds the page's filled button to the same sheet, so
   // the link is left out, and before a first call it waits for the lists to say which it is.
@@ -114,12 +114,10 @@ export function Home(): ReactElement {
   // shows and goes.
   const allCalls = (!hidden && !start.settled) || noCall ? undefined : { label: 'All calls', href: CALLS };
 
-  // What the block of a project with nothing to list offers. Under the row it is the row's next step, in the
-  // step's own words and to the step's own address, so the page names one next step; with the row hidden it is the
-  // sheet that sends a call.
-  const nextStep = steps.find((x) => !x.done);
+  // What the block of a project with nothing to list offers: nothing under the row, which fills the page's one next
+  // step, and with the row hidden the sheet that sends a call.
   const started = !hidden && !allDone;
-  const next = started ? (nextStep?.href !== undefined ? { label: nextStep.title, href: nextStep.href } : undefined) : start.settled ? way : undefined;
+  const next = !started && start.settled ? way : undefined;
 
   const dismiss = () => {
     setHidden(true);

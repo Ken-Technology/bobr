@@ -24,6 +24,19 @@ describe('FirstCall', () => {
     expect(container.querySelector('.qs-call')).toBeNull();
   });
 
+  it('says it is not waiting before there is a key to wait for, in the same box with a still mark, and turns into the wait', () => {
+    const { container, rerender } = render(<FirstCall wait={{}} idle="Create the key, and this checks for its first call." />);
+    const status = screen.getByRole('status');
+    expect([status.className, status.textContent]).toEqual(['qs-wait', 'Not waiting yetCreate the key, and this checks for its first call.']);
+    // No pulse: nothing is asked. The mark is decoration, as the pulse is.
+    expect([container.querySelector('.qs-pulse'), container.querySelector('.qs-still')!.getAttribute('aria-hidden')]).toEqual([null, 'true']);
+    // The wait begins in the same live region, so a screen reader hears it.
+    rerender(<FirstCall wait={{}} hint="Checks every 3 seconds." />);
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status.textContent).toBe('Waiting for the first call...Checks every 3 seconds.');
+    expect([container.querySelector('.qs-pulse') !== null, container.querySelector('.qs-still')]).toEqual([true, null]);
+  });
+
   it("takes the caller's hint, and says why a poll failed while it goes on waiting", () => {
     render(<FirstCall wait={{ error: new Error('ledger is down') }} hint="Make one call with the key above." />);
     const status = screen.getByRole('status');

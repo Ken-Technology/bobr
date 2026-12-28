@@ -69,6 +69,8 @@
 .sd .tv-err{margin:10px 0 4px;padding:10px 12px;border-radius:10px;background:var(--red-bg);color:var(--red);overflow-wrap:anywhere}
 /* a step's own facts and its attributes are KeyValues rows; a link among them reads as one */
 .sd .tv-own a{font-weight:500}
+/* a status with a sentence ("Recovered: 1 step under it failed") wraps in its cell: the step's box can be 308px */
+.sd .tv-own .tv-own-st{white-space:normal}
 .sd :is(.tv-none,.tv-note){display:flex;align-items:center;gap:6px;margin:12px 0 0;font-size:12.5px;color:var(--muted)}
 /* that a step kept no text stands in the text's place, at the top of its tab's panel, which pads it */
 .sd .sd-panel > .tv-none{margin-top:4px}
@@ -95,7 +97,6 @@
 /* a row's label starts as deep as the step is in the tree, by the tree row's own step and cap */
 .traces-page .tv-tm-label{display:flex;align-items:center;gap:8px;min-width:0;padding-left:var(--in)}
 .traces-page .tv-tm-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.traces-page .tv-tm-ms{flex:none;color:var(--muted)}
 /* a bar is a thin pill on its track (3px is half the track, so its ends are round), in the ink of the first series.
    It says when a step ran. The bar of a step that failed is the failing series' red, so the step is found on the
    axis without reading down the marks */
@@ -177,14 +178,16 @@
 @media (min-width:768px) and (max-width:1023px){
   .tv-page .trb-detail .kv{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
 }
+/* on the trace's own page, from a 1024px window up, the steps are half the page, and 480px where a half is less: a
+   tree row's name and chips and a timeline's bars have the room there that the column beside the list has not. The
+   step totals and the graph still take the whole body (.trb.all) */
 @media (min-width:1024px){
-  .tv-page .trb-steps{flex-basis:300px}
+  .tv-page .trb-steps{flex-basis:max(50%,480px)}
 }
-/* from 1280px the steps have the width for a row of four chips, so a model step that fell back keeps its cost;
-   the trace's own page has the room for a wider column still */
+/* from 1280px the steps beside the list have the width for a row of four chips, so a model step that fell back
+   keeps its cost */
 @media (min-width:1280px){
   .trb-steps{flex-basis:320px}
-  .tv-page .trb-steps{flex-basis:360px}
 }
 /* over the step totals and the graph, which take the whole body, the title line starts where the table and the
    graph's bar do */

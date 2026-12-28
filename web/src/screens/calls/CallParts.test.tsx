@@ -296,6 +296,29 @@ describe('TextSection', () => {
     expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
   });
 
+  it('leaves out of the rendered rows the error the step says over its tabs, and keeps it in the JSON and the copy', async () => {
+    const user = userEvent.setup();
+    const value = { status_message: 'refund not allowed', exceptions: [{ type: 'PermissionDenied', message: 'refund not allowed', stacktrace: 'at refund.py:42' }], note: 'refund not allowed' };
+    const { rerender } = render(<TextSection tab="output" value={value} said="refund not allowed" />);
+    expect(screen.queryByText('Status message')).toBeNull();
+    expect(screen.queryByText('message')).toBeNull();
+    // What the banner does not say stays: the exception's type and trace, and a key of the app's own.
+    expect(screen.getByText('PermissionDenied')).toBeTruthy();
+    expect(screen.getByText('at refund.py:42')).toBeTruthy();
+    expect(screen.getAllByText('refund not allowed')).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'JSON' }));
+    expect(document.querySelector('.sd-panel, .sd-sec')!.textContent).toContain('"status_message"');
+    await user.click(screen.getByRole('button', { name: 'Copy output' }));
+    expect(JSON.parse(await navigator.clipboard.readText())).toEqual(value);
+    // An output that held the error alone has nothing more to show.
+    await user.click(screen.getByRole('button', { name: 'Rendered' }));
+    rerender(<TextSection tab="output" value={{ status_message: 'refund not allowed' }} said="refund not allowed" />);
+    expect(screen.getByText('No output text.')).toBeTruthy();
+    // A message of its own is not the banner's: it shows.
+    rerender(<TextSection tab="output" value={{ status_message: 'try again later' }} said="refund not allowed" />);
+    expect(screen.getByText('try again later')).toBeTruthy();
+  });
+
   it('holds a busy placeholder while the text loads, and says so when there is none', () => {
     const { rerender } = render(<TextSection tab="input" wait />);
     expect(screen.getByLabelText('Loading').getAttribute('aria-busy')).toBe('true');

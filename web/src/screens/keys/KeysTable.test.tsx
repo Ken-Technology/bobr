@@ -238,8 +238,11 @@ describe('agents, API keys and people', () => {
   it('draws every role as one soft tag, never ringed like a button, a link to Access, with the tenant and the grants in its card', async () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });
     for (const name of ['admin', 'ci-deploy', 'dashboard-reader', 'support-bot']) {
-      const chips = [...cell(name, 'Role').querySelectorAll('.chip')];
-      expect(chips.map((c) => [c.tagName, c.getAttribute('href'), c.className])).toEqual([['A', '#/access', 'chip sm']]);
+      // The role comes first, and is the cell's one link; the count of what else binds the key may follow it.
+      const [role, ...more] = [...cell(name, 'Role').querySelectorAll('.chip')];
+      expect([role.tagName, role.getAttribute('href'), role.className]).toEqual(['A', '#/access', 'chip sm']);
+      expect(more.map((c) => [c.tagName, c.textContent, c.getAttribute('title')])).toEqual(
+        name === 'support-bot' ? [['SPAN', '+2', 'sets tenant keys, sets bucket limits of budget support']] : []);
       expect(cell(name, 'Role').querySelectorAll('.pill')).toHaveLength(0);
     }
     // The grants are in the chip's card, in words.
@@ -371,8 +374,8 @@ describe('agents, API keys and people', () => {
       expect(made.children).toHaveLength(1);
       expect(made.firstElementChild!.className).toBe('ky-nw');
       expect(made.textContent).toMatch(/ by [^@ ]+$/);
-      // One chip in the role, one link in the quota, nothing stacked.
-      expect(cell(name, 'Role').querySelectorAll('.chip')).toHaveLength(1);
+      // One role, one link in the quota, nothing stacked.
+      expect(cell(name, 'Role').querySelectorAll('a.chip')).toHaveLength(1);
     }
     const css = await cssOf('keys.css');
     expect(css).toMatch(/\.ky \.ky-nw\{white-space:nowrap\}/);

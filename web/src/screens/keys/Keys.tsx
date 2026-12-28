@@ -5,9 +5,9 @@
 // (KeysTable.tsx, and its bulk actions, KeysBulk.tsx). The header holds the two ways to add a caller: Connect an
 // agent, a flow of its own at #/agents?connect= (screens/agents/Connect.tsx), and New key, a sheet for an admin
 // (NewKey.tsx) that the address holds as ?new, over the list as it was. The two keep their places from tab to
-// tab, so neither moves under the pointer when the tab changes: New key first, an outline button, and Connect an
-// agent last, the section's filled one with its plus on Agents and on API keys, and an outline one on People, where
-// nobody is made. A tab with no rows at all fills its own first action in its empty state, and the header then
+// tab, so neither moves under the pointer when the tab changes: New key first, Connect an agent last. The filled one,
+// with its plus, is the tab's own action: Connect an agent on Agents, New key on API keys, and neither on People,
+// where nobody is made. A tab with no rows at all fills its own first action in its empty state, and the header then
 // fills none.
 import { type ReactElement, useEffect, useState } from 'react';
 import { can, useSession } from '../../session/session';
@@ -60,9 +60,9 @@ export function Keys({ tab, query }: { tab: KeysTab; query: URLSearchParams }): 
   const [counts, setCounts] = useState<TabCounts>();
   // Whether the tab has no rows at all: its empty state then holds the page's one filled button.
   const [empty, setEmpty] = useState(false);
-  const fill = tab !== 'people' && !empty ? { variant: 'primary', icon: 'plus' } as const : { variant: 'outline' } as const;
-  const connectLink = <Button size="sm" {...fill} href={connectHref()}>Connect an agent</Button>;
-  const newKeyButton = admin && <Button size="sm" onClick={openNewKey}>New key</Button>;
+  const fill = (own: KeysTab) => (tab === own && !empty ? { variant: 'primary', icon: 'plus' } as const : { variant: 'outline' } as const);
+  const connectLink = <Button size="sm" {...fill('agents')} href={connectHref()}>Connect an agent</Button>;
+  const newKeyButton = admin && <Button size="sm" {...fill('keys')} onClick={openNewKey}>New key</Button>;
   return (
     <div className="ky">
       <SectionHeader tab={tab} counts={counts} actions={<>{newKeyButton}{connectLink}</>} />

@@ -46,6 +46,21 @@ describe('sign-in', () => {
     expect(document.querySelector('[class*="signin"]')).toBeNull();
   });
 
+  it('keeps every example on one line on a phone: the trace leaves out its time and the budget its percent, and no row wraps', async () => {
+    renderWithApp({ search: '?fixture=signed-out' });
+    await screen.findByRole('heading', { level: 2, name: 'Sign in' });
+    // What a phone leaves out is the kit's hide-phone; the cost and the amounts stay as the app writes them.
+    expect([...document.querySelectorAll('.auth-ex .hide-phone')].map((e) => e.textContent)).toEqual(['3.7\u00a0s', '81%']);
+    const rows = [...document.querySelectorAll('.auth-ex')].map((e) => [...e.children].filter((c) => !c.classList.contains('hide-phone')).map((c) => c.textContent).join('|'));
+    expect(rows[2]).toBe('|invoke_agent support-bot|$0.0300');
+    expect(rows[5]).toBe('support-bot||$4,050.00 of $5,000.00');
+    const fs = (await import(/* @vite-ignore */ 'node:fs' as string)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/signin.css`, 'utf8');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toMatch(/\.auth-ex\{[^}]*flex-wrap:nowrap[^}]*white-space:nowrap/);
+    expect(phone).toMatch(/\.auth-bar\{[^}]*flex:1 1 0[^}]*min-width:/);
+  });
+
   it('switches the theme before signing in', async () => {
     const { user } = renderWithApp({ search: '?fixture=signed-out&theme=dark' });
     const theme = await screen.findByRole('group', { name: 'Theme' });

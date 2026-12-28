@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
-import { grantWords } from './grants';
+import { grantText, grantWords } from './grants';
 
 // shown is what a grant reads as: its text, the parts in mono, and the records it names as links to their pages.
 function shown(grant: string) {
@@ -26,6 +26,12 @@ describe('a key\'s grants', () => {
     expect(shown('rate-limits:per-tenant')).toEqual({ text: 'sets bucket limits of rate limit per-tenant', mono: [], links: [] });
     // A prefix is not a record: it is a pattern, written as code.
     expect(shown('prompts:support/')).toEqual({ text: 'writes prompts under support/', mono: ['support/'], links: [] });
+  });
+
+  it('says a grant in the same words as plain text, for a tooltip', () => {
+    for (const g of ['tenant_keys', 'tenant_data', 'budget-limits:support', 'rate-limits:per-tenant', 'prompts:support/reply', 'prompts:support/', 'made_up', 'prompts:']) {
+      expect(grantText(g)).toBe(render(<p>{grantWords(g)}</p>).container.textContent);
+    }
   });
 
   it("words a grant as a role's line is where it is a line of its own: what the key may do", () => {
