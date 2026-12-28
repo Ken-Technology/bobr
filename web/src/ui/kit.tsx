@@ -409,7 +409,7 @@ function foldsOf(acts: Element): HTMLElement[] {
   return [...acts.querySelectorAll<HTMLElement>(FOLDS)];
 }
 
-export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, actions, idChip, status, facts, className, ...rest }: {
+export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, actions, idChip, idShort, status, facts, className, ...rest }: {
   icon?: IconName;
   title: ReactNode;
   label?: string;
@@ -418,6 +418,9 @@ export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, 
   tabs?: ReactNode;
   actions?: ReactNode;
   idChip?: string;
+  // idShort is the short form of the id that the screen writes elsewhere (a breadcrumb, a list's column): the chip
+  // shows it and still copies the whole id.
+  idShort?: string;
   status?: ReactNode;
   facts?: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>) {
@@ -662,7 +665,7 @@ export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, 
         data-word={bare ? 'off' : undefined} data-title={phone && look.tight ? 'tight' : undefined} data-lines={phone && look.wrap ? '2' : undefined}>
         {icon && <Icon name={icon} size={18} />}
         <h1 className="title" ref={h1}>{title}</h1>
-        {idChip && <IdChip value={idChip} maxWidth={HEADER_ID} />}
+        {idChip && <IdChip value={idChip} short={idShort} maxWidth={HEADER_ID} />}
         {status}
         {tabs}
         <span className="sp" />

@@ -57,7 +57,6 @@ export const NEXT_STEP: Record<string, string> = {
 
 // WAIVED is route -> the parts of the rule it does not meet yet, and why. The rest of the rule still holds there.
 export const WAIVED: Record<string, { parts: Part[]; why: string }> = {
-  '#/tenants': { parts: ['button'], why: 'Spend > Tenants is being rebuilt, and its empty state with it: drop this line when its list offers one action' },
 };
 
 type Part = 'title' | 'sentence' | 'button';
