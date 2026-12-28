@@ -23,7 +23,8 @@
 // stored: a new view only where none is, Save changes only over the view that was read. A new view the server
 // refuses because one was stored under the name since the page read the list (409) is said in a sentence. Nothing
 // else changes by itself: the next Save, once the page's list holds that view, asks whether to replace it, as it
-// does for any name the list holds.
+// does for any name the list holds. That question is a confirm of its own, as the one before a delete is: Save
+// only asks, and Replace is another button in another place, so two fast presses never replace a view.
 import { type FormEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { Button, Field, Icon, IconButton } from './kit';
@@ -115,8 +116,8 @@ function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 
     ? `A view of yours is named ${words}: it will open in place of this one for you.`
     : `A shared view is named ${words}: yours will open in its place for you.`;
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  // save is Save, the form's own button and Enter in its field, and with agreed the question's Replace.
+  const save = async (agreed: boolean) => {
     if (busy) return;
     // What the last save was refused with is not said beside what this one is refused with.
     setMessage(undefined);
@@ -126,8 +127,9 @@ function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 
       setRefused(undefined);
       return setProblem(why);
     }
-    // A name taken in the same group asks before it replaces that view.
-    if (!replace && there) return setReplace(true);
+    // A name taken in the same group asks before it replaces that view. Save never replaces one: a second Save
+    // (a double-click, Enter twice) finds the question open and leaves it so.
+    if (there && !agreed) return setReplace(true);
     // Only a view the list holds is replaced. Any other name is saved as new, which the server stores only if no
     // view has it: one stored since the page read the list is not replaced unseen.
     const how: SaveHow = there ? 'replace' : 'new';
@@ -150,10 +152,23 @@ function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 
     setProblem(undefined);
     setReplace(false);
   };
+  // A question that closes takes its buttons, and the focus one of them had, with it: the focus goes back to Save,
+  // which asked. It stays where a person put it since, in the name they are typing.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (replace) asked.current = true;
+    else if (asked.current) {
+      asked.current = false;
+      if (!document.activeElement || document.activeElement === document.body) form.current?.querySelector<HTMLElement>('[type="submit"]')?.focus();
+    }
+  }, [replace]);
 
-  // The question takes the place of nothing: Save stays the same button and reads Replace, so the focus stays on it.
+  // The question takes the place of Cancel and Save, as the one before a delete takes its row's: its Replace is
+  // no button of the form, and Cancel, the last one, stands where Save was and has the focus. So neither the
+  // second press of a double-click nor a second Enter is a yes. The group is named by the question, which a
+  // screen reader says with the button the focus lands on.
   return (
-    <form ref={form} className="views-save" aria-label="Save view" onSubmit={submit} noValidate>
+    <form ref={form} className="views-save" aria-label="Save view" onSubmit={(e: FormEvent) => { e.preventDefault(); void save(false); }} noValidate>
       <div className="pop-lbl">Save current as a view</div>
       <Field label="Name" error={problem} hint={hint}>
         <input className="input" value={typed} placeholder="Failed traces" autoFocus autoComplete="off"
@@ -166,11 +181,19 @@ function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 
         </label>
       )}
       {(since ?? message) && <p className="views-err" role="alert">{since ?? message}</p>}
-      <div className="views-foot">
-        {replace && <span title={words}>Replace {words}?</span>}
-        <Button size="sm" variant="ghost" onClick={replace ? () => setReplace(false) : back}>Cancel</Button>
-        <Button size="sm" variant="primary" type="submit" disabled={busy}>{replace ? 'Replace' : 'Save'}</Button>
-      </div>
+      {/* Two keys: React would else keep Save's own button and make it Replace, under a press on its way. */}
+      {replace ? (
+        <div key="ask" className="views-foot" role="group" aria-label={`Replace ${words}?`}>
+          <span title={words}>Replace {words}?</span>
+          <Button size="sm" variant="primary" disabled={busy} onClick={() => void save(true)}>Replace</Button>
+          <Button size="sm" variant="ghost" autoFocus onClick={() => setReplace(false)}>Cancel</Button>
+        </div>
+      ) : (
+        <div key="save" className="views-foot">
+          <Button size="sm" variant="ghost" onClick={back}>Cancel</Button>
+          <Button size="sm" variant="primary" type="submit" disabled={busy}>Save</Button>
+        </div>
+      )}
     </form>
   );
 }

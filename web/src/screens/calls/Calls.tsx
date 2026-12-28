@@ -40,7 +40,7 @@ import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
-import { deleteView, saveView } from '../dashboards/store';
+import { deleteView, saveView, ViewGone } from '../dashboards/store';
 import { costDigits } from './CallCost';
 import { CallPanel } from './CallPanel';
 import { groupCalls, outcomeOf, type Place, placeFromUrl, placeKey, placeOfView, placeQuery, rangeOf, RANGES, rangeWords, readText, sortCalls, sortOf, sortParam, terms, textOf,
@@ -242,14 +242,24 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
     : saved.find((v) => v.name === place.view && v.owner === me) ?? saved.find((v) => v.name === place.view && v.owner === '');
   // A name in the address that no saved view of this page has (a link to a deleted view, a mistyped one, another
   // page's view) is not an open view, as on the trace list: the page shows the default one, and the address loses
-  // the name in place, so Back does not return to it. The views have to have answered first; one saved here is
-  // open before they list it.
-  const savedHere = useRef<string | undefined>(undefined);
-  const unknown = place.view !== undefined && !open && views.data !== undefined && !views.loading && place.view !== savedHere.current;
+  // the name in place, so Back does not return to it. The views have to have answered first.
+  // had is the view this page had under a name: one a list it read held, or one saved here, with the list as it
+  // was then (before). A view saved here is open before a list holds it, but only until the list is read again:
+  // from then on the list decides, so a view deleted elsewhere since does not stay in the address. When the name
+  // of a view the page had is let go, one line says the view was deleted; the filters stay as they are.
+  const had = useRef<{ name: string; before?: ViewList } | undefined>(undefined);
+  if (open) had.current = { name: open.name };
+  const known = had.current?.name === place.view;
+  const unknown = place.view !== undefined && !open && views.data !== undefined && !views.loading && !(known && had.current?.before === views.data);
   const view = unknown ? undefined : place.view;
+  // The rest of the address stays as it is written, the open call too.
+  const letGo = () => replaceHash(callHref(openId, [...query].filter(([k]) => k !== 'view')));
   useEffect(() => {
-    // The rest of the address stays as it is written, the open call too.
-    if (unknown) replaceHash(callHref(openId, [...query].filter(([k]) => k !== 'view')));
+    if (!unknown) return;
+    letGo();
+    if (!known) return;
+    had.current = undefined;
+    toast(`The view ${place.view} was deleted.`);
   }, [unknown, openId, query]);
   // Changed since its view was opened: the filter or the range is not the view's. With no view open the view is
   // the default one, every call. All / Errors and a batch job are not part of a view, so they change nothing here.
@@ -430,8 +440,12 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
         // write says what this page read (saveView, deleteView), so a view someone stored since is not replaced or
         // deleted unseen; refused, the list is read again.
         onSave={async (name, shared, how) => {
-          await saveView({ name, shared, page: 'calls', query: viewSpec(place) }, how, saved).finally(views.reload);
-          savedHere.current = name;
+          await saveView({ name, shared, page: 'calls', query: viewSpec(place) }, how, saved).catch((e: unknown) => {
+            // The open view is gone and the picker says so: the address lets go of it here, with no second line.
+            if (e instanceof ViewGone && name === place.view) letGo();
+            throw e;
+          }).finally(views.reload);
+          had.current = { name, before: views.data };
           toast(`Saved the view ${name}.`);
           go({ view: name });
         }}
