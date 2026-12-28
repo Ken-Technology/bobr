@@ -727,7 +727,7 @@ describe('one identity', () => {
     expect(screen.queryByText(/bobr model import/)).toBeNull();
 
     await user.click(within(screen.getByRole('list', { name: 'Family timeline' })).getByRole('link', { name: 'acme/swift-4' }));
-    expect(await screen.findByText("None of this project's models is this identity.")).toBeTruthy();
+    expect((await screen.findByText('Not in this project')).className).toBe('empty-t');
     expect(screen.queryByText(/bobr model import/)).toBeNull();
     expect(screen.queryByRole('link', { name: 'large-1' })).toBeNull();
   });

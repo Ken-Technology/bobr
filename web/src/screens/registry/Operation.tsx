@@ -438,7 +438,7 @@ const runOf = (r: Registry, v: OpView) => served(r, v.settings.model?.value as s
 // The error rate is the calls that ended failed or refused over all of them, and the line under it says so in
 // counts ("58 of 1,204 calls failed"), so the rate is read with what it counts. Its list holds every call with an
 // attempt that failed (failedOf), also one the next vendor then answered: when that is another number, a second
-// line says it ("131 had a failed attempt"), beside the first where the tile has the room.
+// line says it ("131 had a failed attempt").
 function UseTiles({ name, use, unread }: { name: string; use: OpUse; unread: boolean }) {
   const loading = !unread && use.calls === undefined;
   const hint = unread ? 'Could not be read' : `Last ${RANGE}`;
@@ -454,7 +454,7 @@ function UseTiles({ name, use, unread }: { name: string; use: OpUse; unread: boo
     <div className="tiles op-tiles">
       <StatTile label="Calls" value={said(use.calls, count)} hint={hint} href={link()} loading={loading} />
       <StatTile label="p95" value={said(use.p95, duration)} hint={hint} href={link(use.p95 !== undefined && use.p95 >= 1 ? { slow: Math.floor(use.p95) } : {})} loading={loading} />
-      <StatTile label="Error rate" value={said(use.errorRate, percent)} hint={counted} note={attempts} noteBeside={attempts !== undefined}
+      <StatTile label="Error rate" value={said(use.errorRate, percent)} hint={counted} note={attempts}
         href={failed ? link({ failed: true }) : undefined} loading={loading || listed.loading} />
       <StatTile label="Cost" value={said(use.cost, money)} hint={hint} href={link(use.cost ? { paid: true } : {})} loading={loading} />
     </div>

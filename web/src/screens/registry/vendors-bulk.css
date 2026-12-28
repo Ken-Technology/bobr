@@ -23,6 +23,13 @@
 @media (min-width:768px) and (max-width:1151px){
   .rg .vb-list .vb-why{display:none}
 }
+/* A change that waits says so with its mark and "Needs you" on every row that has one, which takes room the first
+   privacy claim was read whole in: 8px at each side of a cell, not the table's 10px, gives it back from 1152px up,
+   as the Operations list tightens its own cells (operations.css). The kit's table has no tighter cell to ask for. */
+@media (min-width:768px){
+  .rg .vb-list .dtbl :is(th,td):not(:first-child){padding-left:8px}
+  .rg .vb-list .dtbl :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:8px}
+}
 .rg .vb-host{max-width:220px}
 .rg .vb-list .rg-badges{flex-wrap:nowrap;padding:0}
 .rg .vb-list .rg-badges > .pill:first-child{flex:0 1 auto;min-width:0;display:block;line-height:20px;overflow:hidden;text-overflow:ellipsis}

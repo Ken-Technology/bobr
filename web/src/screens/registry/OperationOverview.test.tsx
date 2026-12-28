@@ -135,8 +135,6 @@ describe("an operation's last 24 hours", () => {
     expect(asked[1]).toEqual({ grain: 'attempts', measures: ['calls'], where: 'operation:support.reply -status:ok', since: asked[0].since });
     expect(where(tiles()[2])).toEqual(['operation:support.reply -status:ok', null, asked[0].since]);
     expect(tiles()[2].getAttribute('aria-label')).toBe('Error rate, 4.8%, 58 of 1,204 calls failed, 131 had a failed attempt');
-    // The two lines share a row where the tile has the room.
-    expect(tiles()[2].classList.contains('beside')).toBe(true);
     // The other tiles keep the time they are of.
     expect(said().filter((_, i) => i !== 2).map((t) => t[2])).toEqual(Array(3).fill('Last 24 hours'));
   });
@@ -145,7 +143,6 @@ describe("an operation's last 24 hours", () => {
     await renderSettled({ routes: [today([1204, 0.048, 4100, 142.33], 58), ...all], hash: '#/operations/support.reply' });
     await waitFor(() => expect(tiles()[2].getAttribute('aria-busy')).toBeNull());
     expect(lines(tiles()[2])).toEqual(['58 of 1,204 calls failed']);
-    expect(tiles()[2].classList.contains('beside')).toBe(false);
   });
 
   it('keeps what the error rate counts when the count of its list could not be read', async () => {

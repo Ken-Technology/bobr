@@ -17,8 +17,19 @@ const all = [...catalog, ...registry, ...capacity, ...spend];
 const IMPORT = /^\/admin\/v1\/catalog\/models\/[^/]+\/[^/]+\/import$/;
 const imports = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && IMPORT.test(c.path));
 const sentBody = (c: ApiRequest) => JSON.parse(c.body ?? '{}') as { name: string; tiers: string[][] };
-// line finds the element whose whole text is text, across the mono spans in it.
-const line = (text: string) => screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === text);
+
+// The card "In this project", and the kit's empty states in it as [title, sentence, the names of its next steps].
+const inProject = () => screen.getByRole('heading', { name: 'In this project' }).closest('.card') as HTMLElement;
+const empties = () => [...inProject().querySelectorAll('.empty')].map((e) => [
+  e.querySelector('.empty-t')?.textContent, e.querySelector('.empty-b')?.textContent,
+  [...e.querySelectorAll('.empty-a :is(a, button)')].map((a) => a.textContent).join(', '),
+]);
+const NOT_IN = ['Not in this project', "The project's models that are acme/swift-4 are listed here.", 'Add it to the project'];
+const noVendor = (id: string, first = true) => [
+  `No vendor of this project lists ${id}`,
+  `${first ? "None of this project's models is this identity. " : ''}Add to project needs a vendor of this project that lists it.`,
+  'Open Vendors',
+];
 
 async function open(hash: string, routes: FixtureRoute[] = all) {
   const app = await renderSettled({ routes, hash });
@@ -209,9 +220,33 @@ describe('add a catalog model to the project', () => {
   it('cannot add a model no project vendor lists', async () => {
     await renderSettled({ routes: all, hash: '#/catalog/acme/swift-1' });
     expect((screen.getByRole('button', { name: 'Add to project' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(line('No vendor in this project lists acme/swift-1.')).toBeTruthy();
-    expect(screen.getByText("None of this project's models is this identity.")).toBeTruthy();
+    // One empty state says both: it is no model of the project, and what adding it waits for.
+    expect(empties()).toEqual([noVendor('acme/swift-1')]);
+    expect(within(inProject()).getByRole('link', { name: 'Open Vendors' }).getAttribute('href')).toBe('#/vendors');
+    expect(inProject().querySelector('.empty')!.className).toBe('empty sm');
+    expect(inProject().querySelector('p:not(.empty-t)')).toBeNull();
     expect(screen.queryByText(/bobr model import/)).toBeNull();
+  });
+
+  it('says an identity that is no model of the project in an empty state that offers to add it', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/catalog/acme/swift-4' });
+    expect(empties()).toEqual([NOT_IN]);
+    expect(inProject().querySelector('.empty')!.className).toBe('empty sm');
+    expect(inProject().querySelector('p:not(.empty-t)')).toBeNull();
+    // The card's button is the header's step again under its own name, and not a second filled button.
+    const add = within(inProject()).getByRole('button', { name: 'Add it to the project' });
+    expect(add.className).toBe('btn out sm');
+    expect(screen.getAllByRole('button', { name: 'Add to project' })).toHaveLength(1);
+    expect(screen.getByRole('main').querySelectorAll('.btn.pri')).toHaveLength(1);
+    await user.click(add);
+    expect(screen.getByRole('dialog', { name: 'Add acme/swift-4 to the project' })).toBeTruthy();
+  });
+
+  it('says that no vendor lists it under the models that are it, when there are some', async () => {
+    const none: FixtureRoute = { method: 'GET', path: '/admin/v1/catalog/listings', reply: () => ({ body: { listings: [] } }) };
+    await renderSettled({ routes: [none, ...all], hash: '#/catalog/acme/swift-3' });
+    expect(within(inProject()).getByRole('link', { name: 'large-1' })).toBeTruthy();
+    expect(empties()).toEqual([noVendor('acme/swift-3', false)]);
   });
 
   // The project's vendors as the registry fixtures answer them, less fake-a: a deleted vendor's listings stay
@@ -234,7 +269,7 @@ describe('add a catalog model to the project', () => {
   it('cannot add a model only a deleted vendor lists', async () => {
     await renderSettled({ routes: [withoutA, ...all], hash: '#/catalog/acme/swift-4' });
     expect((screen.getByRole('button', { name: 'Add to project' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(line('No vendor in this project lists acme/swift-4.')).toBeTruthy();
+    expect(empties()).toEqual([noVendor('acme/swift-4')]);
   });
 
   it("says so when the vendors' lists cannot be read", async () => {
@@ -244,13 +279,15 @@ describe('add a catalog model to the project', () => {
     await renderSettled({ routes: [down, ...all], hash: '#/catalog/acme/swift-4' });
     expect((screen.getByRole('button', { name: 'Add to project' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("The vendors' lists could not be read. Reload the page to try again.")).toBeTruthy();
+    // Nothing can be added while they cannot be read, so the empty state offers no step.
+    expect(empties()).toEqual([[NOT_IN[0], NOT_IN[1], '']]);
   });
 
   it('does not offer a listing the vendor has dropped', async () => {
     // fake-a's only id for acme/swift-2 is gone since yesterday.
     await renderSettled({ routes: all, hash: '#/catalog/acme/swift-2' });
     expect((screen.getByRole('button', { name: 'Add to project' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(line('No vendor in this project lists acme/swift-2.')).toBeTruthy();
+    expect(empties()).toEqual([noVendor('acme/swift-2')]);
   });
 
   it('sends nothing on Cancel and stays on the page', async () => {
@@ -272,7 +309,8 @@ describe('add a catalog model to the project', () => {
   it('shows no button to a reader, and does not read the listings', async () => {
     const me: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
     const { calls } = await renderSettled({ routes: [me, ...all], hash: '#/catalog/acme/swift-4' });
-    expect(screen.getByText("None of this project's models is this identity.")).toBeTruthy();
+    // A reader cannot add it, so their empty state has the title and the sentence and no step.
+    expect(empties()).toEqual([[NOT_IN[0], NOT_IN[1], '']]);
     expect(screen.queryByRole('button', { name: 'Add to project' })).toBeNull();
     expect(calls.some((c) => c.path === '/admin/v1/catalog/listings')).toBe(false);
   });

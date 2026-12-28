@@ -42,8 +42,8 @@
 .ct .ct-ret > *{display:block}
 .ct .ct-cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ct .ct-names{margin:0;padding:4px 16px 16px;list-style:none;display:flex;flex-direction:column;gap:8px;font-size:13.5px}
-.ct .ct-note .ct-names{padding:0}
-.ct .ct-add{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:12px;overflow-wrap:anywhere}
+/* the empty state under the models that are the identity: a rule above it, as between two parts of a card */
+.ct .ct-under{border-top:1px solid var(--line)}
 
 /* the Add to project sheet. It is drawn by the identity page, inside .ct. */
 .ct .ct-am-vendors{display:flex;flex-direction:column;gap:10px;min-width:0;margin:0;padding:0;border:0}
