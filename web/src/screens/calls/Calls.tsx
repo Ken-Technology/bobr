@@ -37,9 +37,10 @@ import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
+import { deleteView, saveView } from '../dashboards/store';
 import { CallPanel } from './CallPanel';
 import { groupCalls, outcomeOf, type Place, placeFromUrl, placeKey, placeOfView, placeQuery, rangeOf, RANGES, rangeWords, readText, sortCalls, sortOf, sortParam, terms, textOf,
-  viewPath, viewSpec } from './calls';
+  viewSpec } from './calls';
 import { CallAttempts, callColumns, callDay, callId } from './columns';
 import { CALL_FIELDS, CALL_KEY_MENU, keyNeedsValue, refusedLine, SEARCH_FIELD, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
 import { FIRST_CALL, SendCall } from './SendCall';
@@ -406,18 +407,18 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
           const v = saved.find((x) => x.name === name && (shared ? x.owner === '' : x.owner === me));
           if (v) navigate(hrefOf(placeOfView(v)));
         }}
-        // The picker asks before it replaces a view of this page; "Save changes" writes over the open one.
-        onSave={async (name, shared) => {
-          await api.send('PUT', viewPath(name, shared), { page: 'calls', query: viewSpec(place) });
+        // The picker asks before it replaces a view of this page; "Save changes" writes over the open one. Each
+        // write says what this page read (saveView, deleteView), so a view someone stored since is not replaced or
+        // deleted unseen; refused, the list is read again.
+        onSave={async (name, shared, how) => {
+          await saveView({ name, shared, page: 'calls', query: viewSpec(place) }, how, saved).finally(views.reload);
           savedHere.current = name;
-          views.reload();
           toast(`Saved the view ${name}.`);
           go({ view: name });
         }}
         onDelete={async (name, shared) => {
-          await api.send('DELETE', viewPath(name, shared));
-          views.reload();
-          toast(`Deleted the view ${name}.`);
+          const deleted = await deleteView({ name, shared, page: 'calls' }, saved).finally(views.reload);
+          toast(deleted ? `Deleted the view ${name}.` : `The view ${name} was already deleted.`);
           // A name in both groups is open as the person's own.
           if (name === place.view && shared === !saved.some((v) => v.name === name && v.owner === me)) go({ view: undefined });
         }} />

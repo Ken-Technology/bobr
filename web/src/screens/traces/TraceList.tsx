@@ -26,7 +26,7 @@
 // and one Back undoes one search. A search leaves the open trace open; another change of the list closes it.
 // The scope switch, the clock (useNow) and the id link serve the sessions and users pages too.
 import { type ReactElement, useEffect, useRef, useState } from 'react';
-import { api, ApiError } from '../../api/client';
+import { ApiError } from '../../api/client';
 import type { ApiObject, SettingsSpec } from '../../api/types';
 import { count, utcStamp, utcTime } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -50,9 +50,10 @@ import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
 import { FIRST_CALL, SendCall } from '../calls/SendCall';
+import { deleteView, saveView } from '../dashboards/store';
 import { hasTextSearch, keyNeedsValue, SEARCH_FIELD, searchOf, searchPlace, startsTerm, TEXT_KEY_MENU, TRACE_FIELDS, TRACE_KEY_MENU, withSearch } from './filterKeys';
 import { ALL_TIME, counted, dayOf, failedIn, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, PAGE, rangeView, sortOf,
-  summaryStatus, type TraceSummary, traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
+  summaryStatus, type TraceSummary, traceTokens, usePaged, viewParams, viewQuery } from './list';
 import type { TraceLayout } from './TraceBody';
 import { SessionLink, UserLink } from './scopeLinks';
 import { TracePeek } from './TracePeek';
@@ -416,18 +417,18 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
           const v = saved.find((x) => x.name === name && (shared ? x.owner === '' : x.owner === me));
           if (v) navigate(listHref(viewParams(v, own)));
         }}
-        // The picker asks before it replaces a view of this page; "Save changes" writes over the open one.
-        onSave={async (name, shared) => {
-          await api.send('PUT', viewPath(name, shared), { page: 'traces', query: viewQuery(own) });
+        // The picker asks before it replaces a view of this page; "Save changes" writes over the open one. Each
+        // write says what this page read (saveView, deleteView), so a view someone stored since is not replaced or
+        // deleted unseen; refused, the list is read again.
+        onSave={async (name, shared, how) => {
+          await saveView({ name, shared, page: 'traces', query: viewQuery(own) }, how, saved).finally(views.reload);
           savedHere.current = name;
-          views.reload();
           toast(`Saved the view ${name}.`);
           go({ view: name });
         }}
         onDelete={async (name, shared) => {
-          await api.send('DELETE', viewPath(name, shared));
-          views.reload();
-          toast(`Deleted the view ${name}.`);
+          const deleted = await deleteView({ name, shared, page: 'traces' }, saved).finally(views.reload);
+          toast(deleted ? `Deleted the view ${name}.` : `The view ${name} was already deleted.`);
           // A name in both groups is open as the person's own.
           if (name === p.view && shared === !saved.some((v) => v.name === name && v.owner === me)) go({ view: undefined });
         }} />
