@@ -326,7 +326,7 @@ bobr traces graph 4bf92f3577b34da6a3ce929d0e0e4736
 bobr traces graph 4bf92f3577b34da6a3ce929d0e0e4736 --mode expanded --json
 ```
 
-In the app, a trace's **Graph** view draws the same graph, Aggregated or Expanded. A step has the icon of its type and a status mark: a failed step has the red mark, and its box and numbers stay as the others'. A failing edge is in the error color, and a loop has its mark and a back arc. Drag to pan, and pinch, or turn the wheel with Ctrl or Cmd held, to zoom; a plain wheel scrolls. Fit shows the whole graph, and Reset zoom goes back to its own size. Selecting a node shows its numbers and runs, and a run opens the **Tree** with that span selected.
+In the app, a trace's **Graph** view draws the same graph, Aggregated or Expanded. A step has the icon of its type and a status mark: a failed step has the red mark, and its box and numbers stay as the others'. A failing edge is in the error color, and a loop has its mark and a back arc. A legend at the end of the graph's bar names the lines it draws: Calls (solid), Next (dashed) and Failed (red). Drag to pan, and pinch, or turn the wheel with Ctrl or Cmd held, to zoom; a plain wheel scrolls. Fit shows the whole graph, and Reset zoom goes back to its own size. Selecting a node shows its numbers and runs, and a run opens the **Tree** with that span selected.
 
 ## Full-text search
 

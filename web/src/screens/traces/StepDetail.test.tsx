@@ -214,7 +214,7 @@ describe('step detail: a span', () => {
 
   it('a failed step with an error kind and no message says the kind once, in its red chip: no box that only repeats it', async () => {
     // The span failed with a kind and wrote no message: no exception event, no status message.
-    const bare: SpanDetail = { span: { ...S5 }, text_format: 'span', input: { 'gen_ai.tool.call.arguments': { order_id: '1234' } }, output: {} };
+    const bare: SpanDetail = { span: { ...S5 }, text_format: 'span', input: { 'gen_ai.tool.call.arguments': { order_id: '1234' } }, output: {}, truncated: false, media: [] };
     const { user } = renderWithApp({ routes: [spanRoute(S5.span_id, bare), ...fixtures], hash: HASH });
     const s5 = await open(user, 4, S5.name);
     await waitFor(() => expect(pane(s5, 'input').textContent).toContain('1234'));
