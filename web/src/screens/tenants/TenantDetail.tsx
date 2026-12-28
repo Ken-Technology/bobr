@@ -325,10 +325,16 @@ export function TenantDetail({ tenant }: { tenant: string }) {
     setDone(undefined);
     setDrawer(which);
   };
+  // A changed quota keeps its budget's name, so the budget is asked for again too: its window may be another now,
+  // and the tile says when that one starts again.
+  const reread = () => {
+    quotas.reload();
+    budget.reload();
+  };
   const applied = (result: BulkResult, message: string) => {
     setDrawer(null);
     setDone({ result, message });
-    quotas.reload();
+    reread();
   };
   const noSpend = payer.data && model.data && !payer.data.rows.length && !model.data.rows.length;
 
@@ -409,7 +415,7 @@ export function TenantDetail({ tenant }: { tenant: string }) {
       {ask && <Confirm key={ask.title} ask={ask} onClose={() => setAsk(null)} />}
       {drawer === 'set' && <QuotaDrawer tenants={[tenant]} quotas={quotas.data ?? []} onClose={() => setDrawer(null)} onApplied={applied} />}
       {drawer === 'remove' && q && <RemoveQuotaDrawer quotas={[q]} onClose={() => setDrawer(null)} onApplied={applied} />}
-      {done && <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} onUndone={quotas.reload} />}
+      {done && <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} onUndone={reread} />}
     </>
   );
 }

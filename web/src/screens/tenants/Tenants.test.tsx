@@ -432,6 +432,27 @@ describe('tenants', () => {
     expect(listCell('beta', 'Quota')).toBe('No quota');
   });
 
+  it("reads the quota's budget again when the quota changes, so the tile's reset date is the new window's", async () => {
+    const { calls, user } = renderWithApp({ routes: [...changeSetFixtures, ...routes()], hash: '#/tenants/acme' });
+    await quotaTile();
+    const reads = () => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/budgets/quota.tenant.acme').length;
+    const apply = async (button: string, amount: string) => {
+      await user.click(screen.getByRole('button', { name: button }));
+      const set = screen.getByRole('dialog', { name: 'Set quota · 1 tenant' });
+      await user.clear(within(set).getByLabelText('Quota'));
+      await user.type(within(set).getByLabelText('Quota'), amount);
+      await user.click(within(set).getByRole('button', { name: 'Review changes' }));
+      await user.click(await within(set).findByRole('button', { name: 'Apply 1 change' }));
+    };
+    await apply('Set quota', '100');
+    expect(await screen.findByText('$0.00 of $100.00 a month')).toBeTruthy();
+    await waitFor(() => expect(reads()).toBe(1));
+    // The budget's name is the same after a change, so the read is asked for again by hand.
+    await apply('Change the quota', '200');
+    expect(await screen.findByText('$0.00 of $200.00 a month')).toBeTruthy();
+    await waitFor(() => expect(reads()).toBe(2));
+  });
+
   it("sets and removes a tenant's quota on its page", async () => {
     const { calls, user } = renderWithApp({ routes: [...changeSetFixtures, ...routes()], hash: '#/tenants/acme' });
     expect((await quotaTile()).textContent).toBe('QuotaNone');
