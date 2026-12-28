@@ -7,6 +7,7 @@
 // call chat completions (there is no /v1/responses, so the Vercel one says .chat), the Anthropic ones /v1/messages.
 import type { ApiObject } from '../../api/types';
 import type { IconName } from '../../ui/Icon';
+import type { SnippetLang } from '../../ui/Snippet';
 import { clientIcon } from '../agents/clients';
 
 export type How = 'curl' | 'openai' | 'anthropic' | 'langchain' | 'vercel';
@@ -32,7 +33,8 @@ export function howOf(value: string | null | undefined): How | undefined {
 // Target is what the snippet calls: the operation it names in X-Bobr-Operation, and the model in its body.
 export interface Target { operation?: string; model?: string }
 
-type Tab = { value: string; label: string; code: string; filename?: string };
+// lang is the language the code is written in: ui/Snippet writes each value for it.
+type Tab = { value: string; label: string; code: string; filename?: string; lang: SnippetLang };
 type Spec = { type?: string; types?: string[]; settings?: { model?: string } };
 
 const specOf = (o: ApiObject) => o.spec as unknown as Spec;
@@ -184,20 +186,24 @@ function vercel(op: boolean, env: boolean): string {
 // snippetTabs is the code for one way to call, a tab per language, for ui/Snippet. Its slots are {{origin}},
 // {{key}} and {{model}}, and {{operation}} when the target names an operation (target.model is the value of
 // {{model}}, which snippetValues gives; the code itself does not differ by it). With opts.envKey the code reads
-// the key from the environment, as $BOBR_KEY, and has no {{key}} slot: for a sheet that made no key.
+// the key from the environment, as $BOBR_KEY, and has no {{key}} slot: for a sheet that made no key. Each tab says
+// its language, so whatever fills a slot is written as that language's text and never ends the string it stands in.
 export function snippetTabs(how: How, target: Target, opts: { envKey?: boolean } = {}): Tab[] {
   const op = Boolean(target.operation);
   const env = Boolean(opts.envKey);
+  const sh = (label: string, code: string): Tab => ({ value: 'sh', label, code, lang: 'sh' });
+  const py = (code: string): Tab => ({ value: 'py', label: 'Python', code, lang: 'py' });
+  const ts = (code: string): Tab => ({ value: 'ts', label: 'TypeScript', code, lang: 'ts' });
   switch (how) {
     case 'curl':
-      return [{ value: 'sh', label: 'curl', code: curl(op, env) }];
+      return [sh('curl', curl(op, env))];
     case 'openai':
-      return [{ value: 'py', label: 'Python', code: openaiPython(op, env) }, { value: 'ts', label: 'TypeScript', code: openaiTypeScript(op, env) }];
+      return [py(openaiPython(op, env)), ts(openaiTypeScript(op, env))];
     case 'anthropic':
-      return [{ value: 'py', label: 'Python', code: anthropicPython(op, env) }, { value: 'ts', label: 'TypeScript', code: anthropicTypeScript(op, env) }];
+      return [py(anthropicPython(op, env)), ts(anthropicTypeScript(op, env))];
     case 'langchain':
-      return [{ value: 'py', label: 'Python', code: langchain(op, env) }];
+      return [py(langchain(op, env))];
     case 'vercel':
-      return [{ value: 'ts', label: 'TypeScript', code: vercel(op, env) }];
+      return [ts(vercel(op, env))];
   }
 }
