@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* StatusIcon: the state of a row as a filled circle with a glyph, first in the row. Green passes or runs, red fails,
-   amber warns, grey is switched off. The glyph is cut in the color of the surface; the amber circle is the bright
+   amber warns, grey is switched off, and a grey ring with a dash is neutral. The glyph is cut in the color of the surface; the amber circle is the bright
    amber, so its dash is dark in both themes. 16px in a row, 14px in a tight line, 20px in a header. */
 .si{position:relative;display:inline-block;width:16px;height:16px;border-radius:99px;flex:none;vertical-align:-3px;background:var(--faint)}
 .si.s14{width:14px;height:14px;vertical-align:-2px}
@@ -17,7 +17,10 @@
 /* muted is grey as what is off is, told by its glyph: red, amber and green say failing, warning and passing */
 .si[data-tone="muted"]{background:var(--faint)}
 .si[data-tone="run"],.si[data-tone="running"]{background:transparent;border:2px solid var(--track);border-top-color:var(--green);animation:si-spin 900ms linear infinite}
+/* none is neutral (undecided, a draft, no status): a ring with a short dash in it, both grey. The ring alone read
+   as a radio button beside a row's checkbox. */
 .si[data-tone="none"]{background:transparent;box-shadow:inset 0 0 0 1.5px var(--line-strong)}
+.si[data-tone="none"] svg{stroke:var(--muted)}
 @keyframes si-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){
   .si[data-tone="run"],.si[data-tone="running"]{animation:none}

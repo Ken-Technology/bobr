@@ -9,6 +9,7 @@ import type { ApiObject, ObjectKind } from '../api/types';
 import { fixtureTransport } from '../fixtures/transport';
 import { callsHref, EntityLink, entityHref } from './EntityLink';
 import { HoverCard } from './HoverCard';
+import { ICONS } from './icons';
 
 const obj = (kind: ObjectKind, name: string, spec: unknown): ApiObject => ({
   project: 'demo', kind, name, version: 1, spec: spec as ApiObject['spec'], updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -17,7 +18,22 @@ const obj = (kind: ObjectKind, name: string, spec: unknown): ApiObject => ({
 const OBJECTS: Partial<Record<ObjectKind, ApiObject[]>> = {
   operation: [obj('operation', 'support.reply', { group: 'support', type: 'chat' })],
   group: [obj('group', 'support', { settings: { model: 'large-1' } })],
-  model: [obj('model', 'large-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'l2' }] }] })],
+  model: [
+    obj('model', 'large-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'l2' }] }] }),
+    // A price of its own, served by two vendors and a fallback; a batch entry is not a vendor a live call runs on.
+    obj('model', 'priced-1', {
+      types: ['chat'], price: { input: 3, output: 15 },
+      route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'p1' }, { vendor: 'fake-b', vendor_model: 'p1' }, { vendor: 'fake-d', vendor_model: 'p1', lane: 'batch' }] }, { vendors: [{ vendor: 'fake-c', vendor_model: 'p1' }] }],
+    }),
+    // No price of its own: each route vendor bills its own.
+    obj('model', 'routed-1', {
+      types: ['chat'],
+      route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'r1', price: { input: 0.11, output: 0.45 } }, { vendor: 'fake-b', vendor_model: 'r1', price: { input: 0.2, output: 0.8 } }] }],
+    }),
+    // Priced by the unit, and one with no price and no route.
+    obj('model', 'speech-1', { types: ['transcription'], price: { per_unit: 0.006, unit_kind: 'second' }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 's1' }] }] }),
+    obj('model', 'bare-1', { types: ['chat'] }),
+  ],
   vendor: [obj('vendor', 'fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1' })],
 };
 
@@ -368,10 +384,54 @@ describe("EntityLink's last 7 days", () => {
     const card = await open(<EntityLink kind="model" name="large-1" />, 'Model large-1');
     await waitFor(() => expect(within(card).getByText('fake-a')).toBeTruthy());
     await waitFor(() => expect(within(card).queryByText('Loading')).toBeNull());
-    expect([...card.querySelectorAll('.hc-row')].map((r) => r.firstElementChild!.textContent)).toEqual(['Type', 'Vendor']);
+    // Its vendor is in the card's sentence, with its price.
+    expect([...card.querySelectorAll('.hc-row')].map((r) => r.firstElementChild!.textContent)).toEqual(['Type']);
     expect(within(card).queryByText('No calls')).toBeNull();
     expect(within(card).getByRole('link', { name: 'Calls, last 7 days' })).toBeTruthy();
     expect(spendOf(calls)).toHaveLength(1);
+  });
+});
+
+describe("a model's card", () => {
+  const open = async (name: string) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<EntityLink kind="model" name={name} />);
+    fireEvent.mouseEnter(screen.getByRole('link', { name }));
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    const card = await screen.findByRole('dialog', { name: `Model ${name}` });
+    await waitFor(() => expect(card.querySelector('.hc-l')).not.toBeNull());
+    return card;
+  };
+  const note = (card: HTMLElement) => card.querySelector('.hc-l')!.textContent;
+
+  it('says the vendors that serve it and its price per 1M tokens, from the registry read it already makes', async () => {
+    const calls = serve();
+    const card = await open('priced-1');
+    // The vendors of the route a live call runs on, every tier's in order, then the price in and out.
+    expect(note(card)).toBe('Served by fake-a, fake-b and fake-c. $3.00 in and $15.00 out per 1M tokens.');
+    // Each vendor is its link, and none opens a card inside the card.
+    expect(within(card.querySelector<HTMLElement>('.hc-l')!).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]))
+      .toEqual([['fake-a', '#/vendors/fake-a'], ['fake-b', '#/vendors/fake-b'], ['fake-c', '#/vendors/fake-c']]);
+    // The vendors are said once: the sentence took the row's place. How many tiers stand behind the first stays a row.
+    await waitFor(() => expect(within(card).queryByText('Loading')).toBeNull());
+    expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['TypeChat', 'Fallback tiers1', 'Last 7 daysNo calls']);
+    // No request was added for the price: the registry's lists and the spend report, as before.
+    expect([...new Set(calls.map((c) => c.path))].sort()).toEqual(['/admin/v1/objects/group', '/admin/v1/objects/model', '/admin/v1/objects/operation', '/admin/v1/spend']);
+  });
+
+  it('says a range when its route vendors bill their own prices, a unit price in its own words, and when it has none', async () => {
+    serve();
+    const routed = await open('routed-1');
+    expect(note(routed)).toBe('Served by fake-a and fake-b. $0.11 to $0.20 in and $0.45 to $0.80 out per 1M tokens.');
+    cleanup();
+    const speech = await open('speech-1');
+    expect(note(speech)).toBe('Served by fake-a. $0.006 per second.');
+    cleanup();
+    // No vendor and no price: the card says the one thing it knows, as the Models list does.
+    const bare = await open('bare-1');
+    expect(note(bare)).toBe('No price.');
   });
 });
 
@@ -441,6 +501,21 @@ describe('EntityLink as a tag', () => {
     };
     const drawn = (['operation', 'model', 'vendor', 'trace', 'alert'] as const).map(icon);
     expect(new Set(drawn).size).toBe(5);
+  });
+
+  it('draws a suite as a list of checks and an experiment as a split, not as the passed mark and the Evals flask', () => {
+    const icon = (kind: 'suite' | 'experiment' | 'run') => {
+      const { container, unmount } = render(<EntityLink kind={kind} name="x1" variant="tag" preview={false} />);
+      // As icons.ts writes a drawing: each part closed in its own tag.
+      const html = container.querySelector('svg')!.innerHTML.replace(/><\/(path|circle|rect|ellipse)>/g, '/>');
+      unmount();
+      return html;
+    };
+    // A check in a circle is how a passed status looks, and the flask is the Evals section's and an eval run's.
+    expect(icon('suite')).toBe(ICONS.suite);
+    expect(icon('suite')).not.toContain('<circle');
+    expect(icon('experiment')).toBe(ICONS.experiment);
+    expect([ICONS.flask as string, ICONS.eval as string, icon('run')]).not.toContain(icon('experiment'));
   });
 
   it('draws the new kinds as a name or a tag with their own icon, sends nothing for a kind with no card, and names an agent by its children', async () => {

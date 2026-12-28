@@ -739,11 +739,12 @@ function stand(path: Element[], page: ParentNode): HTMLElement | null {
 // one on top, the one Escape would close: Peek moves with J and K through it. actionsLast is Sheet's:
 // the actions (in .ph-acts) and Close (.ph-x) come after the body in the page, so Tab goes through the
 // fields, then the buttons, then Close; the sheet's own CSS draws them in the title bar, Close as a chevron on a
-// wide screen and as the word Close on a phone. closeNamed is Sheet's
+// wide screen and as a word on a phone. closeNamed is Sheet's
 // too: one of the actions is already a button named Close that does the same, so the panel's own close button
 // is for the pointer only. It is still drawn and still closes, out of the tab order and unnamed for a screen
-// reader, which then gets one Close and not two.
-export function Panel({ title, onClose, actions, size = 'md', modal, initialFocus = 'field', onKey, actionsLast, closeNamed, children, className, ...rest }: {
+// reader, which then gets one Close and not two. closeWord is Sheet's as well: the word the close button says
+// and is named by where its word is drawn (a phone's sheet says Cancel beside a submit button); Close without it.
+export function Panel({ title, onClose, actions, size = 'md', modal, initialFocus = 'field', onKey, actionsLast, closeNamed, closeWord = 'Close', children, className, ...rest }: {
   title: ReactNode;
   onClose(): void;
   actions?: ReactNode;
@@ -753,6 +754,7 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
   onKey?(e: KeyboardEvent): void;
   actionsLast?: boolean;
   closeNamed?: boolean;
+  closeWord?: string;
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>) {
   const close = useRef(onClose);
@@ -844,9 +846,9 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
         ? <button type="button" className="ibtn ph-x" title="Close" aria-hidden="true" tabIndex={-1} onClick={() => close.current()}><Icon name="x" /></button>
         : (
           // Close with its word in it: a phone draws the word, where a chevron alone does not say it closes (sheet.css).
-          <button type="button" className="ibtn ph-x" aria-label="Close" title="Close" onClick={() => close.current()}>
+          <button type="button" className="ibtn ph-x" aria-label={closeWord} title={closeWord} onClick={() => close.current()}>
             <Icon name="x" />
-            <span className="ph-xw">Close</span>
+            <span className="ph-xw">{closeWord}</span>
           </button>
         )}
     </>
