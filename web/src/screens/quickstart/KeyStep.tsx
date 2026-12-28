@@ -79,8 +79,10 @@ const OWN_KEY = 'A key you already have works too: the snippet reads it from $BO
 // reads again. It gets no secret: only a step that is still open shows one. note adds the optional note under the
 // name: what is typed there is the reason the key's history keeps, and an empty one sends none. tenant binds a
 // call key to that tenant. form makes the step a form of that id with no button of its own: the sheet that holds
-// it draws CreateKeyButton in its bar, and hears through onState what that button needs to know.
-export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call', client, ownKeyLine = OWN_KEY, onCreated, note: noted = false, tenant, form, onState }: {
+// it draws CreateKeyButton in its bar, and hears through onState what that button needs to know. primary fills
+// the step's own button, where making the key is the next thing to do on the surface that holds the step and that
+// surface has no other filled button meanwhile.
+export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call', client, ownKeyLine = OWN_KEY, onCreated, note: noted = false, tenant, form, onState, primary = false }: {
   made?: MadeKey;
   onMade(key: MadeKey): void;
   defaultName?: string;
@@ -92,6 +94,7 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
   tenant?: string;
   form?: string;
   onState?(state: KeyStepState): void;
+  primary?: boolean;
 }): ReactElement {
   const session = useSession();
   const [name, setName] = useState(defaultName);
@@ -214,7 +217,7 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
   return (
     <div className="qs-key">
       {fields}
-      <Button icon="key" held={busy} onClick={() => void create()}>{CREATE_A_KEY}</Button>
+      <Button icon="key" variant={primary ? 'primary' : 'outline'} held={busy} onClick={() => void create()}>{CREATE_A_KEY}</Button>
       {ownKey}
     </div>
   );

@@ -77,6 +77,21 @@ describe('Home', () => {
     expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
   });
 
+  it('names one next step on a project with nothing to list: the block under the row offers the step the row fills, as an outline', async () => {
+    const offered = () => screen.getByText('Nothing to list yet').closest('.empty')!.querySelector<HTMLAnchorElement>('a.btn')!;
+    const filled = () => started()!.querySelector<HTMLAnchorElement>('a.stepc.next')!;
+    const seen: (string | null)[][] = [];
+    for (const has of [{}, { vendors: [VENDOR] }, { vendors: [VENDOR], models: [MODEL] }]) {
+      await renderSettled({ hash: '#/home', routes: [NO_INBOX, ...project(has)] });
+      // The same words and the same address as the filled step, and only the step is filled.
+      expect([offered().textContent, offered().getAttribute('href'), offered().className]).toEqual([filled().querySelector('b')!.textContent, filled().getAttribute('href'), 'btn out sm']);
+      expect(document.querySelector('main .btn.pri')).toBeNull();
+      seen.push([offered().textContent, offered().getAttribute('href')]);
+      cleanup();
+    }
+    expect(seen).toEqual([['Add a vendor key', '#/vendors'], ['Add a model', '#/models'], ['Send your first call', '#/quickstart']]);
+  });
+
   it('checks a step the project has, with its fact, and fills the next one', async () => {
     await renderSettled({ hash: '#/home', routes: [NO_INBOX, ...project({ vendors: [VENDOR] })] });
     expect(cards().map((c) => c.className).slice(0, 3)).toEqual(['stepc done', 'stepc next', 'stepc']);
@@ -141,6 +156,8 @@ describe('Home', () => {
       vi.unstubAllGlobals();
     });
     const send = () => within(screen.getByRole('region', { name: 'Last 24 hours' })).queryByRole('link', { name: /^Send / });
+    // slot is what stands at the right of the day's heading, where a block has the link to its whole list.
+    const slot = () => screen.getByRole('region', { name: 'Last 24 hours' }).querySelectorAll<HTMLAnchorElement>('.blk-h > a');
     const CALLS = { columns: [{ name: 'calls', kind: 'measure' }], rows: [], totals: { keys: [], values: [3] } };
     const answering = (body: unknown): FixtureRoute => ({ method: 'POST', path: '/admin/v1/query', reply: () => ({ body }) });
     const hiddenRow: FixtureRoute = {
@@ -157,15 +174,35 @@ describe('Home', () => {
       expect(send()).toBeNull();
     });
 
-    it('is a quiet "Send another call" beside the day\'s numbers once the card leads to the calls', async () => {
+    it('is a quiet "Send another call" under the day\'s numbers once the card leads to the calls, and the heading\'s link is "All calls"', async () => {
       await renderSettled({ hash: '#/home', routes: [NO_INBOX, ...project({ vendors: [VENDOR], models: [MODEL], calls: [CALL] })] });
       expect(cards()[2].getAttribute('href')).toBe('#/calls');
-      expect([send()!.textContent, send()!.getAttribute('href'), send()!.className]).toEqual(['Send another call', '#/quickstart', 'qlink']);
+      expect([send()!.textContent, send()!.getAttribute('href'), send()!.className, send()!.parentElement!.className]).toEqual(['Send another call', '#/quickstart', 'qlink', 'hm-send']);
+      // Where every block has the link to its whole list, the day's has the calls, and nothing else stands there.
+      expect([...slot()].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['All calls', '#/calls']]);
       // Still no filled button of Home's own: the one fill is the next step.
       expect(document.querySelector('main .btn.pri')).toBeNull();
     });
 
-    it("takes the place of the heading's muted line on a phone, where both do not fit", async () => {
+    it('has no "All calls" in a project the row knows has no call: there is none to list', async () => {
+      await renderSettled({ hash: '#/home', routes: [NO_INBOX, ...project({ vendors: [VENDOR] })] });
+      expect([...slot()]).toEqual([]);
+    });
+
+    it('is "Send your first call" after a first call that did not go through, the name the step and the sheet have', async () => {
+      const refused = { call_id: 'c2', status: 'refused', started_at: new Date().toISOString() };
+      // The row is hidden, so only the newest call that went through is asked for: there is none.
+      const ledger: FixtureRoute = { method: 'GET', path: '/admin/v1/calls',
+        reply: (req) => ({ body: { calls: req.query.get('status') === 'ok' ? [] : [refused], next_cursor: '' } }) };
+      // The day has calls, every one refused: that a call was sent does not make the next one "another".
+      const { user } = await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, ledger, answering(CALLS), ...project({ budgets: [QUOTA] })] });
+      expect(send()!.textContent).toBe('Send your first call');
+      await user.click(send()!);
+      const sheet = await screen.findByRole('dialog', { name: 'Send your first call' });
+      expect(within(sheet).getByRole('heading', { level: 2 }).textContent).toBe('Send your first call');
+    });
+
+    it("leaves the heading's muted line out on a phone, where it does not fit beside the heading's link", async () => {
       const day = { columns: [{ name: 'cost_usd', kind: 'measure' }, { name: 'calls', kind: 'measure' }], rows: [], totals: { keys: [], values: [1.5, 3] } };
       const routes = [NO_INBOX, answering(day), ...project({ calls: [CALL] })];
       await renderSettled({ hash: '#/home', routes });
@@ -174,15 +211,15 @@ describe('Home', () => {
       cleanup();
       vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: () => undefined, removeEventListener: () => undefined })));
       await renderSettled({ hash: '#/home', routes });
-      expect(send()!.textContent).toBe('Send another call');
+      expect([send()!.textContent, [...slot()].map((a) => a.textContent)]).toEqual(['Send another call', ['All calls']]);
       expect(within(block()).queryByText('against the 24 hours before')).toBeNull();
     });
 
-    it('stays once the row is hidden, and says "Send a call" when the day has none', async () => {
+    it('stays once the row is hidden, named by whether a call ever went through, not by the day', async () => {
       const day = { columns: [{ name: 'calls', kind: 'measure' }], rows: [], totals: { keys: [], values: [0] } };
       await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(day), ...project({ budgets: [QUOTA] })] });
       expect(started()).toBeNull();
-      expect([send()!.textContent, send()!.getAttribute('href')]).toEqual(['Send a call', '#/quickstart']);
+      expect([send()!.textContent, send()!.getAttribute('href')]).toEqual(['Send your first call', '#/quickstart']);
       // With the row hidden the ledger is not read, so the heading says only what the day's query says: no calls.
       // The line is short: a phone keeps it beside the link.
       const sub = () => screen.getByRole('region', { name: 'Last 24 hours' }).querySelector('.blk-h .blk-sub')?.textContent;
@@ -190,11 +227,12 @@ describe('Home', () => {
       cleanup();
       vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: () => undefined, removeEventListener: () => undefined })));
       await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(day), ...project({ budgets: [QUOTA] })] });
-      expect([send()!.textContent, sub()]).toEqual(['Send a call', 'No calls']);
+      expect([send()!.textContent, sub()]).toEqual(['Send your first call', 'No calls']);
       vi.unstubAllGlobals();
       cleanup();
-      await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(CALLS), ...project({ budgets: [QUOTA] })] });
-      expect(send()!.textContent).toBe('Send another call');
+      // A call went through, on a day before this one: the day has none, and the next call is another.
+      await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(day), ...project({ budgets: [QUOTA], calls: [CALL] })] });
+      expect([send()!.textContent, sub()]).toEqual(['Send another call', 'No calls']);
     });
 
     it('is left out where the row is hidden and nothing is listed: the block below holds the page\'s one way to the sheet, filled', async () => {
@@ -348,7 +386,7 @@ describe('Home', () => {
     expect(started()).toBeNull();
   });
 
-  it("sends only the keys and the budgets of the row's requests while the row is hidden: the tables list them", async () => {
+  it("sends only the keys and the budgets of the row's requests while the row is hidden, which the tables list, and asks for the newest call that went through", async () => {
     // renderSettled clears the storage first, so the answer that signs the person in hides the row before Home mounts.
     const me: FixtureRoute = {
       method: 'GET', path: '/admin/v1/me',
@@ -359,7 +397,10 @@ describe('Home', () => {
     };
     const { calls } = await renderSettled({ hash: '#/home', routes: [me, NO_INBOX, ...project()] });
     expect(started()).toBeNull();
-    expect(calls.filter((c) => ROW.includes(c.path)).map((c) => c.path)).toEqual(['/admin/v1/keys', '/admin/v1/budgets']);
+    // The one read of the calls is not the row's newest call: it asks whether a call ever went through, which names
+    // the way to the sheet that sends one.
+    expect(calls.filter((c) => ROW.includes(c.path)).map((c) => `${c.path}${c.path === '/admin/v1/calls' ? `?${c.query}` : ''}`)).toEqual(
+      ['/admin/v1/keys', '/admin/v1/budgets', '/admin/v1/calls?status=ok&limit=1']);
   });
 
   it('stays as it is under the sheet that sends a call: not drawn anew, and none of its lists read again until the sheet closes', async () => {
@@ -519,6 +560,59 @@ describe('Home', () => {
       expect(byUrgency(items).map((it) => it.id)).toEqual(['alert', 'key', 'new', 'older', 'done']);
       // The list it was given is left as it came.
       expect(items.map((it) => it.id)).toEqual(['new', 'done', 'key', 'older', 'alert']);
+    });
+
+    it('draws Dismiss on a phone as the x at the top right of its item, and from 768px up as the word in the box of actions', async () => {
+      // A wide screen: the word, last in the box of the item's actions, and no icon button.
+      await renderSettled({ hash: '#/home', routes: [...inboxRoutes(), ...project()] });
+      for (const li of rows()) {
+        const dismiss = within(li).getByRole('button', { name: 'Dismiss' });
+        expect([dismiss.textContent, dismiss.className, dismiss.parentElement, li.querySelector('.ibtn')]).toEqual(['Dismiss', 'btn gh sm', li.querySelector('.hm-it-a > div')!.lastElementChild!.parentElement, null]);
+      }
+      cleanup();
+      vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: () => undefined, removeEventListener: () => undefined })));
+      try {
+        const { user, calls } = await renderSettled({ hash: '#/home', routes: [...inboxRoutes(), ...project()] });
+        for (const li of rows()) {
+          // One Dismiss per item: the kit's icon button with the x, named for a screen reader and in its tooltip,
+          // a child of the item itself and its last, after the box of the other actions, which holds no Dismiss.
+          const dismiss = within(li).getByRole('button', { name: 'Dismiss' });
+          expect([dismiss.className, dismiss.title, dismiss.textContent, dismiss.querySelectorAll('svg').length, li.lastElementChild]).toEqual(['ibtn hm-it-x', 'Dismiss', '', 1, dismiss]);
+          const box = li.querySelector('.hm-it-a > div')!;
+          expect(box.className).toBe('ib-acts ib-outline');
+          expect(box.children.length).toBeGreaterThan(0);
+          expect([...box.children].map((c) => c.textContent)).not.toContain('Dismiss');
+        }
+        // It dismisses as the word does: the same request, and the Inbox's toast with its Undo.
+        const before = said(rows()[0]);
+        await user.click(within(rows()[0]).getByRole('button', { name: 'Dismiss' }));
+        await waitFor(() => expect(rows().map(said)).not.toContain(before));
+        expect(calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/dismiss')).toHaveLength(1);
+        const undo = await screen.findByRole('button', { name: 'Undo' });
+        expect(undo.closest('.toast')?.querySelector('.toast-m')?.textContent).toBe('Dismissed 1 item. It is under Dismissed.');
+        await user.click(undo);
+        await waitFor(() => expect(said(rows()[0])).toBe(before));
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      // The x is 32px square and drawn in the item's first line, before the box, on a phone only.
+      const fs = await import(/* @vite-ignore */ 'node:fs' as string) as { readFileSync(path: string, encoding: 'utf8'): string };
+      const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/home.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
+      expect(phone).toContain('.hm-it-x{width:32px;height:32px;');
+      expect(phone).toContain('.hm-it-a{order:1;');
+      expect(css.slice(0, css.lastIndexOf('@media (max-width:767px)'))).not.toContain('.hm-it-x');
+    });
+
+    it('shows a person with the read role no Dismiss, on a phone either', async () => {
+      vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: () => undefined, removeEventListener: () => undefined })));
+      try {
+        await renderSettled({ hash: '#/home', routes: [signedInAs('read'), ...inboxRoutes(), ...project()] });
+        expect(within(block()).queryByRole('button', { name: 'Dismiss' })).toBeNull();
+      } finally {
+        vi.unstubAllGlobals();
+        cleanup();
+      }
     });
 
     it('shows a person with the read role no Dismiss', async () => {

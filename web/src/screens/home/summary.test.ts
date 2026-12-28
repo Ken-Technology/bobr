@@ -155,6 +155,11 @@ describe('the operations table', () => {
     ]);
     expect(operationRows(undefined)).toEqual([]);
   });
+
+  it('leaves out the calls that name no operation: a refused call with none is no row of the table', () => {
+    expect(operationRows(byOperation([['', 0, 3, 1, 0]]))).toEqual([]);
+    expect(operationRows(byOperation([['', 0, 3, 1, 0], ['support.reply', 2, 5, 0, 0]])).map((o) => o.name)).toEqual(['support.reply']);
+  });
 });
 
 describe('the budgets table and the trace link', () => {

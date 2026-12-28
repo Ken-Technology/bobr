@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The get-started row's reads. They are hooks of Home itself, in the row's order, so they are the first
-// requests the page sends. With on false (the row is hidden) only the keys and the budgets are read: Home's
-// summary tables list them too, from the same two requests.
+// requests the page sends. With on false (the row is hidden) only the keys and the budgets are read, which Home's
+// summary tables list too, from the same two requests, and the newest call that went through: Home's way to the
+// sheet that sends a call says whether it sends the first one or another.
 import { useCallback } from 'react';
 import type { APIKey, ApiObject, CallList } from '../../api/types';
 import { useApi } from '../../lib/useApi';
@@ -19,7 +20,8 @@ export interface Read<T> { data?: T; error?: unknown; loading: boolean; reload()
 // settled: every read has answered. A read that is asked again keeps its answer until the new one comes, and
 // stays settled, so the row does not blink while Home reads again. failed: one of them was refused, so "every
 // step done" cannot be trusted. keys and budgets are the two reads themselves, for the tables. reload asks every
-// read again. Only when the newest call did not go through is the newest one that did asked for as well.
+// read again. While the row shows, the newest call that went through is asked for only when the newest call did
+// not; with the row hidden no newest call is read, so it is always asked for.
 export function useStartReads(on: boolean, admin: boolean): {
   reads: StartReads; settled: boolean; failed: boolean; keys: Read<APIKey[]>; budgets: Read<BudgetList>; reload(): void;
 } {
@@ -30,7 +32,7 @@ export function useStartReads(on: boolean, admin: boolean): {
   const budgets = useApi<BudgetList>('/admin/v1/budgets');
   const runs = useApi<RunList>(on ? '/admin/v1/eval/runs' : null, ONE);
   const newest = calls.data?.calls[0];
-  const passed = useApi<CallList>(newest && newest.status !== 'ok' ? '/admin/v1/calls' : null, PASSED);
+  const passed = useApi<CallList>(!on || (newest && newest.status !== 'ok') ? '/admin/v1/calls' : null, PASSED);
   const all = [vendors, models, calls, keys, budgets, runs, passed];
   const again = all.map((r) => r.reload);
   // Each read's reload keeps its identity, so this one does too.

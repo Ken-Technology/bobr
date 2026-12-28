@@ -5,9 +5,9 @@
 // status and, for a row that is not green, why. Pure, so the page only draws what these return.
 import type { APIKey, ApiObject, GroupSpec, OperationSpec, SettingsSpec, SpendReport } from '../../api/types';
 import { count, delta, duration, money, NONE, percent } from '../../lib/format';
-import { type KeyStateName, stateOf } from '../agents/columns';
+import { type KeyStateName, OVER, stateOf } from '../agents/columns';
 import { OTHER, type QueryResult, type QuerySpec, windowFor } from '../analytics/analytics';
-import { blockedCallers, type BudgetList, type BudgetStatus } from '../budgets/budgets';
+import { blockedCallers, type BudgetList, type BudgetStatus, shownState, usedText } from '../budgets/budgets';
 import { byCaller, weekStart } from '../keys/spenders';
 import { effectiveSettings } from '../registry/registry';
 import { DASHBOARDS } from './links';
@@ -110,11 +110,12 @@ export function opsSpec(now: Date): QuerySpec {
 
 export interface OperationRow { name: string; calls: number; cost: number; tone: 'ok' | 'warn' | 'fail'; label: string; why?: Why }
 
-// operationRows is the answer's operations by spend, without the row that folds the rest. An operation is red when
-// too many of its calls failed, amber when too many needed a second attempt, else green.
+// operationRows is the answer's operations by spend, without the row that folds the rest and without the calls
+// that name no operation (one refused before it had any): they are no operation to open, and stay in Calls. An
+// operation is red when too many of its calls failed, amber when too many needed a second attempt, else green.
 export function operationRows(r: QueryResult | undefined): OperationRow[] {
   const at = measuresOf(r);
-  return (r?.rows ?? []).filter((row) => row.keys[0] !== OTHER).map((row): OperationRow => {
+  return (r?.rows ?? []).filter((row) => !!row.keys[0] && row.keys[0] !== OTHER).map((row): OperationRow => {
     const base = { name: row.keys[0], calls: at(row.values, 'calls') ?? 0, cost: at(row.values, 'cost_usd') ?? 0 };
     const failed = at(row.values, 'error_rate') ?? 0;
     const again = at(row.values, 'fallback_rate') ?? 0;
@@ -145,4 +146,27 @@ export function modelOf(name: string, operations: ApiObject[] | undefined, group
 // budgetRows is the budgets nearest their limit: the most used first, then by name.
 export function budgetRows(list: BudgetList | undefined): BudgetStatus[] {
   return [...(list?.budgets ?? [])].sort((a, b) => b.used - a.used || (a.name < b.name ? -1 : 1)).slice(0, ROWS);
+}
+
+// UsedLine is the line under a budget's bar, after its percent: the amounts, and for a budget past its limit what
+// that does to the calls it counts, in a word and its color.
+export interface UsedLine { text: string; over?: { word: string; tone: 'fail' | 'warn' } }
+
+// limitWords is a budget's limit after "of": "$50.00", "3,420 calls", "426,000 tokens".
+function limitWords(b: BudgetStatus): string {
+  const m = b.spec.metric;
+  if (m === 'calls') return `${count(b.limit)} ${b.limit === 1 ? 'call' : 'calls'}`;
+  return m === 'tokens' ? `${count(b.limit)} tokens` : money(b.limit);
+}
+
+// usedLine is that line. Under its limit a budget says what it spent of it: "$4.10 of $5.00". Past it, the line is
+// the Agents list's for a quota (agents/columns QuotaLine), in its words (OVER): "103% of $50.00, blocked" in red for
+// a budget that blocks its calls, "130% of $50.00, still calling" in amber for one that lets them through, and
+// "switched" for one that runs them on its other model. A split budget has no one limit to be a share of, so it
+// keeps its amounts before the word.
+export function usedLine(b: BudgetStatus): UsedLine {
+  const state = shownState(b.spec, b.state);
+  if (state !== 'blocking' && state !== 'over') return { text: usedText(b) };
+  const word = OVER[state === 'blocking' ? 'block' : b.spec.switch_to ? 'switch' : 'alert'];
+  return { text: b.spec.split_by?.length ? usedText(b) : `of ${limitWords(b)}`, over: { word, tone: state === 'blocking' ? 'fail' : 'warn' } };
 }
