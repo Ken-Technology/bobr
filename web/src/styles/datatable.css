@@ -2,97 +2,350 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* DataTable (ui/DataTable.tsx): a real table with sortable headers, a checkbox column and rows that open.
-   Without a sticky header the table scrolls sideways inside its wrapper when it is wider than the page;
-   a sticky header needs the page to be its scroll box, so that table must fit. */
+   Without a sticky header the table scrolls sideways inside its wrapper when it is wider than the page.
+   A sticky header sticks to the box that scrolls the table (a PeekLayout's list, a ListBody), so the wrapper is
+   no scroll box then, and that box scrolls a table wider than it sideways too. */
 .dtbl-wrap{min-width:0}
 .dtbl-wrap.x{overflow-x:auto}
 .dtbl{width:100%;border-collapse:separate;border-spacing:0;font-size:13.5px}
 .dtbl th,.dtbl td{padding:0 10px;text-align:left;vertical-align:middle;font-weight:400}
-.dtbl th:first-child,.dtbl td:first-child{padding-left:16px}
+.dtbl th:first-child,.dtbl td:first-child{padding-left:20px}
 .dtbl th:last-child,.dtbl td:last-child{padding-right:16px}
 .dtbl .r{text-align:right}
 
-/* the header: group names over the column names */
-.dtbl thead th,.dtbl thead td{height:36px;font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap;border-bottom:1px solid var(--line)}
+/* the header: group names over the column names, on the tinted surface with a line above and below */
+.dtbl thead th,.dtbl thead td{height:36px;font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap;background:var(--well);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .dtbl .dtbl-grp th,.dtbl .dtbl-grp td{height:28px;padding-top:6px;font-size:11.5px;color:var(--faint);border-bottom:0}
 .dtbl .dtbl-grp th{border-bottom:2px solid var(--line)}
+.dtbl .dtbl-grp + .dtbl-hd > *{border-top:0}
 .dtbl.sticky thead{position:sticky;top:0;z-index:2}
-.dtbl.sticky thead th,.dtbl.sticky thead td{background:var(--surface)}
 .dtbl-sort{display:inline-flex;align-items:center;gap:3px;height:24px;margin:0 -4px;padding:0 4px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;white-space:nowrap;transition:color 150ms var(--ease)}
-.dtbl-sort:hover,.dtbl-sort.on{color:var(--text-2)}
+.dtbl-sort:hover,.dtbl-sort.on{color:var(--text)}
 .dtbl-sort svg{opacity:0;transition:opacity 150ms var(--ease)}
 .dtbl-sort:hover svg,.dtbl-sort:focus-visible svg,.dtbl-sort.on svg{opacity:1}
 [aria-sort="ascending"] > .dtbl-sort svg{transform:rotate(180deg)}
-/* in a right-aligned column the arrow goes first, so the name lines up with the numbers under it */
+/* in a right-aligned column the arrow goes first, so the name ends where the numbers under it end and the arrow
+   is inside the column: after the name it would hang in the cell's padding, past the numbers ("Saved" over
+   "$38.81") and, in the last column, at the page's edge. No screen's sheet moves it (DataTable.test.tsx). */
 .dtbl .r .dtbl-sort{flex-direction:row-reverse}
+/* a column's help (Column.help): the kit's Flag, 4px after the header's name, beside the sort button and not in it */
+.dtbl thead .dtbl-help{margin-left:4px}
 
 /* the checkbox column */
-.dtbl .dtbl-ckcol{width:40px}
-.dtbl .dtbl-ck{width:40px;padding-right:0;cursor:pointer;user-select:none}
+.dtbl .dtbl-ckcol{width:36px}
+.dtbl .dtbl-ck{width:36px;padding-right:0;cursor:pointer;user-select:none}
 .dtbl .dtbl-ck input{display:block;width:15px;height:15px;margin:0;accent-color:var(--fill);cursor:pointer}
 .dtbl .dtbl-ck input:disabled{opacity:.35;cursor:default}
+/* in the dark theme a browser fills an unticked box with grey, a filled square that reads as a mark: there it is an
+   empty box with the outline's colour as its edge, as the light theme's is. A ticked or half-ticked box stays the
+   browser's, in the fill colour */
+.dark .dtbl .dtbl-ck input:not(:checked,:indeterminate){-webkit-appearance:none;appearance:none;border:1px solid var(--line-strong);border-radius:3px;background:transparent}
 .dtbl .dtbl-ck:has(input:disabled){cursor:default}
+/* an icon column: the row's status, as narrow as its icon, before the title; after the checkbox it is 30px, so
+   the box sits 20px from the table's edge, the icon 44px and the name 76px */
+.dtbl .dtbl-ic{width:1px;padding-right:0}
+.dtbl .dtbl-ck + .dtbl-ic{width:30px;padding-left:8px}
+/* its icon is a flex box, so no line box sits around it and a dot drawn by ::before keeps its size */
+.dtbl .dtbl-ic > *{display:flex}
 
 /* the rows */
-.dtbl tbody th,.dtbl tbody td{height:46px;padding-top:6px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.dtbl tbody th,.dtbl tbody td{height:44px;padding-top:5px;padding-bottom:5px;border-bottom:1px solid var(--line)}
 .dtbl tbody tr:last-child > *{border-bottom:0}
+/* density "compact": 36px rows. :where keeps this as light as the rule above, so a sub-row, a group row and the
+   empty row still set their own height. */
+.dtbl:where(.compact) tbody th,.dtbl:where(.compact) tbody td{height:36px;padding-top:3px;padding-bottom:3px}
 .dtbl-row{transition:background-color 150ms var(--ease)}
-.dtbl.click .dtbl-row{cursor:pointer}
-.dtbl.click .dtbl-row:hover{background:var(--hover)}
-.dtbl .dtbl-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
-.dtbl .dtbl-row.sel{background:var(--violet-row)}
-.dtbl .dtbl-row.on{background:var(--sel)}
+/* a row that opens (onRowClick, or an address from rowHref) shows it; a row that does not is left plain */
+.dtbl .dtbl-row.click{cursor:pointer}
+.dtbl .dtbl-row.click:hover{background:var(--hover)}
+/* The violet ring is for a focus the keyboard gave. A row a script focused with no key pressed (its panel opened
+   from an address, or closed under the pointer: DataTable marks it data-quiet) shows what it is and no ring: the
+   open row its tint and its left bar. */
+.dtbl .dtbl-row:focus-visible:not([data-quiet]){outline:2px solid var(--focus);outline-offset:-2px}
+.dtbl .dtbl-row[data-quiet]{outline:none}
+/* A ticked row is violet, under the pointer too: the pointer's rule above is one class heavier than a plain
+   .sel, so a row ticked by a click, the pointer still on it, drew grey beside the violet row ticked before it. */
+.dtbl .dtbl-row.sel,.dtbl .dtbl-row.sel.click:hover{background:var(--violet-row)}
+/* the open row is a selection, as a ticked row and a picked step are: the violet tint, and the violet edge */
+.dtbl .dtbl-row.on,.dtbl .dtbl-row.on.click:hover{background:var(--violet-row)}
 .dtbl .dtbl-row.on > :first-child{box-shadow:inset 2px 0 0 var(--violet)}
 .dtbl .dtbl-title{color:var(--text)}
-/* a cell's label is for the phone card; on a wide screen its column header says it */
+/* cut text is one line inside its column, ending in an ellipsis, with all of it in its tooltip: the name, in
+   320px at most, so a long one cannot push the other columns off the screen, and another column's text when the
+   column asks (Column.cut, in 260px, or Column.maxWidth for either). Other text wraps. */
+.dtbl .dtbl-cut{max-width:var(--cut,260px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dtbl .dtbl-title.dtbl-cut{max-width:var(--cut,320px)}
+/* a cell that is not text (it draws its own link, a tag) in a column with maxWidth: held to that width, and drawn
+   as the caller made it */
+.dtbl .dtbl-held{max-width:var(--cut)}
+/* a row's link (rowHref): the name, plain, with a thin underline on hover and focus */
+.dtbl .dtbl-link{color:inherit}
+.dtbl .dtbl-link:hover,.dtbl .dtbl-link:focus-visible{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+/* a name with something after it (Column.after: a pill, a chip): one line, where the name is the part that is cut
+   and what follows keeps its width. The line is the box of 320px, so the cell is not cut and the chip never is. */
+.dtbl .dtbl-name{display:flex;align-items:center;gap:6px;min-width:0;max-width:var(--cut,320px)}
+.dtbl .dtbl-n{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dtbl .dtbl-after{display:inline-flex;align-items:center;gap:6px;flex:none}
+/* a row that is off (rowClass answers dtbl-dim: a paused alert, a revoked key): its text and everything drawn in
+   the text's color (its link, its chips, its icons) are muted. The status mark keeps its color, which is a fill
+   and no text color: it is what says why. */
+.dtbl .dtbl-row.dtbl-dim > *,.dtbl .dtbl-row.dtbl-dim > * *{color:var(--muted)}
+/* a sub-row (subRows): what the caller draws under a row, edge to edge */
+.dtbl tbody .dtbl-sub > td{height:auto;padding:0}
+/* a group row (groupBy): the day or the prefix of the rows under it, muted, on the header's tint */
+.dtbl tbody .dtbl-band > td{height:28px;padding:0 16px 0 20px;background:var(--well);font-size:12px;font-weight:500;color:var(--muted);border-bottom:1px solid var(--line)}
+/* a group row with more than a word (groupBy answers a RowGroup): the label, how many rows it holds as a faint
+   number, and at the right what the page puts there (a small action, a menu) */
+.dtbl-band-in{display:flex;align-items:center;gap:8px;min-height:28px}
+.dtbl-band-l{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dtbl-band-n{font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}
+.dtbl-band-end{display:flex;align-items:center;gap:4px;margin-left:auto}
+/* a list that folds its groups (groupFold): the chevron before the label, a small quiet button 6px into the row's
+   left padding, so the label stays near the names under it. A group with no rows keeps the chevron's room and
+   draws nothing there. */
+.dtbl-fold{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin:0 -2px 0 -6px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--muted);flex:none}
+button.dtbl-fold{cursor:pointer}
+button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
+.dtbl-fold:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+/* a record beside a name (a model, a vendor) is an outlined tag, and the whole tag is its link: a chip with this
+   class. chip.css draws the chip; the outline and the link's hover are the table's until the chip has its own. */
+.dtbl .dtbl-tag{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2);transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
+.dtbl a.dtbl-tag:hover,.dtbl a.dtbl-tag:focus-visible{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text)}
+/* a record's link in a cell is a name, not a number: it keeps the proportional figures and the narrow hyphen
+   ("fake-a", "support-gold") in a number column too, whose figures are tabular (tokens.css). */
+.dtbl .ent{font-variant-numeric:normal}
+/* a total that is the row's problem (an error rate over its limit): red, and nothing else in the row is */
+.dtbl .dtbl-bad{color:var(--red);font-weight:500}
+/* a cell's label is for a phone; on a wide screen its column header says it */
 .dtbl .dtbl-lbl{display:none}
 .dtbl .dtbl-lg{color:var(--faint)}
 
 /* nothing to show, the next rows, the footer */
 .dtbl .dtbl-empty td{height:auto;padding:40px 16px;text-align:center;color:var(--muted)}
+/* an EmptyState brings its own padding, in a card too: the rule names the row by its tag as well, so it outranks
+   the 16px a card gives its first cell (below), which put the state 8px right of the card's middle */
+.dtbl tr.dtbl-empty > td:has(> .empty){padding:0}
+/* and in a table it is the compact one, on the page as in a card: 56px above and below made a 135px empty row */
+.dtbl .dtbl-empty .empty{padding:28px 16px}
 .dtbl .dtbl-more td{height:auto;padding:12px 16px}
 .dtbl .dtbl-more div{display:flex;align-items:center;justify-content:center;gap:12px;font-size:12.5px;color:var(--muted)}
 .dtbl tfoot td{padding:12px 16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+/* a brief table's own last line (briefFooter): where the whole list is, "All 8 agents". It is ruled off from the
+   last row as a footer is, a little lower than a row, and it starts where the rows' first cell starts: the first
+   cell's own padding, on the page, in a card and on a phone. */
+.dtbl.brief > .dtbl-bfoot td{height:40px;padding-top:0;padding-bottom:0}
 
-/* a phone: a bar with the select-all box and the sort buttons, then one card per row */
+/* beside an open peek a table with kept columns shows only what it marks: kept columns, the title, the icon, the
+   checkbox. Child selectors from the table's own columns and rows, so a table inside a cell or a sub-row is not
+   reached, and a table that keeps every column stays whole when one inside it marks a column. */
+.peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > col:not([data-keep]),.peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > tr > :not([data-keep]){display:none}
+/* twoLine: the row's second line (the title column's under). Off everywhere but beside an open peek on a wide
+   screen, where it says what the dropped columns said. */
+.dtbl .dtbl-under{display:none}
+/* a row of group names with no kept group shows nothing there, so the header row under it takes the top line back */
+.peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > thead > .dtbl-grp:not(:has(> [data-keep])) + .dtbl-hd > *{border-top:1px solid var(--line)}
+
+/* in a card: the card's 16px at the left, and a table that opens the card has no line above and the card's corners.
+   Wide screens only: on a phone a card's cells have no padding, and these rules would outrank that. */
+/* dark: --well sits one step under the surface there, too close to read as tinted. The header on a wide screen
+   only: a phone's bar of sort buttons is not tinted. */
+.dark .dtbl tbody .dtbl-band > td{background:color-mix(in srgb,var(--text) 4%,var(--surface))}
+@media (min-width:768px){
+  .dark .dtbl thead th,.dark .dtbl thead td{background:color-mix(in srgb,var(--text) 4%,var(--surface))}
+  /* A header that sorts and has help reads name, mark, arrow: the mark belongs to the name, and after the arrow's
+     room it stood 25px from it. The mark is not in the button (a press on it explains, and sorts nothing), so the
+     button keeps the mark's room between its name and its arrow (4px, the mark's 12px, 4px) and the mark, which
+     follows the button, moves back into that room; its right margin gives the cell the arrow's width back. A
+     right-aligned header keeps its arrow first (above) and its mark after the name, at the column's edge. */
+  .dtbl thead th:not(.r) > .dtbl-sort:has(+ .dtbl-help){gap:20px}
+  .dtbl thead th:not(.r) > .dtbl-sort + .dtbl-help{margin:0 16px 0 -28px}
+  /* a column that keeps its cells on one line (Column.nowrap): a time, a row of chips. A phone row wraps. */
+  .dtbl .dtbl-nw{white-space:nowrap}
+  .card .dtbl th:first-child,.card .dtbl td:first-child{padding-left:16px}
+  /* A right-aligned column's text ends where the text of a left-aligned one after it would start: the two keep
+     20px between them, header and cells, also in a table whose screen pulls its columns closer. */
+  .dtbl > * > tr > .r:has(+ :not(.r)){padding-right:10px !important}
+  .dtbl > * > tr > .r + :not(.r){padding-left:10px !important}
+  /* brief (a short table in a card, Home's summaries): tighter gutters between the columns, so a reason pill
+     fits beside a name */
+  .dtbl.brief th:not(:first-child):not(:last-child),.dtbl.brief td:not(:first-child):not(:last-child){padding-left:6px;padding-right:6px}
+  .dtbl.brief th:last-child:not(:first-child),.dtbl.brief td:last-child:not(:first-child){padding-left:6px}
+  /* a number at the right keeps 20px clear of the words before it: the 12px between two cells let a name run
+     into the number after it */
+  .dtbl.brief > * > tr > :is(th,td):not(.r) + :is(th,td).r{padding-left:14px}
+  .card > .dtbl-wrap:first-child .dtbl thead tr:first-child > *{border-top:0}
+  .card > .dtbl-wrap:first-child .dtbl thead tr:first-child > :first-child{border-top-left-radius:10px}
+  .card > .dtbl-wrap:first-child .dtbl thead tr:first-child > :last-child{border-top-right-radius:10px}
+  /* beside an open peek, in a table with kept columns, the name has the room the kept columns leave (never under
+     120px) and a longer one is cut with an ellipsis; the cell's tooltip holds all of it. The kept values stay on
+     one line, or the name's 100% would wrap them. Not on a phone, where the name is a card's title and wraps. */
+  .peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > tbody > .dtbl-row > .dtbl-title{width:100%;min-width:120px;max-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > tbody > .dtbl-row > td{white-space:nowrap}
+  .peek-layout[data-peek] .peek-list .dtbl .dtbl-under{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:400;line-height:1.4;color:var(--muted)}
+  /* the name's 100% would also squeeze the box and the icon after it to their contents */
+  .peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > tr > .dtbl-ck{min-width:36px}
+  .peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > tr > .dtbl-ck + .dtbl-ic{min-width:30px}
+}
+
+/* a phone: the select-all box and the sort buttons, then two lines per row. The first line is the
+   status icon (in the left gutter), the name and one end cell; the second is the other cells in a row, drawn as on
+   a wide screen, which wraps when it must. */
 @media (max-width:767px){
+  /* the 20px first cell is the wide table's: the bar and the footer here keep the rows' 16px */
+  .dtbl th:first-child,.dtbl td:first-child{padding-left:16px}
   .dtbl-wrap.x{overflow-x:visible}
   .dtbl,.dtbl thead,.dtbl tbody,.dtbl tfoot,.dtbl tfoot tr,.dtbl tfoot td{display:block}
   .dtbl.nohd thead,.dtbl .dtbl-grp{display:none}
+  /* the bar: select all, "Sort" and a button per sortable column. More than fit one line take a second: a line
+     that scrolled sideways cut the last button at the right edge with nothing to say there was more. */
   .dtbl .dtbl-hd{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line)}
-  /* most header cells are hidden here, so a sticky bar paints its own background or the cards show through it */
+  /* most header cells are hidden here, so a sticky bar paints its own background or the rows show through it */
   .dtbl.sticky .dtbl-hd{background:var(--surface)}
-  .dtbl .dtbl-hd > *{display:none;height:auto;padding:0;border:0}
-  .dtbl .dtbl-hd > .dtbl-ck{order:-1;display:flex;align-items:center;justify-content:center;width:30px;height:30px;margin:0 4px 0 -8px;padding:0}
-  .dtbl.has-sort .dtbl-hd::before{content:"Sort";margin-right:2px;font-size:12.5px;color:var(--muted)}
-  .dtbl .dtbl-hd > .can-sort{display:block}
+  .dtbl .dtbl-hd > *{display:none;height:auto;padding:0;border:0;background:transparent}
+  .dtbl .dtbl-hd > .dtbl-ck{order:-1;display:flex;flex:none;align-items:center;justify-content:center;width:30px;height:28px;margin:0 4px 0 -8px;padding:0}
+  .dtbl.has-sort .dtbl-hd::before{content:"Sort";flex:none;margin-right:2px;font-size:12.5px;color:var(--muted)}
+  /* with no sort the box is not alone on its line: the line says what it ticks */
+  .dtbl.can-sel:not(.has-sort) .dtbl-hd::after{content:"Select all";font-size:12.5px;color:var(--muted)}
+  .dtbl .dtbl-hd > .can-sort{display:block;flex:none}
   .dtbl .dtbl-hd > .can-sort.hide-phone{display:none}
   .dtbl .dtbl-hd .dtbl-sort{height:28px;margin:0;padding:0 10px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;flex-direction:row}
   .dtbl .dtbl-hd .dtbl-sort.on{background:var(--sel);box-shadow:none}
   .dtbl .dtbl-hd .dtbl-sort svg{display:none}
   .dtbl .dtbl-hd .dtbl-sort.on svg{display:block}
+  /* A table whose list's toolbar offers the sort in its Filters sheet (it marks the table data-sort-in) draws no
+     sort buttons here: the bar is the select-all box and its words, and with no box there is no bar. */
+  .dtbl[data-sort-in] .dtbl-hd > .can-sort{display:none}
+  .dtbl.has-sort[data-sort-in] .dtbl-hd::before{content:none}
+  .dtbl.can-sel[data-sort-in] .dtbl-hd::after{content:"Select all";font-size:12.5px;color:var(--muted)}
+  .dtbl[data-sort-in]:not(.can-sel) thead{display:none}
   .dtbl tbody tr{display:block}
-  .dtbl .dtbl-row{position:relative;display:flex;flex-direction:column;gap:3px;padding:11px 16px;border-bottom:1px solid var(--line)}
+  .dtbl .dtbl-row{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:11px 16px 12px;border-bottom:1px solid var(--line)}
   .dtbl tbody tr:last-child{border-bottom:0}
-  .dtbl.can-sel .dtbl-row{padding-left:46px}
-  .dtbl .dtbl-row > th,.dtbl .dtbl-row > td{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);column-gap:12px;height:auto;padding:0;border:0;text-align:left;font-size:13px;min-width:0}
-  .dtbl .dtbl-row > .dtbl-title{display:block;margin-bottom:2px;font-size:14px;font-weight:500;overflow-wrap:anywhere}
-  .dtbl .dtbl-row > .dtbl-ck{position:absolute;top:4px;left:6px;display:flex;align-items:center;justify-content:center;width:36px;height:40px}
+  .dtbl .dtbl-row > th,.dtbl .dtbl-row > td{display:inline-flex;align-items:center;gap:5px;order:4;height:auto;min-width:0;max-width:100%;padding:0;border:0;font-size:13px;text-align:left}
+  /* the first line: the name takes the room and is cut with an ellipsis, the end cell keeps its own width */
+  .dtbl .dtbl-row > .dtbl-title{display:block;order:1;flex:1 1 0;font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis}
+  /* a name or a value that is not text (a sentence with its details, a stack of chips) wraps inside the row */
+  .dtbl .dtbl-row > .dtbl-title:not(.dtbl-cut),.dtbl .dtbl-v:not(.dtbl-cut){overflow-wrap:anywhere}
+  .dtbl .dtbl-row > .dtbl-aside{order:2;flex:none;color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  /* A button on the first line (a row's menu in the end cell, a small action after the name) is taller than the
+     name. Its cell is the name's 21px line all the same, and the button is centred on it, over the line's
+     edges: the line is no taller than the name, so the name stays level with the mark in the gutter. The name's
+     cell is no clip box then: the name inside it is what is cut. */
+  .dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-aside:has(:is(.btn,.ibtn)){height:21px}
+  .dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-has-after{overflow:visible}
+  .dtbl:is(:not(.brief),.two) .dtbl-row .dtbl-name:has(> .dtbl-after :is(.btn,.ibtn)){height:21px}
+  /* A column that says phone 'first' (dtbl-first) rides on the first line, after the name: who called, beside
+     what was called. The name then takes its own width and no more, and the cell what the line has left. Both
+     start with no width, so neither sends the other to a next line, and the name takes nearly all of the room
+     before the cell does: the cell is the part that gives way, cut with an ellipsis, and the name is cut only
+     when it alone is longer than the line. Muted and a size down, as the end cell is, which stays at the line's right end. */
+  .dtbl .dtbl-row:has(> .dtbl-first:not(.dtbl-nil)) > .dtbl-title{flex:999 1 0;max-width:max-content}
+  .dtbl .dtbl-row > .dtbl-first{order:1;flex:1 1 0;max-width:max-content;overflow:hidden;white-space:nowrap;font-size:12.5px;color:var(--muted)}
+  .dtbl .dtbl-row > .dtbl-first > .dtbl-v{overflow:hidden;text-overflow:ellipsis}
+  .dtbl .dtbl-row:has(> .dtbl-first:not(.dtbl-nil)) > .dtbl-aside{margin-left:auto}
+  /* the break between the two lines; it takes back the gap it adds */
+  .dtbl .dtbl-row::before{content:"";order:3;flex-basis:100%;height:0;margin-top:-6px}
+  .dtbl .dtbl-v{display:block;min-width:0}
+  .dtbl .dtbl-row .dtbl-cut,.dtbl .dtbl-row .dtbl-held{max-width:100%}
+  /* a cell with no value is left out with its label: the row holds only what it has ("Chunk –" says nothing).
+     The row's name is never left out. */
+  .dtbl .dtbl-row > .dtbl-nil{display:none}
+  /* the left gutter holds the checkbox, or the status icon when the table has no checkbox; with both, the icon
+     starts the first line, before the name, and the second line starts under it */
+  .dtbl.can-sel .dtbl-row,.dtbl .dtbl-row:has(> .dtbl-ic){padding-left:44px}
+  .dtbl .dtbl-row > .dtbl-ck{position:absolute;top:2px;left:6px;display:flex;align-items:center;justify-content:center;width:36px;height:40px}
+  .dtbl .dtbl-row > .dtbl-ic{position:absolute;top:11px;left:16px;display:flex;align-items:center;width:auto;height:21px}
+  .dtbl .dtbl-row > .dtbl-ck + .dtbl-ic{position:static;order:0;padding-left:0}
   .dtbl .dtbl-row.on{box-shadow:inset 2px 0 0 var(--violet)}
   .dtbl .dtbl-row.on > :first-child{box-shadow:none}
-  .dtbl .dtbl-lbl{display:block;color:var(--muted)}
-  .dtbl .dtbl-v{min-width:0;overflow-wrap:anywhere}
+  /* a value's label is always here for a screen reader. A second-line cell shows it before the value, "Steps 6"
+     (dtbl-named), unless its column says phoneLabel false: a chip or a status mark says what it is */
+  .dtbl .dtbl-lbl{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .dtbl .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal;overflow-wrap:anywhere;font-family:var(--sans);font-size:12.5px;font-weight:400;letter-spacing:normal;font-variant-numeric:normal;color:var(--muted)}
+  /* A label and its value are a line of their own, in two columns: the label at the left, muted, in a column of
+     124px, and the value in the rest, at its end: the card's right edge, where the first line's end value is, so
+     no value starts mid-row, in line with nothing, and none runs into the next label.
+     The label is a name in the text font, whatever its cell's is (a mono column, a total in bold), and it sits on
+     the first line of text of a value that takes several. A label wider than its column wraps inside it ("Against
+     the 7 days before"): on one line it ran under its value. A cell that says what it is by itself (a chip, a
+     status mark: phoneLabel false) stays in the line of such cells. Not in a brief table's one-line row. */
+  .dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named:not(.dtbl-nil){display:grid;grid-template-columns:minmax(0,124px) minmax(0,1fr);column-gap:12px;align-items:baseline;flex:0 0 100%}
+  .dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named:not(.dtbl-nil):not(.dtbl-inl):not(:has([role="meter"])) > .dtbl-v{justify-self:end;text-align:right}
+  /* A column that says phoneInline (dtbl-inl) gives that line up: its cell rides in the line of chips under the
+     name, its label before its value ("Vendor fake-a"), 5px apart, closer than two cells of the line are, and
+     centred on it as the chips of the line are (a value with an icon or a chip has no baseline of its text to sit
+     on). The label is never broken. So a list can keep its card to two or three lines. In a table with such a
+     column (has-inl) the cells that keep a line of their own, a labelled one or a bar, come after that line: a
+     labelled line between two inline cells would else break it in two. A bar keeps its line whatever its column
+     says, and the end cell stays on the first. */
+  .dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named.dtbl-inl:not(.dtbl-nil):not(:has([role="meter"])){display:inline-flex;align-items:center;column-gap:5px;flex:0 1 auto}
+  .dtbl .dtbl-inl > .dtbl-lbl{white-space:nowrap}
+  .dtbl.has-inl:is(:not(.brief),.two) .dtbl-row > :is(.dtbl-named:not(.dtbl-inl):not(.dtbl-aside),td:has([role="meter"])){order:5}
+  /* A bar (a quota, a budget: the kit's Meter) has a line of its own, as wide as the card, under its label and
+     over its caption: whatever box the screen drew it in is as wide as the row here. */
+  .dtbl:is(:not(.brief),.two) .dtbl-row > td:has([role="meter"]):not(.dtbl-nil){display:grid;grid-template-columns:minmax(0,1fr);row-gap:6px;flex:0 0 100%}
+  .dtbl:is(:not(.brief),.two) .dtbl-row > td:has([role="meter"]) > .dtbl-v > *{display:block;width:100%;max-width:none}
+  .dtbl:is(:not(.brief),.two) .dtbl-row > td:has([role="meter"]) [role="meter"]{width:100%;max-width:none}
+  /* phoneOneLine (one-line): the second line never wraps, so every card of the list is two lines. A cell starts
+     with no width, so the row keeps them all on the line, and grows to what it holds and no further. A
+     right-aligned column's cell is a number (a duration, a cost) and is always whole; the others share what
+     those leave, and what does not fit is cut inside its own cell. No cell shows a label (DataTable). */
+  .dtbl.one-line .dtbl-row{column-gap:6px}
+  .dtbl.one-line .dtbl-row > td:not(.dtbl-ic):not(.dtbl-ck):not(.dtbl-aside):not(.dtbl-first){flex:1 1 0;min-width:0;max-width:max-content;overflow:hidden;white-space:nowrap}
+  .dtbl.one-line .dtbl-row > td:not(.dtbl-ic):not(.dtbl-ck):not(.dtbl-aside):not(.dtbl-first).r{flex:none}
+  .dtbl.one-line .dtbl-row > td:not(.dtbl-ic):not(.dtbl-ck):not(.dtbl-aside):not(.dtbl-first) > .dtbl-v{overflow:hidden;text-overflow:ellipsis}
+  /* compact: the same two lines, closer */
+  .dtbl.compact .dtbl-row{row-gap:4px;padding-top:8px;padding-bottom:8px}
+  .dtbl.compact .dtbl-row::before{margin-top:-4px}
+  .dtbl.compact .dtbl-row > .dtbl-ic{top:8px}
+  .dtbl.compact .dtbl-row > .dtbl-ck{top:-1px}
+  .dtbl tbody .dtbl-band > td{display:flex;align-items:center;padding:0 16px}
+  .dtbl-band-in{flex:1;min-width:0}
+  /* a name with something after it: the line is as wide as the row lets it be */
+  .dtbl .dtbl-row .dtbl-name{max-width:100%}
+  /* brief: no header, and one line a row, 44px high: the icon, the name, the second-line cells without their
+     labels, then the end cell in the text's color (the one number that ranks the row) */
+  .dtbl.brief thead{display:none}
+  .dtbl.brief .dtbl-row{flex-wrap:nowrap;min-height:44px;padding:0 12px 0 14px;gap:6px}
+  /* its last line starts at the rows' edge and holds its words in the middle of its height */
+  .dtbl.brief > .dtbl-bfoot td{display:flex;align-items:center;padding-left:14px;padding-right:12px}
+  .dtbl.brief .dtbl-row:has(> .dtbl-ic){padding-left:40px}
+  .dtbl.brief .dtbl-row::before{display:none}
+  .dtbl.brief .dtbl-row > .dtbl-ic{top:0;bottom:0;left:14px;height:auto}
+  .dtbl.brief .dtbl-row > td{order:2}
+  .dtbl.brief .dtbl-row > .dtbl-title{font-size:13.5px}
+  .dtbl.brief .dtbl-row > .dtbl-aside{order:3;color:var(--text);font-size:13px}
+  .dtbl.brief .dtbl-named > .dtbl-lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .dtbl.brief .dtbl-row > .dtbl-named{align-items:center}
+  /* A row with no end cell has nothing to keep at the right of its name, so it may wrap: the name keeps its own
+     width (the line's at most), and a cell that has no room beside it (the scope of an override) starts the
+     next line, under the name, where it cut the name before. The row is the 44px while all of it fits on one
+     line, and the mark stays on the first. A row with an end cell keeps its one line: the number that ranks
+     the row stays beside its name. */
+  .dtbl.brief:not(.two) .dtbl-row:not(:has(> .dtbl-aside,.dtbl-after)){flex-wrap:wrap;row-gap:2px;padding-top:11px;padding-bottom:11px}
+  .dtbl.brief:not(.two) .dtbl-row:not(:has(> .dtbl-aside,.dtbl-after)) > .dtbl-title{flex:1 1 auto;max-width:100%}
+  .dtbl.brief:not(.two) .dtbl-row:not(:has(> .dtbl-aside,.dtbl-after)) > .dtbl-ic{top:11px;bottom:auto;height:22px}
+  /* a row with something after its name drops its middle cells, so the name is not cut for them */
+  .dtbl.brief .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside){display:none}
+  /* brief with twoLine: rows whose cells have no other page to be read on (a tenant's keys: the mode, the last
+     error, the buttons). The row keeps the second line every other table's phone row has: it wraps again, its
+     cells come back after the break, also in a row with something after its name, and each says its label. The
+     header stays off, and the name keeps the brief size. */
+  .dtbl.brief.two .dtbl-row{flex-wrap:wrap;min-height:0;padding:11px 16px 12px;gap:6px 8px}
+  .dtbl.brief.two.can-sel .dtbl-row,.dtbl.brief.two .dtbl-row:has(> .dtbl-ic){padding-left:44px}
+  .dtbl.brief.two .dtbl-row::before{display:block}
+  .dtbl.brief.two .dtbl-row > .dtbl-ic{top:11px;bottom:auto;left:16px;height:21px}
+  .dtbl.brief.two .dtbl-row > td:not(.dtbl-ic):not(.dtbl-aside){order:4}
+  .dtbl.brief.two .dtbl-row > .dtbl-aside{order:2;color:var(--muted);font-size:12.5px}
+  .dtbl.brief.two .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil){display:inline-flex}
+  .dtbl.brief.two .dtbl-row:has(.dtbl-after) > td.dtbl-named:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil){display:grid}
+  .dtbl.brief.two .dtbl-row:has(.dtbl-after) > td.dtbl-named.dtbl-inl:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil):not(:has([role="meter"])){display:inline-flex}
+  .dtbl.brief.two .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none}
+  .dtbl.brief.two .dtbl-row > .dtbl-named{align-items:baseline}
   .dtbl .dtbl-empty td,.dtbl .dtbl-more td{display:block;border-bottom:0}
-  /* a card with an aside: the title and the aside share the first line, every other line spans both */
-  .dtbl .dtbl-row:has(> .dtbl-aside){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;row-gap:3px;align-content:start}
-  .dtbl .dtbl-row:has(> .dtbl-aside) > *{grid-column:1 / -1}
-  .dtbl .dtbl-row:has(> .dtbl-aside) > .dtbl-title{grid-column:1;grid-row:1}
-  /* the checkbox stays in the left gutter: placed on grid lines, a positioned cell is positioned inside the padding, over the title */
-  .dtbl .dtbl-row:has(> .dtbl-aside) > .dtbl-ck{grid-column:auto;grid-row:auto}
-  /* the aside reads as the value and then its header in lower case: "10 cases", "$49.08 saved" */
-  .dtbl .dtbl-row > .dtbl-aside{display:flex;flex-direction:row-reverse;align-items:baseline;gap:4px;grid-column:2;grid-row:1;justify-self:end;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .dtbl .dtbl-aside .dtbl-lbl{text-transform:lowercase}
+  .dtbl .dtbl-sub > td{display:block;border-bottom:1px solid var(--line)}
 }
 
-/* an empty cell (DataTable's cellOrNone): an en dash, faint, so it does not read as a minus sign */
+/* an empty cell (DataTable's cellOrNone): an en dash, faint, so it does not read as a minus sign. A wide table
+   draws it; a phone row leaves the cell out (dtbl-nil). */
 .none{color:var(--faint)}

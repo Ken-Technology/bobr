@@ -1,0 +1,87 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Home: blocks stacked in the kit's page column. A block is the kit's heading row (styles/parts.css) over its
+   content. */
+.hm{display:flex;flex-direction:column;flex:1;min-height:0}
+.hm .content{display:flex;flex-direction:column;gap:28px}
+.hm-blk{display:flex;flex-direction:column;gap:10px;min-width:0}
+
+/* Needs you: one row per inbox item, its buttons at the right. */
+.hm-items{margin:0;padding:0;list-style:none}
+.hm-it{display:flex;align-items:flex-start;gap:12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--line)}
+.hm-it:last-child{border-bottom:0}
+.hm-it-i{display:flex;flex:none;margin-top:2px}
+.hm-it-t{flex:1;min-width:0;font-size:13.5px;line-height:1.5;color:var(--text)}
+.hm-it-s{margin:0;overflow-wrap:anywhere}
+.hm-it-t small{display:block;margin-top:2px;font-size:12.5px;color:var(--muted)}
+.hm-it-a{flex:none}
+.hm-it-a > div{display:flex;align-items:center;gap:6px;white-space:nowrap}
+
+/* a name with no page of its own (a vendor's id for a model) reads in the face of its sentence, as every name in it */
+.hm-it-s .mono{font:inherit;letter-spacing:inherit}
+/* on a phone the card ends with how many more items wait, the way to them */
+.hm-more{margin:0;padding:10px 16px;border-top:1px solid var(--line)}
+
+/* The summary tables, two across where two fit beside the sidebar. */
+.hm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 16px}
+/* why a row is not green. The pill keeps its words (a failed step's name), and so does the name: the two share a
+   line that wraps and shows its first row only, so in a row too narrow for both the pill moves to the second row,
+   out of sight, and the name stays whole. A name too long for the row by itself is cut with an ellipsis; the mark
+   before it and the name's card say what the pill said. */
+.hm-why{line-height:20px;white-space:nowrap}
+.hm-grid .dtbl .dtbl-name{flex-wrap:wrap;gap:0 6px;height:24px;max-width:none;overflow:hidden}
+.hm-grid .dtbl .dtbl-name > *{height:24px;line-height:24px}
+.hm-grid .dtbl .dtbl-n{max-width:100%}
+/* an agent's client: its icon, then its words */
+.hm-client{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.hm-client > svg{flex:none;color:var(--muted)}
+@media (max-width:1151px){
+  .hm-grid{grid-template-columns:minmax(0,1fr)}
+}
+/* A table is as wide as its card: the name takes the room the other columns leave (never under 120px) and is
+   cut, as the kit's table does beside a peek, and the other cells stay on one line. The gutter that keeps a number
+   at the right clear of the words before it is the kit's, for every brief table (styles/datatable.css). */
+@media (min-width:768px){
+  .hm-grid .dtbl td{white-space:nowrap}
+  .hm-grid .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:120px;max-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+/* A budget's name is cut in the middle: a quota's holds its caller's, and its end is what tells two apart. Its first
+   piece gives way to the cell, its last eight letters never do. */
+.hm-grid .dtbl .hm-long{display:inline-flex;max-width:100%;vertical-align:middle;white-space:nowrap}
+.hm-cut-a{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.hm-cut-z{flex:none}
+
+/* A budget's use: the bar across the cell, and under it one line: the percent, the limit it is of, and past the
+   limit what that does to the calls. In a cell too narrow for the line the limit is what is cut; the cell's tooltip
+   holds the amounts and the state in one sentence. The bar is the kit's meter (styles/meter.css), which is as wide
+   as its box. */
+.hm-used{display:flex;flex-direction:column;gap:3px;width:216px}
+.hm-used-t{display:flex;align-items:baseline;gap:4px;min-width:0;font-size:12px;line-height:16px;white-space:nowrap;color:var(--muted)}
+.hm-used b{flex:none;font-size:12.5px;font-weight:500;color:var(--text)}
+.hm-used small{display:flex;min-width:0;font-size:inherit;white-space:pre}
+.hm-used-a{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* what a budget past its limit does to its calls, in the bar's color and never cut: red when it blocks them, amber
+   when it lets them through, as a quota's line on the Agents list (keys/quota.css, qt-over) */
+.hm-over{flex:none;font-weight:500;color:var(--red)}
+.hm-over.hm-through{color:var(--amber)}
+.hm-mtr{flex:none;width:100%}
+
+@media (max-width:767px){
+  /* a phone row keeps the short bar and the percent */
+  .hm-used{flex-direction:row;align-items:center;gap:8px;width:auto}
+  .hm-used small{display:none}
+  .hm-mtr{width:44px}
+  /* The kit's one-line row drops its middle cells when a pill follows the name, to give the pill their room. Here
+     the name's line already leaves out a pill it has no room for, so such a row showed neither: a trace with a
+     failed step had no duration, alone in its list. The cells stay, and the pill shows where it still fits. */
+  .hm-grid .dtbl.brief .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil):not(.hide-phone){display:inline-flex}
+  .hm-it{flex-wrap:wrap}
+  .hm-it-a{order:1;flex-basis:100%;padding-left:28px}
+  .hm-it-a > div{flex-wrap:wrap}
+  /* an item with no button but its Dismiss has no line under its sentence */
+  .hm-it-a:has(> div:empty){display:none}
+  /* Dismiss is the x at the item's top right, 32px square, level with the sentence's first line: it comes last in
+     the item and is drawn before the box of the other actions, which has the next line whole */
+  .hm-it-x{width:32px;height:32px;margin:-5px -4px -5px 0}
+}

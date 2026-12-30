@@ -4,10 +4,20 @@
 /* shell */
 .app{display:flex;height:100vh;height:100dvh}
 .side{width:228px;flex:none;display:flex;flex-direction:column;padding:10px 8px 10px 10px;min-height:0}
-.brand{display:flex;align-items:center;gap:8px;height:36px;padding:0 2px 0 8px;margin-bottom:14px}
-.brand .word{font-size:15px;font-weight:600;letter-spacing:-.01em;flex:1}
-.brand .proj{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 6px 0 8px;font-size:13px;font-weight:500}
-.brand .proj .dot{width:6px;height:6px;border-radius:9px;background:var(--green-dot)}
+/* the head of the sidebar: the project button with its menu, then Search */
+.proj-wrap{position:relative;margin-bottom:8px}
+.proj-btn{display:flex;align-items:center;gap:8px;width:100%;height:36px;padding:0 6px 0 8px;border:0;border-radius:8px;background:transparent;text-align:left;transition:background-color 150ms var(--ease)}
+.proj-btn:hover,.proj-btn[aria-expanded="true"]{background:var(--hover)}
+.proj-btn .word{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.proj-btn .sep{color:var(--faint)}
+.proj-btn .pname{flex:1;min-width:0;font-size:13.5px;font-weight:500;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.proj-btn > svg.i{color:var(--muted)}
+.side-search{display:flex;align-items:center;gap:8px;width:100%;height:32px;margin-bottom:10px;padding:0 6px 0 10px;border:0;border-radius:8px;background:var(--surface);box-shadow:var(--sh-nav);color:var(--muted);font-size:13.5px;text-align:left;transition:color 150ms var(--ease)}
+.side-search:hover{color:var(--text)}
+.side-search span{flex:1}
+.side-search .kbd{background:var(--surface)}
+/* a divider between two groups of sections */
+.nav-div{width:auto;height:1px;margin:7px 10px;border:0;background:var(--line);flex:none}
 .kbd{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:4px;border:1px solid var(--line);font-size:11px;font-weight:500;line-height:1;color:var(--muted);white-space:nowrap;font-family:var(--sans)}
 .nav{display:flex;flex-direction:column;gap:2px;flex:1;min-height:0;overflow:auto;margin:0 -4px;padding:1px 4px}
 .nv{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:8px;color:var(--text-2);font-size:14px;transition:background-color 150ms var(--ease)}
@@ -27,29 +37,98 @@
 .seg button:hover{color:var(--text)}
 .seg button.on{background:var(--sel);color:var(--text)}
 .seg.ic button{width:26px;padding:0}
+/* an option's count (Segmented's count), after its label: faint, and a step darker on the option that is on */
+.seg-n{font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}
+/* A switch as a compact select (Segmented under SegmentedAsSelect): the option that is on and a chevron, ringed as
+   an outline button is and as high as the toolbar's controls, as wide as its words. The browser's select lies
+   over it, unseen, so a press anywhere on it opens the options. */
+.seg-sel{position:relative;display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 8px 0 11px;border-radius:8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--text);font-size:13px;font-weight:500;white-space:nowrap;flex:none}
+.seg-sel:hover{background:var(--hover)}
+.seg-sel:has(select:focus-visible){outline:2px solid var(--focus);outline-offset:1px}
+.seg-sel > svg{color:var(--muted);pointer-events:none}
+.seg-sel > select{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;appearance:none;opacity:0;font-size:13px;cursor:pointer}
+.seg-sel .seg-n{color:var(--muted)}
+.seg button.on .seg-n{color:var(--muted)}
 .main{position:relative;flex:1;min-width:0;margin:8px 8px 8px 0;background:var(--surface);border-radius:12px;box-shadow:var(--sh-main);overflow:hidden;display:flex;flex-direction:column}
 .view{display:flex;flex:1;min-height:0;flex-direction:column;animation:vin 240ms var(--ease) backwards}
 @keyframes vin{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-.hdr{display:flex;align-items:center;gap:10px;height:48px;flex:none;padding:0 14px 0 20px;border-bottom:1px solid var(--line);min-width:0}
-.hdr > svg{color:var(--muted)}
-.hdr .title{font-size:14px;font-weight:500;white-space:nowrap}
-.hdr .crumb{font-size:14px;color:var(--muted);white-space:nowrap}
-.hdr .crumb:hover{color:var(--text)}
-.hdr .sep{color:var(--faint)}
+/* the page header: a line of crumbs, then the bar with the title, the tabs and the actions */
+.hdr{flex:none;border-bottom:1px solid var(--line);min-width:0}
+.hdr-crumbs{display:flex;align-items:center;gap:6px;height:30px;padding:10px 14px 0 20px;font-size:12.5px;color:var(--muted);white-space:nowrap;min-width:0}
+.hdr-crumbs > a,.crumb-here{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.hdr-crumbs > a:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
+/* On a phone a line of more than three parts keeps its last two and folds the ones before them into this control
+   (PageHeader): a small grey box with three dots, first in the line, that opens them as a menu of links. A tap
+   lands 7px above and below it, as on a crumb. The rules above name the line's own links, so a link in that menu
+   is a menu row and nothing else. */
+.crumb-more{position:relative;display:inline-flex;align-items:center;justify-content:center;width:24px;height:20px;padding:0;border:0;border-radius:6px;background:var(--hover);color:var(--text-2);flex:none;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
+.crumb-more:hover,.crumb-more[aria-expanded="true"]{background:var(--sel);color:var(--text)}
+.crumb-more::after{content:"";position:absolute;inset:-7px -4px}
+.hdr .sep{flex:none;color:var(--faint)}
+/* the page's own name ends the line as text (PageHeader); it is in the title below too, so in a line too long for
+   its box it is cut before a crumb is; it keeps a few letters, so the line never ends in a slash */
+.crumb-here{flex-shrink:999;min-width:2.5em;font-weight:500;color:var(--text-2)}
+.hdr-bar{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px 0 20px;min-width:0}
+.hdr-crumbs + .hdr-bar{height:46px}
+.hdr-bar > svg{color:var(--muted)}
+.hdr .title{font-size:16px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.idchip{display:inline-flex;align-items:center;gap:5px;height:22px;max-width:100%;min-width:0;padding:0 6px 0 7px;border:0;border-radius:6px;background:var(--hover);color:var(--muted);font-family:var(--mono);font-size:11.5px;letter-spacing:-.01em;white-space:nowrap;flex:none;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
+.idchip:hover{background:var(--sel);color:var(--text)}
+/* the chip never shrinks to make room, so a short id is never cut; one wider than its place (max-width) is cut with
+   an ellipsis, and the copy icon beside it keeps its size */
+.idchip-v{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* IdChip maxWidth: the chip is at most that wide (--id-max) and never wider than its place, and a long id gives
+   way in its middle: its start ends in the ellipsis and its last four characters keep their width */
+.idchip.mid{max-width:min(100%,var(--id-max,100%))}
+.idchip.mid > .idchip-v{display:flex}
+.idchip-a{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.idchip-z{flex:none}
+/* a page header holds its id chip to a width only where the bar is short of room: from 1440px the id is whole */
+@media (min-width:1440px){
+  .hdr-bar > .idchip.mid{max-width:100%}
+}
+/* a page header's id chip is a tag beside the title, as the version chip there is (chip.css's .chip.ol): a
+   hairline box with no fill, grey under the pointer. An id chip anywhere else keeps its grey ground. */
+.hdr-bar > .idchip{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
+.hdr-bar > .idchip:hover{background:var(--hover);color:var(--text)}
+.hdr-bar > .idchip svg{color:var(--muted)}
+/* a quiet link: beside an empty state's button, under a card */
+.qlink{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:13px;font-weight:500}
+.qlink:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
 .hdr .sp{flex:1}
 .hdr .acts{display:flex;align-items:center;gap:8px;flex:none}
+/* the More button a phone's bar folds its plain buttons into (PageHeader): in the page on a phone for the bar to
+   measure, and drawn only in a folded bar (below) */
+.hdr-more{display:none}
 .only-phone{display:none !important}
-.scroll{flex:1;min-height:0;overflow:auto}
-.content{max-width:1000px;margin:0 auto;padding:24px 28px 48px}
+/* positioned, as .lbody is: words for a screen reader (.sr) are position:absolute, and without a box of the scroller's
+   own they stretch main, which clips, by as far down the page as they stand */
+.scroll{position:relative;flex:1;min-height:0;overflow:auto}
+/* the page column: 1064px with 20px gutters. A page may be narrower by its own class; wide takes all the room,
+   for a table that needs it */
+.content{max-width:1064px;margin:0 auto;padding:24px 20px 56px}
+.content.wide{max-width:none}
+/* text only a screen reader gets: a column's name over a column of icons, what a mark says. The one class for it, so
+   no screen carries its own, and nothing else is rooted at a class of this name. */
+.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 10px;border:0;border-radius:8px;font-size:13px;font-weight:500;white-space:nowrap;flex:none;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
 .btn.sm{height:28px;border-radius:7px;font-size:12.5px}
 .btn.xs{height:26px;padding:0 9px;border-radius:7px;font-size:12.5px}
 .btn.out{background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--text)}
-.btn.out:hover{background:var(--hover)}
+/* a button whose menu or dialog is open (aria-haspopup) looks pressed: it keeps its hover background */
+.btn.out:hover,.btn.out[aria-haspopup][aria-expanded="true"]{background:var(--hover)}
 .btn.pri{background:var(--fill);color:var(--on-fill)}
 .btn.pri:hover{background:var(--fill-hover)}
+/* a key hint in a filled button (Enter on Next) is drawn in the button's own text color, its edge a share of it:
+   the muted grey of a key cap is not readable on the fill */
+.btn.pri .kbd{border-color:color-mix(in srgb,currentColor 40%,transparent);color:inherit}
 .btn.gh{background:transparent;color:var(--muted)}
-.btn.gh:hover{background:var(--hover);color:var(--text)}
+.btn.gh:hover,.btn.gh[aria-haspopup][aria-expanded="true"]{background:var(--hover);color:var(--text)}
+/* danger (Button variant="danger"): a ghost button for an action that takes something away for good (Revoke), in the
+   failing red with the red ground under the pointer. Tokens only, so both themes have it. Its class is dng: .btn.danger
+   is the filled red button of a dialog (form.css). */
+.btn.gh.dng{color:var(--red)}
+.btn.gh.dng:hover,.btn.gh.dng[aria-haspopup][aria-expanded="true"]{background:var(--red-bg);color:var(--red)}
 /* A disabled button keeps its shape. An outline or ghost button keeps its fill and ring and fades its label and icon,
    grey whatever their color, so it neither melts into a tinted bar nor reads as a pink red; a primary fades as a whole.
    aria-disabled: a button that waits for the server, or one held while another does; it keeps the focus, which a
@@ -60,25 +139,43 @@
 .btn.out:disabled:hover,.btn.out[aria-disabled="true"]:hover{background:var(--surface)}
 .btn.gh:disabled:hover,.btn.gh[aria-disabled="true"]:hover{background:transparent}
 .ibtn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:0;border-radius:7px;background:transparent;color:var(--muted);flex:none}
-.ibtn:hover{background:var(--hover);color:var(--text)}
-.link{color:var(--violet);font-weight:500;font-size:13px}
-.link:hover{text-decoration:underline;text-underline-offset:3px}
+.ibtn:hover,.ibtn[aria-haspopup][aria-expanded="true"]{background:var(--hover);color:var(--text)}
+/* a link in a sentence: the color and the weight of the text, with a thin underline at rest in the strong line color,
+   so a person can tell it from the words around it. Under the pointer and on keyboard focus the line takes the color
+   of the text. Violet is for selection, focus and the active tab only. */
+.link{color:var(--text);font-size:13px;text-decoration-line:underline;text-decoration-thickness:1px;text-decoration-color:var(--line-strong);text-underline-offset:3px}
+.link:hover,.link:focus-visible{text-decoration-color:var(--text)}
 /* A linked name (EntityLink, or an <a> with the class ent): the name or id of a stored thing that opens its page. It
-   keeps the color and face of the text around it, with a dotted grey underline at rest, and turns violet with a solid
-   underline on hover, on keyboard focus and while its preview card is open. a.ent outranks a screen's own two-class
-   rule. A text link in a sentence is .link. */
-.ent{color:inherit;text-decoration:underline dotted var(--faint);text-decoration-thickness:1px;text-underline-offset:3px;transition:color 150ms var(--ease),text-decoration-color 150ms var(--ease)}
-a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{color:var(--violet);text-decoration-style:solid;text-decoration-color:currentColor}
+   keeps the color and face of the text around it and is plain at rest: it sits in a column or a header, where its
+   place says it is a link. A thin underline shows on hover, on keyboard focus and while its preview card is open.
+   a.ent outranks a screen's own two-class rule. A text link in a sentence is .link, underlined at rest. */
+.ent{color:inherit}
+/* A prompt's version after its linked name, grey: "support/reply-system v3". */
+.ent-ver{color:var(--muted)}
+/* A name in a sentence that is no link (ChangeLine with links off, a hold's vendor): the text face, a little heavier
+   than the words around it, so it still reads as a name. */
+.nm{font-weight:500}
+/* A name in running text is one piece with the mark that ends it (ui/ChangeLine.tsx, nm-whole): a hyphen is a place
+   a line may break, and a phone read "large-" over "1". An inline block goes to the next line as one piece, with
+   its full stop or comma, and one longer than the line still wraps inside it: the piece breaks its own long word,
+   whatever the text around it does with one. Running text is a paragraph, a note
+   (kit-more.css), an empty state's words and the kit's lists of change lines. In a cell, a header or a chip, a line that
+   is cut, the piece stays inline and the line keeps its ellipsis. A page title holds no piece and breaks where it
+   must (PageHeader's two lines). */
+:where(p,.empty-b,.oe-lines,.bulk-lines) .nm-whole{display:inline-block;max-width:100%;overflow-wrap:break-word}
+a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 .pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:500;line-height:1;white-space:nowrap;flex:none}
 .pill.ol{box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
 .pill.vi{background:var(--violet-tint);color:var(--violet)}
 .pill.am{background:var(--amber-bg);color:var(--amber)}
 .pill.gr{background:var(--green-bg);color:var(--green)}
 .pill.nt{background:var(--sel);color:var(--text-2)}
-/* the batch lanes, one colour each for every batch screen: sync the accent, flex amber, batch green */
-.lane-sync{--lane:var(--violet)}
-.lane-flex{--lane:var(--amber-dot)}
-.lane-batch{--lane:var(--green-dot)}
+/* the batch lanes, for every batch screen: three neutral marks, a darker one for the lane that answers sooner.
+   A lane is told by its label, which stands beside every mark: violet is for selection, amber for a warning and
+   green for what is running or passing, and a lane is none of those. */
+.lane-sync{--lane:var(--text-2)}
+.lane-flex{--lane:var(--muted)}
+.lane-batch{--lane:var(--line-strong)}
 .st{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--text-2);white-space:nowrap}
 .st::before{content:"";width:6px;height:6px;border-radius:9px;background:var(--faint);flex:none}
 .st.ok::before{background:var(--green-dot)}
@@ -87,21 +184,36 @@ a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{color:var(--violet);text
 .card{background:var(--surface);border-radius:10px;box-shadow:var(--sh-card)}
 .card-h{display:flex;align-items:center;gap:10px;min-height:48px;padding:10px 16px 0}
 .card-h h2{margin:0;font-size:14px;font-weight:600}
+/* an icon before the title (CardHeader icon): muted, never squeezed, 8px before the title. Only the first child: an icon a caller puts at the right keeps its own look. */
+.card-h > svg:first-child{flex:none;margin-right:-2px;color:var(--muted)}
 .card-h .sp{flex:1}
 .tabs{display:flex;align-items:stretch;gap:20px;height:100%;margin-left:14px}
 .tab{display:inline-flex;align-items:center;padding:2px 0 0;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:transparent;color:var(--muted);font-size:13.5px;font-weight:500;white-space:nowrap}
 .tab:hover{color:var(--text)}
 .tab.on{color:var(--violet);border-bottom-color:var(--violet)}
-/* A row that scrolls sideways (Tabs, Segmented: ui/sideScroll.ts sets data-more) fades out over 32px at an edge with
-   more of it past it: the outer 8px are clear, the 24px inside them fade. */
-[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent calc(100% - 8px))}
-[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent calc(100% - 8px))}
-[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent 8px,#000 32px,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to right,transparent 8px,#000 32px,#000 calc(100% - 32px),transparent calc(100% - 8px))}
-.input{height:32px;width:100%;border:0;border-radius:8px;padding:0 10px;font-size:13px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-strong);outline:none}
+/* a tab's count (Tabs count): 6px after the label, faint and lighter, and in the tab's own color on the tab that
+   is on, as the shell's section tabs and the in-place tabs draw theirs */
+.tab:has(> .n){gap:6px}
+.tab > .n{font-size:12.5px;font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}
+.tab.on > .n{color:inherit;opacity:.75}
+/* A row that scrolls sideways (Tabs, ButtonTabs, Segmented: ui/sideScroll.ts sets data-more) fades out at an edge with
+   more of it past it, over what shows of the tab cut there (--fade-start, --fade-end: 32px at least, 64px at most), so
+   the last tab in view fades whole and never reads as a word cut short. The outer 8px are clear. */
+[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - var(--fade-end,32px)),transparent calc(100% - 8px));mask-image:linear-gradient(to right,#000 calc(100% - var(--fade-end,32px)),transparent calc(100% - 8px))}
+[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-start,32px)),transparent calc(100% - 8px));mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-start,32px)),transparent calc(100% - 8px))}
+[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent 8px,#000 var(--fade-start,32px),#000 calc(100% - var(--fade-end,32px)),transparent calc(100% - 8px));mask-image:linear-gradient(to right,transparent 8px,#000 var(--fade-start,32px),#000 calc(100% - var(--fade-end,32px)),transparent calc(100% - 8px))}
+/* a field's ring, at rest, with the focus and with a problem, is drawn in one place: styles/form.css */
+.input{height:32px;width:100%;border:0;border-radius:8px;padding:0 10px;font-size:13px;background:var(--surface);outline:none}
 textarea.input{height:auto;padding:8px 10px;line-height:1.5}
-.input:focus{box-shadow:inset 0 0 0 1px var(--text-2)}
 .panel{position:absolute;top:10px;right:10px;bottom:10px;width:452px;max-width:calc(100% - 20px);background:var(--surface);border-radius:16px;box-shadow:var(--sh-panel);display:flex;flex-direction:column;z-index:10;overflow:hidden;animation:pin 280ms var(--ease) backwards}
 .panel.wide{width:760px}
+/* A side panel starts under the page header, 10px under its line, never over the title and the actions: the header
+   is its bar (48px, or a 30px crumb line and 46px) and its 1px line. A view with no header gives the panel its whole
+   height. A drawer and a sheet (modal) cover the page under their scrim, and a peek that floats lies over the
+   header on a scrim of its own (peek.css sets its place). */
+.view:has(.hdr){--hdr-h:49px}
+.view:has(.hdr-crumbs){--hdr-h:77px}
+.panel:not(.modal){top:calc(var(--hdr-h,0px) + 10px)}
 /* a modal panel (Panel modal): its scrim dims the whole app, the sidebar too, which is inert behind it;
    the wrapper takes no box */
 .panel-modal{display:contents}
@@ -112,13 +224,21 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
    browser scroll it (scrollIntoView of a field near the end, a focus), which slides the header out of view and
    leaves a blank band under the footer; clip does not */
 .panel.modal{overflow:clip}
-.ph-t:focus-visible{border-radius:4px;outline-offset:2px}
+/* A panel's title takes the focus when the panel opens with no field to give it to. The title is as wide as the bar,
+   so a ring around it read as a field: the mark is a line under its text. */
+.ph-t:focus-visible{outline:none;text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}
 .ph-t:focus:not(:focus-visible){outline:none}
-.dark .panel{background:#221d19}
+.dark .panel{background:var(--sheet)}
 @keyframes pin{from{opacity:0;transform:translateX(32px)}to{opacity:1;transform:none}}
 .ph{display:flex;align-items:center;gap:10px;height:52px;padding:0 10px 0 18px;border-bottom:1px solid var(--line);flex:none}
 .pbody{flex:1;overflow:auto;padding:16px 18px 24px}
-.empty{flex:1;display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--muted)}
+.empty{flex:1;display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;padding:56px 24px;text-align:center;color:var(--muted)}
+.empty-i{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;margin-bottom:10px;border-radius:12px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
+.empty-a{display:flex;align-items:center;gap:14px;margin-top:12px}
+/* the small form, and any empty state inside a card or a panel's body, where 56px above and below is too much */
+.empty.sm,.card .empty,.pbody .empty{padding:28px 16px}
+.empty.sm .empty-i{width:36px;height:36px;margin-bottom:6px;border-radius:10px}
+.empty.sm .empty-t{font-size:14px}
 .tabbar,.sheet,.scrim{display:none}
 @media (max-width:767px){
   .side{display:none}
@@ -126,17 +246,78 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   .main{margin:8px 8px 0;border-radius:12px}
   .only-phone{display:inline-flex !important}
   .hide-phone{display:none !important}
-  /* the header wraps rather than squeeze its title: actions that do not fit drop to their own row, at the right, and wrap there */
-  .hdr{flex-wrap:wrap;height:auto;min-height:48px;row-gap:8px;padding:9px 8px 9px 16px}
-  .hdr .tabs{height:auto;align-self:stretch;margin-top:-9px;margin-bottom:-9px}
+  /* the bar wraps rather than squeeze its title: actions that do not fit drop to their own row, at the right, and wrap there */
+  .hdr-crumbs{height:34px;padding:8px 8px 0 16px}
+  .hdr-bar,.hdr-crumbs + .hdr-bar{flex-wrap:wrap;height:auto;min-height:48px;row-gap:8px;padding:9px 8px 9px 16px}
+  /* tabs take a row of their own under the title and the actions, from the bar's left edge, down to the header's line */
+  .hdr .tabs{order:3;flex-basis:100%;align-self:stretch;height:36px;margin:0 0 -9px}
+  /* The row runs from one edge of the header to the other: its tabs start at the title's 16px and scroll under
+     both edges, so a tab the screen cuts is cut where the header ends, not 16px short of it in the middle of
+     nothing. They are 16px apart here, which keeps a section's five tabs in 390px. The element name outweighs
+     shell/sections.css's rule for a section's tabs, whichever sheet loads last. */
+  header.hdr .hdr-bar > .tabs{flex-basis:calc(100% + 24px);max-width:none;margin:0 -8px -9px -16px;padding:0 16px;gap:16px}
+  /* and a cut edge fades to nothing at the header's edge, with no clear band after it: 32px at least, the room
+     useSideScroll keeps between the tab that is on and an edge, so the fade never covers that tab. It is down to a
+     third half way, so the last letters in view are all but gone and the word does not read as cut */
+  header.hdr .hdr-bar > .tabs[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - var(--fade-end,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-end,32px)/2),transparent);mask-image:linear-gradient(to right,#000 calc(100% - var(--fade-end,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-end,32px)/2),transparent)}
+  header.hdr .hdr-bar > .tabs[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-start,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-start,32px)/2),transparent);mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-start,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-start,32px)/2),transparent)}
+  header.hdr .hdr-bar > .tabs[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent,rgba(0,0,0,.35) calc(var(--fade-start,32px)/2),#000 var(--fade-start,32px),#000 calc(100% - var(--fade-end,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-end,32px)/2),transparent);mask-image:linear-gradient(to right,transparent,rgba(0,0,0,.35) calc(var(--fade-start,32px)/2),#000 var(--fade-start,32px),#000 calc(100% - var(--fade-end,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-end,32px)/2),transparent)}
   .hdr .acts{margin-left:auto;flex:0 1 auto;min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
-  .hdr .crumb.back{display:inline-flex;align-items:center;gap:2px;height:30px;margin-left:-4px}
-  .hdr .crumb.back svg{transform:rotate(180deg)}
-  .content{padding:18px 16px 32px}
+  /* The bar's 8px at the right is an icon button's: its glyph then ends 16px in, where the page's content ends.
+     A button with a box (the filled one, an outline one) ends there itself: actions that end in one keep 8px
+     more, so the button's edge is the edge of the card under the header. */
+  .hdr-bar > .acts:has(> .btn:is(.pri,.out):last-child){margin-right:8px}
+  /* The title gives way before the actions leave its line. When the bar decides what fits on a line the title
+     counts as its own width, or as half the bar when it is longer: its width is guessed from the length of its
+     text (--title-ch, set by PageHeader; a letter of the 600 title is about .55em), and a guess too wide is held
+     to the text's real width. It then takes the room the line has left, up to its own width, and is cut with an
+     ellipsis there. So a More button or one action stays beside a long title, and what does not fit beside half
+     a bar of title (an id chip, a row of buttons) goes to the next line, as above. */
+  .hdr-bar > .title{flex:999 1 min(calc(var(--title-ch,12) * .55em),50%);min-width:2.5em;max-width:max-content}
+  .hdr-bar > svg{flex:none}
+  /* A long title never leaves one button alone on a line under it: when no fold brings it up, PageHeader marks
+     the bar and the title counts as 4em at most when the bar decides what fits, then takes what the line has
+     left. So it is never cut to less than a few letters, and a button too wide for that keeps its own line. */
+  .hdr-bar[data-title="tight"] > .title{flex-basis:min(calc(var(--title-ch,12) * .55em),4em)}
+  /* A title its line still cuts takes a second line before the ellipsis (PageHeader marks the bar): a name with
+     no space in it breaks where the line ends, and only one longer than two lines is cut. */
+  .hdr-bar[data-lines="2"] > .title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+  /* The status keeps its word while it fits on the title's line, and is drawn without it in a bar PageHeader
+     marked data-word="off": those rules name the status icon, which is chip.css's, so they are in kit-more.css. */
+  /* Actions that would leave the title's line, or cut the title, fold (PageHeader measures and marks the bar).
+     data-acts="more": the plain buttons, an outline or ghost button the page put straight in the actions, are
+     not drawn, and the More button that lists them is, before the filled one. Its menu opens from the bar's
+     right edge, not the button's, so it is never cut at the screen's left. data-acts="icons" also draws the
+     filled button as its icon, a square as high as the button: its words are still in the page, as its name. */
+  .hdr-bar[data-acts] > .acts > .hdr-more{display:inline-flex}
+  .hdr-bar[data-acts] > .acts > :is(button,a).btn:not(.pri):not([aria-haspopup]){display:none}
+  .hdr-bar[data-acts] > .acts{position:relative}
+  .hdr-more > .more{position:static}
+  .hdr-bar[data-acts="icons"] > .acts > .btn.pri:has(> svg:first-child){width:36px;padding:0;gap:0;font-size:0}
+  .hdr-bar[data-acts="icons"] > .acts > .btn.pri.sm:has(> svg:first-child){width:32px}
+  /* a finger needs more than a 19px line: a crumb and a quiet link take a tap 7px above and below and 4px beside,
+     without moving the layout. A crumb cuts its text, which would cut a pseudo-element too, so its own box grows. */
+  .hdr-crumbs > a{margin:-7px -4px;padding:7px 4px}
+  .qlink{position:relative}
+  .qlink::after{content:"";position:absolute;inset:-7px -4px}
+  /* an icon button takes a tap as far around it, drawn as large as before */
+  .ibtn{position:relative}
+  .ibtn::after{content:"";position:absolute;inset:-7px -4px}
+  /* a finger needs 32px: a button grows to 36px, a small one to 32px, and one in the bar of a panel or a sheet to
+     34px, which the bar's 52px hold. A segment of a switch grows with them, an icon-only one square. A switch
+     scrolls sideways here, so its segments take no tap outside their box: that would scroll it up and down too. */
+  .btn{height:36px;padding:0 12px}
+  .btn.sm,.btn.xs{height:32px}
+  .ph .btn,.ph-acts .btn{height:34px}
+  .seg button{height:30px}
+  .seg.ic button{width:30px}
+  .content{padding:18px 16px 40px}
+  .empty{padding:40px 20px}
   /* a row of tabs or chips scrolls sideways, with no scrollbar, rather than wrap or run off the screen */
   .tabs,.seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
   .tabs::-webkit-scrollbar,.seg::-webkit-scrollbar{display:none}
   .panel,.panel.wide{top:0;right:0;bottom:0;left:0;width:auto;max-width:none;border-radius:12px}
+  .panel:not(.modal){top:0}
   /* a modal panel covers the whole screen, the tab bar too */
   .panel.modal{position:fixed;z-index:50;border-radius:0}
   .panel-scrim{display:none}
@@ -161,17 +342,23 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
 
 /* the mark, the header and the shell's own pieces */
 .mark{display:block;flex:none}
-.brand .mark,.hdr-mark{color:var(--text)}
-.hdr .title{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.proj-btn .mark{color:var(--text)}
+/* the title's tight spacing ends its box inside the ink of the last letter (the arm of an r, the tail of a y), and
+   the box cuts what is past it: a sliver of padding, which the margin takes back, keeps the letter whole and what
+   follows the title where it was */
+.hdr .title{margin:0 -.12em 0 0;padding-right:.12em;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .me{position:relative}
 .me-btn{display:flex;align-items:center;gap:8px;flex:1;min-width:0;height:40px;margin-left:-6px;padding:0 6px;border:0;border-radius:8px;background:transparent;text-align:left;transition:background-color 150ms var(--ease)}
 .me-btn:hover,.me-btn[aria-expanded="true"]{background:var(--hover)}
-.empty-t{margin:0;color:var(--text);font-size:14px;font-weight:500}
-.empty-b{max-width:420px;font-size:13.5px}
+.empty-t{margin:0;color:var(--text);font-size:15px;font-weight:600;letter-spacing:-.005em}
+/* the sentence is balanced over its lines, so one short word is never left alone on the last ("an SDK.") */
+.empty-b{max-width:400px;margin:0;font-size:13.5px;text-wrap:balance}
 .ph-t{flex:1;min-width:0;font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* the person menu */
 .menu{position:absolute;left:0;right:0;bottom:calc(100% + 6px);background:var(--raised);border-radius:12px;box-shadow:var(--sh-menu);padding:6px;z-index:30;animation:sin 160ms var(--ease) backwards}
+/* a menu under its button (the project menu); the person menu opens above its own */
+.menu.down{top:calc(100% + 6px);bottom:auto}
 .menu-info{display:flex;flex-direction:column;gap:2px;padding:6px 10px 8px;line-height:1.35;min-width:0}
 .menu-info .proj{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:500}
 .menu-info .proj .dot{width:6px;height:6px;border-radius:9px;background:var(--green-dot);flex:none}
@@ -185,8 +372,30 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
 /* fields */
 .field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .field > label{font-size:13px;font-weight:500;color:var(--text-2)}
+/* a switch of choices in a field keeps its own width: a column stretches its children, and a Segmented of two
+   choices would be drawn as wide as the inputs under it */
+.field > .seg{align-self:flex-start;max-width:100%}
+.field-row > .field-c > .seg{align-self:flex-start;max-width:100%}
 .field-hint{font-size:12.5px;color:var(--muted)}
 .field-err{font-size:12.5px;color:var(--red)}
+/* a label's line when something stands beside the label (a help mark, a count): the label, then that */
+.field-l{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0}
+.field-l :is(label,.field-n){font-size:13px;font-weight:500;color:var(--text-2)}
+/* a field as a row of a settings page (Field, layout left): the label and its line of help at the left, the control
+   at the right, 480px wide at most, so every control of a page starts at one line. Narrower, the two stack. Side by
+   side the label is on the control's first line, by their baselines: a control of any height, or one of several
+   lines (a list of rows, a select with a note under it), has it beside its first. */
+.field-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px 24px;align-items:start}
+.field-row > .field-t{min-width:0}
+.field-row > .field-t > .field-hint{margin-top:2px;line-height:1.45;font-variant-numeric:normal;font-feature-settings:"cv11" 1}
+.field-row > .field-c{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:560px}
+@media (min-width:1024px){
+  .field-row{grid-template-columns:minmax(0,1fr) minmax(0,min(480px,60%));align-items:baseline}
+  .field-row > .field-c{max-width:none}
+  /* a button that starts with its icon has the icon's foot for a baseline, 2px off its words: an empty character
+     before the icon gives it the words' own */
+  .field-row > .field-c .btn:has(> svg:first-child)::before{content:"\200b";width:0;margin-right:-6px}
+}
 .check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-2);cursor:pointer;user-select:none}
 .check input{width:15px;height:15px;margin:0;accent-color:var(--fill);cursor:pointer}
 

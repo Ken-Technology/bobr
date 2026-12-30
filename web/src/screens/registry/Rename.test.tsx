@@ -14,10 +14,10 @@ const signedInAs = (role: string): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
 
-// open picks the page's Rename (a button on an operation's or a vendor's page, an item of the More menu on a
-// model's), types the new name and asks for the review; it answers the dialog.
+// open picks the page's Rename (an item of the page's More menu, or a button on a page that has none), types the
+// new name and asks for the review; it answers the dialog.
 async function open(user: UserEvent, dialogName: string, to: string): Promise<HTMLElement> {
-  const more = screen.queryByRole('button', { name: /^More for model / });
+  const more = screen.queryByRole('button', { name: /^More for (operation|model) / });
   if (more) {
     await user.click(more);
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
@@ -32,12 +32,9 @@ async function open(user: UserEvent, dialogName: string, to: string): Promise<HT
   return d;
 }
 
-// The labels of the page header's buttons, in order, the phone's More menu left out.
-const headerButtons = () => [...screen.getByRole('button', { name: 'Rename' }).parentElement!.querySelectorAll('button')]
-  .filter((b) => !b.closest('.only-phone')).map((b) => b.textContent);
 
 // The name each reviewed object is listed under, in order.
-const reviewed = (list: HTMLElement) => [...list.children].map((li) => li.querySelector('.bulk-obj .mono')?.textContent);
+const reviewed = (list: HTMLElement) => [...list.children].map((li) => li.querySelector('.bulk-obj .nm')?.textContent);
 
 describe('Rename from an object page', () => {
   it('renames an operation and opens it under its new name, on the same tab', async () => {
@@ -45,7 +42,7 @@ describe('Rename from an object page', () => {
     const d = await open(user, 'Rename · operation support.classify', 'support.triage');
     expect(d.textContent).toContain('Callers that still use support.classify keep working');
     const list = await within(d).findByRole('list', { name: 'What changes' });
-    expect(list.textContent).toContain('Renamed from support.classify.');
+    expect(list.textContent).toContain('Renames it from support.classify.');
     // The override tenant-a.support.classify names the operation, so the rename rewrites it too.
     expect(reviewed(list)).toEqual(['support.triage', 'tenant-a.support.classify']);
     await user.click(within(d).getByRole('button', { name: 'Apply 2 changes' }));
@@ -109,15 +106,20 @@ describe('Rename from an object page', () => {
     expect(first.textContent).not.toContain('back to');
   });
 
-  it('puts Rename before Edit on an operation page', async () => {
-    await renderSettled({ routes: demo, hash: '#/operations/agents.plan' });
-    expect(headerButtons()).toEqual(['Rename', 'Edit']);
+  it('puts Rename in the More menu on an operation page, before Edit', async () => {
+    const { user } = await renderSettled({ routes: demo, hash: '#/operations/agents.plan' });
+    const acts = document.querySelector('header.hdr .acts') as HTMLElement;
+    expect([...acts.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['More for operation agents.plan', 'Edit']);
+    await user.click(screen.getByRole('button', { name: 'More for operation agents.plan' }));
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Delete']);
   });
 
   it('puts Rename first in the More menu on a model page', async () => {
     const { user } = await renderSettled({ routes: demo, hash: '#/models/embed-1' });
     await user.click(screen.getByRole('button', { name: 'More for model embed-1' }));
-    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Duplicate']);
+    // Replace everywhere is the header's third rare action, and Delete ends the menu: the page keeps one filled
+    // button, Edit.
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Duplicate', 'Replace everywhere', 'Delete']);
   });
 
   it('says the change was a rename, on the page and in the history', async () => {
@@ -132,7 +134,8 @@ describe('Rename from an object page', () => {
     await act(async () => {
       location.hash = '#/history';
     });
-    expect(await screen.findAllByText((_, el) => el?.className === 'what' && el.textContent === 'Renamed from lead.fit.')).toHaveLength(1);
+    // History's row leads with the same sentence, on its one line.
+    expect(await screen.findAllByText((_, el) => el?.className === 'hs-line' && el.textContent === 'Renamed from lead.fit.')).toHaveLength(1);
   });
 
   it('shows the refusal when the new name is taken', async () => {
@@ -143,7 +146,8 @@ describe('Rename from an object page', () => {
 
   it('closes without a rename on Cancel', async () => {
     const { calls, user } = await renderSettled({ routes: demo, hash: '#/operations/search.embed' });
-    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await user.click(screen.getByRole('button', { name: 'More for operation search.embed' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
     const d = screen.getByRole('dialog', { name: 'Rename · operation search.embed' });
     await user.click(within(d).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -154,6 +158,7 @@ describe('Rename from an object page', () => {
   it('offers a reader no Rename', async () => {
     await renderSettled({ routes: [signedInAs('read'), ...demo], hash: '#/operations/support.reply' });
     expect(screen.getByRole('heading', { level: 1, name: 'support.reply' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^More for operation/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
   });
 });

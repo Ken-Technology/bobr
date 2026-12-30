@@ -5,12 +5,14 @@
 // one's panel asks for. Each alert's series is invented minute by minute over the last week, and a
 // copy of the evaluator's state machine (internal/alerts/state.go) runs over it once a minute, so its
 // states, its events and its chart come from the same numbers. A chart query of an alert is answered
-// here; any other query goes to the analytics screen's fixture. A PUT of an object checks
+// here; any other query goes to the analytics screen's fixture. Under `?fixture=empty` every query goes to the
+// analytics fixture, which answers no rows. A PUT of an object checks
 // expected_version, bumps the version and changes what the list answers; a change set and a rename write
 // the same alerts. Only fixtures mode and tests load this file.
 import type { ApiRequest } from '../../api/client';
 import type { Change } from '../../api/types';
 import { registerSetKind } from '../../fixtures/changeSets';
+import { emptyDemo } from '../../fixtures/empty';
 import { registerRenamer } from '../../fixtures/renames';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NAME } from '../../lib/objects';
@@ -165,9 +167,11 @@ function run(d: Def): { states: AlertState[]; events: Omit<AlertEvent, 'id'>[] }
   };
 }
 
-// chart answers an alert's chart query from its tracks: one row per series and hour of [since, until).
+// chart answers an alert's chart query from its tracks: one row per series and hour of [since, until), with the
+// hour's calls beside the measure when the query asks for them.
 function chart(d: Def, q: QuerySpec): QueryResult {
   const { spec } = d;
+  const counted = (q.measures?.length ?? 0) > 1;
   const since = Date.parse(q.since!);
   const until = Date.parse(q.until!);
   const rows: QueryResult['rows'] = [];
@@ -182,8 +186,8 @@ function chart(d: Def, q: QuerySpec): QueryResult {
         amount += a;
       }
       all = [all[0] + calls, all[1] + amount];
-      const { value } = reading(spec, calls, amount);
-      if (calls) rows.push({ keys: [...(spec.by ? [k.series] : []), iso(b)], values: [value] });
+      const { value, calls: n } = reading(spec, calls, amount);
+      if (calls) rows.push({ keys: [...(spec.by ? [k.series] : []), iso(b)], values: counted ? [value, n] : [value] });
     }
   });
   const filters = parseWhere(spec.where ?? '');
@@ -192,9 +196,10 @@ function chart(d: Def, q: QuerySpec): QueryResult {
       ...(spec.by ? [{ name: spec.by, kind: 'key' as const }] : []),
       { name: 'hour', kind: 'time' },
       { name: spec.measure, kind: 'measure', unit: unitOf(spec.measure), additive: adds(spec) },
+      ...(counted ? [{ name: 'calls', kind: 'measure' as const, unit: 'count' as const, additive: true }] : []),
     ],
     rows,
-    totals: { keys: [], values: [reading(spec, ...all).value] },
+    totals: { keys: [], values: counted ? [reading(spec, ...all).value, Math.round(all[0])] : [reading(spec, ...all).value] },
     filters: typeof filters === 'string' ? [] : filters,
     source: 'raw',
     approximate: false,
@@ -221,9 +226,10 @@ const EVENTS = new Map<string, AlertEvent[]>();
   .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
   .forEach((e, i) => EVENTS.set(e.alert, [{ id: 1000 + i, ...e }, ...(EVENTS.get(e.alert) ?? [])]));
 
-// chartOf is the alert whose chart q asks for: its measure, filter and by, by hour.
+// chartOf is the alert whose chart q asks for: its measure, alone or with the calls beside it, its filter and by, by hour.
 function chartOf(q: QuerySpec): Def | undefined {
-  if (q.interval !== 'hour' || q.saved || q.compare || q.measures?.length !== 1 || !q.since || !q.until) return undefined;
+  const [, count = 'calls', ...more] = q.measures ?? [];
+  if (q.interval !== 'hour' || q.saved || q.compare || !q.measures?.length || count !== 'calls' || more.length || !q.since || !q.until) return undefined;
   const a = ALERTS.find((x) => x.spec.measure === q.measures![0] && (x.spec.where ?? '') === (q.where ?? '') &&
     JSON.stringify(x.spec.by ? [x.spec.by] : []) === JSON.stringify(q.by ?? []));
   return a && DEFS.find((d) => d.name === a.name);
@@ -305,7 +311,8 @@ export const fixtures: FixtureRoute[] = [
       } catch {
         return query.reply(req, m);
       }
-      const d = chartOf(q);
+      // The emptied demo has no calls: the analytics fixture answers that, so an alert's chart is not invented here.
+      const d = emptyDemo() ? undefined : chartOf(q);
       return d ? { body: chart(d, q) } : query.reply(req, m);
     },
   },

@@ -10,7 +10,7 @@
 // it was. DialectFields and PrivacyClaimFields are exported for a route entry's own dialect and claim. Styled
 // by vendor-form.css.
 import './vendor-form.css';
-import { type ReactElement, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
+import { type ReactElement, type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { ApiObject, ModelSpec, VendorSpec } from '../../api/types';
 import { count } from '../../lib/format';
@@ -19,7 +19,7 @@ import { useApi } from '../../lib/useApi';
 import { CodeField, jsonProblem } from '../../ui/CodeField';
 import { MultiSelect } from '../../ui/Combobox';
 import { KeyValueRows, NumberField, RowList, Section, Select, Switch, TextArea } from '../../ui/form';
-import { Button, Field, Panel } from '../../ui/kit';
+import { Field, Panel } from '../../ui/kit';
 import { type FormContext, ObjectEditor, type Problem, useFormProblem } from '../../ui/ObjectEditor';
 import { SecretField } from '../../ui/pickers';
 import { RULE_KINDS, RULE_WORDS, RULES } from '../upstream/rules';
@@ -118,6 +118,11 @@ function urlProblem(raw: string): string | undefined {
   }
   return !/^https?:$/.test(u.protocol) || u.username || u.password || /[?#]/.test(raw) ? BAD_URL : undefined;
 }
+
+// vendorReady is whether a new vendor's always-required fields are filled, so Review and create can run: the
+// adapter and the base URL, which the server asks of every vendor. What depends on other fields (a region with
+// AWS signing, a mapped vendor's call types) is said on the press, by vendorProblem.
+export const vendorReady = (d: VendorSpec): boolean => !!d.adapter && (d.base_url ?? '').trim() !== '';
 
 // vendorProblem is every problem the server would refuse, said before any request, in the form's order,
 // so the person fixes them in one pass. Each field gets its first problem only.
@@ -237,7 +242,7 @@ export function VendorEditor(p: {
       <Panel size="wide" modal initialFocus="title" className="oe" aria-labelledby={titleId} onClose={p.onClose}
         title={(
           <span id={titleId} className="oe-title">
-            {object ? <><span className="oe-kind">vendor</span> <span className="mono">{object.name}</span></> : 'New vendor'}
+            {object ? <><span className="oe-kind">vendor</span> <span className="oe-name">{object.name}</span></> : 'New vendor'}
           </span>
         )}>
         <div className="oe-scroll"><p className="vf-hint">Loading the adapters</p></div>
@@ -247,7 +252,7 @@ export function VendorEditor(p: {
   const list = adapters.data ?? [];
   return (
     <ObjectEditor<VendorSpec> kind="vendor" noun="vendor" object={object} name={p.name} wide initial={p.initial ? tidy(p.initial, list) : INITIAL}
-      nameHint={NAME_HINT}
+      nameHint={NAME_HINT} ready={vendorReady}
       problem={(d) => {
         const all = vendorProblem(d, list);
         return all.length ? all : undefined;
@@ -291,6 +296,9 @@ function VendorFields({ draft, set, ctx, adapters, listError }: {
   listError: unknown;
 }): ReactElement {
   const err = ctx.errorFor;
+  // named: a problem names one of a fold's fields. The kit's Section then opens the fold, closed at first as a block
+  // most vendors leave alone, so the editor can show the field; its chip says, while it is closed, that it holds something.
+  const named = (fields: string[]) => fields.some((f) => err(f) !== undefined);
   const info = adapters.find((a) => a.name === draft.adapter);
   const auth = draft.auth || 'header';
   const shown = shownFor(draft);
@@ -382,7 +390,7 @@ function VendorFields({ draft, set, ctx, adapters, listError }: {
         <PrivacyClaimFields value={draft.privacy} at="privacy" errorFor={err} onChange={(next) => up({ privacy: nonEmpty(next) })} />
       </Section>
 
-      <Fold title="Catalog" hint="How the model catalog knows this vendor." badge={draft.catalog && 'Set'} fields={CATALOG_FIELDS} ctx={ctx}>
+      <Section fold defaultOpen={false} title="Catalog" hint="How the model catalog knows this vendor." foldNote={draft.catalog && 'Set'} problem={named(CATALOG_FIELDS)}>
         <div className="vf-row">
           <Field label="Provider" hint="The catalog provider whose offers it serves." data-field="catalog.provider" error={err('catalog.provider')}>
             <input className="input mono" value={c.provider ?? ''} autoComplete="off" spellCheck={false}
@@ -415,9 +423,9 @@ function VendorFields({ draft, set, ctx, adapters, listError }: {
           data-field="catalog.map" error={err('catalog.map')}>
           <KeyValueRows value={c.map ?? EMPTY} keyLabel="Listed id" valueLabel="Identity" addLabel="Add an id" onChange={(r) => setCatalog({ map: nonEmpty(r) })} />
         </Field>
-      </Fold>
+      </Section>
 
-      <Fold title="Upstream changes" badge={draft.upstream && 'Set'} fields={UPSTREAM_FIELDS} ctx={ctx}
+      <Section fold defaultOpen={false} title="Upstream changes" foldNote={draft.upstream && 'Set'} problem={named(UPSTREAM_FIELDS)}
         hint="What bobr does with a change it finds at this vendor. A kind on the project's rule follows the project settings.">
         <div className="vf-two">
           {RULE_KINDS.map((k) => (
@@ -427,9 +435,9 @@ function VendorFields({ draft, set, ctx, adapters, listError }: {
             </Field>
           ))}
         </div>
-      </Fold>
+      </Section>
 
-      <Fold title="Batch" badge={draft.batch && 'On'} fields={BATCH_FIELDS} ctx={ctx}
+      <Section fold defaultOpen={false} title="Batch" foldNote={draft.batch && 'On'} problem={named(BATCH_FIELDS)}
         hint="The vendor's batch API: cheaper, slower calls in bulk. Without it, batch jobs skip this vendor's Batch entries in a model's route.">
         <div data-field="batch">
           <Switch label="Takes batch jobs" checked={draft.batch !== undefined} onChange={(on) => up({ batch: on ? ctx.stored?.batch ?? {} : undefined })} />
@@ -459,13 +467,13 @@ function VendorFields({ draft, set, ctx, adapters, listError }: {
             ) : null}
           </>
         )}
-      </Fold>
+      </Section>
 
-      <Fold title="Traces" hint="How this vendor's calls are named in the spans bobr exports." badge={draft.otel_provider && 'Set'} fields={['otel_provider']}
-        ctx={ctx}>
+      <Section fold defaultOpen={false} title="Traces" hint="How this vendor's calls are named in the spans bobr exports." foldNote={draft.otel_provider && 'Set'}
+        problem={named(['otel_provider'])}>
         {text('otel_provider', 'Span provider name',
           "The gen_ai.provider.name of this vendor's spans, like openai or aws.bedrock. Empty means the adapter's name.", draft.adapter)}
-      </Fold>
+      </Section>
     </>
   );
 }
@@ -491,8 +499,9 @@ export function DialectFields({ value, onChange, at, errorFor, stored, inherit, 
     const next = inherit ? patch(d, { [k]: v || undefined }) : patch(d, { [k]: unlessDefault(stored, k, v, DIALECT[k][0][0]) });
     onChange(Object.keys(next).length ? next : undefined);
   };
+  // A row each: half a row cuts the longer words ("Always a stream, answered whole when not streamed").
   return (
-    <div className="vf-row vf-two-up">
+    <div className="vf-col">
       {(Object.keys(DIALECT_LABEL) as DialectKey[]).map((k) => {
         const options = inherit
           ? [
@@ -583,14 +592,13 @@ export function PrivacyClaimFields({ value, onChange, at, errorFor, disabled }: 
 
   return (
     <>
-      <div className="vf-two">
-        <Field label="Zero data retention" data-field={`${at}.zdr`} error={errorFor(`${at}.zdr`)}>
-          <Select value={p.zdr || ABSENT} options={levels} disabled={disabled} onChange={(v) => setLevel('zdr', v)} />
-        </Field>
-        <Field label="No training" data-field={`${at}.no_training`} error={errorFor(`${at}.no_training`)}>
-          <Select value={p.no_training || ABSENT} options={levels} disabled={disabled} onChange={(v) => setLevel('no_training', v)} />
-        </Field>
-      </div>
+      {/* A row each: a level's words ("Account: every call on the operator's account") are cut in half a row. */}
+      <Field label="Zero data retention" data-field={`${at}.zdr`} error={errorFor(`${at}.zdr`)}>
+        <Select value={p.zdr || ABSENT} options={levels} disabled={disabled} onChange={(v) => setLevel('zdr', v)} />
+      </Field>
+      <Field label="No training" data-field={`${at}.no_training`} error={errorFor(`${at}.no_training`)}>
+        <Select value={p.no_training || ABSENT} options={levels} disabled={disabled} onChange={(v) => setLevel('no_training', v)} />
+      </Field>
       <Field label="Regions" hint="Where the vendor processes data, like eu-west-1. None declared means unknown." data-field={`${at}.regions`}
         error={errorFor(`${at}.regions`)}>
         <MultiSelect value={p.regions ?? []} options={[]} allowCustom max={MAX_REGIONS} placeholder="Type a region" disabled={disabled}
@@ -620,36 +628,5 @@ export function PrivacyClaimFields({ value, onChange, at, errorFor, disabled }: 
         </>
       )}
     </>
-  );
-}
-
-// Fold is a Section that starts closed, for a block most vendors leave alone. It opens when a problem
-// names one of its fields, so the editor can show that field. badge says the block holds something.
-function Fold({ title, hint, badge, fields, ctx, children }: {
-  title: string;
-  hint: string;
-  badge?: string;
-  fields: string[];
-  ctx: FormContext<VendorSpec>;
-  children: ReactNode;
-}): ReactElement {
-  const id = useId();
-  const [open, setOpen] = useState(false);
-  const named = fields.some((f) => ctx.errorFor(f) !== undefined);
-  if (named && !open) setOpen(true);
-  const shown = open || named;
-  return (
-    <Section title={title} hint={hint} className={shown ? 'vf-fold open' : 'vf-fold'}
-      aside={(
-        <>
-          {!shown && badge && <span className="vf-set">{badge}</span>}
-          <Button size="xs" variant="ghost" aria-expanded={shown} aria-controls={id} aria-label={`${shown ? 'Hide' : 'Show'} ${title}`}
-            onClick={() => setOpen(!shown)}>
-            {shown ? 'Hide' : 'Show'}
-          </Button>
-        </>
-      )}>
-      {shown && <div id={id} className="vf-fold-b">{children}</div>}
-    </Section>
   );
 }

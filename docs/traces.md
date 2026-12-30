@@ -17,7 +17,7 @@ Each command on this page is in [the CLI](cli.md). Except for `bobr traces expor
   - its duration: from the first start to the last end;
   - its step, call and token counts.
 
-  A job builds the summaries every 5 seconds, so a trace reaches the list a few seconds after its spans.
+  A job builds the summaries every 5 seconds, so a trace reaches the list a few seconds after its spans. After an upgrade that adds a fact to the summary, such as whether the trace's top step failed itself, the same job rebuilds the summaries stored before it: 200 at a time, in the time its round has left once no trace coming in waits. Until a trace's turn, its row in the list shows what its stored summary holds. A summary the job cannot rebuild, because a span of its trace or its project's settings does not read or the database failed at that moment, is the job's error once and is not tried again while that server runs: the job goes on to the next ones, and that trace keeps an empty final status (no `root_status`). The job tries it again once at each server start, when it reads the summaries one more time in the same batches and rebuilds those that have no final status, and whenever a new span or call of the trace is stored. Traces that fail on every round, such as the ones a project sends while its settings do not read, do not hold the rebuild back: a round in which 1,000 traces failed still reads one batch. The rebuild keeps an old trace made only of calls in the list, also when the project has lowered its sample rate or turned tracing off since.
 - **Span, or step:** one unit of the work. Its type is one of `span`, `generation`, `embedding`, `agent`, `tool`, `retriever`, `chain`, `evaluator`, `guardrail` and `event`. bobr decides the type in this order:
   1. an explicit `bobr.span.type` or `langfuse.observation.type`;
   2. the span's family (the `gen_ai.operation.name`, `openinference.span.kind`, `traceloop.span.kind` and Vercel `ai.*` span names);
@@ -287,16 +287,16 @@ To delete a whole tenant's traces with the rest of its data, ledger rows include
 
 ## The app
 
-The web app's **Traces** page, a tab of Calls, lists traces with a filter box that takes the trace filter. A text search shows each trace's matches as chips that open the trace at that step. It has three parts: All (`#/traces`), Sessions (`#/traces/sessions`) and Users (`#/traces/users`).
+The web app's **Traces** page, a tab of Calls, lists traces with a search field that takes the trace filter and **Add filter**, which builds its terms. A text search shows each trace's matches as chips that open the trace at that step. A row opens its trace beside the list. It has three parts: All (`#/traces`), Sessions (`#/traces/sessions`) and Users (`#/traces/users`).
 - A session (`#/traces/sessions/<id>`) shows its traces in order, with their input and output, then its calls outside traces.
 - A user (`#/traces/users/<id>`) shows their totals and sessions.
-- A trace (`#/traces/t/<trace_id>`) has its failed steps marked, and four tabs:
+- A trace (`#/traces/t/<trace_id>`) has its failed steps marked, and a switch over its steps with four views:
   - **Tree**: the spans and call nodes;
   - **Timeline**: each step on a time axis;
-  - **Steps**: each step name's count, errors, p95, total time and cost;
+  - **Step totals**: each step name's count, errors, p95, total time and cost;
   - **Graph**: the steps as a graph, aggregated or expanded, shown when the trace has two or more steps.
 
-  A side panel shows the selected span's input and output, media, attributes and events, and its scores and comments with forms to add them.
+  Beside the tree and the timeline, the selected step shows its input and output, media, attributes and events, and its scores and comments with forms to add them, under the tabs Input, Output, Attributes and Feedback.
 
 ## The agent graph
 
@@ -326,7 +326,7 @@ bobr traces graph 4bf92f3577b34da6a3ce929d0e0e4736
 bobr traces graph 4bf92f3577b34da6a3ce929d0e0e4736 --mode expanded --json
 ```
 
-In the app, a trace's **Graph** tab draws the same graph, Aggregated or Expanded. A failed step and a failing edge are in the error color, and a loop has its mark and a back arc. Drag to pan, use the wheel or a pinch to zoom, and Fit to see the whole graph. Selecting a node shows its numbers and runs, and a run opens the **Tree** with that span selected.
+In the app, a trace's **Graph** view draws the same graph, Aggregated or Expanded. A step has the icon of its type and a status mark: a failed step has the red mark, and its box and numbers stay as the others'. A failing edge is in the error color, and a loop has its mark and a back arc. A legend at the end of the graph's bar names the lines it draws: Calls (solid), Next (dashed) and Failed (red). Drag to pan, and pinch, or turn the wheel with Ctrl or Cmd held, to zoom; a plain wheel scrolls. Fit shows the whole graph, and Reset zoom goes back to its own size. Selecting a node shows its numbers and runs, and a run opens the **Tree** with that span selected.
 
 ## Full-text search
 

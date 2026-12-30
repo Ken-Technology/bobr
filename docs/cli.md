@@ -603,10 +603,10 @@ These commands send spans to your trace backend, report on the ledger, and watch
 | `bobr explain cost` | read | what cost most more than in the window before | `bobr explain cost --since 1d` |
 | `bobr explain cache` | read | what lost the most cache hits against the window before | `bobr explain cache --since 1d --by model` |
 | `bobr explain errors` | read | what failed most more than in the window before | `bobr explain errors --since 2h --by vendor` |
-| `bobr view save <name>` | read (change with `--shared`) | save a query as a view, your own or the project's | `bobr view save errs --measure error_rate --by vendor --since 24h` |
+| `bobr view save <name>` | read (change with `--shared`) | save a query as a view, your own or the project's; with `--expected-updated-at`, only over the view you read | `bobr view save errs --measure error_rate --by vendor --since 24h` |
 | `bobr view list` | read | the presets, the shared views and your own | `bobr view list` |
 | `bobr view show <name>` | read | one view: your own, else the shared one, else the preset | `bobr view show errs --json` |
-| `bobr view delete <name>` | read (change with `--shared`) | delete a view; presets stay | `bobr view delete errs` |
+| `bobr view delete <name>` | read (change with `--shared`) | delete a view; presets stay, and a name that is only the project's shared view is refused until `--shared` | `bobr view delete errs` |
 | `bobr alert status` | read | each alert's state per series: ok, pending or firing | `bobr alert status support-errors` |
 | `bobr alert events <name>` | read | an alert's state changes, newest first, with what each channel answered | `bobr alert events support-errors --limit 20` |
 | `bobr alert mute <name>` | change | mute an alert for 1 minute to 30 days | `bobr alert mute support-errors --for 2h --note "known incident"` |

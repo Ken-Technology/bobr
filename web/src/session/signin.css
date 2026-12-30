@@ -1,0 +1,44 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Sign-in: what bobr is at the left, on the canvas; the sign-in at the right, on a surface. On a phone the
+   sign-in is first. The example rows under each point are drawn with the kit's chips and status marks as they
+   are. Every rule of the screen is here; the .signin rules still in styles/kit.css match nothing. */
+.auth{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);height:100vh;height:100dvh;overflow:auto}
+.auth-about{display:flex;flex-direction:column;justify-content:center;gap:28px;padding:48px 56px 48px 9vw}
+.auth-brand{display:flex;align-items:center;gap:9px;color:var(--text)}
+.auth-word{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.auth-about h1{margin:0;max-width:12em;font-size:34px;font-weight:600;letter-spacing:-.025em;line-height:1.15;text-wrap:balance}
+.auth-pts{display:flex;flex-direction:column;gap:18px;max-width:440px;margin:0;padding:0;list-style:none}
+.auth-pt{display:flex;flex-direction:column;gap:8px}
+.auth-pt b{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:500}
+.auth-pt b svg{color:var(--muted)}
+.auth-ex{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-left:25px;font-size:12.5px;color:var(--muted)}
+.auth-in{margin-left:51px}
+.auth-kind{display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;height:20px;border-radius:6px;background:var(--hover);color:var(--text-2)}
+.auth-bar{position:relative;flex:none;width:120px;height:6px;border-radius:99px;background:var(--track);overflow:hidden}
+.auth-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:var(--amber-dot)}
+
+.auth-side{position:relative;display:flex;align-items:center;justify-content:center;padding:32px 24px;background:var(--surface);box-shadow:-1px 0 0 var(--line)}
+.auth-theme{position:absolute;top:24px;right:24px}
+.auth-card{width:340px;max-width:100%;animation:vin 240ms var(--ease) backwards;font-variant-numeric:normal;font-feature-settings:"cv11" 1}
+.auth-card .auth-brand{display:none;margin-bottom:22px}
+.auth-card h2{margin:0;font-size:20px;font-weight:600;letter-spacing:-.01em;line-height:1.3}
+.auth-lead{margin:4px 0 22px;color:var(--muted);font-size:13.5px}
+.auth-msg{margin:-6px 0 16px;padding:10px 12px;border-radius:8px;background:var(--red-bg);color:var(--red);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.auth-card form{display:flex;flex-direction:column;gap:14px}
+.auth-card .btn.pri{width:100%;height:38px;font-size:13.5px}
+.auth-foot{margin:22px 0 0;color:var(--muted);font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
+
+@media (max-width:767px){
+  .auth{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+  .auth-about{justify-content:flex-start;gap:20px;padding:32px 24px 28px}
+  .auth-about > .auth-brand{display:none}
+  .auth-about h1{font-size:26px}
+  /* one line a row: a long one leaves a chip out (hide-phone in SignIn.tsx), and the bar takes the room that is left */
+  .auth-ex{flex-wrap:nowrap;white-space:nowrap}
+  .auth-in{margin-left:39px}
+  .auth-bar{flex:1 1 0;min-width:40px;max-width:120px}
+  .auth-side{order:-1;align-items:flex-start;padding:28px 24px 40px;box-shadow:0 1px 0 var(--line)}
+  .auth-card .auth-brand{display:flex}
+}

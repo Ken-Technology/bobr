@@ -77,6 +77,20 @@ export function windowLine(spec: BudgetSpec): string {
   return (spec.window || 'month') === 'total' ? w.charAt(0).toUpperCase() + w.slice(1) : `Each ${w}`;
 }
 
+// windowLines is a budget's window as a list draws it: how often it starts again, and on a small line under it
+// when it does next, on the budget's own clock ("Each month" over "Resets Jan 1"). A total never starts again and
+// says since when it counts ("Total" over "Since Nov 1"). zone is the time zone when it is not UTC: a wide row
+// leaves it to the tooltip (title, which says all of it) and a phone row, which has no tooltip, writes it.
+export function windowLines(b: Pick<BudgetStatus, 'spec' | 'resets_at'>): { words: string; zone: string; when: string; title: string } {
+  const s = b.spec;
+  const zone = s.timezone && s.timezone !== 'UTC' ? s.timezone : '';
+  if ((s.window || 'month') === 'total') {
+    return { words: 'Total', zone, when: s.starts_at ? `Since ${dayIn(s.starts_at, s.timezone)}` : '', title: windowLine(s) };
+  }
+  const when = b.resets_at ? `Resets ${dayIn(b.resets_at, s.timezone)}` : '';
+  return { words: `Each ${s.window || 'month'}`, zone, when, title: when ? `${windowLine(s)}. ${when}.` : windowLine(s) };
+}
+
 // amount is n in the metric's unit: dollars (the default), tokens or calls.
 export function amount(metric: BudgetMetric | undefined, n: number): string {
   if (metric === 'tokens') return tokens(n);
@@ -87,6 +101,11 @@ export function amount(metric: BudgetMetric | undefined, n: number): string {
 // unit is the word after an amount: none for dollars.
 export function unit(metric: BudgetMetric | undefined): string {
   return metric === 'tokens' ? ' tokens' : metric === 'calls' ? ' calls' : '';
+}
+
+// usedWord is the word over what a budget took so far: dollars are spent, calls and tokens are used.
+export function usedWord(metric: BudgetMetric | undefined): 'Spent' | 'Used' {
+  return metric === 'calls' || metric === 'tokens' ? 'Used' : 'Spent';
 }
 
 export type Badge = 'hard' | 'soft' | 'observe';
@@ -117,10 +136,24 @@ export function ticks(spec: BudgetSpec): number[] {
 export const blocks = (s: BudgetSpec): boolean => badge(s) === 'hard' && !s.switch_to;
 
 // fillTone is the bar's color: plain below the first tick, amber from it, and once spent red for a budget that
-// blocks and amber for one that does not.
-export function fillTone(used: number, at: number[], blocking = true): '' | 'warn' | 'fail' {
+// blocks and amber for one that does not. With state, the server's word for the row, the color is the state's, so a
+// bar never disagrees with the mark beside it: a bucket exactly at its alert mark is "alert" there while its share,
+// 2.4 of 3, is a hair under 0.8 in floating point. Catching up says nothing of how far the row is, so the share
+// decides it, as it does with no state.
+export function fillTone(used: number, at: number[], blocking = true, state?: BudgetLevel): '' | 'warn' | 'fail' {
+  if (state === 'exhausted' || state === 'over') return blocking ? 'fail' : 'warn';
+  if (state === 'alert') return 'warn';
+  if (state === 'ok') return '';
   if (used >= 1) return blocking ? 'fail' : 'warn';
   return used >= Math.min(...at) ? 'warn' : '';
+}
+
+// barTone is the color of a budget's bar on the Budgets list, the Spend overview and the budget's page: past its
+// first alert mark the warning color, and over its limit the failing one whether or not the budget blocks, so a
+// budget over its limit never looks like one that only passed an alert mark. The mark beside the bar still says
+// whether it blocks.
+export function barTone(used: number, at: number[], state?: BudgetLevel): '' | 'warn' | 'fail' {
+  return fillTone(used, at, true, state);
 }
 
 // ShownState is a budget's or a bucket's state as the app shows it. The server's exhausted and over read blocking
@@ -331,7 +364,7 @@ export function budgetProblem(spec: BudgetSpec, stored?: BudgetSpec, now = new D
   }
   if (own.some((n) => !(n > 0))) return { field: 'bucket_limits', message: 'Each own limit needs an amount above 0.' };
   const missing = channels && (spec.notify ?? []).find((n) => !channels.includes(n));
-  if (missing !== undefined) return { field: 'notify', message: `No channel named ${missing}. Add it on Observability first.` };
+  if (missing !== undefined) return { field: 'notify', message: `No channel named ${missing}. Add it under Settings > Notifications > Channels first.` };
   if (spec.switch_to !== undefined) {
     // A cheaper model the budget cannot have comes first: picking one would not help.
     const sw = switchAllowed(spec);

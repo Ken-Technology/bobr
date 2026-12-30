@@ -1,40 +1,47 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* Settings > History (screens/history). The rows are the registry's change rows (.rg .chg). */
-.hs .hs-bar{display:flex;align-items:center;gap:12px;margin-bottom:12px}
-/* the line under the filter that says what the page is and what Revert does */
-.hs .hs-lede{margin:0 0 12px;font-size:13px;color:var(--muted)}
-/* An entry reads who and when, then its note, then its change: the meta line leads, and the change keeps 8px from
-   the lines above it. A block's changes keep their own rule (.hs-sub). */
-.rg.hs .chg > div > .meta:first-child{margin-top:0}
-.rg.hs .chg > div > .hs-obj:not(:first-child),.rg.hs .hs-set > div > .what{margin-top:8px}
-.hs .hs-empty{padding-top:16px}
-/* the kind line: the kind in grey, the name in the text color. A link takes the line's color, so the app's
-   link look reaches it. */
-.hs .hs-obj{margin-bottom:2px;font-size:12.5px;color:var(--text)}
+/* Settings > History (screens/history). The list is the kit's: its toolbar, list body, table and peek bring their
+   own looks, and this sheet lays out only what the list puts in a cell and what the peek holds. */
+.hs{display:flex;flex-direction:column;flex:1;min-height:0}
+.hs .hs-muted{margin:0;color:var(--muted)}
+/* the kind of change a row is, as an icon: a word about what was done, never a state, so it has no color */
+.hs .hs-mark{display:flex;flex:none;color:var(--muted)}
+/* a change's first sentence: the width its column has, on two lines when one is too short, and an ellipsis past that
+   (its tooltip holds all of it) */
+.hs .hs-line{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+.hs .dtbl.compact .hs-line,.hs [data-peek] .hs-line{-webkit-line-clamp:1}
+.hs .hs-line .mono{font-size:12.5px}
+/* the object: the kind in grey, the name in the text color, on one line (its tooltip holds all of it). A link takes
+   the kit's linked-name look. */
+.hs .hs-obj{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hs .hs-obj .hs-kind{color:var(--muted)}
-.hs .hs-obj .mono{font-size:12.5px}
-.hs .hs-obj > .mono{display:inline-block;max-width:100%}
-.hs .hs-set .bulk-rv{margin-top:10px}
-.hs .hs-set .hs-err{margin-top:10px}
-.hs .chg .meta .hs-of{font-size:12.5px}
-/* A note is one quiet line under its entry, not a box. .rg.hs wins over the registry's .rg .chg rules. */
-.rg.hs .chg .why{margin-top:2px;padding:0;border-radius:0;background:none;box-shadow:none;font-size:12.5px;color:var(--muted)}
-.rg.hs .chg .why span{color:var(--faint)}
-/* The meta line reads as one line of words: "ops-agent on behalf of TASK-7 · 5 h ago · version 4". The dot ends a
-   part, so when the line wraps on a phone the next line starts with a word, not a dot. */
-.hs .chg .meta > span:not(:last-child)::after{content:"·";margin-left:8px;color:var(--faint)}
-/* A block's changes: each on its own line under the block's meta line and note, with its own Revert. The block has
-   no buttons of its own, so its body takes the buttons' column too: each Revert lines up with a lone change's. */
-.hs .hs-block > div{grid-column:2 / -1}
-.hs .hs-sub{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
-
+/* who made it: the badge, then the name. The badge is a ring, never a filled disc: it marks no selection. */
+.hs .hs-by{display:flex;align-items:center;gap:6px;min-width:0}
+.hs .hs-by > span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hs .hs-by .avatar{flex:none}
+.hs .hs-by .avatar{width:20px;height:20px;font-size:9px;background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--muted)}
+.hs .hs-by .avatar svg{width:13px;height:13px}
+.hs .hs-when{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+/* in the peek the object and who made the change have the panel's width, and wrap */
+.hs .hs-peek .hs-obj,.hs .hs-peek .hs-by > span:last-child{overflow:visible;white-space:normal;overflow-wrap:anywhere}
+/* the peek: the facts, then each part under its own title */
+.hs .hs-peek .kv{margin-bottom:8px}
+.hs .hs-lines{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none;font-size:13.5px;overflow-wrap:anywhere}
+.hs .hs-peek .bulk-rv{margin-top:8px}
+/* the fields a change changed are the kit's ChangeDiff (styles/changediff.css): this sheet draws none of it */
+.hs .hs-side:not(:last-child){margin-bottom:10px}
+@media (min-width:768px){
+  /* The columns' own widths lay the table out, so the change, which has none, takes the rest of the row. A window
+     with no room for every column leaves the note out, then who made the change (History.tsx), so the list never
+     scrolls sideways. Beside an open change the kit drops columns and gives the change the rest by itself. */
+  .hs .peek-layout:not([data-peek]) .dtbl{table-layout:fixed}
+  /* The icon's column is the kit's (styles/listbody.css): a status that stands first is at the list's edge, in
+     36px, and the sentence 10px after it. This sheet sets no width for it: 66px here kept the room of a tick box
+     the list does not have. */
+}
 @media (max-width:767px){
-  /* A block's change stacks over its Revert, at the left, as a lone change does (registry.css). The registry's rule
-     gives the buttons column 2, which this one-column grid does not have. */
-  .rg.hs .hs-sub{grid-template-columns:minmax(0,1fr);gap:6px}
-  .rg.hs .hs-sub > .rg-chg-acts{grid-column:1;justify-self:start}
-  /* a quiet first button starts at the text's left edge, not 9px in */
-  .rg.hs .rg-chg-acts > .btn.gh:first-child{margin-left:-9px}
+  /* A phone row is two lines: the object and who made the change share the second, each cut to its part of it. */
+  .hs .dtbl-row > td:has(.hs-obj){flex:0 1 auto;max-width:60%}
+  .hs .dtbl-row > td:has(.hs-by){flex:1 1 0}
 }

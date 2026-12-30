@@ -96,9 +96,9 @@ const plans = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' &&
 const header = async () => (await screen.findByRole('heading', { level: 1, name: NAME })).closest('header') as HTMLElement;
 const button = (in_: HTMLElement, name: string) => within(in_).getByRole('button', { name }) as HTMLButtonElement;
 
-// openStart clicks Start in the header and waits for the shares.
+// openStart clicks Start, the draft's one filled button, and waits for the shares.
 async function openStart(user: UserEvent): Promise<HTMLElement> {
-  await user.click(await within(await header()).findByRole('button', { name: 'Start' }));
+  await user.click(await screen.findByRole('button', { name: 'Start' }));
   const dialog = await screen.findByRole('dialog', { name: `Start ${NAME}` });
   await within(dialog).findByRole('spinbutton', { name: 'default share' });
   return dialog;
@@ -121,10 +121,11 @@ describe('start a draft', () => {
   it('a draft offers Start to the change role and not to a reader', async () => {
     open(world(), signedInAs('change', 'key'));
     const h = await header();
-    await within(h).findByRole('button', { name: 'Start' });
-    expect(within(h).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit', 'Start']);
-    expect(button(h, 'Start').className).toContain('pri');
-    expect(await screen.findByText('Not started yet')).toBeTruthy();
+    // One Start: the empty state's, filled. The header keeps Edit alone.
+    const box = (await screen.findByText('Not started yet')).closest('.empty') as HTMLElement;
+    expect(button(box, 'Start').className).toContain('pri');
+    expect(within(h).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit']);
+    expect(screen.getAllByRole('button', { name: 'Start' })).toHaveLength(1);
     expect(document.body.textContent).toContain(`Start sends ${OP}'s live calls to its variants at the shares you pick. Until then nothing changes for users.`);
     expect(document.body.textContent).not.toMatch(/bobr ab start|terminal/);
     cleanup();
@@ -133,19 +134,33 @@ describe('start a draft', () => {
     expect(await screen.findByText('Not started yet')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
     expect(document.body.textContent).toContain(
-      `Starting it sends ${OP}'s live calls to its variants at the shares picked then. Until then nothing changes for users. Someone with the change role starts it here.`,
+      `Starting it sends ${OP}'s live calls to its variants at the shares picked then. Until then nothing changes for users. A person with the change role starts it here.`,
     );
     expect(document.body.textContent).not.toMatch(/bobr ab start|you pick/);
   });
 
-  it("the header's Start opens the panel at an even split", async () => {
+  it('Start opens the panel at an even split', async () => {
     const { user } = open(world());
-    await user.click(await within(await header()).findByRole('button', { name: 'Start' }));
+    await user.click(await screen.findByRole('button', { name: 'Start' }));
     const dialog = await screen.findByRole('dialog', { name: `Start ${NAME}` });
     expect(textOf(dialog)).toContain(`Starting sends ${OP}'s live calls to its variants at these shares. Each unit keeps its variant for the whole test.`);
     // It starts from an even split.
     expect((await within(dialog).findByRole('spinbutton', { name: 'default share' }) as HTMLInputElement).value).toBe('50');
     expect((within(dialog).getByRole('spinbutton', { name: 'b share' }) as HTMLInputElement).value).toBe('50');
+  });
+
+  it('is a sheet: Cancel and Review in its bar, then Back and Start', async () => {
+    const { user } = open(world());
+    const dialog = await openStart(user);
+    expect(dialog.classList.contains('sht')).toBe(true);
+    // The shares are a section of the sheet, and what starting does is its hint.
+    expect(within(dialog).getByRole('heading', { level: 3, name: 'Traffic shares' })).toBeTruthy();
+    const bar = dialog.querySelector('.ph-acts') as HTMLElement;
+    expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Review']);
+    await user.click(within(bar).getByRole('button', { name: 'Review' }));
+    await waitFor(() => expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Back', 'Start']));
+    // Nothing started, so nothing is said yet.
+    expect(screen.queryByText(/^Started the experiment/)).toBeNull();
   });
 
   it("Review sends every variant's weight with dry_run and no note", async () => {
@@ -206,6 +221,8 @@ describe('start a draft', () => {
     expect(alert.textContent).toContain('eval gate: b has no passing eval');
     expect(alert.textContent).toContain('eval_gate demo.hello/b: no passing eval of b');
     expect(alert.textContent).not.toContain('demo.hello/default');
+    // A refusal stays in the sheet and says no toast.
+    expect(screen.queryByText(/^Started the experiment/)).toBeNull();
   });
 
   it('the control at 0% is a problem before any request', async () => {
@@ -281,9 +298,10 @@ describe('start a draft', () => {
     expect(JSON.parse(real.body!)).toEqual({ weights: { default: 50, b: 50, c: 0 } });
     expect(real.headers['X-Bobr-Reason']).toBe('first canary');
     // The page reads it again: it runs its phase 1, and Start is gone.
-    expect(await screen.findByRole('button', { name: 'Phase 1' })).toBeTruthy();
+    expect(await screen.findByText((_, el) => !!el?.matches('.hdr-facts .chip') && /^Phase 1 /.test(el.textContent ?? ''))).toBeTruthy();
     expect(screen.queryByText('Not started yet')).toBeNull();
     expect(within(await header()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit', 'Ramp', 'Stop', 'Conclude']);
+    expect(await screen.findByText(`Started the experiment ${NAME}.`)).toBeTruthy();
   });
 
   it('warnings show before the panel closes', async () => {
@@ -297,11 +315,14 @@ describe('start a draft', () => {
     await user.click(button(dialog, 'Start'));
     expect(await within(dialog).findByText('Warning: b has no passing eval on suite demo-suite')).toBeTruthy();
     expect(screen.getByRole('dialog', { name: `Start ${NAME}` })).toBe(dialog);
-    // Start is gone, so Done has the focus.
+    // The start was applied: the toast says so while the warnings stay until Done.
+    expect(screen.getByText(`Started the experiment ${NAME}.`)).toBeTruthy();
+    // Start is gone: Done is the sheet's one button, and has the focus.
+    expect((dialog.querySelector('.ph-acts') as HTMLElement).textContent).toBe('Done');
     expect(document.activeElement).toBe(button(dialog, 'Done'));
     await user.click(button(dialog, 'Done'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(await screen.findByRole('button', { name: 'Phase 1' })).toBeTruthy();
+    expect(await screen.findByText((_, el) => !!el?.matches('.hdr-facts .chip') && /^Phase 1 /.test(el.textContent ?? ''))).toBeTruthy();
   });
 
   it('a change key must say who it acts for', async () => {
@@ -370,7 +391,7 @@ describe('start a draft', () => {
     // Closing Start gives the focus back to the Start that opened it.
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(document.activeElement).toBe(button(await header(), 'Start'));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start' }));
   });
 
   it('an outcome primary or a failed plan shows no plan line', async () => {

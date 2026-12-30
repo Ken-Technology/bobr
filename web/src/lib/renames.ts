@@ -50,6 +50,22 @@ export function renamedWords(kind: string, from: string, to: string, res: BulkRe
 // backWords is the line after an undo or a revert gave the object its name back.
 export const backWords = (kind: string, from: string, to: string): string => `Renamed ${kind} ${code(from)} back to ${code(to)}.`;
 
+// renamedSaid is what a page's toast says after it renamed its object: one sentence, verb first, that names the
+// object with its article, "Renamed the model `a` to `b`.". The operation's, the model's and the vendor's pages
+// say it the same way. That calls to a former name still run is a fact of the page's header (Formerly), and the
+// way back is the toast's own Undo, so the sentence says neither. renamedWords and backWords are the longer lines
+// from before it.
+export const renamedSaid = (kind: string, from: string, to: string): string => `Renamed the ${kind} ${code(from)} to ${code(to)}.`;
+
+// renamedBackSaid is the toast after an undo or a revert gave the object its name back.
+export const renamedBackSaid = (kind: string, from: string, to: string): string => `Renamed the ${kind} ${code(from)} back to ${code(to)}.`;
+
+// aloneRename is the one change of a rename made alone: it rewrote no other object, so the server made no change
+// set and there is no Undo all for it. Its Undo is the revert of that change. undefined for a rename made in a
+// set, and for an answer that is no rename.
+export const aloneRename = (res: BulkResult): Change | undefined =>
+  (!res.change_set && res.changes.length === 1 && renames(res.changes[0]) && res.changes[0].id > 0 ? res.changes[0] : undefined);
+
 // formerWords is the line over a page opened from an address that names a former name of its object.
 export const formerWords = (kind: string, former: string, now: string): string =>
   `${cap(kind)} ${code(former)} is now called ${code(now)}.${stillRuns(kind, former)}`;
@@ -68,11 +84,21 @@ export interface PageNotice { message: string; result: BulkResult }
 export const NO_RESULT: BulkResult = { changes: [] };
 
 const notices = new Map<string, PageNotice>();
+// The results of the lines pages left. Each line has a result of its own: an answer that holds nothing
+// (NO_RESULT, which many lines share) is copied, so the same sentence left twice is two lines, each said.
+const left = new WeakSet<BulkResult>();
 
 // leaveNotice leaves notice for the page of the object of kind called name, which opens next.
 export function leaveNotice(kind: string, name: string, notice: PageNotice): void {
-  notices.set(`${kind}/${name}`, notice);
+  const result = notice.result.changes.length ? notice.result : { ...notice.result };
+  left.add(result);
+  notices.set(`${kind}/${name}`, { ...notice, result });
 }
+
+// isPageNotice says result is behind a line a page left with leaveNotice: what a rename did, a former name's
+// new name. Such a line has to be read, so with no Undo it stays until it is dismissed or its page is left
+// (ui/SetApplied.tsx); a plain confirmation leaves after 4 seconds.
+export const isPageNotice = (result: BulkResult): boolean => left.has(result);
 
 // usePageNotice is the line left for this page, taken once as the page opens, and a way to change or drop it. It is
 // read in the state's first value and dropped in an effect, so a page drawn twice before its effects (strict mode)

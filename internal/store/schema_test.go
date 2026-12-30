@@ -35,6 +35,7 @@ var wantSchema = map[string][]string{
 		"created_at timestamp with time zone NO", "revoked_at timestamp with time zone YES",
 		"tenant text NO", "grants text NO", // tenancy: 1100
 		"last_used_at timestamp with time zone YES", // keys: 1180
+		"client text NO", // keys: 1190
 	},
 	"secrets": {
 		"project text NO", "name text NO", "ciphertext bytea NO", "updated_at timestamp with time zone NO",
@@ -349,6 +350,7 @@ var wantSchema = map[string][]string{
 	"views": {
 		"project text NO", "owner text NO", "name text NO", "page text NO", "query jsonb NO",
 		"updated_at timestamp with time zone NO", "updated_by text NO",
+		"charts jsonb NO", // dashboards: 1200
 	},
 	"alert_states": {
 		"project text NO", "alert text NO", "series text NO", "state text NO",
@@ -427,6 +429,7 @@ var wantSchema = map[string][]string{
 		"operations ARRAY NO", "models ARRAY NO", "names ARRAY NO", "tools ARRAY NO", "agents ARRAY NO",
 		"failed_steps ARRAY NO", "truncated boolean NO", "sensitive boolean NO",
 		"updated_at timestamp with time zone NO",
+		"root_status text NO", "first_failed_step text NO", // 1210
 	},
 	"traces_dirty": {
 		"project text NO", "trace_id text NO", "marked_at timestamp with time zone NO",
@@ -436,6 +439,9 @@ var wantSchema = map[string][]string{
 	},
 	"capture_off_scan": { // observability: 1105
 		"project text NO", "trace_id text NO", "span_id text NO",
+	},
+	"traces_summary_scan": { // observability: 1220
+		"project text NO", "trace_id text NO",
 	},
 	"trace_comments": {
 		"id uuid NO", "project text NO", "trace_id text NO", "span_id text NO", "session_id text NO",

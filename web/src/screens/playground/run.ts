@@ -51,27 +51,31 @@ function columnBody(c: ColumnState): RunRequest['columns'][number] {
 }
 
 // runBody builds the playground run's body: one column per state, values as given, the messages
-// with empty ones left out.
+// with empty ones left out. A value that is "" is sent as it is: the gateway counts it as given, so
+// the screen leaves out the ones that are to take their default.
 export function runBody(columns: ColumnState[], values: Record<string, string>, messages: MessageRow[]): RunRequest {
   return {
-    variables: Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '')),
+    variables: { ...values },
     messages: messages.filter((m) => m.text !== '').map((m) => ({ role: m.role, content: [{ type: 'text', text: m.text }] })),
     columns: columns.map(columnBody),
   };
 }
 
-// A column's problem: the field that keeps it from running as shown, and what to do.
-export interface ColumnProblem { field: 'prompt' | 'version' | 'maxTokens'; message: string }
+// A column's problem: the field that keeps it from running as shown, and what to do. target is no one field's: the
+// column names nothing to call, and either its operation or its model would do.
+export interface ColumnProblem { field: 'prompt' | 'version' | 'maxTokens' | 'target'; message: string }
 
 // columnProblem is why a column cannot run as it shows, or undefined when it can. Sent as it is, a
 // column with a source and no prompt would run the operation's own prompt, a version column with
-// no version would run the production label, and a fractional number would fail the whole run.
+// no version would run the production label, and a fractional number would fail the whole run. The server refuses the
+// whole run too when a column names no operation and no model; that one is said last, after what a field says itself.
 export function columnProblem(c: ColumnState): ColumnProblem | undefined {
   if (c.source !== 'none' && !c.prompt) return { field: 'prompt', message: 'Pick a prompt, or set the source to None' };
   if (c.source === 'version' && !(Number.isInteger(c.version) && c.version! > 0)) return { field: 'version', message: 'Set a version' };
   if (c.maxTokens !== undefined && !(Number.isInteger(c.maxTokens) && c.maxTokens > 0)) {
     return { field: 'maxTokens', message: 'Set a whole number above 0' };
   }
+  if (!c.operation && !c.model) return { field: 'target', message: 'Pick an operation or a model first' };
   return undefined;
 }
 

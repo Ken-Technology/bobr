@@ -13,7 +13,7 @@ import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, feedbackFixtures, f
 import type { TraceDetail } from './traces';
 
 const HASH = `#/traces/t/${AGENT_TRACE}`;
-const [S1, S2, S3, , S5] = AGENT_SPANS;
+const [, S2, S3, , S5] = AGENT_SPANS;
 const NOW = new Date().toISOString();
 
 // me answers /admin/v1/me with a person, or a key, of role.
@@ -39,11 +39,17 @@ function show(routes: FixtureRoute[] = [], key = false) {
   return out;
 }
 
-// open presses the i-th row of the tree and waits for its span panel.
+// open presses the i-th row of the tree and waits for its step, at the right of the split.
 async function open(user: ReturnType<typeof renderWithApp>['user'], i: number) {
-  const list = await screen.findByRole('list', { name: 'Spans' });
+  const list = await screen.findByRole('list', { name: 'Steps' });
   await user.click(within(list).getAllByRole('listitem')[i].querySelector<HTMLButtonElement>('button.tv-main')!);
-  return screen.findByRole('complementary', { name: AGENT_SPANS[i].name });
+  // The step is named as its row is: a model step carries its model.
+  const s = AGENT_SPANS[i];
+  const step = await screen.findByRole('region', { name: 'Step' });
+  await within(step).findByRole('heading', { name: s.model ? `${s.name} ${s.model}` : s.name, level: 2 });
+  // The scores and the comments are the Feedback tab's panel.
+  await user.click(within(step).getByRole('tab', { name: /^Feedback/ }));
+  return step;
 }
 const region = (panel: HTMLElement, name: 'Scores' | 'Comments') => within(panel).findByRole('region', { name });
 const itemOf = (el: HTMLElement) => el.closest<HTMLElement>('.tv-fb-item')!;
@@ -111,6 +117,25 @@ describe('span panel: scores', () => {
     expect(await within(s3b).findByText('grounded')).toBeTruthy();
   });
 
+  it('a score keeps every whole digit and up to four decimals: it is not rounded to four digits', async () => {
+    const score = (id: string, name: string, value: number): TraceScore =>
+      ({ id, name, source: 'code', state: 'scored', value, created_at: NOW, trace_id: AGENT_TRACE });
+    const scores = [
+      score('n-1', 'tokens_used', 12345), score('n-2', 'latency_ms', 98765.4), score('n-3', 'recall', 0.82349), score('n-4', 'drift', -0.00001),
+      score('n-5', 'margin', 1234.56789), score('n-6', 'huge', 1e21),
+    ];
+    const route: FixtureRoute = { method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}/scores`, reply: () => ({ body: { scores } }) };
+    const { user } = show([route]);
+    const s1 = await region(await open(user, 0), 'Scores');
+    const valueOf = async (name: string) => itemOf(await within(s1).findByText(name)).querySelector('.tv-fb-h .mono')!.textContent;
+    expect(await valueOf('tokens_used')).toBe('12345');
+    expect(await valueOf('latency_ms')).toBe('98765.4');
+    expect(await valueOf('recall')).toBe('0.8235');
+    expect(await valueOf('drift')).toBe('0'); // what rounds to nothing has no sign
+    expect(await valueOf('margin')).toBe('1234.5679');
+    expect(await valueOf('huge')).toBe('1000000000000000000000'); // never an exponent
+  });
+
   it('adds a score to a step with a key sign-in', async () => {
     const { user, calls } = show([], true);
     const s5 = await open(user, 4);
@@ -128,6 +153,7 @@ describe('span panel: scores', () => {
     const list = await region(s5, 'Scores');
     await waitFor(() => expect(within(list).getAllByText('correct')).toHaveLength(2)); // the list reloads
     expect(within(form).getByLabelText<HTMLInputElement>('Name').value).toBe('');
+    expect((await screen.findByRole('status')).textContent).toBe('Added the score.'); // the page says it is done
 
     // On the root the score is on the trace: no span_id. Choice counts when Value is empty.
     const s1 = await open(user, 0);
@@ -154,6 +180,7 @@ describe('span panel: scores', () => {
     expect((await within(f3).findByRole('alert')).textContent).toBe('this key cannot score calls');
     expect(within(f3).getByLabelText<HTMLInputElement>('Name').value).toBe('correct');
     expect(within(f3).getByLabelText<HTMLInputElement>('Value').value).toBe('0.5');
+    expect(screen.queryByText('Added the score.')).toBeNull(); // nothing was added, so nothing says so
   });
 
   it('a session sign-in shows the command instead of the score form', async () => {
@@ -255,6 +282,7 @@ describe('span panel: comments', () => {
       trace_id: AGENT_TRACE, span_id: '00f067aa0ba90204', text: 'the tool needs the <b>refund</b> scope',
     });
     expect(await within(s5).findByText('the tool needs the <b>refund</b> scope')).toBeTruthy(); // reloaded, as text
+    expect(await screen.findByText('Added the comment.')).toBeTruthy();
     expect(s5.querySelector('b.tv-fb-text, .tv-fb-text b')).toBeNull();
     expect(box.value).toBe('');
 
@@ -286,8 +314,13 @@ describe('span panel: comments', () => {
     await user.click(within(bob).getByRole('button', { name: 'Delete comment' }));
     expect(within(bob).getByText('Delete this comment?')).toBeTruthy();
     expect(sent(calls, 'DELETE', /^\/admin\/v1\/comments\//)).toHaveLength(0); // it asks first
-    await user.click(within(bob).getByRole('button', { name: 'Delete' }));
+    expect(screen.queryByText('Deleted the comment.')).toBeNull();
+    const del = within(bob).getByRole('button', { name: 'Delete' });
+    expect(del.classList.contains('dng')).toBe(true); // the kit's danger button: it takes the comment away for good
+    expect(within(bob).getByRole('button', { name: 'Cancel' }).classList.contains('dng')).toBe(false);
+    await user.click(del);
     await waitFor(() => expect(within(s5).queryByText('I asked the tool owner')).toBeNull()); // reloaded
+    expect(await screen.findByText('Deleted the comment.')).toBeTruthy();
     expect(sent(calls, 'DELETE', /^\/admin\/v1\/comments\//).map((c) => c.path)).toEqual([`/admin/v1/comments/${BOB.id}`]);
     expect(within(s5).getByText('refund tool lacks permission')).toBeTruthy();
     cleanup();
@@ -382,15 +415,17 @@ describe('span panel: Add to dataset on a call node', () => {
     { method: 'GET', path: `/admin/v1/calls/${CALL}/capture`, reply: () => ({ body: capture }) },
   ];
   const s6 = async (user: ReturnType<typeof renderWithApp>['user']) => {
-    const list = await screen.findByRole('list', { name: 'Spans' });
+    const list = await screen.findByRole('list', { name: 'Steps' });
     await user.click(within(list).getAllByRole('listitem')[5].querySelector<HTMLButtonElement>('button.tv-main')!);
-    await waitFor(() => expect(document.querySelector('.cpanel .cp-t')?.textContent).toContain('support.reply'));
+    const step = await screen.findByRole('region', { name: 'Step' });
+    await within(step).findByRole('heading', { name: 'chat large-1', level: 2 });
+    await user.click(await within(step).findByRole('tab', { name: /^Feedback/ }));
+    return step;
   };
 
   it('the call node has Add to dataset', async () => {
     const { user } = show([me('ci', 'change', 'key'), ...callRoutes, ...datasetFixtures]);
-    await s6(user); // S6, merged with its call node: the calls screen's panel
-    expect(screen.queryByRole('complementary', { name: S1.name })).toBeNull();
+    await s6(user); // S6, merged with its call node: the call's own reader, in the step's place
     await screen.findByRole('button', { name: 'Add to dataset' });
     expect(screen.getAllByRole('button', { name: 'Add to dataset' })).toHaveLength(1); // one control, evals 27's
     await user.click(screen.getByRole('button', { name: 'Add to dataset' }));

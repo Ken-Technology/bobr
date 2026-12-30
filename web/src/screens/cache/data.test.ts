@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { crBytes, crDays, crHours, crRow, crRows, crTotals, crWindow, reasonWords, windowOf } from './data';
+import { BY_SAVED, crBytes, crCut, crDays, crHours, crHref, crRange, crRow, crRows, crTotals, crWindow, rangeLabel, rangeOf, rangeWords, reasonWords, sortOf, sortParam, widerOf, windowOf } from './data';
 import type { CacheOperationStats, CacheStats } from './types';
 
 function op(operation: string, o: Partial<CacheOperationStats> = {}): CacheOperationStats {
@@ -30,7 +30,113 @@ describe('crWindow', () => {
   });
 });
 
+describe('the range of the address', () => {
+  const now = new Date('2026-11-25T12:34:56.789Z');
+  const q = (text: string) => new URLSearchParams(text);
+
+  it('reads ?range=, the ?window= of an older link, and 7 days for none or one it does not know', () => {
+    expect(rangeOf(q('range=1h'))).toEqual({ value: '1h' });
+    expect(rangeOf(q('range=all'))).toEqual({ value: 'all' });
+    expect(rangeOf(q('window=24h'))).toEqual({ value: '24h' });
+    expect(rangeOf(q('window=24h&range=30d'))).toEqual({ value: '30d' });   // the newer name wins
+    expect(rangeOf(q(''))).toEqual({ value: '7d' });
+    expect(rangeOf(q('range=90d'))).toEqual({ value: '7d' });
+  });
+
+  it('reads a custom range from since and until, and only when both are times in order', () => {
+    const dates = { since: '2026-11-20T00:00:00Z', until: '2026-11-22T00:00:00Z' };
+    expect(rangeOf(q(`since=${dates.since}&until=${dates.until}&range=24h`))).toEqual({ value: 'dates', ...dates });
+    expect(rangeOf(q(`since=${dates.since}`))).toEqual({ value: '7d' });
+    expect(rangeOf(q(`since=${dates.until}&until=${dates.since}`))).toEqual({ value: '7d' });
+    expect(rangeOf(q('since=soon&until=later&range=24h'))).toEqual({ value: '24h' });
+  });
+
+  it('writes a date typed by hand as the RFC 3339 time the server takes', () => {
+    // Date.parse reads a day alone, a time with an offset and one with milliseconds; the server reads RFC 3339.
+    expect(rangeOf(q('since=2026-11-20&until=2026-11-22'))).toEqual({ value: 'dates', since: '2026-11-20T00:00:00Z', until: '2026-11-22T00:00:00Z' });
+    expect(rangeOf(q(`since=${encodeURIComponent('2026-11-20T02:00:00+02:00')}&until=2026-11-22T06:30:00.250Z`)))
+      .toEqual({ value: 'dates', since: '2026-11-20T00:00:00Z', until: '2026-11-22T06:30:00.250Z' });
+  });
+
+  it('asks for the time back from now, for the dates as they are, and for all time from 1970', () => {
+    expect(crRange({ value: '1h' }, now)).toEqual({ since: '2026-11-25T11:34:56Z', until: '2026-11-25T12:34:56Z' });
+    expect(crRange({ value: '7d' }, now)).toEqual(crWindow('7d', now));
+    expect(crRange({ value: 'all' }, now)).toEqual({ since: '1970-01-01T00:00:00Z', until: '2026-11-25T12:34:56Z' });
+    expect(crRange({ value: 'dates', since: '2026-11-20T00:00:00Z', until: '2026-11-22T00:00:00Z' }, now))
+      .toEqual({ since: '2026-11-20T00:00:00Z', until: '2026-11-22T00:00:00Z' });
+  });
+
+  it('names a range for the chip and inside a sentence, and the wider one to look in', () => {
+    const dates = { value: 'dates' as const, since: '2026-11-20T00:00:00Z', until: '2026-11-22T06:30:00Z' };
+    expect([rangeLabel({ value: '24h' }), rangeWords({ value: '24h' }), widerOf({ value: '24h' })]).toEqual(['Last 24 hours', 'the last 24 hours', '30d']);
+    expect([rangeLabel({ value: '1h' }), rangeWords({ value: '1h' }), widerOf({ value: '7d' })]).toEqual(['Last hour', 'the last hour', '30d']);
+    expect([rangeLabel({ value: '30d' }), widerOf({ value: '30d' })]).toEqual(['Last 30 days', 'all']);
+    expect([rangeLabel(dates), rangeWords(dates), widerOf(dates)]).toEqual(['Nov 20, 00:00 - Nov 22, 06:30 UTC', 'this range', 'all']);
+    expect([rangeLabel({ value: 'all' }), rangeWords({ value: 'all' }), widerOf({ value: 'all' })]).toEqual(['All time', 'this range', undefined]);
+  });
+});
+
+describe('the sort of the address', () => {
+  const KEYS = ['operation', 'calls', 'saved'];
+
+  it('reads ?sort=, and the most saved first for none or a column it does not have', () => {
+    expect(sortOf('calls', KEYS)).toEqual({ key: 'calls', dir: 'asc' });
+    expect(sortOf('-calls', KEYS)).toEqual({ key: 'calls', dir: 'desc' });
+    expect(sortOf(null, KEYS)).toEqual(BY_SAVED);
+    expect(sortOf('-price', KEYS)).toEqual(BY_SAVED);
+  });
+
+  it('writes a sort, and nothing for the most saved first', () => {
+    expect(sortParam({ key: 'calls', dir: 'desc' })).toBe('-calls');
+    expect(sortParam({ key: 'operation', dir: 'asc' })).toBe('operation');
+    expect(sortParam({ key: 'saved', dir: 'asc' })).toBe('saved');
+    expect(sortParam(BY_SAVED)).toBeUndefined();
+  });
+});
+
+describe('crHref', () => {
+  const q = (text: string) => new URLSearchParams(text);
+
+  it('is the plain address for 7 days and the most saved first', () => {
+    expect(crHref(q(''), { range: { value: '7d' }, sort: BY_SAVED })).toBe('#/cache');
+    expect(crHref(q(''), { range: { value: '7d' }, sort: BY_SAVED, operation: 'support.reply' })).toBe('#/cache/support.reply');
+  });
+
+  it('holds the range, the sort and the filter, and writes an older ?window= as ?range=', () => {
+    expect(crHref(q('window=24h&reason=tools'), { range: { value: '24h' }, sort: { key: 'calls', dir: 'desc' }, operation: 'support.reply' }))
+      .toBe('#/cache/support.reply?reason=tools&range=24h&sort=-calls');
+    expect(crHref(q('window=24h'), { range: { value: '7d' }, sort: BY_SAVED })).toBe('#/cache');
+  });
+
+  it('holds a custom range as since and until, in place of a named one', () => {
+    const range = { value: 'dates' as const, since: '2026-11-20T00:00:00Z', until: '2026-11-22T00:00:00Z' };
+    expect(crHref(q('range=24h&q=reply'), { range, sort: BY_SAVED }))
+      .toBe('#/cache?q=reply&since=2026-11-20T00%3A00%3A00Z&until=2026-11-22T00%3A00%3A00Z');
+    expect(crHref(q('since=2026-11-20T00:00:00Z&until=2026-11-22T00:00:00Z'), { range: { value: 'all' }, sort: BY_SAVED })).toBe('#/cache?range=all');
+  });
+});
+
 describe('crDays', () => {
+  it('keeps the newest 30 days of all time without walking every day since 1970', () => {
+    const w = crRange({ value: 'all' }, new Date('2026-11-25T12:00:00Z'));
+    const days = crDays(w.since, w.until);
+    expect(days).toHaveLength(30);
+    expect(days[0]).toEqual({ since: '2026-10-27T00:00:00Z', until: '2026-10-28T00:00:00Z', label: 'Oct 27' });
+    expect(days[29]).toEqual({ since: '2026-11-25T00:00:00Z', until: '2026-11-25T12:00:00Z', label: 'Nov 25' });
+  });
+
+  it('says when the days are the newest 30 of a longer window, and not all of it', () => {
+    const days = (since: string, until: string) => crCut(since, crDays(since, until));
+    const all = crRange({ value: 'all' }, new Date('2026-11-25T12:00:00Z'));
+    expect(days(all.since, all.until)).toBe(true);
+    // Thirty days that end at noon touch 31 UTC days: the first half day has no bar.
+    const month = crRange({ value: '30d' }, new Date('2026-11-25T12:00:00Z'));
+    expect(days(month.since, month.until)).toBe(true);
+    expect(days('2026-10-27T00:00:00Z', '2026-11-25T12:00:00Z')).toBe(false);
+    expect(days('2026-11-18T12:00:00Z', '2026-11-25T12:00:00Z')).toBe(false);
+    expect(days('2026-11-25T12:00:00Z', '2026-11-25T12:00:00Z')).toBe(false); // no day at all
+  });
+
   it('gives one day for a window inside one UTC day', () => {
     expect(crDays('2026-11-25T02:00:00Z', '2026-11-25T14:00:00Z')).toEqual([
       { since: '2026-11-25T02:00:00Z', until: '2026-11-25T14:00:00Z', label: 'Nov 25' },

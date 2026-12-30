@@ -13,6 +13,7 @@ import type { components } from '../../api/schema';
 import type { Change } from '../../api/types';
 import { type BulkResult, howMany, type SendOptions } from '../../lib/changeSets';
 import { count } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useObjects } from '../../lib/objects';
 import type { ActionProps, ListAction } from '../../ui/BulkBar';
 import { BulkDrawer } from '../../ui/BulkDrawer';
@@ -21,6 +22,10 @@ import { renameAction } from '../../ui/RenameDrawer';
 import './datasets-bulk.css';
 
 export type Dataset = components['schemas']['Dataset'];
+
+// KIND_WORDS are a dataset's kinds as a person reads them, in sentence case, as every list writes a kind.
+export const KIND_WORDS: Record<string, string> = { cases: 'Cases', labels: 'Labels' };
+export const kindWord = (kind: string) => lookup(KIND_WORDS, kind) ?? kind;
 type ChangeResult = components['schemas']['ChangeResult'];
 type BatchResult = components['schemas']['DatasetBatchResult'];
 
@@ -68,7 +73,7 @@ export function datasetLines(c: Change): string[] | undefined {
   const a = snapshotOf(c.after);
   if (!a) {
     const n = b.cases ?? 0;
-    if (!n) return ['Deleted the dataset.', 'It had no cases.'];
+    if (!n) return ['Deleted the dataset.', 'It has no cases.'];
     return ['Deleted the dataset.', `Its ${casesText({ cases: n, dev: b.dev ?? 0, holdout: b.holdout ?? 0 })} ${n === 1 ? 'closes' : 'close'} for good.`];
   }
   const [was, now] = [b.description ?? '', a.description ?? ''];
@@ -92,7 +97,7 @@ export function DeleteDatasetDrawer({ picked, onClose, onApplied }: ActionProps<
       send={one ? sendDatasetDelete(one.name) : sendDatasets('delete', { names })}
       applyLabel={(n) => (one ? 'Delete dataset' : `Delete ${howMany(n, 'dataset')}`)}
       onClose={onClose}
-      onApplied={(res) => onApplied(res, one ? `Deleted dataset \`${one.name}\`.` : `Deleted ${howMany(res.changes.length, 'dataset')}.`)}>
+      onApplied={(res) => onApplied(res, one ? `Deleted the dataset ${one.name}.` : `Deleted ${howMany(res.changes.length, 'dataset')}.`)}>
       {one ? (
         <p className="dsb-p">Deletes <span className="mono">{one.name}</span> and its {casesText(one)}.</p>
       ) : (

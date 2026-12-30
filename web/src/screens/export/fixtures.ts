@@ -10,6 +10,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { storedBudgets } from '../budgets/fixtures';
 import { suiteObjects } from '../evals/fixtures.data';
 import { judgeObjects, rubricObjects } from '../judges/fixtures.data';
+import { quotaBudgets } from '../keys/quotaFixtures';
 import { promptDocuments } from '../prompts/fixtures';
 import { fixtures as registry } from '../registry/fixtures';
 import { KIND_WORDS } from './Export';
@@ -25,7 +26,9 @@ const OTHERS: Partial<Record<ObjectKind, () => { name: string; spec: unknown }[]
   rubric: () => rubricObjects,
   judge: () => judgeObjects,
   suite: () => suiteObjects,
-  budget: () => Object.entries(storedBudgets()).map(([name, b]) => ({ name, spec: b.spec })),
+  // Every budget the Budgets tab lists: the ones an admin wrote and the quotas, which the server stores as budgets
+  // named quota.<field>.<name> and exports with the rest.
+  budget: () => [...Object.entries(storedBudgets()).map(([name, b]) => ({ name, spec: b.spec })), ...quotaBudgets().map((q) => ({ name: q.name, spec: q.spec }))],
 };
 
 const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);

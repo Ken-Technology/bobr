@@ -5,7 +5,8 @@
 // run (POST /admin/v1/eval/runs/{id}/stop) after a confirm; the answers and scores it has are kept. Run again
 // opens Start a run on a finished run's suite. None takes a note: a run is not a config change. Rescore, on a
 // done or stopped run, previews a rescore of the run (POST .../rescore?dry_run=true), then starts what it
-// previewed and opens the new run.
+// previewed and opens the new run. A stop, a new run and a rescore each say so in a toast, once the server
+// applied it and, for a new run, on the new run's page; a refusal stays in its dialog or sheet.
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
@@ -13,6 +14,7 @@ import { navigate } from '../../shell/route';
 import { can, useSession } from '../../session/session';
 import { ConfirmDialog, Dialog, NumberField, Switch } from '../../ui/form';
 import { Button, Field } from '../../ui/kit';
+import { toast } from '../../ui/Toast';
 import { type EvalRun, type EvalRunDetail, plural } from './evals';
 import { runHref } from './RunState';
 import { TestedCard } from './RunTested';
@@ -67,7 +69,9 @@ export function RunActions({ run, onChanged }: { run: EvalRunDetail; onChanged()
         <StartRun suite={run.suite} onClose={() => setOpen(null)}
           onStarted={(next) => {
             setOpen(null);
+            // The address first: a toast belongs to the screen the address names when it is said.
             navigate(runHref(next.id));
+            toast(`Started the run ${next.id}.`);
           }} />
       )}
     </>
@@ -82,6 +86,7 @@ function StopDialog({ run, onClose, onStopped }: { run: EvalRunDetail; onClose()
     setError(undefined);
     try {
       await api.send<unknown>('POST', `${runPath(run.id)}/stop`);
+      toast(`Stopped the run ${run.id}.`);
       onStopped();
     } catch (err) {
       setError(messageOf(err));
@@ -103,7 +108,13 @@ export function RescoreButton({ run }: { run: EvalRunDetail }): ReactElement {
   return (
     <>
       <Button size="sm" onClick={() => setOpen(true)}>Rescore</Button>
-      {open && <RescoreDialog run={run} onClose={() => setOpen(false)} onStarted={(next) => navigate(runHref(next.id))} />}
+      {open && (
+        <RescoreDialog run={run} onClose={() => setOpen(false)}
+          onStarted={(next) => {
+            navigate(runHref(next.id));
+            toast(`Started the run ${next.id}, a rescore of ${run.id}.`);
+          }} />
+      )}
     </>
   );
 }
@@ -169,7 +180,7 @@ function RescoreDialog({ run, onClose, onStarted }: { run: EvalRunDetail; onClos
   };
   const ready = !!preview && preview.answer.items > 0;
   return (
-    <Dialog title={`Rescore ${run.id}`} className="sr" onClose={close} aria-busy={busy ? true : undefined}
+    <Dialog title={`Rescore ${run.id}`} className="ev-run" onClose={close} aria-busy={busy ? true : undefined}
       actions={
         <>
           <Button held={!!busy} onClick={close}>Cancel</Button>
@@ -181,8 +192,8 @@ function RescoreDialog({ run, onClose, onStarted }: { run: EvalRunDetail; onClos
           </Button>
         </>
       }>
-      <div className="sr-form">
-        <p className="sr-lede">
+      <div className="srun-form">
+        <p className="srun-lede">
           Scores this run's kept answers again with the suite's checks as they are now, in a new run. No answer is made again, so only the
           judges spend. Preview it first: nothing is spent until you start it.
         </p>
@@ -193,9 +204,9 @@ function RescoreDialog({ run, onClose, onStarted }: { run: EvalRunDetail; onClos
           onChange={(v) => change(() => setFresh(v))} />
         {error && <div className="dlg-err" role="alert">{error}</div>}
         {preview && (
-          <section ref={shown} className="sr-pv" aria-label="Preview">
-            <h3 className="sr-h">What will be scored</h3>
-            <div className="sr-pvl">{rescoreLines(preview.answer, preview.body.fresh === true).map((l) => <p key={l}>{l}</p>)}</div>
+          <section ref={shown} className="srun-pv" aria-label="Preview">
+            <h3 className="srun-h">What will be scored</h3>
+            <div className="srun-pvl">{rescoreLines(preview.answer, preview.body.fresh === true).map((l) => <p key={l}>{l}</p>)}</div>
             <TestedCard tested={preview.answer.tested} />
           </section>
         )}

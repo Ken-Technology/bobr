@@ -2,16 +2,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The History tab of one experiment: how the primary metric's change against the control and its interval moved
-// hour by hour in the shown phase, as a chart and as a table, and a timeline of everything that happened to the
-// experiment. The address names the phase (?phase=N); without one the server answers the current phase.
-import { useLayoutEffect, useRef, useState } from 'react';
+// hour by hour in the shown phase, as the kit's line chart in a chart card and as the kit's table under it, and a
+// timeline of everything that happened to the experiment. The address names the phase (?phase=N); without one the
+// server answers the current phase.
+import { useMemo } from 'react';
 import type { components } from '../../api/schema';
-import { count, dateShort, delta, duration, timeOfDay } from '../../lib/format';
+import { dateShort, timeOfDay } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useApi } from '../../lib/useApi';
-import { useRoute } from '../../shell/route';
-import { Card, CardHeader, EmptyState, ErrorState, Pill } from '../../ui/kit';
+import { href, useRoute } from '../../shell/route';
+import { ChartCard } from '../../ui/ChartCard';
+import { LineChart, type LineSeries } from '../../ui/charts/LineChart';
+import { Chip } from '../../ui/Chip';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { Button, Card, CardHeader, EmptyState, ErrorState } from '../../ui/kit';
 import './history.css';
-import { fixed, places } from './places';
+import { places } from './places';
+import { change } from './units';
 
 type S = components['schemas'];
 
@@ -31,42 +38,42 @@ export function History({ name }: { name: string }) {
   if (!exp) {
     body = detail.error ? <ErrorState error={detail.error} onRetry={detail.reload} /> : null;
   } else if (!started) {
-    body = <EmptyState title="Not started yet." />;
+    body = (
+      <EmptyState icon="experiment" title="Not started yet" action={<Button href={href('experiments', name)}>Open the experiment</Button>}>
+        Its results show here hour by hour once it starts.
+      </EmptyState>
+    );
   } else {
     const shown = asked ?? phases[phases.length - 1].number;
     const control = exp.spec.control || 'default';
     const mode = exp.spec.mode === 'fixed' ? 'fixed' : 'sequential';
+    const points = history.data ? [...history.data.points].sort((x, y) => Date.parse(x.hour) - Date.parse(y.hour)) : undefined;
+    const arms = treatments(points ?? [], control);
+    // What the card says in place of the chart. The server sends no comparisons when the control is not an arm of
+    // the phase (at weight 0) or has no units in it.
+    const nothing = !metric ? 'This experiment has no primary metric.'
+      : points && !points.length ? 'No hourly reports for this phase yet.'
+        : points && !arms.length ? `No comparison against ${control} in this phase.` : undefined;
+    // How to read the intervals, whole on a phone too: a chart card cuts its subtitle to one line.
+    const kind = points && metric ? (
+      <p className="exh-p exh-kind">{mode === 'fixed' ? 'Fixed interval: read it once, at the planned size.' : 'Sequential intervals: valid however often you look.'}</p>
+    ) : null;
     body = (
       <>
-        <Card className="exh-card">
-          <CardHeader title={metric ? <>Primary metric <span className="mono">{metric}</span></> : 'Primary metric'}>
-            <Pill tone="neutral">Phase {shown}</Pill>
-          </CardHeader>
-          <div className="exh-body">
-            {!metric ? (
-              <p className="exh-none">This experiment has no primary metric.</p>
-            ) : history.error && !history.data ? (
-              <ErrorState error={history.error} onRetry={history.reload} />
-            ) : history.data ? (
-              <>
-                <p className="exh-kind">
-                  {mode === 'fixed' ? 'Fixed interval: read it once, at the planned size.' : 'Sequential intervals: valid however often you look.'}
-                </p>
-                {history.data.points.length === 0 ? (
-                  <p className="exh-none">No hourly reports for this phase yet.</p>
-                ) : (
-                  <MetricHistory
-                    points={history.data.points}
-                    metric={metric}
-                    control={control}
-                    phase={shown}
-                    start={phases.find((p) => p.number === shown)?.start}
-                  />
-                )}
-              </>
-            ) : null}
-          </div>
-        </Card>
+        <ChartCard className="exh-card" title={metric ? `Primary metric ${metric}` : 'Primary metric'}
+          actions={<Chip>Phase {shown}</Chip>}
+          loading={!!metric && !history.data && !history.error}
+          error={metric && !history.data ? history.error : undefined} onRetry={history.reload}
+          empty={nothing && <><p className="exh-p">{nothing}</p>{kind}</>}>
+          {points && <HistoryChart points={points} arms={arms} metric={metric} control={control} phase={shown} start={phases.find((p) => p.number === shown)?.start} />}
+          {kind}
+        </ChartCard>
+        {points && arms.length > 0 && (
+          <Card className="exh-card">
+            <CardHeader title="By hour" />
+            <PointTable points={points} arms={arms} metric={metric} phase={shown} />
+          </Card>
+        )}
         <Card className="exh-card">
           <CardHeader title="Timeline" />
           <Timeline entries={timeline(exp, phases, report.data, shown)} />
@@ -86,25 +93,6 @@ function addressPhase(query: URLSearchParams): number | undefined {
 
 // ---- values -------------------------------------------------------------------------------------------------
 
-const PERCENT = ['error_rate', 'fallback_rate', 'cache_read_share', 'response_cache_hit_rate'];
-
-// signed puts v's sign before body, unless body rounds to zero ("0", "0 ms"), which carries no sign.
-function signed(v: number, body: string): string {
-  if (!/[1-9]/.test(body)) return body;
-  return (v > 0 ? '+' : v < 0 ? '-' : '') + body;
-}
-
-// change writes a change of metric with its sign, by the metric's name, as the Results tab does: "-$0.00380",
-// "-150 ms", "+1.2%", "+12", "-0.410". A cost or a plain number has dp decimals, the same across its table or axis.
-function change(metric: string, v: number, dp: number): string {
-  const a = Math.abs(v);
-  if (metric.startsWith('cost')) return signed(v, '$' + fixed(a, dp));
-  if (metric.endsWith('_ms')) return signed(v, duration(a));
-  if (PERCENT.includes(metric) || metric.startsWith('outcome:')) return delta(v);
-  if (metric.endsWith('_tokens')) return signed(v, count(a));
-  return signed(v, fixed(a, dp));
-}
-
 // hourText is an hour's time without its seconds, always 00: "09:00".
 const hourText = (iso: string) => timeOfDay(iso).slice(0, 5);
 
@@ -117,8 +105,6 @@ function hasInterval(c: S['Comparison'] | undefined): c is S['Comparison'] & { l
 
 // ---- chart and table ----------------------------------------------------------------------------------------
 
-interface Hour { at: number; iso: string; c?: S['Comparison'] }
-
 // treatments are the arms the points compare against the control, in the order they first appear.
 function treatments(points: S['ReportPoint'][], control: string): string[] {
   const out: string[] = [];
@@ -126,179 +112,72 @@ function treatments(points: S['ReportPoint'][], control: string): string[] {
   return out;
 }
 
-// runs splits hours into the runs of consecutive hours that pass keep.
-function runs(hours: Hour[], keep: (h: Hour) => boolean): Hour[][] {
-  const out: Hour[][] = [];
-  let run: Hour[] = [];
-  for (const h of hours) {
-    if (keep(h)) {
-      run.push(h);
-    } else if (run.length) {
-      out.push(run);
-      run = [];
-    }
-  }
-  if (run.length) out.push(run);
+const HOUR = 3600_000;
+
+// hoursOf is every hour from the first to the last, the hours with no report too, so the chart's x axis is time:
+// an hour the server skipped is a gap in the line, not two points drawn side by side. The first is the hour the
+// phase started in when that is before the first report.
+function hoursOf(points: S['ReportPoint'][], start?: string): string[] {
+  const first = Date.parse(points[0].hour);
+  const last = Date.parse(points[points.length - 1].hour);
+  const began = start ? Math.floor(Date.parse(start) / HOUR) * HOUR : first;
+  const from = Number.isFinite(began) && began < first ? began : first;
+  const out: string[] = [];
+  for (let t = from; t <= last; t += HOUR) out.push(new Date(t).toISOString());
   return out;
 }
 
-function MetricHistory({ points, metric, control, phase, start }:
-  { points: S['ReportPoint'][]; metric: string; control: string; phase: number; start?: string }) {
-  const sorted = [...points].sort((a, b) => Date.parse(a.hour) - Date.parse(b.hour));
-  const arms = treatments(sorted, control);
-  // The server sends no comparisons when the control is not an arm of the phase (at weight 0) or has no units in it.
-  if (arms.length === 0) return <p className="exh-none">No comparison against {control} in this phase.</p>;
-  return (
-    <>
-      <ul className="exh-legend" aria-label="Arms">
-        {arms.map((a, i) => (
-          <li key={a}><i className={`exh-sw exh-c${Math.min(i, 3)}`} />{a}</li>
-        ))}
-      </ul>
-      <Chart points={sorted} arms={arms} metric={metric} control={control} phase={phase} start={start} />
-      <div className="exh-scroll">
-        <PointTable points={sorted} arms={arms} metric={metric} phase={phase} />
-      </div>
-    </>
-  );
-}
-
-// The chart is drawn at the width it gets, so its 12px text stays 12px on a phone. Until measured (and in tests,
-// which have no ResizeObserver) it is 640 wide. Its height keeps the 640 by 220 shape, from 200 to 320.
-const T = 12;
-const R = 12;
-const B = 36;
-const CHAR = 7.2; // about the width of one 12px character of the axis text
-
-// useWidth is the width of the element ref points at, kept up to date as it resizes.
-function useWidth(fallback: number) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(fallback);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    if (el.clientWidth) setWidth(el.clientWidth);
-    const ro = new ResizeObserver(([e]) => {
-      const w = Math.round(e.contentRect.width);
-      if (w > 0) setWidth(w);
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return [ref, width] as const;
-}
-
-function Chart({ points, arms, metric, control, phase, start }:
+// HistoryChart is the kit's line chart of the change, hour by hour: a line per treatment arm in the series colors,
+// and the two ends of its interval as the dashed gray lines of a comparison, so a line that leaves zero between
+// them reads as undecided. An hour with no change is a gap in the line, one with no interval a gap in the ends.
+// The table under the chart has the same numbers, so the chart draws no hidden table of its own.
+function HistoryChart({ points, arms, metric, control, phase, start }:
   { points: S['ReportPoint'][]; arms: string[]; metric: string; control: string; phase: number; start?: string }) {
-  const [box, W] = useWidth(640);
-  const H = Math.round(Math.min(320, Math.max(200, (W * 220) / 640)));
-  const hours = points.map((p) => ({ at: Date.parse(p.hour), iso: p.hour }));
-  const first = hours[0].at;
-  const t0 = start ? Math.min(Date.parse(start), first) : first;
-  const t1 = Math.max(hours[hours.length - 1].at, t0 + 3600_000);
-
-  let s = 0;
-  for (const p of points) for (const c of p.comparisons ?? []) {
-    if (!arms.includes(c.variant)) continue;
-    for (const v of [c.low, c.high, c.change]) if (finite(v)) s = Math.max(s, Math.abs(v));
-  }
-  s = s > 0 ? s * 1.1 : 1;
-
-  const dp = places([s]);
-  const top = change(metric, s, dp);
-  const bottom = change(metric, -s, dp);
-  // The y labels end 8px left of the plot.
-  const L = Math.max(32, Math.ceil(14 + CHAR * Math.max(top.length, bottom.length)));
-  const x = (t: number) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
-  const y = (v: number) => T + ((s - v) / (2 * s)) * (H - T - B);
-  const f = (n: number) => n.toFixed(1);
-
-  // At most 8 hours on the x axis, and fewer where an hour's label would not fit, the date under the first and under
-  // each where the day changes. A label is about 8 characters wide, and half that apart.
-  const half = 4 * CHAR;
-  const step = Math.ceil(hours.length / Math.max(2, Math.min(8, Math.floor((W - L - R) / (3 * half)))));
-  const ticks = hours.filter((_, i) => i % step === 0);
-  // Where hours sit under 8px apart, a dot per hour would run together: the line alone shows them, and only an hour
-  // with no interval keeps its open dot.
-  const dense = (W - L - R) * (3600_000 / (t1 - t0)) < 8;
-
+  const hours = useMemo(() => hoursOf(points, start), [points, start]);
+  const series = useMemo<LineSeries[]>(() => {
+    const at = new Map(points.map((p) => [Date.parse(p.hour), p]));
+    const one = arms.length === 1;
+    return arms.flatMap((arm) => {
+      const cs = hours.map((h) => at.get(Date.parse(h))?.comparisons?.find((c) => c.variant === arm));
+      return [
+        { key: arm, label: arm, points: cs.map((c) => (finite(c?.change) ? c.change : null)) },
+        { key: `${arm} low`, label: one ? 'Low end of the interval' : `${arm}, low end`, tone: 'compare' as const, points: cs.map((c) => (hasInterval(c) ? c.low : null)) },
+        { key: `${arm} high`, label: one ? 'High end of the interval' : `${arm}, high end`, tone: 'compare' as const, points: cs.map((c) => (hasInterval(c) ? c.high : null)) },
+      ];
+    });
+  }, [points, arms, hours]);
+  const dp = places(series.flatMap((s) => s.points.filter((v): v is number => v !== null)));
+  // An hour is read with its day; the axis names the day too once the hours run past one.
+  const when = (b: string) => `${dateShort(b)} ${hourText(b)}`;
+  const days = dateShort(hours[0]) !== dateShort(hours[hours.length - 1]);
   return (
-    <div ref={box} className="exh-plot">
-      <svg className="exh-chart" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img"
-        aria-label={`${metric} change against ${control} by hour, phase ${phase}`}>
-        <line className="exh-grid" x1={L} x2={W - R} y1={y(s)} y2={y(s)} />
-        <line className="exh-grid" x1={L} x2={W - R} y1={y(-s)} y2={y(-s)} />
-        <line className="exh-zero" x1={L} x2={W - R} y1={y(0)} y2={y(0)} />
-        <text className="exh-ax" x={L - 8} y={y(s) + 4} textAnchor="end">{top}</text>
-        <text className="exh-ax" x={L - 8} y={y(0) + 4} textAnchor="end">0</text>
-        <text className="exh-ax" x={L - 8} y={y(-s) + 4} textAnchor="end">{bottom}</text>
-        {ticks.map((h, i) => {
-          const cx = x(h.at);
-          const anchor = cx - half < L ? 'start' : cx + half > W - R ? 'end' : 'middle';
-          const day = dateShort(h.iso);
-          const newDay = i === 0 || day !== dateShort(ticks[i - 1].iso);
-          return (
-            <g key={h.iso}>
-              <line className="exh-tick" x1={cx} x2={cx} y1={H - B} y2={H - B + 4} />
-              <text className="exh-ax" x={cx} y={H - B + 16} textAnchor={anchor}>{hourText(h.iso)}</text>
-              {newDay && <text className="exh-ax" x={cx} y={H - B + 31} textAnchor={anchor}>{day}</text>}
-            </g>
-          );
-        })}
-        {arms.map((arm, i) => {
-          const series: Hour[] = points.map((p, k) => ({ ...hours[k], c: p.comparisons?.find((c) => c.variant === arm) }));
-          const dots = series.filter((h) => finite(h.c?.change) && (!dense || !hasInterval(h.c)));
-          return (
-            <g key={arm} className={`exh-arm exh-c${Math.min(i, 3)}`} data-arm={arm}>
-              {runs(series, (h) => hasInterval(h.c)).map((run) => {
-                const lows = run.map((h) => [x(h.at), y(h.c!.low!)]);
-                const highs = run.map((h) => [x(h.at), y(h.c!.high!)]);
-                // One hour alone still shows its interval, as a narrow bar.
-                const pts = run.length === 1
-                  ? [[lows[0][0] - 3, highs[0][1]], [lows[0][0] + 3, highs[0][1]], [lows[0][0] + 3, lows[0][1]], [lows[0][0] - 3, lows[0][1]]]
-                  : [...lows, ...highs.reverse()];
-                return <polygon key={run[0].iso} className="exh-band" points={pts.map(([a, b]) => `${f(a)},${f(b)}`).join(' ')} />;
-              })}
-              <path
-                className="exh-line"
-                d={runs(series, (h) => finite(h.c?.change))
-                  .map((run) => run.map((h, k) => `${k ? 'L' : 'M'}${f(x(h.at))} ${f(y(h.c!.change!))}`).join(''))
-                  .join('')}
-              />
-              {dots.map((h) => (
-                <circle key={h.iso} className={hasInterval(h.c) ? 'exh-dot' : 'exh-dot exh-open'} r={3} cx={x(h.at)} cy={y(h.c!.change!)} />
-              ))}
-            </g>
-          );
-        })}
-      </svg>
-    </div>
+    <LineChart label={`${metric} change against ${control} by hour, phase ${phase}`} series={series} buckets={hours}
+      format={(v) => change(metric, dp, v)} axis={(v) => (v === 0 ? '0' : change(metric, dp, v))} tick={days ? when : hourText} when={when}
+      height={240} table={false} />
   );
 }
 
+interface HourRow { hour: string; arm: string; c?: S['Comparison'] }
+
+// PointTable is the same numbers as rows, an hour and an arm each, in the kit's table: the change and its interval
+// in the metric's unit, every number with the same decimals. An hour with no change answers nothing, and the
+// table draws its dash.
 function PointTable({ points, arms, metric, phase }: { points: S['ReportPoint'][]; arms: string[]; metric: string; phase: number }) {
-  const shown = points.flatMap((p) => (p.comparisons ?? []).filter((c) => arms.includes(c.variant)));
-  const dp = places(shown.flatMap((c) => [c.change, c.low, c.high]));
-  return (
-    <table className="exh-table" aria-label={`${metric} by hour, phase ${phase}`}>
-      <thead>
-        <tr><th>Hour</th><th>Arm</th><th className="r">Change</th><th className="r">Interval</th></tr>
-      </thead>
-      <tbody>
-        {points.flatMap((p) => arms.map((arm) => {
-          const c = p.comparisons?.find((x) => x.variant === arm);
-          return (
-            <tr key={`${p.hour} ${arm}`}>
-              <td>{dateShort(p.hour)} {hourText(p.hour)}</td>
-              <td className="exh-armc">{arm}</td>
-              <td className="r mono exh-chg">{finite(c?.change) ? change(metric, c.change, dp) : '-'}</td>
-              <td className="r mono exh-int">{hasInterval(c) ? `[${change(metric, c.low, dp)}, ${change(metric, c.high, dp)}]` : 'no interval'}</td>
-            </tr>
-          );
-        }))}
-      </tbody>
-    </table>
-  );
+  const rows = useMemo<HourRow[]>(() => points.flatMap((p) => arms.map((arm) => ({ hour: p.hour, arm, c: p.comparisons?.find((x) => x.variant === arm) }))), [points, arms]);
+  const dp = places(rows.flatMap((r) => [r.c?.change, r.c?.low, r.c?.high]));
+  const columns: Column<HourRow>[] = [
+    { key: 'hour', header: 'Hour', cell: (r) => `${dateShort(r.hour)} ${hourText(r.hour)}` },
+    { key: 'arm', header: 'Arm', phone: 'line', phoneLabel: false, cell: (r) => <span className="exh-armc">{r.arm}</span> },
+    { key: 'change', header: 'Change', align: 'right', phone: 'end', cell: (r) => (finite(r.c?.change) ? change(metric, dp, r.c.change) : null) },
+    {
+      key: 'interval', header: 'Interval', align: 'right', phone: 'line', phoneLabel: true,
+      // The interval as its two ends in words, as the experiment's page says one.
+      cell: (r) => (hasInterval(r.c)
+        ? <span title={`[${change(metric, dp, r.c.low)}, ${change(metric, dp, r.c.high)}]`}>{`${change(metric, dp, r.c.low)} to ${change(metric, dp, r.c.high)}`}</span>
+        : 'no interval'),
+    },
+  ];
+  return <DataTable label={`${metric} by hour, phase ${phase}`} rows={rows} columns={columns} rowKey={(r) => `${r.hour} ${r.arm}`} />;
 }
 
 // ---- timeline -----------------------------------------------------------------------------------------------
@@ -340,8 +219,8 @@ function settingsChanges(before: S['Phase'], after: S['Phase']): string[] {
     const was = (before.variants.find((x) => x.name === v.name)?.settings ?? {}) as Record<string, unknown>;
     const now = (v.settings ?? {}) as Record<string, unknown>;
     for (const k of [...new Set([...Object.keys(was), ...Object.keys(now)])]) {
-      const a = was[k];
-      const b = now[k];
+      const a = lookup(was, k);
+      const b = lookup(now, k);
       if (JSON.stringify(a) === JSON.stringify(b)) continue;
       if (a === undefined) out.push(`${v.name} ${k} set to ${settingText(b)}`);
       else if (b === undefined) out.push(`${v.name} ${k} cleared`);

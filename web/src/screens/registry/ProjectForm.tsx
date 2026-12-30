@@ -1,16 +1,18 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The project settings form: one ObjectEditor over settings/project, drawn from sections. The Settings page's
-// Edit opens every section, in PROJECT_ORDER; a caller can open some of them with sections (Settings > Access
-// opens the members and what only admins may change). Every section writes through patch, so the other
-// sections' fields and observability, which the Integrations and Notifications pages edit, are written back as
-// they were. This file draws members, access, retention and the webhook; ProjectBlocks.tsx draws the defaults
-// and the A/B, tests, batch, catalog, prompt and cache blocks. Styled by project-form.css.
+// The project settings form: the sections of settings/project, each a title, a hint and its fields. Settings >
+// General (../settings/General.tsx) draws most of them as a form on its page. The two it does not draw, the
+// members and what only admins may change, are a sheet: ProjectEditor, one ObjectEditor over settings/project,
+// which Members and roles opens with its Edit. Every section writes through patch, so the other sections' fields
+// and observability, which the Integrations and Notifications pages edit, are written back as they were. This
+// file draws members, access, retention and the webhook; ProjectBlocks.tsx draws the defaults and the A/B, tests,
+// batch, catalog, prompt and cache blocks. Styled by project-form.css.
 import './project-form.css';
 import { type ReactElement, type ReactNode, useId, useMemo, useState } from 'react';
 import type { ApiObject, SettingsSpec } from '../../api/types';
 import { count } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { NAME, patch, specKey, unlessDefault, useObjects } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
 import { MultiSelect, type Option } from '../../ui/Combobox';
@@ -20,6 +22,7 @@ import { Field } from '../../ui/kit';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { SecretField } from '../../ui/pickers';
 import { BLOCK_SECTIONS } from './ProjectBlocks';
+import { FormRow } from './SettingLine';
 
 export type ProjectSection = 'defaults' | 'members' | 'access' | 'retention' | 'webhook' | 'ab' | 'tests' | 'batch' | 'catalog' | 'prompts' | 'cache';
 
@@ -33,6 +36,9 @@ export interface ProjectSectionDef {
   hint: string;
   // draw returns elements, not hooks: a part that needs state is a component of its own.
   draw(draft: SettingsSpec, set: (next: SettingsSpec) => void, ctx: ProjectContext): ReactNode;
+  // keys are the keys of the section's block that it draws a field for, when the block holds others too: a page
+  // that counts what the section sets counts these alone. Absent means every key of the block.
+  keys?: readonly string[];
   // problem is the section's check before the dry run: one problem or a list, each a message or
   // { field, message } naming a data-field the section draws. stored is the saved spec the draft is based
   // on, for a rule that lets through what the server already took.
@@ -63,7 +69,7 @@ const badMember = (k: string) => `${k} must be a lowercase email, or @ and a dom
 
 // roleOf is the role members give email: its own entry, else its domain's.
 function roleOf(members: SettingsSpec['members'], email: string): string | undefined {
-  return members?.[email] ?? members?.[email.slice(email.indexOf('@'))];
+  return lookup(members, email) ?? lookup(members, email.slice(email.indexOf('@')));
 }
 
 interface MemberRow { who: string; role: Role }
@@ -131,7 +137,7 @@ function Members({ draft, set, ctx }: { draft: SettingsSpec; set(next: SettingsS
           const err = ctx.errorFor(memberField(rows, i));
           return (
             <div className="pf-member" data-field={memberField(rows, i)}>
-              <input className="input mono" value={r.who} aria-label={`Email or domain ${i + 1}`} aria-invalid={err ? true : undefined}
+              <input className="input" value={r.who} aria-label={`Email or domain ${i + 1}`} aria-invalid={err ? true : undefined}
                 aria-describedby={err ? `${id}-e${i} ${id}-who` : `${id}-who`} placeholder="ana@example.com" autoComplete="off"
                 autoCapitalize="none" spellCheck={false} inputMode="email" onChange={(e) => setRow({ ...r, who: lowered(e.target) })} />
               <Select<Role> className="pf-role" aria-label={`Role ${i + 1}`} aria-describedby={`${id}-r${i}`} value={r.role} options={ROLES}
@@ -202,15 +208,15 @@ export const PROJECT_SECTIONS: Record<ProjectSection, ProjectSectionDef> = {
     hint: 'How long bobr keeps what it stores. Whether calls are captured at all is the Capture setting under Defaults, or on an operation.',
     draw: (draft, set, ctx) => (
       <>
-        <Field label="Keep captured text for" hint="0 or empty means 30 days." data-field="capture_days" error={ctx.errorFor('capture_days')}>
-          <NumberField value={draft.capture_days ?? null} integer min={0} unit="days" placeholder="30"
+        <FormRow label="Keep captured text for" hint="0 or empty means 30 days." data-field="capture_days" error={ctx.errorFor('capture_days')}>
+          <NumberField value={draft.capture_days ?? null} integer min={0} unit="days" placeholder="30 (default)"
             onChange={(v) => set(patch(draft, { capture_days: v ?? undefined }))} />
-        </Field>
-        <Field label="Keep verdicts for" hint="A verdict is a judge's or a check's answer on a call. 0 or empty means 30 days." data-field="verdict_days"
+        </FormRow>
+        <FormRow label="Keep verdicts for" hint="0 or empty means 30 days." more="A verdict is a judge's or a check's answer on a call." data-field="verdict_days"
           error={ctx.errorFor('verdict_days')}>
-          <NumberField value={draft.verdict_days ?? null} integer min={0} max={3650} unit="days" placeholder="30"
+          <NumberField value={draft.verdict_days ?? null} integer min={0} max={3650} unit="days" placeholder="30 (default)"
             onChange={(v) => set(patch(draft, { verdict_days: v ?? undefined }))} />
-        </Field>
+        </FormRow>
       </>
     ),
     problem(d) {
@@ -225,16 +231,16 @@ export const PROJECT_SECTIONS: Record<ProjectSection, ProjectSectionDef> = {
     hint: 'bobr posts every config change to this address.',
     draw: (draft, set, ctx) => (
       <>
-        <Field label="URL" hint="Like https://hooks.example.com/bobr. A token in the address is readable by every read key: use the signing secret instead."
+        <FormRow label="URL" hint="Put no token in the address: every read key can read it." more="To let the receiver check who sent a post, use the signing secret."
           data-field="change_webhook_url" error={ctx.errorFor('change_webhook_url')}>
-          <input className="input mono" value={draft.change_webhook_url ?? ''} placeholder="https://" inputMode="url" autoComplete="off"
+          <input className="input mono" value={draft.change_webhook_url ?? ''} placeholder="https://hooks.example.com/bobr" inputMode="url" autoComplete="off"
             autoCapitalize="none" spellCheck={false} onChange={(e) => set(patch(draft, { change_webhook_url: e.target.value.trim() || undefined }))} />
-        </Field>
-        <Field label="Signing secret" hint="Signs each post with X-Bobr-Signature, so the receiver can check it came from bobr."
+        </FormRow>
+        <FormRow label="Signing secret" hint="Signs each post, so the receiver can check it came from bobr." more="The signature is in the post's X-Bobr-Signature header."
           data-field="webhook_secret_ref" error={ctx.errorFor('webhook_secret_ref')}>
           <SecretField value={draft.webhook_secret_ref ?? null} suggestedName="change-webhook"
             onChange={(n) => set(patch(draft, { webhook_secret_ref: n ?? undefined }))} />
-        </Field>
+        </FormRow>
       </>
     ),
     problem(d) {
@@ -260,13 +266,14 @@ export const PROJECT_SECTIONS: Record<ProjectSection, ProjectSectionDef> = {
   },
 };
 
-// The order the full editor draws them in.
-export const PROJECT_ORDER: ProjectSection[] = ['defaults', 'members', 'access', 'retention', 'webhook', 'ab', 'tests', 'batch', 'catalog', 'prompts', 'cache'];
+// SHEET_SECTIONS are the sections the sheet draws when it is given none: the two with no form on a page, the
+// members and what only admins may change. Every other section is on Settings > General.
+export const SHEET_SECTIONS: ProjectSection[] = ['members', 'access'];
 
 // An ObjectEditor of kind settings, name "project" (always that name: the server reads settings/project as
 // existing, version 0 and {}, before its first write), noun "project settings", drawing the sections given, or
-// every section in PROJECT_ORDER. Its title is "Project settings", in sentence case, not the noun and the name.
-// The settings are never deleted, so onDeleted is never called and the More menu offers no Delete.
+// the sheet's own two. Its title is "Project settings", in sentence case, not the noun and the name. The
+// settings are never deleted, so onDeleted is never called and the More menu offers no Delete.
 export function ProjectEditor(p: {
   object?: ApiObject;
   name?: string;
@@ -278,7 +285,7 @@ export function ProjectEditor(p: {
   const session = useSession();
   const admin = can(session, 'admin');
   const me = session.principal?.kind === 'user' ? session.principal.name : undefined;
-  const sections = p.sections ?? PROJECT_ORDER;
+  const sections = p.sections ?? SHEET_SECTIONS;
   return (
     <ObjectEditor<SettingsSpec> kind="settings" noun="project settings" name={p.name ?? 'project'} object={p.object} initial={{}}
       title="Project settings"

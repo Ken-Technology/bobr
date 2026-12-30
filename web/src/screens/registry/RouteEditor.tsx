@@ -17,8 +17,9 @@ import { ordinal } from '../../lib/describeChange';
 import { count, percent } from '../../lib/format';
 import { patch, unlessDefault, useObjects, useSharedGet } from '../../lib/objects';
 import { MultiSelect, type Option } from '../../ui/Combobox';
-import { NumberField, RowList, Section, Select, Switch } from '../../ui/form';
+import { NOT_SET, NumberField, RowList, Section, Select, Switch } from '../../ui/form';
 import { type FormContext, type Problem, useFormProblem } from '../../ui/formContext';
+import { Icon } from '../../ui/Icon';
 import { Button, Field, Segmented } from '../../ui/kit';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { ObjectPicker } from '../../ui/pickers';
@@ -245,7 +246,7 @@ function PoolFields({ i, pool, set, disabled, errorFor }: {
       <Field label="Wait for a free vendor" data-field={at('queue_ms')} error={errorFor?.(at('queue_ms'))}
         hint={i === 0 ? 'How long a call waits while every vendor is full. Up to 600 s. Empty means no wait.' : 'Only the first tier a call tries makes it wait.'}>
         <NumberField value={pool.queue_ms === undefined ? null : pool.queue_ms / 1000} min={0} max={MAX_QUEUE_S} step={0.1} unit="seconds"
-          placeholder="No wait" disabled={disabled} onChange={(s) => set(patch(pool, { queue_ms: s === null ? undefined : Math.round(s * 1000) }))} />
+          placeholder={NOT_SET} disabled={disabled} onChange={(s) => set(patch(pool, { queue_ms: s === null ? undefined : Math.round(s * 1000) }))} />
       </Field>
     </div>
   );
@@ -365,9 +366,12 @@ function VendorRow({ v, set, at, n, label, share, hints, pooled, model, disabled
         </Field>
       </div>
       {laneOf(v) === 'batch' && spec && !spec.batch && (
-        <p className="re-note re-warn">
-          Vendor {v.vendor} takes no batch jobs, so batch jobs skip this entry. Turn on Takes batch jobs in its Batch section on
-          the <a href="#/vendors">Vendors</a> screen, or pick another lane.
+        <p className="note warn">
+          <Icon name="warn" size={14} />
+          <span>
+            Vendor {v.vendor} takes no batch jobs, so batch jobs skip this entry. Turn on Takes batch jobs in its Batch section on
+            the <a className="link" href="#/vendors">Vendors</a> screen, or pick another lane.
+          </span>
         </p>
       )}
       {claimAsked && question('claim', 'privacy', `Privacy claim set for ${switched!.from}`, `Remove it (use ${v.vendor}'s own)`)}
@@ -526,7 +530,7 @@ export function RouteEditorDrawer({ model, onClose, onSaved }: { model: ApiObjec
   );
   return (
     <ObjectEditor<ModelSpec> kind="model" noun="model" object={object} wide initial={NO_MODEL} problem={routeProblem}
-      title={<>Route of <span className="mono">{model.name}</span></>} onClose={onClose} onSaved={onSaved}>
+      title={`Route of ${model.name}`} onClose={onClose} onSaved={onSaved}>
       {(draft, set, ctx) => <RouteForm name={model.name} draft={draft} set={set} ctx={ctx} />}
     </ObjectEditor>
   );
@@ -538,7 +542,7 @@ function RouteForm({ name, draft, set, ctx }: { name: string; draft: ModelSpec; 
   return (
     <div className="rf">
       <p className="rf-lede">
-        Every operation that runs <span className="mono">{name}</span> calls this route. An operation with its own vendor order calls
+        Every operation that runs {name} calls this route. An operation with its own vendor order calls
         only those vendors, one tier each in that order, with no pool. Saving writes the whole model: its price and capabilities stay
         as they are.
       </p>

@@ -1,0 +1,37 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Toast: the confirmation after a create, a save or a delete. Bottom right, dark, over a sheet and under a dialog.
+   .toasts.static draws them in the flow of a page (the kit page), in no layer of their own: as a flex item they
+   would lie over an open sheet. In the dark theme the done mark is a green disc and the failed mark is bare red.
+   While a sheet is open the host sets the stack's bottom itself, over the sheet's footer (Toast.tsx). */
+.toasts{position:fixed;right:20px;bottom:20px;z-index:70;display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:none}
+.toasts.static{position:static;z-index:auto;align-items:flex-start;pointer-events:auto}
+.toast{display:flex;align-items:center;gap:10px;min-height:44px;max-width:420px;padding:8px 8px 8px 14px;border-radius:10px;background:var(--fill);color:var(--on-fill);box-shadow:var(--sh-menu);font-size:13.5px;pointer-events:auto;animation:toast-in 240ms var(--ease) backwards}
+.toasts.static .toast{animation:none}
+.toast > svg{color:var(--green-dot);flex:none}
+.dark .toast > svg{color:var(--green-bg);background:var(--green);border-radius:99px}
+.toast.err > svg{color:var(--red-dot)}
+.dark .toast.err > svg{color:var(--red-dot);background:none}
+.toast-m{flex:1;min-width:0;padding-right:6px}
+/* the link a toast's sentence leads on with, before its button: the toast's own color, underlined */
+.toast-l{flex:none;color:inherit;font-weight:500;text-decoration:underline;text-underline-offset:3px;border-radius:4px}
+.toast .btn.out{height:28px;background:transparent;color:var(--on-fill);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--on-fill) 28%,transparent)}
+.toast .btn.out:hover{background:color-mix(in srgb,var(--on-fill) 14%,transparent)}
+.toast .ibtn{width:28px;height:28px;color:color-mix(in srgb,var(--on-fill) 70%,transparent)}
+.toast .ibtn:hover{background:color-mix(in srgb,var(--on-fill) 14%,transparent);color:var(--on-fill)}
+.toast .ibtn svg{width:14px;height:14px}
+@keyframes toast-in{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+/* a list's bulk bar docked at its foot (.bulk-bar.foot, bulk.css) is 48px over the page's 8px, or the height it
+   says it has when it wraps (--bulk-h, set by BulkBar): the toasts sit 16px over it. While a sheet is open the
+   host's own bottom still wins. */
+body:has(.bulk-bar.foot) .toasts:not(.static){bottom:calc(var(--bulk-h,48px) + 24px)}
+
+/* a phone: over the bottom bar, as wide as the screen, and Dismiss is a 36px target in the same 44px of height */
+@media (max-width:767px){
+  .toasts{left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));align-items:stretch}
+  /* over the docked bulk bar too: the bottom bar's 60px, the bulk bar's height and 12px between */
+  body:has(.bulk-bar.foot) .toasts:not(.static){bottom:calc(72px + var(--bulk-h,48px) + env(safe-area-inset-bottom))}
+  .toast{max-width:none;padding:4px 4px 4px 14px}
+  .toast .ibtn{width:36px;height:36px}
+}

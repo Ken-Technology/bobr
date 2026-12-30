@@ -204,17 +204,17 @@ describe('Price setting', () => {
     // A rule takes fake-a back to catalog prices.
     await tick(user, 'fake-a');
     await user.click(within(bar()).getByRole('button', { name: 'Price setting' }));
-    const again = screen.getByRole('dialog', { name: 'Price setting · 1 vendor' });
+    const again = screen.getByRole('dialog', { name: 'Price setting · fake-a' });
     expect(within(again).getByRole('list', { name: 'Now' }).textContent).toBe('fake-aBy hand');
     await user.selectOptions(within(again).getByLabelText('When a vendor changes a price'), 'auto');
     await user.click(within(again).getByRole('button', { name: 'Review changes' }));
     expect((await within(again).findByRole('list', { name: 'What changes' })).textContent).toContain('Price changes: By hand → Apply automatically.');
     await user.click(within(again).getByRole('button', { name: 'Apply 1 change' }));
     await waitFor(() => expect(rowText('fake-a')).toContain('Apply automatically'));
-    // The rule's words may wrap in their cell, unlike the short values: kept on one line, they widen the list past
-    // its card at 1280 px and cut off the row's buttons.
+    // The rule's words stay on one line, as every cell of the list does: Privacy is the column that gives way, so
+    // the longer rule does not widen the list past its page at 1280 px.
     const rule = within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!).getByText('Apply automatically');
-    expect(rule.classList.contains('vb-nw')).toBe(false);
+    expect(rule.classList.contains('vb-nw')).toBe(true);
     const all2 = posts(calls, '/admin/v1/change-sets');
     const last = JSON.parse(all2[all2.length - 1].body!) as ChangeSetWrite;
     const spec = last.writes[0].spec as unknown as VendorSpec;
@@ -243,7 +243,7 @@ describe('Price setting', () => {
     const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
     await tick(user, 'fake-c');
     await user.click(within(bar()).getByRole('button', { name: 'Price setting' }));
-    const dialog = screen.getByRole('dialog', { name: 'Price setting · 1 vendor' });
+    const dialog = screen.getByRole('dialog', { name: 'Price setting · fake-c' });
     await user.selectOptions(within(dialog).getByLabelText('When a vendor changes a price'), 'manual');
     expect(within(dialog).getByText('None of these vendors takes its prices from the catalog, so there is nothing to set by hand.')).toBeTruthy();
     // The problem says it: no second note under the select saying the same of fake-c.
@@ -259,6 +259,10 @@ describe('Rotate key', () => {
     await user.click(within(bar()).getByRole('button', { name: 'Rotate key' }));
     const dialog = screen.getByRole('dialog', { name: 'Rotate key · fake-a' });
     expect(within(dialog).getByText(/cannot be undone/).textContent).toContain('keeps no copy of the old one');
+    // The warning is the kit's amber note with its icon, not a box of the drawer's own.
+    const warning = within(dialog).getByText(/cannot be undone/).closest('p') as HTMLElement;
+    expect(warning.className).toBe('note warn');
+    expect(warning.querySelector('svg')).toBeTruthy();
     const review = within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement;
     expect(review.disabled).toBe(true);
     const field = within(dialog).getByLabelText('New key') as HTMLInputElement;
@@ -335,22 +339,34 @@ describe('Rename', () => {
 });
 
 describe('vendor page', () => {
-  it('has Rotate key and Rename in its header, and says when the key is stored', async () => {
+  // menu opens the More menu of the page's header.
+  const menu = async (user: UserEvent, vendor: string, item: string) => {
+    await user.click(screen.getByRole('button', { name: `More for vendor ${vendor}` }));
+    return screen.findByRole('menuitem', { name: item });
+  };
+
+  it('has Rotate key and Rename in its More menu, says when the key is stored, and takes that toast away for the next action', async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
-    expect(screen.getByRole('button', { name: 'Rename' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Rotate key' }));
+    await user.click(await menu(user, 'fake-a', 'Rotate key'));
     const dialog = screen.getByRole('dialog', { name: 'Rotate key · fake-a' });
     await user.type(within(dialog).getByLabelText('New key'), 'sk-page-1');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Store the new key' }));
     expect(await screen.findByText('Stored a new key for fake-a. fake-a took it.')).toBeTruthy();
+    // Rename opens from the same menu, and the last answer does not lie over its drawer.
+    await user.click(await menu(user, 'fake-a', 'Rename'));
+    expect(await screen.findByLabelText('New name')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Stored a new key for fake-a. fake-a took it.')).toBeNull());
   });
 
-  it('greys Rotate key on the page of a vendor with no key secret', async () => {
-    await renderSettled({ routes: all, hash: '#/vendors/fake-j' });
-    const b = screen.getByRole('button', { name: 'Rotate key' }) as HTMLButtonElement;
-    expect(b.disabled).toBe(true);
-    expect(b.title).toBe('fake-j has no key secret. Set one under Edit first.');
+  it('turns Rotate key off in the menu of a vendor with no key secret, and says why', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-j' });
+    const row = await menu(user, 'fake-j', 'Rotate key');
+    expect(row.getAttribute('aria-disabled')).toBe('true');
+    expect(row.title).toBe('fake-j has no key secret. Set one under Edit first.');
+    // A press on it opens nothing.
+    await user.click(row);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 
@@ -393,13 +409,13 @@ describe('vendor list: what the table keeps', () => {
   it('shows a change person no Rotate key or Rename on the page', async () => {
     await renderSettled({ routes: [signedInAs('change'), ...all], hash: '#/vendors/fake-a' });
     expect(screen.getByRole('heading', { level: 1, name: 'fake-a' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Rotate key' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More for vendor fake-a' })).toBeNull();
   });
 
   it("renames a vendor from its page and opens the page under the new name", async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-c' });
-    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await user.click(screen.getByRole('button', { name: 'More for vendor fake-c' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
     const dialog = await screen.findByRole('dialog');
     const field = within(dialog).getByLabelText('New name');
     await user.clear(field);

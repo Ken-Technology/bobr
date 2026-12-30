@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { calibrations } from './fixtures';
 import {
   barOf, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, driftPoints, fewestLabels, fmtKappa,
-  heldOutWords, type JudgeTrust, type JudgeWhat, kappaWords, labelsLine, lowestBound, statusTone, trustWords, VERSION_WORDS, versionStatuses,
+  heldOutWords, type JudgeTrust, type JudgeWhat, kappaShort, kappaWords, labelsLine, lowestBound, statusTone, trustWords, VERSION_WORDS, versionStatuses,
   weakestCriterion,
 } from './judges';
 
@@ -127,10 +127,20 @@ describe('formatting', () => {
   it('writes kappas with 2 decimals and tones each status', () => {
     expect(fmtKappa(0.4213)).toBe('0.42');
     expect(fmtKappa(1)).toBe('1.00');
-    expect(fmtKappa(null)).toBe('-');
+    // No value is the table's dash, and a kappa under zero has a real minus sign, as every change in the app has.
+    expect(fmtKappa(null)).toBe('\u2013');
+    expect(fmtKappa(undefined)).toBe('\u2013');
+    expect(fmtKappa(-0.25)).toBe('\u22120.25');
+    // lib/format.ts writes the digits: a difference that rounds to nothing has no sign.
+    expect(fmtKappa(-0.004)).toBe('0.00');
+    expect(fmtKappa(-0.001)).toBe('0.00');
     expect(statusTone('gate')).toBe('green');
     expect(statusTone('advisory')).toBe('amber');
     expect(statusTone('uncalibrated')).toBe('neutral');
+  });
+
+  it("words a version's status with the kit's word, in lower case", () => {
+    expect(VERSION_WORDS).toEqual({ gate: 'trusted', advisory: 'not trusted yet', uncalibrated: 'not calibrated' });
   });
 
   it('orders a matrix by the rubric\'s choices, then the calibration\'s own', () => {
@@ -256,6 +266,11 @@ describe('kappaWords', () => {
     expect(kappaWords(0.93, 0.76, 0.6)).toBe('Agreement 0.93, lowest likely 0.76, needs 0.60');
     expect(kappaWords(null, 0.76, 0.6)).toBe('Agreement: lowest likely 0.76, needs 0.60');
     expect(kappaWords(0.93, null, 0.6)).toBe('No agreement measured yet, needs 0.60');
+  });
+
+  it('says for one line only the number the bar checks, and keeps the bar beside its word', () => {
+    expect(kappaShort(0.42, 0.6)).toBe('Agreement at least 0.42, needs\u00a00.60');
+    expect(kappaShort(null, 0.6)).toBe('No agreement measured yet, needs\u00a00.60');
   });
 
   it('names a version as the trust card does', () => {

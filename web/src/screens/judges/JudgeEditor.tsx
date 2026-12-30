@@ -6,7 +6,7 @@
 // (thinking, temperature, the longest reply, a reason per choice) and its prompt template. Every change goes
 // through patch, so a field the form does not show is written back as it was. The form never writes a
 // runner: a runner judge keeps its runner until the person picks a model instead. Thinking offers the levels
-// of the model it runs on; a panel, the levels every model of the panel has. New judge and Edit judge open
+// of the model it runs on; a panel, the levels every model of the panel has. New judge and a judge's Edit open
 // it in place.
 import { type ReactElement, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ApiObject, ThinkingLevels } from '../../api/types';
@@ -21,9 +21,10 @@ import { type FormContext, ObjectEditor, useFormProblem } from '../../ui/ObjectE
 import { ModelPicker, ModelsPicker, ObjectPicker } from '../../ui/pickers';
 import { LEVEL_WORDS, ThinkingSelect } from '../../ui/ThinkingSelect';
 import {
-  canGrade, describeJudge, gradeProblem, judgeNotice, judgeProblem, type JudgeKind, KINDS, panelLevels, rubricLine, templateVars,
+  canGrade, describeJudge, gradeProblem, judgeMissing, judgeNotice, judgeProblem, type JudgeKind, KINDS, panelLevels, rubricLine, templateVars,
 } from './judge';
 import type { JudgeSpec, RubricSpec } from './judges';
+import { Missing } from './Missing';
 import './judge-form.css';
 
 const NAME_HINT = 'Lowercase letters, digits, dots, dashes and underscores. It cannot change later.';
@@ -48,6 +49,10 @@ const TEMPLATES: { value: Template; label: string; hint: string }[] = [
 ];
 const rubricHint = (o: ApiObject) => rubricLine(o.spec as unknown as RubricSpec);
 
+// judgeReady says a new judge's required fields are filled: its rubric, and the model or the panel that grades.
+// judgeMissing (judge.ts) names the ones that are not, which the form says in words while the button is held.
+const judgeReady = (d: JudgeSpec) => judgeMissing(d).length === 0;
+
 // JudgeEditor creates a judge (no object, no name) or edits a stored one: object, or name, which it reads
 // first, with a loading panel of the same name meanwhile. onSaved gets the saved judge; Delete is offered
 // when onDeleted is given. The caller closes the drawer in onSaved and onDeleted.
@@ -64,7 +69,7 @@ export function JudgeEditor({ object, name, onClose, onSaved, onDeleted }: {
   if (!stored && name !== undefined) {
     return (
       <Panel size="wide" modal initialFocus="title" className="oe" aria-labelledby={titleId} onClose={onClose}
-        title={<span id={titleId} className="oe-title"><span className="oe-kind">judge</span> <span className="mono">{name}</span></span>}>
+        title={<span id={titleId} className="oe-title"><span className="oe-kind">judge</span> <span className="oe-name">{name}</span></span>}>
         <div className="oe-scroll">
           {read.error ? <ErrorState error={read.error} onRetry={read.reload} /> : <p className="jf-quiet">Loading the judge</p>}
         </div>
@@ -72,7 +77,7 @@ export function JudgeEditor({ object, name, onClose, onSaved, onDeleted }: {
     );
   }
   return (
-    <ObjectEditor<JudgeSpec> kind="judge" noun="judge" object={stored} wide initial={INITIAL} nameHint={NAME_HINT}
+    <ObjectEditor<JudgeSpec> kind="judge" noun="judge" object={stored} wide initial={INITIAL} nameHint={NAME_HINT} ready={judgeReady}
       problem={judgeProblem} describe={describeJudge} onClose={onClose} onSaved={onSaved} {...(onDeleted ? { onDeleted } : {})}
       // A save makes the version one above the one the draft is based on: the stored one, or the latest one after
       // Load the latest version.
@@ -129,6 +134,8 @@ function JudgeForm({ draft, set, ctx }: FormProps) {
 
   return (
     <div className="jf-form" ref={root}>
+      {/* A new judge says what Review and create still waits for, where a person reads it. */}
+      {ctx.isNew && <Missing parts={[...(ctx.name.trim() ? [] : ['a name']), ...judgeMissing(draft)]} />}
       <Section title="Rubric">
         <Field label="Rubric" hint="The questions the judge answers. People label with the same rubric." data-field="rubric" error={errorFor('rubric')}>
           <ObjectPicker kind="rubric" value={draft.rubric || null} hint={rubricHint} noneText="No rubrics yet"
@@ -285,15 +292,16 @@ function PanelThinking({ id, panel, value, onChange }: {
 }
 
 // NewJudgeButton opens the drawer on a new judge, for a role that may write judges, and opens the new judge's
-// page once it is saved.
-export function NewJudgeButton(): ReactElement | null {
+// page once it is saved. header draws it at the size of a list header's button, as every list's create button is;
+// in an empty state it is the page's one action, at the full size.
+export function NewJudgeButton({ header }: { header?: boolean } = {}): ReactElement | null {
   const session = useSession();
   const [open, setOpen] = useState(false);
   if (!can(session, editRole('judge'))) return null;
   const close = () => setOpen(false);
   return (
     <>
-      <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>New judge</Button>
+      <Button variant="primary" icon="plus" size={header ? 'sm' : 'md'} onClick={() => setOpen(true)}>New judge</Button>
       {open && (
         <JudgeEditor onClose={close} onSaved={(o) => {
           close();
@@ -304,7 +312,8 @@ export function NewJudgeButton(): ReactElement | null {
   );
 }
 
-// EditJudgeButton opens the drawer on a stored judge, read by name, for a role that may write judges. onSaved
+// EditJudgeButton opens the drawer on a stored judge, read by name, for a role that may write judges. Its word is
+// "Edit", as on every record's page: the page it stands on says what is edited. onSaved
 // gets the new version, so the page reads itself again; a delete goes back to the list. The drawer is drawn
 // in the page header's actions (Panel has no portal), so .jf-host gives it back the page's alignment and
 // text size.
@@ -315,7 +324,7 @@ export function EditJudgeButton({ name, onSaved }: { name: string; onSaved?(o: A
   const close = () => setOpen(false);
   return (
     <>
-      <Button size="sm" onClick={() => setOpen(true)}>Edit judge</Button>
+      <Button size="sm" onClick={() => setOpen(true)}>Edit</Button>
       {open && (
         <div className="jf-host">
           <JudgeEditor name={name} onClose={close}

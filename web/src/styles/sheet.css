@@ -1,0 +1,147 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Sheet: the full-height create or edit panel, on kit's modal Panel (its scrim, its dark surface and its way in are
+   kit.css's). It is fixed to the window, 8px in. It has two widths: 880px, and 1040px with a preview, which at
+   1280px ends at the sidebar's edge (228px) and never covers it. A caller's size "wide" draws as the first: one
+   column of fields needs no more. */
+/* It starts its text over. A sheet is drawn in place, inside whatever holds its button (a table's cell, a page
+   header, a card's head), and would inherit that place's text: a cell's right alignment, its nowrap and its tabular
+   figures, a header's weight, a small label's size and color. These are the page's own values (tokens.css, body);
+   font also puts the figures back to proportional, so the page's letter forms are named again. */
+.panel.sht{font:400 14px/1.5 var(--sans);font-feature-settings:"cv11" 1;letter-spacing:normal;text-align:left;text-transform:none;white-space:normal;color:var(--text)}
+.panel.sht{position:fixed;top:8px;right:8px;bottom:8px;width:min(880px,calc(100vw - 96px));max-width:none}
+.panel.sht.wide{width:min(880px,calc(100vw - 96px))}
+.panel.sht.split{width:min(1040px,calc(100vw - 96px))}
+/* The title bar is the first row of a grid: the collapse chevron at the left, the title, then the more menu,
+   Cancel and the filled button. The chevron and the buttons come after the form in the page (Panel actionsLast),
+   so Tab goes through the fields first; the grid draws them in the bar. The line under the bar is the body's top
+   border, so the row is 55px. */
+.panel.sht{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:55px minmax(0,1fr)}
+.sht > .ph-x{grid-column:1;grid-row:1;align-self:center;margin-left:10px}
+/* Close is the panel's own button, drawn as a chevron that points where the sheet goes: the cross is hidden and
+   the chevron is a mask in the button's own color. */
+.sht > .ph-x svg{display:none}
+.sht > .ph-x::before{content:"";width:16px;height:16px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 7 5 5-5 5M13 7l5 5-5 5'/%3E%3C/svg%3E") center/16px 16px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 7 5 5-5 5M13 7l5 5-5 5'/%3E%3C/svg%3E") center/16px 16px no-repeat}
+/* its word is a phone's (below) */
+.ph-xw{display:none}
+.sht > .ph{display:block;grid-column:2;grid-row:1;align-self:center;min-width:0;height:auto;margin-left:8px;padding:0;border:0}
+.sht > .ph-acts{grid-column:3;grid-row:1;display:flex;align-items:center;gap:8px;margin:0 14px 0 8px}
+/* Cancel holds its icon for a phone whose title needs the button's room (below); elsewhere it is its word */
+.btn > svg.sht-ci{display:none}
+/* the words of a bar button that a phone may leave out (SheetExtra) follow the button's first by a word space:
+   they are a part of the button, and a button's parts are 6px apart */
+.btn > .sht-x{margin-left:-.2em}
+/* The title, then a muted line beside it (a version, where a template came from). The title is cut with an
+   ellipsis before a button is, and the line before the title. */
+.sht .ph-t{display:flex;align-items:baseline;gap:10px;min-width:0;margin-left:4px;overflow:visible}
+.sht-t{flex:0 1 auto;min-width:0;margin:0;font-size:16px;font-weight:600;letter-spacing:-.01em;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* With the focus on the title line (a sheet opened with no field to take it) only the title's own text is marked,
+   with a line under it: not the muted line beside it, and no ring around the line as around a field. The line is
+   the title box's lower edge, one line at one height: an underline is drawn per run of text, and sat higher under
+   a kind in the text font ("operation") than under the name in the code font beside it. While it is marked the
+   box is as wide as its text, and never wider than its place, so the line ends where the title does. */
+.sht .ph-t:focus-visible{text-decoration:none}
+.sht .ph-t:focus-visible .sht-t{width:fit-content;max-width:100%;box-shadow:0 2px 0 var(--focus)}
+/* a name in the code font inside the 600 title: Geist Mono ships 400 and 500, and a made-up bold reads as a slab */
+.sht-t .mono{font-weight:500}
+.sht-sub{flex:1 1 0;min-width:0;font-size:13px;font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* the panel's body never scrolls as a box: the sheet's own body inside it does */
+.sht > .pbody{grid-column:1 / -1;grid-row:2;display:flex;flex-direction:column;min-height:0;padding:0;border-top:1px solid var(--line);overflow:clip}
+/* The body is the one scroll box, the form and the preview's side together, and the form in it is none. A layer a
+   field opens (a filter's panel, a date range, a menu) is then cut only where the sheet itself ends: beside a
+   preview it draws over the preview, where a scroll box as wide as the form would cut it or scroll sideways. The
+   form is at least as tall as the body. The preview stays in view while the form scrolls: it sticks to the top, as
+   tall as the body, and scrolls by itself when it is taller. It is 360px in the 1040px sheet, as the design draws
+   it, which leaves the form 680px; and two fifths of a sheet that a narrow window makes narrower, so the form keeps
+   the rest. */
+.sht-body{display:flex;flex:1;align-items:flex-start;min-height:0;overflow:auto}
+.sht-scroll{flex:1;min-width:0;min-height:100%;padding:4px 28px 40px}
+.sht-aside{position:sticky;top:0;flex:0 0 min(360px,40%);height:100%;overflow:auto;padding:22px 24px 32px;border-left:1px solid var(--line)}
+.sht-aside > h3{margin:0;font-size:14px;font-weight:600}
+.sht-aside > p{margin:2px 0 16px;font-size:13px;color:var(--muted)}
+.sht-foot{display:flex;flex:none;align-items:center;gap:8px;padding:12px 28px;border-top:1px solid var(--line)}
+/* a footer whose one child is hidden has nothing to say, and is not drawn */
+.sht-foot:has(> [hidden]:only-child){display:none}
+/* a form section in a sheet: its title and its hint in a left column, its fields in the right one. The fields end
+   where the dividers end; beside a preview they keep to 560px, with a slimmer label column. */
+.panel.sht .fsec{display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto 1fr;gap:3px 32px;padding:22px 0}
+.panel.sht.split .fsec{grid-template-columns:176px minmax(0,1fr);column-gap:24px}
+.panel.sht.split .sht-scroll{padding:4px 24px 40px}
+/* A title that does not fit beside its aside (a tag, a count) keeps its line, and the aside goes under it: in a
+   200px column the two never share a line they do not both fit on. */
+.panel.sht .fsec-h{grid-column:1;grid-row:1;align-items:flex-start;flex-wrap:wrap;gap:4px 10px;min-height:0}
+.panel.sht .fsec-h h3{flex:1 1 auto;min-width:0;max-width:100%;line-height:1.4;overflow-wrap:break-word}
+.panel.sht .fsec-d{grid-column:1;grid-row:2;margin-top:0}
+.panel.sht .fsec .fsec-body{grid-column:2;grid-row:1 / span 2;max-width:none;margin-top:0;padding-bottom:0;gap:14px}
+.panel.sht.split .fsec .fsec-body{max-width:560px}
+/* one that folds keeps its title on the line of the others; a long title wraps and pushes the hint down */
+.panel.sht .fsec-tg{margin-top:-4px;font-size:14px}
+/* A closed fold is its title line only: 8px above and below it, the design's 44px row, not the 22px a section
+   with fields has. It is one row of the grid, so no gap is kept for the hint's, and its button is not pulled up.
+   It is one column too, the sheet's whole width: it has no fields to keep the title column for, so a long title
+   ("Storage, batch and budget") stays on one line. The chip that says what it holds is centred on that line, as
+   outside a sheet: the title line of an open section starts at the top, for a title that wraps over its hint. */
+.panel.sht .fsec.fold.closed{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;padding:8px 0}
+.panel.sht .fsec.fold.closed .fsec-tg{margin-top:0}
+.panel.sht .fsec.fold.closed .fsec-h{align-items:center}
+/* a section inside a section's fields has the right column only: it stacks as it does in a drawer */
+.panel.sht .fsec .fsec{display:flex;padding:16px 0}
+.panel.sht .fsec .fsec .fsec-body{max-width:none;margin-top:14px}
+.panel.sht .fsec .fsec .fsec-d{margin-top:2px}
+
+/* A switch in a sheet wraps on a wide screen where its options are wider than the sheet, so each option's name is
+   whole: it ran out of its rim there. It keeps one row where they fit. The corner is a single row's, half its
+   height (16px for a field's 32px row): one row is the pill it is everywhere, as a corner cannot be rounder than
+   that, and two rows are a box with a row's corner.
+   On a phone it is one row inside its pill at every width (18px, half a phone's 36px row): options wider than the
+   sheet scroll sideways, as the kit's tabs do, and the end with more past it fades (kit.css, [data-more]). Two rows
+   inside one pill read as six loose buttons. */
+.sht .seg{flex:0 1 auto;flex-wrap:wrap;min-width:0;max-width:100%;border-radius:16px;overflow:visible}
+
+/* a phone: the sheet covers the screen, its sections stack, and a preview goes under the form */
+@media (max-width:767px){
+  .sht .seg{flex-wrap:nowrap;border-radius:18px;overflow-x:auto}
+  .panel.sht,.panel.sht.wide,.panel.sht.split{top:0;right:0;bottom:0;left:0;width:auto}
+  /* The bar: the title is one line, in what the more menu, Cancel and the filled button leave. Sheet measures it
+     and, when it does not fit, has the buttons give room before the title moves (data-bar="short", below). */
+  .panel.sht{grid-template-columns:auto minmax(0,1fr) auto}
+  /* The bar's measures at 390px: the title at its 16px, the buttons 36px tall with 12px inside and 8px apart.
+     The bar has the form's inset, 16px at both ends: the box of the way out starts and the last button ends
+     where the fields' boxes do. A chevron is 16px of drawing in a 30px button, so it stands 9px in. */
+  .sht > .ph-x{margin-left:9px}
+  /* The way out says its word here (Cancel beside a submit button, Close in a sheet that only shows something:
+     the word a wide screen's outline button says): an outline button with the word, as high as the bar's other
+     buttons, where the chevron alone did not read as the way out. The title measures itself beside it (Sheet). Two sheets keep the chevron:
+     one whose last step is a filled button that only closes (data-done: Done says it), and one whose own button
+     says Close, where the chevron is for the pointer only. So a bar never says the way out twice. */
+  .sht:not([data-done]) > .ph-x:not([aria-hidden]){width:auto;height:36px;margin-left:16px;padding:0 12px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);color:var(--text);font-size:13px;font-weight:500}
+  .sht:not([data-done]) > .ph-x:not([aria-hidden])::before{display:none}
+  .sht:not([data-done]) > .ph-x:not([aria-hidden]) > .ph-xw{display:inline}
+  .sht > .ph-acts{margin:0 16px 0 8px}
+  .sht .ph-t{display:block}
+  .sht-sub{display:none}
+  .sht > .ph-acts > *{flex:none}
+  .sht > .ph-acts > .btn{height:36px;padding:0 12px}
+  /* Short: Cancel is its icon in a square, as high as the buttons, and a button drops the words it marked
+     (SheetExtra): "Review and create" reads "Review". No word is cut in its middle. */
+  .sht[data-bar="short"] > .ph-acts > .btn:has(> .sht-lbl){width:36px;padding:0}
+  .sht[data-bar="short"] > .ph-acts .sht-ci{display:block}
+  .sht[data-bar="short"] > .ph-acts .sht-lbl,.sht[data-bar="short"] > .ph-acts .sht-x{display:none}
+  /* A title that does not fit beside the short buttons either (an object's long name) has its own line under
+     the bar, as wide as the form and whole, on as many lines as it needs. The line under the bar is still the
+     body's top border, so the bar is the two rows. A word wider than the screen breaks last. */
+  .panel.sht[data-title="under"]{grid-template-rows:50px auto minmax(0,1fr)}
+  .sht[data-title="under"] > .ph{grid-column:1 / -1;grid-row:2;margin:0;padding:0 16px 12px}
+  .sht[data-title="under"] > .ph-acts{grid-column:2 / -1;justify-self:end}
+  .sht[data-title="under"] > .pbody{grid-row:3}
+  .sht[data-title="under"] .ph-t{margin-left:0}
+  .sht[data-title="under"] .sht-t{overflow:visible;white-space:normal;overflow-wrap:break-word}
+  .sht-body{flex-direction:column;align-items:stretch}
+  .sht-scroll,.panel.sht.split .sht-scroll{flex:none;min-height:0;padding:0 16px 24px}
+  .sht-aside{position:static;flex:none;height:auto;overflow:visible;padding:18px 16px 32px;border-left:0;border-top:1px solid var(--line)}
+  .sht-foot{padding:12px 16px}
+  .panel.sht .fsec,.panel.sht.split .fsec{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:3px;padding:18px 0}
+  .panel.sht .fsec-h,.panel.sht .fsec-d,.panel.sht .fsec .fsec-body{grid-column:1;grid-row:auto}
+  .panel.sht .fsec .fsec-body{margin-top:9px}
+}

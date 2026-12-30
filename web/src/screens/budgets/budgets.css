@@ -1,46 +1,91 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The budgets screen. Every rule sits under .bud, the screen's root, so nothing reaches another screen. */
+/* The budgets screen. Every rule sits under .bud, the screen's root, so nothing reaches another screen. The list is
+   the kit's: its toolbar, list body, table and docked bulk bar bring their own looks, and this sheet lays out only
+   what the list puts in a cell (the scope, the one line under the meter) and the note under the table. The
+   meter is the kit's (ui/Meter.tsx): a track, its grey fill and a tick at each alert mark. A row's mark says its
+   state, so the bar says it only where it happens: it is tinted past the first alert mark, amber, and red when the
+   budget is spent and blocks. */
 .bud{display:flex;flex-direction:column;flex:1;min-height:0}
 .bud > .empty{padding-bottom:64px}
 .bud .muted{color:var(--muted)}
 
-/* the state filter */
-.bud .bud-filter{margin-bottom:16px;max-width:100%}
-.bud .bud-n{color:var(--faint);font-variant-numeric:tabular-nums}
-.bud .seg button.on .bud-n{color:var(--muted)}
-.bud .bud-none{min-height:160px}
+/* the state switch in the toolbar; the count after each state is the kit's (Segmented's count) */
+.bud .bud-filter{max-width:100%}
 
-/* the list: the shared table in a card, the bulk bar above it. A name too long for its column wraps after its
-   dots (the screen puts a break point after each), never cut */
-.bud .bud-list{overflow:hidden}
-.bud .bud-link{display:inline-block;max-width:200px;overflow-wrap:break-word;vertical-align:top}
-.bud .bud-used{display:flex;flex-direction:column;gap:5px;min-width:140px}
-.bud .bud-out{font-size:12px;color:var(--muted)}
-.bud .bud-amt{font-size:12px;color:var(--muted)}
-
-/* the scope: each kind in grey words, each name in mono (a link when it has a page), the window on a line under it */
-.bud .bud-scope{display:flex;flex-direction:column;gap:2px;min-width:180px}
+/* the scope: each kind in grey words, each name in the color of the text (a link when it has a page). One too
+   long for its column goes on to a second line, which the row's height has room for beside the bar and its amounts,
+   so every row is one height; it is cut only after that. It is wider in a wider window */
+.bud .bud-scope{display:block;width:clamp(168px,calc(50vw - 472px),300px)}
+.bud .bud-scope-l{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin-block:-3px;line-height:16px;overflow:hidden}
 .bud .bud-k{font-size:12.5px;color:var(--muted)}
-.bud .bud-win{font-size:12px;color:var(--muted)}
+/* the kind is in a smaller face than the names: at the line's own height its box stands half a pixel out of the line
+   and makes each line 17px, so it takes a line-height under the line's and the two lines are 32px */
+.bud .bud-scope-l .bud-k{line-height:15px}
+/* a name is never broken at a hyphen or a dot: it goes to the next line whole, and one wider than the column is cut */
+.bud .bud-n{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 
-/* whose calls a spent hard budget on callers blocks, and when a budget runs out, under its amount. Under the table,
-   What the states mean opens one sentence per state shown, then one line says what a tick is. Only a budget that
-   blocks has red words */
-.bud .bud-blocks{font-size:12px;color:var(--muted)}
-.bud .bud-states{margin:10px 0 0;font-size:12.5px;color:var(--muted)}
-.bud .bud-states > summary{width:max-content;cursor:pointer}
-.bud .bud-states ul{display:flex;flex-direction:column;gap:2px;margin:6px 0 0;padding:0 0 0 16px}
-.bud .bud-foot{margin:4px 0 0;font-size:12.5px;color:var(--muted)}
+/* the window, with when it starts again on a small line under it. Two lines of a cell (a window, a long scope, a
+   long name) are 16px each, so they stand 6px clear of the row's hairlines, centered in its 44px, and neither is cut. A time zone that is not UTC is the tooltip's here */
+.bud .bud-win{display:block;margin-block:-3px;line-height:16px;white-space:nowrap}
+.bud .bud-win-w,.bud .bud-when{display:block}
+.bud .bud-when{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bud .bud-zone{display:none}
+
+/* the bar (Budgets.tsx, BudgetBar): the kit's meter, which tints the part past the first alert mark itself, and
+   beside it the percent, in a width of its own so the bars of a list end on one line. The row is as tall as the bar:
+   the percent hangs over it, centered on it. The wider target over each tick and the limit's mark on a bar past
+   its limit are the kit's too (styles/meter.css) */
+.bud .bud-meter{display:flex;align-items:center;gap:8px;height:6px}
+.bud .bud-bar{display:block;position:relative;flex:1;min-width:0}
+.bud .bud-pct{flex:none;min-width:34px;font-size:12px;line-height:16px;color:var(--text-2);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* used: the bar, then one small line: the amounts, then why the row matters now (it runs out, whose calls it
+   blocks). At 1280px and wider the cell holds the longest line a row writes, whole, in 312px, and gives the name
+   the rest until the window has room for both. In a narrower window the reason gives way first and ends in an
+   ellipsis, then the amounts; the line's tooltip says all of it. The line ends where the bar ends, short of the
+   percent's column (its 34px and the 8px before it): the percent stands beside the bar alone */
+.bud .bud-used{display:flex;flex-direction:column;gap:5px;width:clamp(312px,calc(100vw - 968px),330px)}
+.bud .bud-line{display:flex;min-width:0;padding-right:42px;font-size:12px;line-height:16px;color:var(--muted);white-space:nowrap}
+.bud .bud-amt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.bud .bud-why{flex:0 100000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.bud .bud-why::before{content:"\00b7";margin:0 6px}
+/* what a budget does when spent: a kind, in plain words */
+.bud .bud-type{color:var(--text-2)}
+
+/* the name gives way, so the list never scrolls sideways at any width: a table reads a cell with max-width 0 as
+   needing no room, so the name's cell takes what the other columns leave; 220px is the least it keeps. A name
+   too long for that goes on to a second line, as a long scope does: the row's height has room for two, so the
+   row stays one height. It breaks only after a dot or a hyphen (nameBreaks), never inside a word: a part wider
+   than the line is cut with an ellipsis, as what two lines cannot hold is, and its tooltip has all of it. At
+   1280px the other columns are at the least their own lines need, so a 37-character quota name is whole on one
+   line. Under 1280px
+   the list leaves out Type, then Window, then Scope (Budgets.tsx), and at each step the used cell takes part of
+   the room that came free */
+@media (min-width:768px){
+  .bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0;padding-right:2px;white-space:normal}
+  .bud .dtbl .dtbl-row > .dtbl-title > .dtbl-link{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin-block:-3px;line-height:16px;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+  .bud .dtbl .dtbl-name{max-width:100%}
+}
+@media (min-width:768px) and (max-width:1279px){
+  .bud .bud-used{width:clamp(260px,calc(100vw - 853px),330px)}
+}
+@media (min-width:768px) and (max-width:1159px){
+  .bud .bud-used{width:clamp(260px,calc(100vw - 750px),330px)}
+}
+@media (min-width:768px) and (max-width:1019px){
+  .bud .bud-used{width:clamp(220px,calc(100vw - 548px),330px)}
+}
+
+/* under the table: one line, the kit's fold, with a sentence per state shown and one for the bar. A note under a
+   list is quieter than a section of a form: the fold's title is the note's size */
+.bud .bud-notes{padding:8px 20px}
+.bud .bud-states{padding:0;border-top:0;font-size:12.5px;color:var(--muted)}
+.bud .bud-states .fsec-tg{font-size:12.5px;font-weight:400;color:var(--muted)}
+.bud .bud-states ul{display:flex;flex-direction:column;gap:2px;margin:0;padding:0 0 0 16px}
+/* the older dot and words (BudgetState): only a budget that blocks has red words */
 .bud .st.bud-block{color:var(--red)}
-
-/* the bar: a track, its fill, and a tick at each alert_at */
-.bud .bud-bar{position:relative;display:block;height:6px;border-radius:4px;background:var(--track)}
-.bud .bud-fill{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:color-mix(in srgb,var(--text) 40%,var(--track))}
-.bud .bud-fill.warn{background:var(--amber-dot)}
-.bud .bud-fill.fail{background:var(--red-dot)}
-.bud .bud-tick{position:absolute;top:-3px;bottom:-3px;width:1.5px;margin-left:-.75px;border-radius:1px;background:var(--text);opacity:.45}
 
 /* the review's preview (the form's rules are in budget-form.css, the side-by-side table's in preview.css) */
 .bud .bud-answer{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
@@ -57,17 +102,23 @@
 .bud .bud-bulk-hint{margin:0;font-size:13px;color:var(--muted)}
 .bud .bud-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
 
-/* a phone: the table draws one card per budget */
+/* a phone: the table draws the row. Each of the three has a line of its own, in one order in every card: it asks for
+   more than a phone has and is held to the row. What the budget counts wraps as it needs; the window is one line
+   with its zone and when it starts again; the bar with what was spent has the next line whole, so "of" and the
+   limit are never cut */
 @media (max-width:767px){
-  .bud .bud-filter{border-radius:14px}
-  .bud .bud-link{max-width:100%}
-  .bud .bud-scope{min-width:0}
-  /* the header row says what its box does; the state needs no "state" after it */
-  .bud .dtbl.can-sel .dtbl-hd::after{content:"Select all";font-size:12.5px;color:var(--muted)}
-  .bud .dtbl-aside .dtbl-lbl{display:none}
-  /* Edit sits on the card's first line, right of the state, not under Type. Its cell is a block, not the card's
-     label and value grid, so it is as wide as its button and leaves the name its room */
-  .bud .dtbl .dtbl-row:has(> .dtbl-aside):has(.bud-edit){grid-template-columns:minmax(0,1fr) auto auto}
-  .bud .dtbl-row > td:has(.bud-edit){display:block;grid-column:3;grid-row:1;align-self:center}
-  .bud .dtbl-row > td:has(.bud-edit) .dtbl-lbl{display:none}
+  .bud .bud-scope{width:640px;max-width:100%}
+  .bud .bud-n{white-space:normal;overflow-wrap:anywhere}
+  .bud .bud-scope-l{display:block;margin-block:0;line-height:inherit}
+  .bud .bud-win{width:640px;max-width:100%;margin-block:0;line-height:inherit;white-space:normal}
+  .bud .bud-win-w,.bud .bud-when,.bud .bud-zone{display:inline}
+  .bud .bud-when{font-size:inherit}
+  .bud .bud-when::before{content:"\00b7";margin:0 6px}
+  .bud .bud-used{width:640px;max-width:100%}
+  /* the line under the bar keeps the space above it that it has in the table: the kit draws what a card's cell
+     with a meter holds as a block (styles/datatable.css), which drops the column's gap, so the line brings it */
+  .bud .bud-used > .bud-line{margin-top:5px}
+  /* and it wraps between words: a phone has no tooltip to say whose calls are blocked */
+  .bud .bud-line{display:block;padding-right:0;white-space:normal;overflow-wrap:anywhere}
+  .bud .bud-notes{padding:8px 16px}
 }

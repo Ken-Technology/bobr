@@ -4,17 +4,22 @@
 import { describe, expect, it } from 'vitest';
 import {
   buckets,
+  changeText,
   drillHref,
+  drillQuery,
   type Filter,
   fixView,
   formatValue,
   fromSaved,
   isPreset,
   lastOpen,
+  linesFrom,
+  measureAt,
   measureLabel,
   openSaved,
   type QueryResult,
   type QueryRow,
+  type QuerySpec,
   type SavedView,
   savedNamed,
   saveQuery,
@@ -24,6 +29,7 @@ import {
   termOf,
   titleFor,
   titleOf,
+  totalOf,
   type View,
   viewFrom,
   viewQuery,
@@ -31,6 +37,8 @@ import {
   words,
 } from './analytics';
 import { answer, viewFixtures } from './fixtures';
+import { AGENT_START, TRACES } from '../traces/fixtures_list';
+import { TRACE_BYS, TRACE_MEASURES } from '../traces/list';
 
 function result(rows: QueryRow[], total?: number): QueryResult {
   return {
@@ -186,7 +194,7 @@ describe('the demo fixture', () => {
   it('answers the top keys and folds the rest into _other, adding up to the totals', () => {
     const { table, series } = specs({ measure: 'cost_usd', by: 'operation', range: '24h' }, NOW);
     const t = answer(table, now).body as QueryResult;
-    expect(t.rows.map((r) => r.keys[0]).slice(0, 2)).toEqual(['support.reply', 'agents.plan']);
+    expect(t.rows.map((r) => r.keys[0]).slice(0, 2)).toEqual(['agents.plan', 'support.reply']);
     expect(t.rows).toHaveLength(9);
     expect(t.rows[8].keys).toEqual(['_other']);
     const sum = t.rows.reduce((s, r) => s + r.values[0]!, 0);
@@ -217,6 +225,39 @@ const BASE: View = { measure: 'cost_usd', by: 'operation', range: '24h' };
 function saved(name: string, query: SavedView['query'], extra: Partial<SavedView> = {}): SavedView {
   return { project: 'demo', name, owner: '', page: 'analytics', query, updated_at: '2026-11-20T10:00:00Z', updated_by: 'bobr', ...extra };
 }
+
+describe("the demo's day that still runs", () => {
+  // Right after midnight UTC a dashboard's last day drops to nearly nothing. The demo's calls do not: they go on
+  // across midnight hour by hour, and the day's bucket holds the calls made since midnight, as a real project's
+  // does. The drop is the chart drawing a part of a day beside whole days, which it marks with a dashed step.
+  const rows = (spec: QuerySpec, now: string) => (answer(spec, Date.parse(now)).body as QueryResult).rows;
+  const week = { measures: ['calls'], since: '2026-11-18T00:00:00Z', until: '2026-11-25T00:00:00Z', interval: 'day' as const };
+
+  it('holds the calls since midnight and no fewer: half an hour of them at half past', () => {
+    const days = rows(week, '2026-11-24T00:30:00Z');
+    expect(days.map((r) => r.keys[0]).at(-1)).toBe('2026-11-24T00:00:00Z');
+    const [yesterday, today] = days.slice(-2).map((r) => r.values[0] ?? 0);
+    // The day before is whole, some thousands of calls; today has the few of its first half hour.
+    expect(yesterday).toBeGreaterThan(1000);
+    expect(today).toBeGreaterThan(0);
+    expect(today).toBeLessThan(yesterday / 24);
+    // The same calls by hour: the hour that still runs holds what the day does.
+    const hours = rows({ measures: ['calls'], since: '2026-11-23T22:00:00Z', until: '2026-11-24T01:00:00Z', interval: 'hour' }, '2026-11-24T00:30:00Z');
+    expect(hours.map((r) => r.keys[0])).toEqual(['2026-11-23T22:00:00Z', '2026-11-23T23:00:00Z', '2026-11-24T00:00:00Z']);
+    expect(hours[2].values[0]).toBe(today);
+    // No hour is missing or empty around midnight: the last whole hours are like each other.
+    const [late, last] = hours.slice(0, 2).map((r) => r.values[0] ?? 0);
+    expect(Math.min(late, last)).toBeGreaterThan(Math.max(late, last) / 3);
+  });
+
+  it('grows through the day up to a whole day, and has no row before its first call', () => {
+    const today = (now: string) => rows(week, now).find((r) => r.keys[0] === '2026-11-24T00:00:00Z')?.values[0] ?? 0;
+    const through = ['2026-11-24T00:30:00Z', '2026-11-24T02:00:00Z', '2026-11-24T12:00:00Z', '2026-11-24T23:59:00Z'].map(today);
+    expect(through).toEqual([...through].sort((a, b) => a - b));
+    expect(new Set(through).size).toBe(4);
+    expect(through[3]).toBeGreaterThan(1000);
+  });
+});
 
 describe('the filter terms', () => {
   const f = (key: string, op: Filter['op'], values: string[], negate?: boolean): Filter => ({ key, op, values, negate });
@@ -418,7 +459,7 @@ describe('the table of task 20', () => {
       { key: 'b', label: 'b', value: 0.4, previous: 0, delta: 0.4, share: null },
     ]);
     expect(formatValue(0.075, 'ratio')).toBe('7.5%');
-    expect(formatValue(1420, 'ms')).toBe('1.4 s');
+    expect(formatValue(1420, 'ms')).toBe('1.4\u00a0s');
   });
 });
 
@@ -498,7 +539,8 @@ describe('the demo fixture of task 20', () => {
     const list = async () => ((await call('GET', '/admin/v1/views')).body as { views: SavedView[] }).views;
     const first = await list();
     expect(first.filter((v) => v.owner === '')).toHaveLength(11);
-    expect(first.filter((v) => v.owner === 'ana@example.com')).toHaveLength(2);
+    expect(first.filter((v) => v.owner === 'ana@example.com')).toHaveLength(3);
+    expect(first.filter((v) => v.page === 'dashboard').map((v) => v.name)).toEqual(['support-costs']);
 
     expect((await call('PUT', '/admin/v1/views/my-costs', { page: 'analytics', query: { measures: ['cost_usd'], by: ['model'], window: '7d' } })).status).toBeUndefined();
     expect((await list()).find((v) => v.name === 'my-costs')).toMatchObject({ owner: 'ana@example.com', query: { window: '7d' } });
@@ -507,8 +549,600 @@ describe('the demo fixture of task 20', () => {
 
     expect((await call('DELETE', '/admin/v1/views/my-costs')).status).toBeUndefined();
     expect((await list()).some((v) => v.name === 'my-costs')).toBe(false);
+    // A name the person has no view of, while the project has: the server's 409, and nothing is deleted.
+    expect(await call('DELETE', '/admin/v1/views/team')).toEqual({
+      status: 409, body: { error: { code: 'conflict', message: "view team is the project's shared view, not your own: send the delete with shared=true" } },
+    });
     const refused = await call('DELETE', `/admin/v1/views/${first[0].name}?shared=true`);
     expect(refused).toEqual({ status: 403, body: { error: { code: 'forbidden', message: 'presets cannot be deleted' } } });
-    expect(await list()).toHaveLength(14);
+    expect(await list()).toHaveLength(15);
+  });
+
+  it('keeps a dashboard and its charts in order, and replaces the list on a PUT', async () => {
+    const routes = viewFixtures();
+    const call = async (method: string, path: string, body?: unknown) => {
+      const r = routes.find((x) => x.method === method && (typeof x.path === 'string' ? x.path === path : x.path.test(path)))!;
+      const req = { method, path, query: new URLSearchParams(), headers: {}, body: body === undefined ? undefined : JSON.stringify(body) };
+      return r.reply(req, typeof r.path === 'string' ? null : path.match(r.path));
+    };
+    const named = async (name: string) =>
+      ((await call('GET', '/admin/v1/views')).body as { views: SavedView[] }).views.find((v) => v.name === name);
+    const seeded = await named('support-costs');
+    expect(seeded).toMatchObject({ page: 'dashboard', owner: 'ana@example.com', query: {} });
+    expect(seeded!.charts!.map((c) => [c.title, c.type, c.span])).toEqual([
+      // No chart of it is a line per key with all but one on zero: the cost by model is a bar list.
+      ['Cost by model', 'bar', 1], ['Error rate', 'number', 1], ['Calls by vendor', 'bar', 1], ['TTFT p95 by operation', 'bar', 1],
+    ]);
+
+    const cost = { title: 'Cost', type: 'line', query: { measures: ['cost_usd'], by: ['model'] }, span: 2 };
+    const errs = { title: 'Errors', type: 'number', query: { measures: ['error_rate'] }, span: 1 };
+    const put = await call('PUT', '/admin/v1/views/board', { page: 'dashboard', charts: [cost, errs] });
+    expect(put).toMatchObject({ body: { page: 'dashboard', query: {}, charts: [cost, errs] } });
+    await call('PUT', '/admin/v1/views/board', { page: 'dashboard', charts: [errs, cost] });
+    expect((await named('board'))!.charts).toEqual([errs, cost]);
+    // No chart: the dashboard stays, with no charts key, as the server answers it.
+    await call('PUT', '/admin/v1/views/board', { page: 'dashboard' });
+    expect(await named('board')).toMatchObject({ page: 'dashboard', query: {} });
+    expect('charts' in (await named('board'))!).toBe(false);
+    // A view of one query answers no charts key either.
+    await call('PUT', '/admin/v1/views/plain', { page: 'analytics', query: { measures: ['calls'] } });
+    expect('charts' in (await named('plain'))!).toBe(false);
+  });
+
+  it('refuses a dashboard the server refuses, with its message', async () => {
+    const put = viewFixtures().find((r) => r.method === 'PUT')!;
+    const refuse = async (body: unknown) => {
+      const path = '/admin/v1/views/bad';
+      const reply = await put.reply({ method: 'PUT', path, query: new URLSearchParams(), headers: {}, body: JSON.stringify(body) }, path.match(put.path)!);
+      return [reply.status, (reply.body as { error: { message: string } }).error.message];
+    };
+    const ok = { title: 'T', type: 'bar', query: { measures: ['calls'] }, span: 1 };
+    expect(await refuse({ page: 'charts', query: { measures: ['calls'] } })).toEqual([400, 'page must be analytics, calls, traces or dashboard']);
+    expect(await refuse({ page: 'dashboard', query: { measures: ['calls'] }, charts: [ok] })).toEqual([400, 'a dashboard holds charts, not a query']);
+    expect(await refuse({ page: 'analytics', query: { measures: ['calls'] }, charts: [ok] })).toEqual([400, 'only a dashboard holds charts (page dashboard)']);
+    expect(await refuse({ page: 'dashboard', charts: Array.from({ length: 25 }, () => ok) })).toEqual([400, 'a dashboard holds at most 24 charts']);
+    expect(await refuse({ page: 'dashboard', charts: [ok, { ...ok, title: ' ' }] })).toEqual([400, 'charts[1].title is empty']);
+    expect(await refuse({ page: 'dashboard', charts: [{ ...ok, type: 'pie' }] })).toEqual([400, 'charts[0].type must be line, bar, number or table']);
+    expect(await refuse({ page: 'dashboard', charts: [{ ...ok, span: 3 }] })).toEqual([400, 'charts[0].span must be 1 or 2']);
+    expect(await refuse({ page: 'dashboard', charts: [{ ...ok, query: {} }] })).toEqual([400, 'charts[0]: query.measures needs at least one measure']);
+    expect(await refuse({ page: 'dashboard', charts: [{ ...ok, query: { measures: ['calls'], saved: 'x' } }] }))
+      .toEqual([400, 'charts[0]: a view cannot name another view (query.saved)']);
+  });
+
+  // send is one PUT to the demo: the status and the error's message, or the stored view. A string is sent as it is.
+  const sender = () => {
+    const put = viewFixtures().find((r) => r.method === 'PUT')!;
+    return async (body: unknown, path = '/admin/v1/views/mine'): Promise<[number, unknown]> => {
+      const text = typeof body === 'string' ? body : JSON.stringify(body);
+      const reply = await put.reply({ method: 'PUT', path, query: new URLSearchParams(), headers: {}, body: text }, path.match(put.path)!);
+      const error = (reply.body as { error?: { code: string; message: string } }).error;
+      if (error) expect(error.code).toBe('invalid');
+      return [reply.status ?? 200, error ? error.message : reply.body];
+    };
+  };
+  const ok = { title: 'T', type: 'bar', query: { measures: ['calls'] }, span: 1 };
+  const board = (query: unknown, more: Record<string, unknown> = {}) => ({ page: 'dashboard', charts: [{ ...ok, query, ...more }] });
+  // readJSON's words (internal/api/errors.go) before what Go's encoding/json says of the body.
+  const NOT_JSON = 'the body is not the JSON this route takes: json: ';
+
+  // Each message is the server's own: checkViewInput and checkViewQuery in internal/api/views.go.
+  it('answers a PUT the server refuses with the server\'s status and message', async () => {
+    const send = sender();
+    expect(await send(board({ measures: ['calls'], by: ['operation', 'model', 'vendor'] }))).toEqual([400, 'charts[0]: query.by takes at most two dimensions']);
+    expect(await send(board({ measures: ['calls'], window: '7d', until: '2026-11-24T11:00:00Z' })))
+      .toEqual([400, 'charts[0]: a view takes window or until, not both']);
+    expect(await send(board({ measures: ['calls'], window: '7d', since: '2026-11-23T11:00:00Z' })))
+      .toEqual([400, 'charts[0]: a view takes window or since, not both']);
+    expect(await send(board({ measures: ['calls'] }, { nope: 1 }))).toEqual([400, `${NOT_JSON}unknown field "nope"`]);
+    expect(await send(board({ measures: ['calls'], nope: 1 }))).toEqual([400, `${NOT_JSON}unknown field "nope"`]);
+    expect(await send({ page: 'dashboard', nope: 1 })).toEqual([400, `${NOT_JSON}unknown field "nope"`]);
+    expect(await send(board({ measures: ['calls'], saved: 'x' }))).toEqual([400, 'charts[0]: a view cannot name another view (query.saved)']);
+    expect(await send(board({ measures: ['calls'], window: '1w' }))).toEqual([400, 'charts[0]: query.window takes a duration like 1h or 7d']);
+    expect(await send(board({ measures: ['calls', 'nope'] }))).toEqual([400, 'charts[0]: unknown measure nope']);
+    expect(await send(board({ measures: ['calls'], by: ['nope'] }))).toEqual([400, 'charts[0]: unknown dimension nope']);
+    // A view of one query follows the same rules, with no chart's place before the message.
+    expect(await send({ page: 'analytics', query: {} })).toEqual([400, 'query.measures needs at least one measure']);
+    expect(await send({ page: 'analytics' })).toEqual([400, 'query.measures needs at least one measure']);
+    expect(await send({ page: 'analytics', query: { measures: ['calls'], saved: 'x' } })).toEqual([400, 'a view cannot name another view (query.saved)']);
+    expect(await send({ page: 'analytics', query: { measures: ['calls'], by: ['operation', 'model', 'vendor'] } }))
+      .toEqual([400, 'query.by takes at most two dimensions']);
+    expect(await send({ page: 'analytics', query: { measures: ['calls'], window: '24h', until: '2026-11-24T11:00:00Z' } }))
+      .toEqual([400, 'a view takes window or until, not both']);
+    // The server's order: the saved view, the measures, the by, then the window.
+    expect(await send({ page: 'analytics', query: { saved: 'x', measures: ['nope'], by: ['a', 'b', 'c'], window: '1w' } }))
+      .toEqual([400, 'a view cannot name another view (query.saved)']);
+    expect(await send({ page: 'analytics', query: { measures: ['nope'], by: ['a', 'b', 'c'], window: '1w' } })).toEqual([400, 'unknown measure nope']);
+    expect(await send({ page: 'analytics', query: { measures: ['calls'], by: ['a', 'b', 'c'], window: '1w' } }))
+      .toEqual([400, 'query.by takes at most two dimensions']);
+    expect(await send({ page: 'analytics', query: { measures: ['calls'], by: ['nope'], window: '1w' } })).toEqual([400, 'unknown dimension nope']);
+    expect(await send({ page: 'analytics', query: { measures: ['calls'], window: '1w', since: '2026-11-23T11:00:00Z' } }))
+      .toEqual([400, 'query.window takes a duration like 1h or 7d']);
+    // The name comes before the body.
+    expect(await send({ page: 'nope' }, '/admin/v1/views/Bad'))
+      .toEqual([400, "a view name is 1 to 128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit"]);
+  });
+
+  it('takes a by of the first measure\'s grain, and no key that only filters', async () => {
+    const send = sender();
+    const view = (measures: string[], by: string[]) => send({ page: 'traces', query: { measures, by } });
+    expect((await view(['traces'], ['trace_name', 'release']))[0]).toBe(200);
+    expect((await view(['spans'], ['operation', 'tool']))[0]).toBe(200);
+    expect((await view(['calls'], ['operation', 'family']))[0]).toBe(200);
+    expect(await view(['traces'], ['operation'])).toEqual([400, 'unknown dimension operation']);
+    expect(await view(['spans'], ['trace_name'])).toEqual([400, 'unknown dimension trace_name']);
+    expect(await view(['calls'], ['trace_name'])).toEqual([400, 'unknown dimension trace_name']);
+    expect(await view(['calls'], ['trace_id'])).toEqual([400, 'unknown dimension trace_id']);
+    expect(await view(['spans'], ['session'])).toEqual([400, 'unknown dimension session']);
+    // A view that mixes grains saves: its query answers why when it runs.
+    expect((await view(['calls', 'traces'], ['operation']))[0]).toBe(200);
+  });
+
+  it('reads a window as the server does: a whole number, then m, h or d', async () => {
+    const send = sender();
+    const view = (window: string) => send({ page: 'analytics', query: { measures: ['calls'], window } });
+    for (const window of ['1h', '7d', '90m', '0d', '007d', '106751d', '153722867m']) expect([window, (await view(window))[0]]).toEqual([window, 200]);
+    for (const window of ['7', 'd', '1w', '-1d', '+1d', '1.5h', '7 d', ' 7d', '7D', '106752d', '153722868m', '9'.repeat(30) + 'd']) {
+      expect([window, ...(await view(window))]).toEqual([window, 400, 'query.window takes a duration like 1h or 7d']);
+    }
+  });
+
+  it('takes what the server takes: a dashboard whose own query is empty, and stores a query as the server writes it', async () => {
+    const send = sender();
+    for (const query of [{ measures: [] }, { where: '' }, { by: [], limit: 0, raw: false, grain: '' }, null]) {
+      const [status, view] = await send({ page: 'dashboard', query, charts: [ok] });
+      expect([status, JSON.stringify((view as SavedView).query)]).toEqual([200, '{}']);
+      expect((view as SavedView).charts).toEqual([ok]);
+    }
+    expect(await send({ page: 'dashboard', query: { where: 'vendor:fake-a' } })).toEqual([400, 'a dashboard holds charts, not a query']);
+    expect(await send({ page: 'dashboard', query: { limit: 5 } })).toEqual([400, 'a dashboard holds charts, not a query']);
+    // What is empty is left out of the stored query, as the server's JSON leaves it out; null is as if not sent.
+    // Under a name of its own: a view of one query does not replace the dashboard saved above.
+    const [, plain] = await send({ page: 'analytics', charts: null, query: { measures: ['calls'], by: [], where: '', limit: 0, raw: false, window: null } }, '/admin/v1/views/plain');
+    expect(JSON.stringify((plain as SavedView).query)).toBe('{"measures":["calls"]}');
+    expect('charts' in (plain as SavedView)).toBe(false);
+    const [, chart] = await send(board({ measures: ['calls'], where: '', order: '-calls', limit: 5, raw: true }));
+    expect(JSON.stringify((chart as SavedView).charts![0].query)).toBe('{"measures":["calls"],"order":"-calls","limit":5,"raw":true}');
+  });
+
+  it('refuses what the server\'s store refuses, 409: a dashboard over a view of one query and the reverse, and a view that moved since it was read', async () => {
+    const views: SavedView[] = [];
+    const put = viewFixtures(views).find((r) => r.method === 'PUT')!;
+    const send = async (name: string, body: unknown): Promise<[number, string] | SavedView> => {
+      const path = `/admin/v1/views/${name}`;
+      const reply = await put.reply({ method: 'PUT', path, query: new URLSearchParams(), headers: {}, body: JSON.stringify(body) }, path.match(put.path)!);
+      const error = (reply.body as { error?: { code: string; message: string } }).error;
+      if (error) expect(error.code).toBe('conflict');
+      return error ? [reply.status ?? 200, error.message] : (reply.body as SavedView);
+    };
+    const plain = { page: 'traces', query: { measures: ['calls'] } };
+    const dash = { page: 'dashboard', charts: [ok] };
+    const first = (await send('team-board', dash)) as SavedView;
+    await send('errs', plain);
+    expect(await send('team-board', plain))
+      .toEqual([409, 'view team-board is a dashboard: a view of one query does not replace it; pick another name, or delete the dashboard first']);
+    expect(await send('errs', dash))
+      .toEqual([409, 'view errs is a view of the traces page, not a dashboard: a dashboard does not replace it; pick another name, or delete the view first']);
+    // The project's view of a name is another view than one's own.
+    expect(((await send('errs?shared=true', dash)) as SavedView).owner).toBe('');
+    expect(views.find((v) => v.name === 'team-board')).toEqual(first);
+
+    // With the updated_at that was read, a write lands once: the next one that names it is refused.
+    const second = (await send('team-board', { ...dash, charts: [ok, ok], expected_updated_at: first.updated_at })) as SavedView;
+    expect(second.charts).toHaveLength(2);
+    // Each write stores a later time, also when the clock has not moved.
+    expect(Date.parse(second.updated_at!)).toBeGreaterThan(Date.parse(first.updated_at!));
+    expect(await send('team-board', { ...dash, expected_updated_at: first.updated_at })).toEqual([409, 'view team-board was changed by another write since it was read']);
+    expect(await send('gone', { ...dash, expected_updated_at: first.updated_at })).toEqual([409, 'view gone was deleted since it was read']);
+    // The same instant written another way is the same time; none, or null, replaces whatever is stored.
+    const at = new Date(second.updated_at!).toISOString().replace('Z', '+00:00');
+    expect(((await send('team-board', { ...dash, expected_updated_at: at })) as SavedView).charts).toHaveLength(1);
+    expect(((await send('team-board', { ...dash, charts: [], expected_updated_at: null })) as SavedView).charts).toBeUndefined();
+    expect(((await send('team-board', dash)) as SavedView).charts).toHaveLength(1);
+  });
+
+  it('creates only with expected_absent, says a view is the project\'s, and deletes only the view that was read, answering it', async () => {
+    const views: SavedView[] = [];
+    const routes = viewFixtures(views);
+    const call = async (method: 'PUT' | 'DELETE', path: string, body?: unknown, query: Record<string, string> = {}): Promise<[number, string] | unknown> => {
+      const route = routes.find((r) => r.method === method)!;
+      const reply = await route.reply(
+        { method, path, query: new URLSearchParams(query), headers: {}, body: body === undefined ? undefined : JSON.stringify(body) }, path.match(route.path)!,
+      );
+      const error = (reply.body as { error?: { message: string } }).error;
+      return error ? [reply.status ?? 200, error.message] : reply.body;
+    };
+    const dash = { page: 'dashboard', charts: [ok] };
+    const exists = 'view team-board exists already: a write with expected_absent only creates; read the view, or pick another name';
+
+    // A create is stored once: the next one finds the view and replaces nothing, whatever its kind.
+    const first = (await call('PUT', '/admin/v1/views/team-board?shared=true', { ...dash, expected_absent: true })) as SavedView;
+    expect(first.charts).toHaveLength(1);
+    expect(await call('PUT', '/admin/v1/views/team-board?shared=true', { page: 'dashboard', expected_absent: true })).toEqual([409, exists]);
+    expect(await call('PUT', '/admin/v1/views/team-board?shared=true', { page: 'traces', query: { measures: ['calls'] }, expected_absent: true })).toEqual([409, exists]);
+    expect(views).toEqual([first]);
+    // false and null are no precondition; with expected_updated_at beside it the write is refused as the server refuses it.
+    expect(((await call('PUT', '/admin/v1/views/team-board?shared=true', { ...dash, charts: [ok, ok], expected_absent: false })) as SavedView).charts).toHaveLength(2);
+    expect(((await call('PUT', '/admin/v1/views/team-board?shared=true', { ...dash, expected_absent: null })) as SavedView).charts).toHaveLength(1);
+    expect(await call('PUT', '/admin/v1/views/team-board?shared=true', { ...dash, expected_absent: true, expected_updated_at: first.updated_at }))
+      .toEqual([400, 'send expected_updated_at or expected_absent, not both']);
+    expect(await call('PUT', '/admin/v1/views/team-board?shared=true', { ...dash, expected_absent: 'yes' }))
+      .toEqual([400, 'the body is not the JSON this route takes: json: cannot unmarshal string into Go struct field viewInput.expected_absent of type bool']);
+
+    // The project's view read at one's own address is not one's own: the 409 says so, not that it was deleted.
+    const stored = views[0];
+    expect(await call('PUT', '/admin/v1/views/team-board', { ...dash, expected_updated_at: stored.updated_at }))
+      .toEqual([409, "view team-board is the project's shared view, not your own: send the write with shared=true"]);
+    // With any other updated_at the view read there was one's own, deleted since, or the project's, saved since:
+    // the server cannot tell which, and its 409 says both.
+    expect(await call('PUT', '/admin/v1/views/team-board', { ...dash, expected_updated_at: '2026-11-19T08:00:00Z' }))
+      .toEqual([409, "Your own view team-board was deleted, or the project's view team-board changed since it was read. Read it again."]);
+
+    // A delete that names another updated_at than the stored one is refused; the right one deletes and answers the view.
+    expect(await call('DELETE', '/admin/v1/views/team-board', undefined, { shared: 'true', expected_updated_at: first.updated_at! }))
+      .toEqual([409, 'view team-board was changed by another write since it was read']);
+    expect(await call('DELETE', '/admin/v1/views/team-board', undefined, { shared: 'true', expected_updated_at: 'yesterday' }))
+      .toEqual([400, 'expected_updated_at must be an RFC 3339 time, like 2026-11-24T10:20:00Z']);
+    expect(views).toEqual([stored]);
+    expect(await call('DELETE', '/admin/v1/views/team-board', undefined, { shared: 'true', expected_updated_at: stored.updated_at! }))
+      .toEqual({ name: 'team-board', deleted: true, view: stored });
+    expect(views).toEqual([]);
+    // shared in the address itself still names the project's view, and a delete with no precondition answers the view too.
+    const again = (await call('PUT', '/admin/v1/views/team-board?shared=true', dash)) as SavedView;
+    expect(await call('DELETE', '/admin/v1/views/team-board?shared=true')).toEqual({ name: 'team-board', deleted: true, view: again });
+  });
+
+  it("answers a delete of a view that is not there as the server does: the project's 409, a preset's 403, else the server's 404", async () => {
+    const at = '2026-11-20T09:00:00Z';
+    const views: SavedView[] = [
+      { project: 'demo', name: 'cost-by-operation', owner: '', page: 'analytics', query: { measures: ['cost_usd'], by: ['operation'] }, updated_by: 'bobr' },
+      { project: 'demo', name: 'team', owner: '', page: 'dashboard', query: {}, updated_at: at, updated_by: 'bo@example.com' },
+    ];
+    const route = viewFixtures(views).find((r) => r.method === 'DELETE')!;
+    const call = async (path: string, query: Record<string, string> = {}): Promise<[number, string] | unknown> => {
+      const reply = await route.reply({ method: 'DELETE', path, query: new URLSearchParams(query), headers: {}, body: undefined }, path.match(route.path)!);
+      const error = (reply.body as { error?: { message: string } }).error;
+      return error ? [reply.status ?? 200, error.message] : reply.body;
+    };
+    const projects = "view team is the project's shared view, not your own: send the delete with shared=true";
+    // The person has no Team and the project has one: GET at this address answers the project's, so 409, with no
+    // updated_at or with the one the project's view has.
+    expect(await call('/admin/v1/views/team')).toEqual([409, projects]);
+    expect(await call('/admin/v1/views/team', { expected_updated_at: at })).toEqual([409, projects]);
+    // Any other updated_at was read of a view of their own, deleted since, or of the project's, saved since: the
+    // 409 a write there gets, which sends nobody on to delete the project's.
+    expect(await call('/admin/v1/views/team', { expected_updated_at: '2026-11-21T09:00:00Z' }))
+      .toEqual([409, "Your own view team was deleted, or the project's view team changed since it was read. Read it again."]);
+    // A name neither has: the server's 404, in its words, at either address.
+    expect(await call('/admin/v1/views/nope')).toEqual([404, 'view nope not found']);
+    expect(await call('/admin/v1/views/nope', { expected_updated_at: at })).toEqual([404, 'view nope not found']);
+    expect(await call('/admin/v1/views/nope', { shared: 'true' })).toEqual([404, 'view nope not found']);
+    // An updated_at that is empty is no time: nothing is deleted on the word of a client that lost the one it read.
+    expect(await call('/admin/v1/views/team', { shared: 'true', expected_updated_at: '' }))
+      .toEqual([400, 'expected_updated_at must be an RFC 3339 time, like 2026-11-24T10:20:00Z']);
+    // A preset is not stored, so it is no shared view to send the person on to: its name with no view of their own is 403.
+    expect(await call('/admin/v1/views/cost-by-operation')).toEqual([403, 'presets cannot be deleted']);
+    expect(await call('/admin/v1/views/cost-by-operation', { shared: 'true' })).toEqual([403, 'presets cannot be deleted']);
+    // With an updated_at the view read under the preset's name was their own, deleted since: gone, the server's 404.
+    expect(await call('/admin/v1/views/cost-by-operation', { expected_updated_at: at })).toEqual([404, 'view cost-by-operation not found']);
+    expect(await call('/admin/v1/views/cost-by-operation', { shared: 'true', expected_updated_at: at })).toEqual([403, 'presets cannot be deleted']);
+    expect(views).toHaveLength(2);
+    // Their own view of the project's name, stored again since it was read, is 409 for that, not for the project's.
+    views.push({ ...views[1], owner: 'ana@example.com', updated_at: '2026-11-24T10:00:00Z' });
+    expect(await call('/admin/v1/views/team', { expected_updated_at: at })).toEqual([409, 'view team was changed by another write since it was read']);
+    expect(await call('/admin/v1/views/team', { expected_updated_at: '2026-11-24T10:00:00Z' })).toMatchObject({ deleted: true, view: { owner: 'ana@example.com' } });
+    expect(views.map((v) => v.owner)).toEqual(['', '']);
+  });
+
+  it('answers 400 for a body that is not a view, and never throws', async () => {
+    const send = sender();
+    const field = (kind: string, at: string, type: string) => `${NOT_JSON}cannot unmarshal ${kind} into Go struct field viewInput.${at} of type ${type}`;
+    expect(await send({ page: 'dashboard', charts: {} })).toEqual([400, field('object', 'charts', '[]core.DashboardChart')]);
+    expect(await send({ page: 'dashboard', charts: 'x' })).toEqual([400, field('string', 'charts', '[]core.DashboardChart')]);
+    expect(await send({ page: 'dashboard', charts: 5 })).toEqual([400, field('number', 'charts', '[]core.DashboardChart')]);
+    expect(await send({ page: 'dashboard', charts: true })).toEqual([400, field('bool', 'charts', '[]core.DashboardChart')]);
+    // null is Go's zero value: a chart with no title, and no charts at all.
+    expect(await send({ page: 'dashboard', charts: [null] })).toEqual([400, 'charts[0].title is empty']);
+    expect((await send({ page: 'dashboard', charts: null }))[0]).toBe(200);
+    expect(await send('null')).toEqual([400, 'page must be analytics, calls, traces or dashboard']);
+    expect(await send({ page: 'dashboard', charts: [ok, 5] })).toEqual([400, `${NOT_JSON}cannot unmarshal number into viewInput.charts.1 of type core.DashboardChart`]);
+    expect(await send({ page: 'dashboard', charts: [[]] })).toEqual([400, `${NOT_JSON}cannot unmarshal array into viewInput.charts.0 of type core.DashboardChart`]);
+    expect(await send(board(ok.query, { title: 5 }))).toEqual([400, field('number', 'charts.0.title', 'string')]);
+    expect(await send(board(ok.query, { title: ['T'] }))).toEqual([400, field('array', 'charts.0.title', 'string')]);
+    expect(await send(board(ok.query, { type: {} }))).toEqual([400, field('object', 'charts.0.type', 'string')]);
+    expect(await send(board(ok.query, { span: '1' }))).toEqual([400, field('string', 'charts.0.span', 'int')]);
+    expect(await send(board(ok.query, { span: 1.5 }))).toEqual([400, field('number 1.5', 'charts.0.span', 'int')]);
+    expect(await send(board([]))).toEqual([400, field('array', 'charts.0.query', 'core.QuerySpec')]);
+    expect(await send(board({ measures: 'calls' }))).toEqual([400, field('string', 'charts.0.query.measures', '[]string')]);
+    expect(await send(board({ measures: [1] }))).toEqual([400, `${NOT_JSON}cannot unmarshal number into viewInput.charts.0.query.measures.0 of type string`]);
+    expect(await send(board({ measures: ['calls'], raw: 'yes' }))).toEqual([400, field('string', 'charts.0.query.raw', 'bool')]);
+    expect(await send(board({ measures: ['calls'], since: 5 }))).toEqual([400, field('number', 'charts.0.query.since', 'time.Time')]);
+    expect(await send({ page: 5 })).toEqual([400, field('number', 'page', 'string')]);
+    expect(await send({ page: 'analytics', query: 'x' })).toEqual([400, field('string', 'query', 'core.QuerySpec')]);
+    expect(await send('[]')).toEqual([400, `${NOT_JSON}cannot unmarshal array into Go value of type api.viewInput`]);
+    expect(await send('"x"')).toEqual([400, `${NOT_JSON}cannot unmarshal string into Go value of type api.viewInput`]);
+    // The first thing wrong in the body is the one named, as the server reads it.
+    expect(await send(board(ok.query, { title: 5, nope: 1 }))).toEqual([400, field('number', 'charts.0.title', 'string')]);
+    expect(await send({ page: 'dashboard', charts: [{ nope: 1, title: 5 }] })).toEqual([400, `${NOT_JSON}unknown field "nope"`]);
+    expect(await send({ constructor: 1, page: 'dashboard' })).toEqual([400, `${NOT_JSON}unknown field "constructor"`]);
+    // A time is RFC 3339; Go's message goes on to name the part it could not read.
+    expect(await send(board({ measures: ['calls'], since: 'soon' })))
+      .toEqual([400, 'the body is not the JSON this route takes: parsing time "soon" as "2006-01-02T15:04:05Z07:00"']);
+    expect((await send(board({ measures: ['calls'], since: '2026-11-23T11:00:00.5+02:00', until: '2026-11-24T11:00:00Z' })))[0]).toBe(200);
+    // No body, a body that is not JSON, and one over the server's 64 KiB.
+    expect(await send('')).toEqual([400, 'the body is empty; send a JSON object']);
+    expect(await send('  \n')).toEqual([400, 'the body is empty; send a JSON object']);
+    const [status, message] = await send('{"page":');
+    expect([status, String(message).startsWith('the body is not the JSON this route takes: ')]).toEqual([400, true]);
+    expect(await send(board(ok.query, { title: 'T'.repeat(66_000) }))).toEqual([400, 'the body is larger than 65536 bytes']);
+    // Nothing a refused PUT sent is stored.
+    const list = viewFixtures();
+    const put = list.find((r) => r.method === 'PUT')!;
+    const path = '/admin/v1/views/mine';
+    await put.reply({ method: 'PUT', path, query: new URLSearchParams(), headers: {}, body: JSON.stringify({ page: 'dashboard', charts: [null] }) }, path.match(put.path)!);
+    const views = ((await list.find((r) => r.method === 'GET')!.reply({ method: 'GET', path: '/admin/v1/views', query: new URLSearchParams(), headers: {} }, null))
+      .body as { views: SavedView[] }).views;
+    expect(views.some((v) => v.name === 'mine')).toBe(false);
+  });
+
+  it('does not run a dashboard as a saved query', () => {
+    const board: SavedView = { project: 'demo', name: 'board', owner: 'ana@example.com', page: 'dashboard', query: {}, updated_by: 'ana@example.com' };
+    expect(answer({ saved: 'board' }, Date.now(), [board])).toEqual({
+      status: 400, body: { error: { code: 'invalid', message: 'view board is a dashboard: it holds charts, not one query' } },
+    });
+  });
+});
+
+describe("the demo fixture's traces", () => {
+  // The demo's thirty traces start 45 minutes apart, the newest at AGENT_START: a window that holds them all.
+  const now = AGENT_START + 3_600_000;
+  const window = { since: new Date(AGENT_START - 24 * 3_600_000).toISOString(), until: new Date(now).toISOString() };
+  const ask = (spec: Parameters<typeof answer>[0], empty = false) => answer({ ...window, ...spec }, now, [], empty);
+  const body = (spec: Parameters<typeof answer>[0]) => ask(spec).body as QueryResult;
+  const refusal = (spec: Parameters<typeof answer>[0]) => {
+    const r = ask(spec);
+    return [r.status, (r.body as { error: { message: string } }).error.message];
+  };
+  const failed = TRACES.filter((t) => t.status === 'error');
+
+  it('answers every trace and span measure the Add chart form offers, by every dimension of its grain', () => {
+    expect(TRACE_MEASURES).toHaveLength(24);
+    for (const m of TRACE_MEASURES) {
+      const first = TRACE_BYS.find((b) => b.grain === m.grain)!.name;
+      const r = ask({ measures: [m.name], by: [first], interval: 'hour' });
+      expect(r.status, m.name).toBeUndefined();
+      const got = r.body as QueryResult;
+      expect(got.rows.length, m.name).toBeGreaterThan(0);
+      expect(got.rows.some((x) => (x.values[0] ?? 0) > 0), m.name).toBe(true);
+      expect(got.columns.map((c) => [c.name, c.kind]), m.name).toEqual([[first, 'key'], ['hour', 'time'], [m.name, 'measure']]);
+      expect(got.columns[2].unit, m.name).toBe(m.unit);
+      expect(typeof (ask({ measures: [m.name] }).body as QueryResult).totals.values[0], m.name).toBe('number');
+    }
+    for (const b of TRACE_BYS) {
+      const got = body({ measures: [b.grain], by: [b.name] });
+      expect(got.rows.length, b.name).toBeGreaterThan(0);
+      // Every key adds up to the grain's count: no trace or step is lost or counted twice.
+      expect(got.rows.reduce((n, r) => n + r.values[0]!, 0), b.name).toBe(body({ measures: [b.grain] }).totals.values[0]);
+    }
+    // A count adds up across keys, a rate or a percentile does not.
+    expect(body({ measures: ['traces', 'trace_error_rate', 'trace_duration_p95_ms'] }).columns.map((c) => c.additive)).toEqual([true, false, false]);
+  });
+
+  it('counts what the Traces list lists, and the steps their pages show', () => {
+    const totals = (...measures: string[]) => body({ measures }).totals.values;
+    expect(totals('traces', 'failed_traces', 'trace_error_rate')).toEqual([30, failed.length, failed.length / 30]);
+    expect(totals('trace_cost_usd')[0]).toBeCloseTo(TRACES.reduce((n, t) => n + t.cost_usd, 0), 6);
+    expect(totals('sessions', 'users')).toEqual([new Set(TRACES.map((t) => t.session_id).filter(Boolean)).size, 3]);
+    // A trace's row says how many steps it has: five, and the failed refund in a trace that failed.
+    expect(totals('spans')[0]).toBe(TRACES.reduce((n, t) => n + t.spans, 0));
+    expect(totals('tool_calls', 'failed_tool_calls', 'failed_spans', 'retrievals')).toEqual([30 + failed.length, failed.length, failed.length + 1, 30]);
+    const names = body({ measures: ['traces'], by: ['trace_name'] });
+    expect(Object.fromEntries(names.rows.map((r) => [r.keys[0], r.values[0]]))).toEqual({
+      'invoke_agent support-bot': 10, 'invoke_agent shop-search': 9, 'invoke_agent pr-reviewer': 5, 'invoke_agent ide-assist': 5, 'shop.search': 1,
+    });
+    // The highest first.
+    expect(names.rows.map((r) => r.values[0])).toEqual([10, 9, 5, 5, 1]);
+    expect(body({ measures: ['spans'], by: ['span_type'] }).rows.map((r) => r.keys[0]).sort()).toEqual(['agent', 'generation', 'retriever', 'tool']);
+    expect(Object.fromEntries(body({ measures: ['tool_calls', 'tool_error_rate'], by: ['tool'], where: 'status:error' }).rows.map((r) => [r.keys[0], r.values])))
+      .toEqual({ lookup_order: [failed.length, 0], refund: [failed.length, 1], '': [0, 0] });
+  });
+
+  it("filters with the trace list's keys, buckets, compares and folds as the ledger's answer does", () => {
+    expect(body({ measures: ['traces'], where: 'status:error' }).totals.values).toEqual([failed.length]);
+    expect(body({ measures: ['traces'], where: 'agent:shop-search -status:error' }).totals.values)
+      .toEqual([TRACES.filter((t) => t.agents[0] === 'shop-search' && t.status !== 'error').length]);
+    const hourly = body({ measures: ['traces'], by: ['trace_name'], interval: 'hour' });
+    expect(hourly.rows.every((r) => r.keys.length === 2 && /:00:00Z$/.test(r.keys[1]))).toBe(true);
+    expect(hourly.rows.reduce((n, r) => n + r.values[0]!, 0)).toBe(30);
+    const folded = body({ measures: ['traces'], by: ['trace_name'], limit: 1 });
+    expect(folded.rows.map((r) => [r.keys[0], r.values[0]])).toEqual([['invoke_agent support-bot', 10], ['_other', 20]]);
+    // The day before holds no trace: every key had none then, and the change is the whole value.
+    const cmp = body({ measures: ['traces', 'trace_duration_p95_ms'], by: ['trace_name'], compare: 'previous' });
+    expect(cmp.rows.map((r) => [r.previous, r.delta![0]])).toEqual([[[0, null], 10], [[0, null], 9], [[0, null], 5], [[0, null], 5], [[0, null], 1]]);
+    // A percentile of no trace is no value, and so is its change.
+    expect(cmp.rows.every((r) => r.delta![1] === null)).toBe(true);
+    // A window with no trace in it: the counts are 0, and a percentile has no value.
+    const before = { since: new Date(AGENT_START - 72 * 3_600_000).toISOString(), until: new Date(AGENT_START - 48 * 3_600_000).toISOString() };
+    expect((answer({ ...before, measures: ['traces', 'trace_cost_usd', 'trace_duration_p50_ms'], by: ['user'] }, now).body as QueryResult))
+      .toMatchObject({ rows: [], totals: { keys: [], values: [0, 0, null] } });
+    // The project with nothing in it has no trace either.
+    expect((ask({ measures: ['spans', 'step_latency_p95_ms'], by: ['tool'] }, true).body as QueryResult)).toMatchObject({ rows: [], totals: { values: [0, null] } });
+  });
+
+  it('refuses what the server refuses of a query of traces, in its words', () => {
+    expect(refusal({ measures: ['traces'], by: ['operation'] }))
+      .toEqual([400, 'dimension operation is not in the traces grain; its dimensions are: environment, release, session, tenant, trace_name, user']);
+    expect(refusal({ measures: ['spans'], by: ['trace_name'] })[1])
+      .toBe('dimension trace_name is not in the spans grain; its dimensions are: agent, environment, level, model, operation, service, span_name, span_type, status, tool');
+    expect(refusal({ measures: ['traces', 'calls'] })).toEqual([400, 'traces reads traces and calls reads attempts; one query reads one grain']);
+    expect(refusal({ measures: ['traces', 'spans'] })).toEqual([400, 'traces reads traces and spans reads spans; one query reads one grain']);
+    expect(refusal({ measures: ['traces'], grain: 'spans' })).toEqual([400, 'traces reads traces, not spans']);
+    expect(refusal({ measures: ['failed_calls'], grain: 'traces' })).toEqual([400, 'failed_calls reads calls, not traces']);
+    expect(refusal({ measures: ['traces'], where: 'vendor:fake-a' })[1]).toMatch(/^unknown key "vendor": the keys are name, user, /);
+    expect(refusal({ measures: ['traces', 'nope'] })).toEqual([400, 'unknown measure "nope"']);
+    expect(refusal({ measures: ['traces'], by: ['trace_name', 'user', 'session'] })).toEqual([400, 'by takes at most two dimensions']);
+    // A ledger query is refused as before.
+    expect(refusal({ measures: ['calls'], grain: 'steps' as never })).toEqual([400, 'grain must be attempts, calls, traces or spans, got "steps"']);
+  });
+});
+
+describe("the demo fixture's values that are missing", () => {
+  const now = NOW.getTime();
+  const ask = (spec: Parameters<typeof answer>[0]) => answer({ since: '2026-11-23T11:00:00Z', until: '2026-11-24T11:00:00Z', ...spec }, now).body as QueryResult;
+
+  it('answers no time to first token for a model that streams nothing, ranked as the server ranks it', () => {
+    // The calls through the gateway: an app that calls its vendor itself streams on any model.
+    const rows = ask({ measures: ['ttft_p95_ms', 'calls'], by: ['model'], compare: 'previous', where: 'source:gateway' }).rows;
+    const of = Object.fromEntries(rows.map((r) => [r.keys[0], r]));
+    // Only large-1 streams: the other models made calls, and have no time to first token to say.
+    expect(Object.keys(of).sort()).toEqual(['embed-1', 'large-1', 'mid-1', 'small-1', 'small-2']);
+    expect(of['large-1'].values[0]).toBeGreaterThan(0);
+    for (const model of ['embed-1', 'mid-1', 'small-1', 'small-2']) {
+      expect([of[model].values[0], of[model].previous![0], of[model].delta![0]], model).toEqual([null, null, null]);
+      expect(of[model].values[1], model).toBeGreaterThan(0);
+    }
+    // The highest first puts the keys with no value first, as Postgres does; the lowest first puts them last.
+    expect(rows.map((r) => r.keys[0])).toEqual(['embed-1', 'mid-1', 'small-1', 'small-2', 'large-1']);
+    expect(ask({ measures: ['ttft_p95_ms'], by: ['model'], order: 'ttft_p95_ms', where: 'source:gateway' }).rows.map((r) => r.keys[0]))
+      .toEqual(['large-1', 'embed-1', 'mid-1', 'small-1', 'small-2']);
+    // The total is over what streamed, so it has a value.
+    expect(ask({ measures: ['ttft_p50_ms'] }).totals.values[0]).toBeGreaterThan(0);
+    expect(ask({ measures: ['ttft_p50_ms'], where: 'model:embed-1' }).totals.values).toEqual([null]);
+  });
+});
+
+describe('the readers by column', () => {
+  const bks = buckets('2026-11-24T08:00:00Z', '2026-11-24T11:00:00Z', 'hour');
+  const cols = (by: boolean, ...measures: [string, boolean][]): QueryResult['columns'] => [
+    ...(by ? [{ name: 'vendor', kind: 'key' as const }] : []),
+    { name: 'hour', kind: 'time' as const },
+    ...measures.map(([name, additive]) => ({ name, kind: 'measure' as const, unit: additive ? 'count' : 'ratio', additive })),
+  ];
+  const res = (columns: QueryResult['columns'], rows: QueryRow[], totals: QueryRow = { keys: [], values: [] }): QueryResult =>
+    ({ columns, rows, totals, filters: [], source: 'raw', approximate: false });
+
+  it('finds a measure among the values by its column', () => {
+    const r = res(cols(true, ['calls', true], ['error_rate', false]), []);
+    expect(measureAt(r, 'calls')).toBe(0);
+    expect(measureAt(r, 'error_rate')).toBe(1);
+    // A measure the answer does not name, or none asked for, is the first.
+    expect(measureAt(r, 'cost_usd')).toBe(0);
+    expect(measureAt(r)).toBe(0);
+  });
+
+  it('reads an answer with no grouping as one line, keyed by nothing', () => {
+    const r = res(cols(false, ['calls', true]), [
+      { keys: ['2026-11-24T08:00:00Z'], values: [5] },
+      { keys: ['2026-11-24T10:00:00Z'], values: [7] },
+    ]);
+    expect(linesFrom(r, bks)).toEqual([{ key: '', values: [5, 0, 7] }]);
+  });
+
+  it('reads the asked measure of several, one line per key, Others last', () => {
+    const r = res(cols(true, ['calls', true], ['error_rate', false]), [
+      { keys: ['_other', '2026-11-24T08:00:00Z'], values: [9, 0.5] },
+      { keys: ['fake-a', '2026-11-24T08:00:00Z'], values: [5, 0.1] },
+      { keys: ['fake-a', '2026-11-24T10:00:00.000Z'], values: [7, null] },
+      { keys: ['fake-b', '2026-11-24T09:00:00Z'], values: [2, 0.25] },
+      { keys: ['fake-b', '2026-11-25T09:00:00Z'], values: [4, 0.75] },
+    ]);
+    expect(linesFrom(r, bks, 'calls')).toEqual([
+      { key: 'fake-a', values: [5, 0, 7] },
+      { key: 'fake-b', values: [0, 2, 0] },
+      { key: '_other', values: [9, 0, 0] },
+    ]);
+    // A measure that does not add up has a gap where a bucket has no row or no value, never a 0.
+    expect(linesFrom(r, bks, 'error_rate')).toEqual([
+      { key: 'fake-a', values: [0.1, null, null] },
+      { key: 'fake-b', values: [null, 0.25, null] },
+      { key: '_other', values: [0.5, null, null] },
+    ]);
+  });
+
+  it('reads an answer that names no column as a key and a time', () => {
+    const r = res([], [{ keys: ['fake-a', '2026-11-24T09:00:00Z'], values: [3] }, { keys: ['2026-11-24T08:00:00Z'], values: [1] }]);
+    expect(linesFrom(r, bks)).toEqual([{ key: 'fake-a', values: [0, 3, 0] }, { key: '', values: [1, 0, 0] }]);
+  });
+
+  it('reads the window before from the same rows, when asked', () => {
+    const r = res(cols(false, ['calls', true], ['error_rate', false]), [
+      { keys: ['2026-11-24T08:00:00Z'], values: [5, 0.1], previous: [4, 0.2], delta: [1, -0.1] },
+      { keys: ['2026-11-24T10:00:00Z'], values: [7, 0.3], previous: [0, null], delta: [7, 0.3] },
+    ]);
+    expect(linesFrom(r, bks, 'calls', true)).toEqual([{ key: '', values: [4, 0, 0] }]);
+    expect(linesFrom(r, bks, 'error_rate', true)).toEqual([{ key: '', values: [0.2, null, null] }]);
+    // The values themselves are untouched by it.
+    expect(linesFrom(r, bks, 'calls')).toEqual([{ key: '', values: [5, 0, 7] }]);
+  });
+
+  it('reads the totals of a measure, with the window before when the answer has it', () => {
+    const c = cols(true, ['calls', true], ['error_rate', false]);
+    expect(totalOf(res(c, [], { keys: [], values: [40, 0.02] }), 'error_rate')).toEqual({ value: 0.02 });
+    expect(totalOf(res(c, [], { keys: [], values: [40, 0.02], previous: [30, 0.04], delta: [10, -0.02] }), 'error_rate')).toEqual({ value: 0.02, previous: 0.04 });
+    expect(totalOf(res(c, [], { keys: [], values: [40, 0.02], previous: [30, null] }), 'error_rate')).toEqual({ value: 0.02 });
+    expect(totalOf(res(c, []), 'calls')).toEqual({ value: 0 });
+    // A total the answer has no value for is none, not 0: no call of the window has an error rate to read.
+    expect(totalOf(res(c, [], { keys: [], values: [0, null] }), 'error_rate')).toEqual({ value: null });
+    expect(totalOf(res(c, [], { keys: [], values: [0, null], previous: [30, 0.04] }), 'error_rate')).toEqual({ value: null, previous: 0.04 });
+  });
+
+  it('keeps a null value null in the table, ranked after the keys that have one', () => {
+    const c = cols(true, ['ttft_p95_ms', false]);
+    const r = res(c, [
+      { keys: ['_other'], values: [300] }, { keys: ['embed-1'], values: [null], previous: [null], delta: [null] },
+      { keys: ['large-1'], values: [420], previous: [400], delta: [20] }, { keys: ['small-1'], values: [0] },
+    ], { keys: [], values: [380] });
+    // A key with no value is not a key at 0: it comes after every key that has one, and Others stays last.
+    expect(tableFrom(r, false, 'ttft_p95_ms')).toEqual([
+      { key: 'large-1', label: 'large-1', value: 420, previous: 400, delta: 20, share: null },
+      { key: 'small-1', label: 'small-1', value: 0, share: null },
+      { key: 'embed-1', label: 'embed-1', value: null, share: null },
+      { key: '_other', label: 'Others', value: 300, share: null },
+    ]);
+    // Of a measure that adds up it has no share either, and it is no part of the sum.
+    const calls = res(cols(true, ['calls', true]), [{ keys: ['a'], values: [null] }, { keys: ['b'], values: [3] }, { keys: ['c'], values: [1] }]);
+    expect(tableFrom(calls).map((x) => [x.key, x.value, x.share])).toEqual([['b', 3, 0.75], ['c', 1, 0.25], ['a', null, null]]);
+    expect(changeText(tableFrom(r, false, 'ttft_p95_ms')[2])).toBe('');
+    // A value there is none of is written as the dash every empty cell shows.
+    expect([formatValue(null, 'ms'), formatValue(null, 'ratio'), formatValue(0, 'ms')]).toEqual(['–', '–', '0\u00a0ms']);
+  });
+
+  it('reads the table of the asked measure', () => {
+    const r: QueryResult = {
+      columns: [{ name: 'vendor', kind: 'key' }, { name: 'calls', kind: 'measure', unit: 'count', additive: true },
+        { name: 'cost_usd', kind: 'measure', unit: 'usd', additive: true }],
+      rows: [{ keys: ['fake-a'], values: [30, 3], previous: [20, 1], delta: [10, 2] }, { keys: ['fake-b'], values: [10, 1] }],
+      totals: { keys: [], values: [40, 4] }, filters: [], source: 'raw', approximate: false,
+    };
+    expect(tableFrom(r, true, 'cost_usd')).toEqual([
+      { key: 'fake-a', label: 'fake-a', value: 3, share: 0.75, previous: 1, delta: 2 },
+      { key: 'fake-b', label: 'fake-b', value: 1, share: 0.25 },
+    ]);
+    // Without a measure, the first, as before.
+    expect(tableFrom(r).map((x) => x.value)).toEqual([30, 10]);
+  });
+});
+
+describe('the drill-through query', () => {
+  const W = { since: '2026-11-23T11:00:00Z', until: '2026-11-24T11:00:00Z' };
+
+  it('is what the link holds', () => {
+    const o = { where: 'operation:support.*', by: ['vendor'], keys: ['fake-a'], measure: 'errors', ...W };
+    expect(drillQuery(o)).toEqual({ q: 'operation:support.* vendor:fake-a -status:ok', ...W });
+    const e = encodeURIComponent;
+    expect(drillHref(o)).toBe(`#/calls?q=${e('operation:support.* vendor:fake-a -status:ok')}&since=${e(W.since)}&until=${e(W.until)}`);
+  });
+
+  it('narrows to a bucket', () => {
+    expect(drillQuery({ by: ['vendor'], keys: ['fake-a'], measure: 'calls', ...W, bucket: { start: '2026-11-24T09:00:00Z', interval: 'hour' } }))
+      .toEqual({ q: 'vendor:fake-a', since: '2026-11-24T09:00:00Z', until: '2026-11-24T10:00:00Z' });
+  });
+
+  it('lists the other keys for Others, when it knows the named ones', () => {
+    const o = { by: ['vendor'], keys: ['_other'], measure: 'cost_usd', ...W };
+    expect(drillQuery({ ...o, others: ['fake-a', 'red owl'] }).q).toBe('-vendor:fake-a,"red owl"');
+    expect(drillQuery({ ...o, where: 'op:a', measure: 'errors', others: ['fake-a'] }).q).toBe('op:a -vendor:fake-a -status:ok');
+    // With no named keys, as before: no term, every call of the window.
+    expect(drillQuery(o).q).toBe('');
+    expect(drillQuery({ ...o, others: [] }).q).toBe('');
   });
 });

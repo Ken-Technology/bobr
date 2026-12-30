@@ -14,21 +14,26 @@ import type { ApiObject } from '../../api/types';
 import { patch, specKey, unlessDefault, useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
+import { Chip } from '../../ui/Chip';
 import { MultiSelect, Combobox, type Option } from '../../ui/Combobox';
 import { DateField } from '../../ui/DateField';
-import { NumberField, RowList, Section, Select, Switch, Term, TextArea } from '../../ui/form';
-import { Button, ErrorState, Field, Icon, IconButton, Panel, Pill, Segmented } from '../../ui/kit';
+import { NumberField, RowList, Section, Select, Switch, TextArea } from '../../ui/form';
+import { Button, ErrorState, Field, Icon, IconButton, Segmented } from '../../ui/kit';
 import { type FormContext, useFormProblem } from '../../ui/formContext';
 import { ObjectEditor } from '../../ui/ObjectEditor';
+import { Sheet } from '../../ui/Sheet';
 import {
   ChannelsPicker, GroupPicker, type MultiPickerProps, ModelPicker, ModelsPicker, OperationPicker, OperationsPicker, TenantPicker, TenantsPicker,
   VendorPicker, VendorsPicker,
 } from '../../ui/pickers';
+import { PlaceTitle } from '../registry/placeTitle';
+import { TemplateStart } from '../registry/TemplateStart';
 import {
   amount, type Badge, badge, type BudgetExemption, type BudgetMetric, type BudgetScope, type BudgetSpec, budgetProblem, dayKeyIn, exemptState,
   holdsExemption, inWords, PAYER_WORDS, recountWhy, SCOPE_ORDER, sameExemption, sameMoment, setWhenSpent, share, soFar, switchAllowed, unit,
   zoneMidnight,
 } from './budgets';
+import { BUDGET_TEMPLATES, type BudgetTemplate } from './budgetTemplates';
 import './budget-form.css';
 import { ReviewPreview } from './Preview';
 
@@ -46,9 +51,9 @@ const DIMS: Dim[] = ['operation', 'group', 'model', 'vendor', 'tenant'];
 const MAX_SPLIT = 2;
 const MAX_ALERTS = 5;
 const MAX_OWN = 1000;
-const RECOUNT_HELP = 'Saving a change here makes bobr count the current window again from the calls it logged. '
-  + 'The budget reads Catching up for a few seconds, and calls keep going meanwhile.';
-const RECOUNTS = <Term className="bud-rc" help={RECOUNT_HELP}>Recounts when changed</Term>;
+// RECOUNTS ends the hint of a section whose fields start a recount when changed, a plain sentence as the rest of
+// the hint is. The review says what a recount does (notice), once the change is made.
+const RECOUNTS = ' A change here recounts the window.';
 const OPTIONAL = <span className="bud-opt">optional</span>;
 const DEFAULT_ALERTS = [0.8];
 const MAX_EXEMPT = 20;
@@ -123,7 +128,7 @@ export function BudgetForm({ draft, set, ctx }: BudgetFormProps): ReactElement {
 
   return (
     <div className="bud-form">
-      <Section title="What it counts" hint="The calls this budget adds up. With no condition, it counts every call in the project." aside={RECOUNTS}>
+      <Section title="What it counts" hint={`The calls this budget adds up. With no condition, it counts every call in the project.${RECOUNTS}`}>
         <ScopeRows field="match" label="Count calls where" add="Add a condition" scope={draft.match} empty="No condition: every call counts."
           many="A call must match every line. Inside one line, any of the values matches." error={errorFor('match')}
           onChange={(match) => set(patch(draft, { match }))} />
@@ -149,7 +154,7 @@ export function BudgetForm({ draft, set, ctx }: BudgetFormProps): ReactElement {
         <OwnLimits draft={draft} set={set} unitText={base} error={errorFor('bucket_limits')} />
       </Section>
 
-      <Section title="Window" hint="The stretch of time the limit covers. When a window ends, the count starts again from zero." aside={RECOUNTS}>
+      <Section title="Window" hint={`The stretch of time the limit covers. When a window ends, the count starts again from zero.${RECOUNTS}`}>
         <div className="field" data-field="window">
           <Label text="Starts over" />
           <Segmented<Window> label="Starts over" value={window}
@@ -178,8 +183,8 @@ export function BudgetForm({ draft, set, ctx }: BudgetFormProps): ReactElement {
         <WhenSpent draft={draft} set={set} stored={stored} errorFor={errorFor} />
       </Section>
 
-      <Section title="Exemptions" hint="Models that don't count toward this budget until a date, such as one a vendor gives free during a trial."
-        aside={RECOUNTS}>
+      <Section title="Exemptions"
+        hint={`Models that don't count toward this budget until a date, such as one a vendor gives free during a trial.${RECOUNTS}`}>
         <Exemptions draft={draft} set={set} stored={stored} errorFor={errorFor} />
       </Section>
 
@@ -346,7 +351,7 @@ function Exemptions({ draft, set, stored, errorFor }: {
               <DateField aria-label={`Until ${i + 1}`} value={day} min={held ? undefined : first} data-field={`exempt.${i}.until`}
                 aria-invalid={bad(i, 'until') || undefined} aria-describedby={bad(i, 'until') ? `${id}-n` : undefined}
                 onChange={(d) => setRow(keep({ ...e, until: d ? untilOf(e, d) : '' }))} />
-              <span className="bud-ex-s">{state && <Pill tone={state === 'Active' ? 'green' : 'neutral'}>{state}</Pill>}</span>
+              <span className="bud-ex-s">{state && <Chip size="sm" tone={state === 'Active' ? 'run' : 'neutral'}>{state}</Chip>}</span>
             </div>
           );
         }} />
@@ -424,7 +429,7 @@ function ScopeRows({ field, label, optional, add, firstAdd, empty, many, scope, 
           <IconButton icon="trash" label="Remove this condition" className="bud-cond-rm" onClick={() => removeLine(i)} />
         </div>
       ))}
-      <Button size="sm" variant="ghost" icon="plus" className="bud-add" disabled={!free.length} onClick={addLine}>
+      <Button size="sm" variant="ghost" icon="plus" className="rowlist-add bud-add" disabled={!free.length} onClick={addLine}>
         {fields.length === 0 && firstAdd ? firstAdd : add}
       </Button>
       {fields.length >= 2 && many && <div className="field-hint">{many}</div>}
@@ -773,7 +778,7 @@ function Alerts({ draft, set, stored }: { draft: BudgetSpec; set(next: BudgetSpe
           {adding.error && <div className="field-err" id={`${id}-e`}>{adding.error}</div>}
         </div>
       ) : (
-        <Button size="sm" variant="ghost" icon="plus" className="bud-add bud-addalert-go" disabled={full} onClick={() => setAdding({ n: null })}>
+        <Button size="sm" variant="ghost" icon="plus" className="rowlist-add bud-add bud-addalert-go" disabled={full} onClick={() => setAdding({ n: null })}>
           Add an alert
         </Button>
       )}
@@ -796,13 +801,16 @@ function Notify({ value, error, onChange }: { value: string[]; error?: string; o
         onChange={onChange} />
       {error && <div className="field-err" id={`${id}-e`}>{error}</div>}
       <div className="field-hint" id={`${id}-n`}>
-        With none, alerts show only in bobr. Channels (Slack or a webhook) are set on the <a href={href('observability', 'channels')}>Observability</a> page.
+        With none, alerts show only in bobr. Channels (Slack or a webhook) are set under Settings &gt; Notifications &gt; <a href={href('channels')}>Channels</a>.
       </div>
     </div>
   );
 }
 
-const NAME_HINT = "How the CLI, the API and alerts refer to it. It can't change later. Lowercase letters, digits, dots, dashes and underscores.";
+// The help of a new budget's name. One line stands under the label, short enough for the label's column, and says
+// what a person cannot undo; the rest stands under the field, where a line is as wide as the field.
+const NAME_ROW_HINT = "It can't change later.";
+const NAME_HINT = 'Lowercase letters, digits, dots, dashes and underscores. The CLI, the API and alerts use it.';
 // A new budget starts with nothing set: the limit field empty (so typing 5 gives 5, not 05) and every
 // other field at its default, which the review states.
 const INITIAL = {} as BudgetSpec;
@@ -842,36 +850,83 @@ function channelsOf(settings: ApiObject[] | undefined): string[] | undefined {
   return Object.keys(spec?.observability?.channels ?? {});
 }
 
+// EMPTY_START is the step of a new budget that opens the empty form, as a key beside the templates' own.
+export const EMPTY_START = 'empty';
+
+// OpenOn puts the editor on one field of its form as it opens: the field is scrolled to and its control takes the
+// focus, before the sheet places its own (the sheet leaves a focus that is already inside it). A field the form
+// does not have changes nothing.
+function OpenOn({ field }: { field: string }): ReactElement {
+  const at = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = [...(at.current?.closest('.oe')?.querySelectorAll<HTMLElement>('[data-field]') ?? [])].find((f) => f.dataset.field === field);
+    if (!el) return;
+    el.scrollIntoView?.({ block: 'center' });
+    el.querySelector<HTMLElement>('input, select, textarea, button')?.focus({ preventScroll: true });
+  }, [field]);
+  return <span ref={at} hidden />;
+}
+
+// startOf is what a step's key opens: the empty form, the template with that key, or nothing, the template step.
+function startOf(key: string | undefined): BudgetTemplate | 'scratch' | undefined {
+  return key === EMPTY_START ? 'scratch' : BUDGET_TEMPLATES.find((t) => t.key === key);
+}
+
 // BudgetEditor is the drawer that creates and edits a budget: the budget form in ObjectEditor, the budget in
 // words above it, then a review that says the change, whether saving starts a recount, and what the budget
 // would have done (the preview). object is the stored budget; without it, name reads the stored budget
-// first; with neither it creates one. With onDeleted, a stored budget can be deleted from the More menu.
+// first; with neither it creates one. A new budget starts on the template step: a card picks the template the form
+// opens filled from (it says which beside its title), and Empty budget opens it empty; Review and create waits for a
+// limit. With onDeleted, a stored budget can be deleted from the More menu.
 // Save sends the whole spec with the version the drawer opened at, so a budget changed by someone else
 // meanwhile is refused (409), not overwritten.
-export function BudgetEditor({ object, name, onClose, onSaved, onDeleted }: {
+// With onStart the caller keeps a new budget's step, in the address: start is the key of the template the form is
+// filled from, EMPTY_START for the empty form, and anything else (nothing, a key no template has) the template
+// step; onStart is told the pick. Without it the editor keeps the step itself.
+// field is the form's field the editor opens on (its data-field, "notify" for the channels): scrolled to, with the
+// focus in it, for a link that says what to set.
+export function BudgetEditor({ object, name, start: asked, onStart, field, onClose, onSaved, onDeleted }: {
   object?: ApiObject;
   name?: string;
+  start?: string;
+  field?: string;
+  onStart?(key: string): void;
   onClose(): void;
   onSaved(saved: ApiObject): void;
   onDeleted?(): void;
 }): ReactElement {
-  const titleId = useId();
   const read = useApi<ApiObject>(object || name === undefined ? null : objectPath(name));
   const settings = useObjects('settings');
   const channels = useMemo(() => channelsOf(settings.data), [settings.data]);
+  // start is what a new budget starts from: undefined while the template step is open, then the template picked, or
+  // 'scratch'. A stored budget, given or read by name, has no step.
+  const [own, setOwn] = useState<BudgetTemplate | 'scratch' | undefined>(object || name !== undefined ? 'scratch' : undefined);
+  const start = onStart && !object && name === undefined ? startOf(asked) : own;
+  const pick = (key: string) => (onStart ? onStart(key) : setOwn(startOf(key)));
   const stored = object ?? read.data;
   if (!stored && name !== undefined) {
+    // The budget's place while it is read: the sheet ObjectEditor opens on it, under ObjectEditor's title for a stored
+    // object (PlaceTitle), so nothing moves when the budget arrives.
     return (
-      <Panel size="wide" modal initialFocus="title" className="oe" aria-labelledby={titleId} onClose={onClose}
-        title={<span id={titleId} className="oe-title"><span className="oe-kind">budget</span> <span className="mono">{name}</span></span>}>
+      <Sheet size="wide" initialFocus="title" className="oe oe-sheet" cancelLabel="Close" onClose={onClose}
+        title={<PlaceTitle noun="budget" name={name} />}>
         <div className="oe-scroll">
           {read.error ? <ErrorState error={read.error} onRetry={read.reload} /> : <p className="bud-quiet">Loading the budget</p>}
         </div>
-      </Panel>
+      </Sheet>
     );
   }
+  if (start === undefined) {
+    return (
+      <TemplateStart title="New budget" icon="budget" question="What should it limit?"
+        lede="A template fills the limit, the window and what happens when it is spent. Everything stays editable before you create it."
+        templates={BUDGET_TEMPLATES} onPick={pick} scratch="Empty budget" onScratch={() => pick(EMPTY_START)} onClose={onClose} />
+    );
+  }
+  const template = start === 'scratch' ? undefined : start;
   return (
-    <ObjectEditor<BudgetSpec> kind="budget" noun="budget" object={stored} wide initial={INITIAL} nameHint={NAME_HINT}
+    <ObjectEditor<BudgetSpec> kind="budget" noun="budget" object={stored} wide initial={template?.initial ?? INITIAL} suggestedName={template?.name}
+      sub={template && `From the template ${template.title}`} ready={(draft) => typeof draft.limit === 'number'} nameHint={NAME_HINT} nameRowHint={NAME_ROW_HINT}
       problem={(draft, _name, before) => budgetProblem(draft, before, undefined, channels)} summary={(draft) => <InWords spec={draft} />}
       notice={notice} extra={extra} onClose={onClose}
       onSaved={(saved) => {
@@ -882,7 +937,7 @@ export function BudgetEditor({ object, name, onClose, onSaved, onDeleted }: {
         onDeleted();
         onClose();
       })}>
-      {(draft, set, ctx) => <BudgetForm draft={draft} set={set} ctx={ctx} />}
+      {(draft, set, ctx) => <><BudgetForm draft={draft} set={set} ctx={ctx} />{field && <OpenOn field={field} />}</>}
     </ObjectEditor>
   );
 }

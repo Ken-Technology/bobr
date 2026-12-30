@@ -9,7 +9,7 @@ import { SETTINGS } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
 import { inboxRoutes } from '../inbox/fixtures';
 import { sourceRoutes } from './fixtures';
-import { RULE_SHORT, ruleOf, ruleSentence, withProjectRule, withVendorRules } from './rules';
+import { RULE_KINDS, RULE_SHORT, ruleOf, ruleSentence, withProjectRule, withVendorRules } from './rules';
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
@@ -81,8 +81,8 @@ describe('upstream rules', () => {
     expect(writes).toHaveLength(0);
   });
 
-  it('is a Settings tab after Project', () => {
-    expect(SETTINGS.tabs.map((t) => t.label).slice(0, 3)).toEqual(['Project', 'Upstream changes', 'Access']);
+  it('is a Settings page after General', () => {
+    expect(SETTINGS.tabs.map((t) => t.label).slice(0, 2)).toEqual(['General', 'Upstream changes']);
   });
 
   it('shows the project rule per kind and the retirement row', async () => {
@@ -98,6 +98,21 @@ describe('upstream rules', () => {
     expect(screen.getByText('Always in the inbox')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Applied automatically' }).getAttribute('href')).toBe('#/inbox?state=auto_applied');
     expect(screen.getByRole('link', { name: 'Applied automatically' }).className).toBe('link');
+  });
+
+  it("draws the project's rules in the kit's short table: a row a kind, then the retirement row", async () => {
+    renderWithApp({ hash: '#/upstream', routes: routes([]) });
+    const table = await screen.findByRole('table', { name: 'Project rules' });
+    expect(table.className.split(' ')).toEqual(expect.arrayContaining(['dtbl', 'brief']));
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['When', 'What bobr does', 'Last 30 days']);
+    expect(within(table).getAllByRole('rowheader').map((h) => h.querySelector('.up-when')!.textContent)).toEqual([
+      ...RULE_KINDS.map((k) => k.when), 'A model is retiring, or a vendor no longer lists it',
+    ]);
+    // Each row's choice is in its own row, named by its kind.
+    for (const k of RULE_KINDS) {
+      expect(within(within(table).getByText(k.when).closest('tr') as HTMLElement).getByRole('group', { name: k.label })).toBeTruthy();
+    }
+    expect(document.querySelector('.up-rules')).toBeNull(); // the table it built by hand
   });
 
   it('writes the project rule with the note, after a confirm', async () => {
@@ -118,6 +133,18 @@ describe('upstream rules', () => {
     });
     expect(writes[0].headers['X-Bobr-Reason']).toBe('Prices move weekly');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Saved the rule for price changes: Apply automatically.')).toBeTruthy();
+  });
+
+  it('says beside the rules, to who may change one, that a pick asks before it is saved; and gives the sentences the room', async () => {
+    renderWithApp({ hash: '#/upstream', routes: routes([]) });
+    await screen.findByRole('group', { name: 'Price changes' });
+    const hint = () => screen.getByRole('heading', { name: 'What to do when something changes' }).closest('.card-h')!.querySelector('.up-hint')!.textContent;
+    expect(hint()).toBe("The project's rule, for every vendor. A pick asks before it is saved.");
+    // The first column holds each kind's sentence and its note: it has no width of its own and takes what the choices
+    // and the narrow column of counts leave.
+    const cols = [...screen.getByRole('table', { name: 'Project rules' }).querySelectorAll('col')].map((c) => (c as HTMLElement).style.width);
+    expect(cols).toEqual(['', '', '22%']);
   });
 
   it('sends no note header when the note is empty, and creates the settings when there are none', async () => {
@@ -129,6 +156,7 @@ describe('upstream rules', () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(sent(writes[0])).toEqual({ expected_version: 0, spec: { catalog: { upstream: { limits_change: 'ignore' } } } });
     expect(writes[0].headers['X-Bobr-Reason']).toBeUndefined();
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Saved the rule for limit changes: Ignore.')).toBeTruthy();
   });
 
   it('asks nothing when the rule picked is the one in force', async () => {
@@ -151,11 +179,17 @@ describe('upstream rules', () => {
     expect(within(a).queryByText(/^Project's: /)).toBeNull();
     await user.click(within(b).getByRole('button', { name: 'Edit rules for fake-b' }));
     const dialog = screen.getByRole('dialog', { name: 'Rules for fake-b' });
+    // The vendor is a name: in the text face, not the code font.
+    const said = within(dialog).getByText(/^A rule set here wins/);
+    expect(said.textContent).toBe("A rule set here wins over the project's for fake-b.");
+    expect(said.querySelector('.nm')!.textContent).toBe('fake-b');
+    expect(said.querySelector('.mono')).toBeNull();
     expect(within(dialog).getByRole('option', { name: "Project's rule (Ignore)" })).toBeTruthy(); // new models
     await user.selectOptions(within(dialog).getByLabelText('Price changes'), '');
     await user.selectOptions(within(dialog).getByLabelText('New versions'), 'ask');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(writes).toHaveLength(1));
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Saved the rules of the vendor fake-b.')).toBeTruthy();
     expect(writes[0].path).toBe('/admin/v1/objects/vendor/fake-b');
     expect(sent(writes[0])).toEqual({
       expected_version: 5,
@@ -201,6 +235,7 @@ describe('upstream rules', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(writes).toHaveLength(0);
+    expect(document.querySelector('.toasts')?.textContent ?? '').toBe('');
     expect(within(price).getByRole('button', { name: 'Ask me in the inbox' }).getAttribute('aria-pressed')).toBe('true');
   });
 
@@ -388,7 +423,7 @@ describe('whether any vendor follows catalog prices', () => {
     expect(screen.queryByText(/^No vendor follows catalog prices/)).toBeNull();
     cleanup();
     renderWithApp({ hash: '#/upstream', routes: routes([], SETTINGS_SPEC, []) });
-    await screen.findByText('No vendors yet.');
+    await screen.findByText('No vendors yet');
     expect(screen.queryByText(/^No vendor follows catalog prices/)).toBeNull();
   });
 

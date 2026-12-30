@@ -3,45 +3,25 @@
 
 /* The Batch targets screen. Every rule sits under .bt, the screen's root, so nothing reaches another screen. */
 .bt{display:flex;flex:1;min-height:0;flex-direction:column}
-.bt .content{max-width:1240px}
-.bt .bt-filter{margin-bottom:16px}
-.bt .bt-hint{margin:6px 2px 0;font-size:12.5px;color:var(--muted)}
-.bt .bt-wait{margin:0;padding:24px 2px;font-size:13.5px;color:var(--muted)}
 
-/* lane pills: the plain pill with a dot in the lane's colour (--lane, set by .lane-* in kit.css, as on the jobs screen) */
-.bt .pill[class*="lane-"]::before{content:"";width:6px;height:6px;border-radius:9px;background:var(--lane);flex:none}
+/* the kit's table: above a phone's width a target stays on one line because its columns say nowrap and, with
+   eleven columns at 1280px, the cells stand closer, as on Traces. How often the vendor was busy follows the
+   failure rate on its line, quiet: a row is one line, 44px, as every row of the list is */
+.bt .bt-sub{font-size:11.5px;color:var(--muted)}
+@media (min-width:768px){
+  .bt .dtbl[aria-label="Targets"] :is(thead tr,.dtbl-row) > :not(:first-child){padding-left:6px}
+  .bt .dtbl[aria-label="Targets"] :is(thead tr,.dtbl-row) > :not(:last-child){padding-right:6px}
+}
 
-/* the table, edge to edge; it scrolls sideways on a screen too narrow for it but wider than a phone */
-.bt .bt-wrap{overflow-x:auto}
-.bt .bt-table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
-.bt .bt-table th{height:34px;padding:0 12px;font-size:12px;font-weight:400;text-align:left;color:var(--muted);border-bottom:1px solid var(--line);white-space:nowrap}
-.bt .bt-table th[title]{cursor:help}
-.bt .bt-table td{height:48px;padding:6px 12px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
-.bt .bt-table th:first-child,.bt .bt-table td:first-child{padding-left:16px}
-.bt .bt-table th:last-child,.bt .bt-table td:last-child{padding-right:16px}
-.bt .bt-table .r{text-align:right}
-.bt .bt-table tbody tr{transition:background-color 150ms var(--ease)}
-.bt .bt-table tbody tr:hover{background:var(--hover)}
-.bt .bt-table b{font-weight:500}
-.bt .bt-sub{display:block;margin-top:2px;font-size:11.5px;color:var(--muted)}
-.bt .bt-foot{margin:0;padding:10px 16px 12px;font-size:12.5px;color:var(--muted)}
+/* a target beside the list: the kit's key-value lines, then the note on priors */
+.bt .bt-facts{margin:0 0 16px}
+.bt .bt-facts > dd{display:flex;align-items:center;min-height:20px}
 
-/* batches in flight against max_active, with a small bar under the count */
+/* batches in flight against max_active, with the kit's Progress under the count: in this column the bar keeps
+   its own height and is as wide as the count's box */
 .bt .bt-fl{display:inline-flex;flex-direction:column;gap:4px;min-width:64px}
-.bt .bt-bar{display:block;height:4px;border-radius:4px;background:var(--track);overflow:hidden}
-.bt .bt-bar i{display:block;height:100%;border-radius:4px;background:var(--violet)}
-
-/* a phone's list in place of the table: a target as a card row, its numbers on the third line */
-.bt .bt-list{margin:0;padding:0;list-style:none}
-.bt .bt-item{display:flex;flex-direction:column;gap:3px;padding:10px 14px;border-bottom:1px solid var(--line)}
-.bt .bt-l1{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px}
-.bt .bt-l1 b{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt .bt-l2{font-size:12.5px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt .bt-l3{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
-.bt .bt-f{white-space:nowrap}
-
+.bt .bt-fl > .bt-prog{flex:none}
+/* a phone's row keeps two lines: how often the vendor was busy is in the target's peek, as "Vendor busy" */
 @media (max-width:767px){
-  .bt .bt-table th:first-child,.bt .bt-table td:first-child{padding-left:14px}
-  .bt .bt-table th:last-child,.bt .bt-table td:last-child{padding-right:14px}
-  .bt .bt-foot{padding:10px 14px 12px}
+  .bt .dtbl .bt-sub{display:none}
 }

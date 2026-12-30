@@ -1,0 +1,39 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* An agent's page: the kit's column (.content), its blocks 28px apart. */
+.agp{display:flex;flex-direction:column;gap:28px}
+/* three chart cards, then three cards of facts; one column under 1024px, where a third of the column is too
+   narrow for a chart. The cards of a row are one height, the tallest's: a short bar list keeps its rows at the top
+   of its card, and a card of facts its buttons at its foot, on one line with those beside it. In one column each
+   card is as tall as what it holds. */
+.agp .agp-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch}
+.agp .agp-block{display:flex;flex-direction:column;gap:10px;min-width:0}
+/* a card of facts, with its buttons under them */
+.agp .agp-card{display:flex;flex-direction:column;min-width:0}
+.agp .agp-body{display:flex;flex-direction:column;flex:1 0 auto;gap:10px;padding:8px 16px 16px;font-size:13.5px}
+.agp .agp-body p{margin:0;color:var(--muted);font-size:13px}
+/* what the failed attempts card says under its bars: the red swatch, then what red means there */
+.agp .agp-key{display:inline-flex;align-items:baseline;gap:6px;min-width:0}
+/* what a card's head says after its title: when the quota starts again */
+.agp .agp-sub{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+/* what the key may do: one line a permission, its mark (a check, or a dash for what it may not) in a column of
+   its own, so a line that wraps stays clear of the marks */
+.agp .agp-may{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
+.agp .agp-may li{display:flex;align-items:baseline;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.agp .agp-may li:first-child{border-top:0;padding-top:2px}
+.agp .agp-may li > svg{flex:none;align-self:flex-start;margin-top:3px;color:var(--muted)}
+.agp .agp-dash{flex:none;width:14px;text-align:center;color:var(--faint)}
+.agp .agp-may-t{flex:1;min-width:0;color:var(--text)}
+.agp .agp-may .off .agp-may-t{color:var(--muted)}
+/* the quota: what was spent, over the bar, over what the limit is */
+.agp .agp-quota{display:flex;flex-direction:column;gap:6px}
+.agp .agp-big{font-size:24px;font-weight:600;line-height:1.2;letter-spacing:-.01em;color:var(--text);font-variant-numeric:tabular-nums}
+.agp .agp-wait{display:block;height:64px;border-radius:6px;background:var(--hover)}
+.agp .agp-foot{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 16px}
+@media (max-width:1023px){
+  .agp .agp-three{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:767px){
+  .agp{gap:20px}
+}

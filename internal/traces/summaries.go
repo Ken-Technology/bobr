@@ -8,6 +8,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
+	"errors"
 	"maps"
 	"math"
 	"slices"
@@ -66,6 +68,15 @@ func Summarize(project, traceID string, spans []core.SpanRecord, rows []core.Cal
 	listed = len(spans) > 0
 	named := map[string]bool{} // the call ids a span names
 	operations, models, names, tools, agents, failed := set{}, set{}, set{}, set{}, set{}, set{}
+	// Each span's depth in the tree, which orders the failed steps as Failing does.
+	ordered, depths := Ordered(spans)
+	depthOf := make(map[string]int, len(ordered))
+	for i, x := range ordered {
+		if _, seen := depthOf[x.SpanID]; !seen {
+			depthOf[x.SpanID] = depths[i]
+		}
+	}
+	var failures []failedStep
 	var start, end time.Time
 	widen := func(a, b time.Time) {
 		if start.IsZero() || a.Before(start) {
@@ -87,6 +98,7 @@ func Summarize(project, traceID string, spans []core.SpanRecord, rows []core.Cal
 		if x.Status == core.SpanStatusError {
 			s.Errors++
 			failed.add(name, tool, agent)
+			failures = append(failures, failedStep{name: name, depth: depthOf[x.SpanID], at: x.StartedAt, id: x.SpanID})
 		}
 		operations.add(x.Operation)
 		models.add(x.Model)
@@ -97,6 +109,9 @@ func Summarize(project, traceID string, spans []core.SpanRecord, rows []core.Cal
 	}
 
 	last := map[string]core.CallRow{} // each call's last attempt: the highest attempt, then the latest start
+	// Each call's first attempt (the lowest attempt, then the earliest start) and the first parent span its rows
+	// name: where and when the call is a step of the tree (callNode).
+	firstRow, parent := map[string]core.CallRow{}, map[string]string{}
 	unpriced := map[string]bool{}
 	for _, r := range rows {
 		widen(r.StartedAt, r.StartedAt.Add(time.Duration(r.LatencyMS)*time.Millisecond))
@@ -104,6 +119,10 @@ func Summarize(project, traceID string, spans []core.SpanRecord, rows []core.Cal
 		if l, ok := last[r.CallID]; !ok || r.Attempt > l.Attempt || r.Attempt == l.Attempt && !r.StartedAt.Before(l.StartedAt) {
 			last[r.CallID] = r
 		}
+		if f, ok := firstRow[r.CallID]; !ok || r.Attempt < f.Attempt {
+			firstRow[r.CallID] = r
+		}
+		parent[r.CallID] = cmp.Or(parent[r.CallID], r.ParentSpanID)
 		u := r.Usage
 		s.InputTokens += u.InputTokens
 		s.CacheReadTokens += u.CacheReadTokens
@@ -117,18 +136,37 @@ func Summarize(project, traceID string, spans []core.SpanRecord, rows []core.Cal
 		models.add(r.Model)
 		s.Sensitive = s.Sensitive || r.Sensitive
 	}
+	var calls []callStep // the calls no span names: each is a step of the tree
 	for id, r := range last {
 		if named[id] {
 			continue // a model-call span and its row are one step
 		}
 		names.add(r.Operation) // a call node is a step named by its operation
-		if r.Status != "ok" {
+		step := callStep{parent: parent[id], failed: r.Status != "ok"}
+		calls = append(calls, step)
+		if step.failed {
 			s.Errors++
 			failed.add(r.Operation)
+			// A call sits under its parent span, or under the root when that span is not stored (CallNodes).
+			depth := 0
+			if d, stored := depthOf[step.parent]; stored {
+				depth = d + 1
+			} else if hasRoot {
+				depth = 1
+			}
+			f := firstRow[id]
+			failures = append(failures, failedStep{name: r.Operation, depth: depth, at: f.StartedAt,
+				id: hex.EncodeToString(CallSpanID(f.CallID, f.Attempt))})
 		}
 	}
 	if s.Errors > 0 {
 		s.Status = core.SpanStatusError
+	}
+	s.RootStatus = rootStatus(spans, root, calls)
+	if len(failures) > 0 {
+		s.FirstFailedStep = slices.MinFunc(failures, func(a, b failedStep) int {
+			return cmp.Or(cmp.Compare(b.depth, a.depth), a.at.Compare(b.at), strings.Compare(a.id, b.id))
+		}).name
 	}
 	s.Calls, s.UnpricedCalls = int64(len(last)), int64(len(unpriced))
 	s.CostUSD = float64(CostNanos(rows)) / 1e9
@@ -183,6 +221,73 @@ func Summarize(project, traceID string, spans []core.SpanRecord, rows []core.Cal
 	s.Tools, s.Agents, s.FailedSteps = tools.sorted(maxListValues), agents.sorted(maxListValues), failed.sorted(maxListValues)
 	s.Truncated = maxSpans > 0 && len(spans) >= maxSpans
 	return s, listed
+}
+
+// failedStep is a step that failed, with what Failing orders failed steps by: its depth in the tree, its start and
+// its id (a span id, or a call node's id).
+type failedStep struct {
+	name  string
+	depth int
+	at    time.Time
+	id    string
+}
+
+// callStep is a call no span names, as a step of the tree: the span its rows name as their parent, and whether its
+// last attempt failed.
+type callStep struct {
+	parent string
+	failed bool
+}
+
+// rootStatus is error when a step at the top of the trace's tree failed itself, else ok. The top steps are the
+// spans with no parent; when every span has one, the root alone; in a trace with no span, its calls. A step whose
+// parent is not stored sits under the first top span, as the tree draws it. A top span that is the app's client
+// span around one call to bobr, with no other step under it, is one step with that call and fails with it.
+// spans are in start order, and root is their Root.
+func rootStatus(spans []core.SpanRecord, root core.SpanRecord, calls []callStep) string {
+	if len(spans) == 0 {
+		if slices.ContainsFunc(calls, func(c callStep) bool { return c.failed }) {
+			return core.SpanStatusError
+		}
+		return core.SpanStatusOK
+	}
+	stored, tops, first := make(map[string]bool, len(spans)), map[string]bool{}, ""
+	for _, x := range spans {
+		stored[x.SpanID] = true
+		if x.ParentSpanID == "" {
+			tops[x.SpanID], first = true, cmp.Or(first, x.SpanID)
+		}
+	}
+	if len(tops) == 0 {
+		tops[root.SpanID], first = true, root.SpanID
+	}
+	// under is the span a step with this parent sits under.
+	under := func(parent, self string) string {
+		if stored[parent] && parent != self {
+			return parent
+		}
+		return first
+	}
+	kids, failedCall := map[string]int{}, map[string]bool{} // the steps under each span, and whether a failed call is one
+	for _, x := range spans {
+		switch {
+		case !tops[x.SpanID]:
+			kids[under(x.ParentSpanID, x.SpanID)]++
+		case x.Status == core.SpanStatusError:
+			return core.SpanStatusError
+		}
+	}
+	for _, c := range calls {
+		p := under(c.parent, "")
+		kids[p]++
+		failedCall[p] = failedCall[p] || c.failed
+	}
+	for _, x := range spans {
+		if tops[x.SpanID] && x.ViaGateway && kids[x.SpanID] == 1 && failedCall[x.SpanID] {
+			return core.SpanStatusError
+		}
+	}
+	return core.SpanStatusOK
 }
 
 // CostNanos is the cost of rows in nano-dollars: each row's cost_usd rounded to the nano-dollar, then summed, so
@@ -249,14 +354,69 @@ const RefreshLimit = 1000
 // refreshBudget bounds one round of the summary job. A test shortens it.
 var refreshBudget = 4 * time.Second
 
+// ScanBatch is the most summaries one ScanTraceSummaries call of the summary job reads: few enough that a trace
+// coming in waits behind them a second or two at most, where a summary takes 5 to 10 ms to rebuild.
+const ScanBatch = 200
+
 // RefreshRound is one round of the job observability.traces: RefreshTraces(ctx, 1000) until it answers
-// fewer than 1000, an error, or refreshBudget has passed since the round began.
+// fewer than 1000 or refreshBudget has passed since the round began. While the round has time left and
+// no mark is waiting, it reads the next ScanBatch summaries stored before root_status existed (ScanTraceSummaries),
+// which marks those that have none, and rebuilds them the same way, batch after batch. So the earlier summaries
+// are rebuilt only in the time the traces coming in leave, and a round is never longer for them, but for the one
+// read of the last paragraph.
+//
+// A trace that cannot be rebuilt is the round's error, the first one, returned when the round ends, and does not
+// end it: RefreshTraces has rebuilt the others. One of the earlier summaries that cannot be rebuilt is not marked
+// again (RefreshTraces), so the read goes past it and it keeps its empty root_status until the next server start
+// reads it once more; any other trace that fails is marked again and fails on every round. While marks wait the
+// round goes on taking them as long as each call rebuilds at least one trace, so one trace that always fails does
+// not hold the traces coming in to 1000 a round. Four things end the round with the error: a call that took 1000
+// marks and rebuilt none of their traces (the database failed, or every trace did, and another call would do no
+// better), a refresh that failed with no mark taken (no trace failed: the database did, and reading on would only
+// add marks), a read of the earlier summaries that fails, and a context that has ended.
+//
+// When 1000 marks or more fail on every round, as the traces a project sends while its settings do not read, marks
+// always wait, and the earlier summaries would never be read. So a round reads one batch of them when the traces
+// that failed in it reach 1000, if it has read none yet: once a round, whatever time it has left, which makes the
+// round one read of ScanBatch summaries longer and the marks that wait at most ScanBatch more.
 func RefreshRound(ctx context.Context, st core.Store) error {
 	start := time.Now()
+	var failed error
+	failures, scanned := 0, false // the traces that failed in this round, and whether it read earlier summaries
 	for {
 		n, err := st.RefreshTraces(ctx, RefreshLimit)
-		if err != nil || n < RefreshLimit || time.Since(start) >= refreshBudget {
-			return err
+		if failed == nil {
+			failed = err
+		}
+		// What the call rebuilt: all it took, less the traces its error counts. Any other error rebuilt nothing.
+		rebuilt := n
+		var some *core.TraceRefreshError
+		switch {
+		case errors.As(err, &some):
+			rebuilt = n - some.Failed
+			failures += some.Failed
+		case err != nil:
+			rebuilt = 0
+		}
+		if failures >= RefreshLimit && !scanned && ctx.Err() == nil {
+			scanned = true
+			if _, err := st.ScanTraceSummaries(ctx, ScanBatch); err != nil {
+				return failed
+			}
+		}
+		if time.Since(start) >= refreshBudget || ctx.Err() != nil || err != nil && (n == 0 || n == RefreshLimit && rebuilt <= 0) {
+			return failed
+		}
+		if n == RefreshLimit {
+			continue // marks are waiting: the traces coming in go first
+		}
+		done, err := st.ScanTraceSummaries(ctx, ScanBatch)
+		scanned = true
+		if failed == nil {
+			failed = err
+		}
+		if err != nil || done {
+			return failed
 		}
 	}
 }

@@ -67,20 +67,21 @@ async function pick(user: UserEvent, in_: HTMLElement, label: string, value: str
   await user.keyboard('{Enter}');
 }
 async function review(user: UserEvent, drawer: HTMLElement) {
-  await user.click(button(drawer, 'Review changes'));
+  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
   await within(drawer).findByText(/dry run/);
 }
 async function back(user: UserEvent, drawer: HTMLElement) {
-  await user.click(button(footer(drawer), 'Back'));
+  await user.click(button(drawer, 'Back'));
 }
 async function openNew(user: UserEvent): Promise<HTMLElement> {
   await user.click(await screen.findByRole('button', { name: 'New judge' }));
   return screen.findByRole('dialog', { name: 'New judge' });
 }
-// openEdit presses Edit judge and waits for the stored judge's form: the drawer first shows a panel of the
+// openEdit presses Edit and waits for the stored judge's form: the drawer first shows a panel of the
 // same name while the judge loads, and the form replaces that element.
 async function openEdit(user: UserEvent, name: string): Promise<HTMLElement> {
-  await user.click(await screen.findByRole('button', { name: 'Edit judge' }));
+  // The header's: a judge that runs nowhere offers the same editor again where its numbers would be.
+  await user.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
   return waitFor(() => {
     const drawer = screen.getByRole('dialog', { name: `judge ${name}` });
     if (!drawer.querySelector('fieldset.oe-fields')) throw new Error(`The form of judge ${name} is not drawn yet.`);
@@ -91,12 +92,21 @@ async function openEdit(user: UserEvent, name: string): Promise<HTMLElement> {
 // problemOf runs Review changes and answers the footer's problem, the fields it marks and the one the
 // focus went to.
 async function problemOf(user: UserEvent, drawer: HTMLElement): Promise<{ text: string; fields: string[]; focus?: string }> {
-  await user.click(button(drawer, 'Review changes'));
+  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
   const alert = await within(footer(drawer)).findByRole('alert');
   const fields = [...drawer.querySelectorAll('[data-field] .field-err')].map((e) => (e.closest('[data-field]') as HTMLElement).dataset.field!);
   const focus = (document.activeElement?.closest('[data-field]') as HTMLElement | null)?.dataset.field;
   return { text: alert.textContent ?? '', fields, focus };
 }
+
+// judgeLinks are the links of the judges list that are a judge's own name: its row's link. A rubric is often named as
+// its judge, and its tag in the row, the kit's link to the rubric, then has that name too.
+const judgeLinks = (name: string) => screen.queryAllByRole('link', { name }).filter((a) => a.classList.contains('dtbl-link'));
+const judgeLink = (name: string) => waitFor(() => {
+  const [a] = judgeLinks(name);
+  expect(a, name).toBeTruthy();
+  return a;
+});
 
 describe('new judge', () => {
   it('creates a judge with one model and opens its page', async () => {
@@ -135,10 +145,48 @@ describe('new judge', () => {
     const { user, calls } = renderWithApp({ hash: '#/judges', routes: routes() });
     const drawer = await openNew(user);
     await user.type(within(drawer).getByLabelText('Name'), 'reply-check');
-    await user.click(button(drawer, 'Review changes'));
-    expect(await within(drawer).findByText('Pick a rubric.')).toBeTruthy();
-    expect(within(drawer).getByText('Pick a model.')).toBeTruthy();
+    // The rubric and what grades are required: the filled button waits for them, and says so.
+    const go = within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    expect(go.title).toBe('Fill in the required fields first.');
+    await pick(user, drawer, 'Rubric', 'helpful');
+    expect(go.disabled).toBe(true);
+    await user.click(button(drawer, 'A panel of 2 to 5 models'));
+    await pick(user, drawer, 'Models in the panel', 'large-1');
+    await user.type(within(drawer).getByRole('spinbutton', { name: 'Temperature' }), '3');
+    expect(go.disabled).toBe(false);
+    await user.click(go);
+    expect(await within(drawer).findByText('Pick 2 to 5 different models for the panel.')).toBeTruthy();
+    expect(within(drawer).getByText('Temperature: use a number from 0 to 2.')).toBeTruthy();
     expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('says in words what Review and create waits for, where a person reads it without hovering', async () => {
+    const { user } = renderWithApp({ hash: '#/judges', routes: routes() });
+    const drawer = await openNew(user);
+    const waits = () => within(drawer).queryByText(/^Review and create waits for/);
+    const go = within(drawer).getByRole('button', { name: 'Review and create' }) as HTMLButtonElement;
+    // The line is text in the form, and a status, so a screen reader hears what is left as the fields fill.
+    expect(waits()!.textContent).toBe('Review and create waits for a name, a rubric and a model.');
+    expect(waits()!.getAttribute('role')).toBe('status');
+    expect(waits()!.closest('fieldset.oe-fields')).toBeTruthy();
+    await user.type(within(drawer).getByLabelText('Name'), 'reply-check');
+    expect(waits()!.textContent).toBe('Review and create waits for a rubric and a model.');
+    await pick(user, drawer, 'Rubric', 'helpful');
+    expect(waits()!.textContent).toBe('Review and create waits for a model.');
+    await user.click(button(drawer, 'A panel of 2 to 5 models'));
+    expect(waits()!.textContent).toBe("Review and create waits for the panel's models.");
+    expect(go.disabled).toBe(true);
+    // With nothing missing the line goes, and the button is on.
+    await pick(user, drawer, 'Models in the panel', 'large-1');
+    expect(waits()).toBeNull();
+    expect(go.disabled).toBe(false);
+  });
+
+  it('says nothing is missing on a stored judge, which waits for a change', async () => {
+    const { user } = renderWithApp({ hash: '#/judges/helpful', routes: routes() });
+    const drawer = await openEdit(user, 'helpful');
+    expect(within(drawer).queryByText(/^Review and create waits for/)).toBeNull();
   });
 
   it('lists only chat models, and says there are no rubrics when there are none', async () => {
@@ -165,7 +213,7 @@ describe('new judge', () => {
 
   it('is not drawn for the read role', async () => {
     renderWithApp({ hash: '#/judges', routes: routes([asPerson('read')]) });
-    expect(await screen.findByRole('link', { name: 'helpful' })).toBeTruthy();
+    expect(await judgeLink('helpful')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New judge' })).toBeNull();
   });
 });
@@ -343,8 +391,8 @@ describe('a stored judge', () => {
     const drawer = await openEdit(user, 'helpful');
     store({ ...judge('helpful')!, version: 4 });
     await user.type(within(drawer).getByRole('spinbutton', { name: 'Temperature' }), '0');
-    await user.click(button(drawer, 'Review changes'));
-    await user.click(await within(footer(drawer)).findByRole('button', { name: 'Load the latest version' }));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(await within(drawer).findByRole('button', { name: 'Load the latest version' }));
     await within(drawer).findByText(/Loaded version 4/);
     await review(user, drawer);
     expect(drawer.textContent).toContain('Saving makes version 5 of this judge.');
@@ -471,7 +519,7 @@ describe('a stored judge', () => {
   it('is not drawn for the read role', async () => {
     renderWithApp({ hash: '#/judges/helpful', routes: routes([asPerson('read')]) });
     expect(await within(await header('helpful')).findByText('v2')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Edit judge' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
   it('writes with the version it read: a change made meanwhile is a conflict, and the latest version saves on top', async () => {
@@ -480,10 +528,10 @@ describe('a stored judge', () => {
     // Someone else saves version 3 while the drawer is open.
     store({ ...judge('helpful')!, version: 3, spec: { ...judge('helpful')!.spec, max_tokens: 500 } });
     await user.type(within(drawer).getByRole('spinbutton', { name: 'Temperature' }), '0');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(await within(drawer).findByText(/Someone changed this judge since you opened it \(judge helpful is at version 3, not 2\)/)).toBeTruthy();
     expect(bodyOf(puts(calls)[0]).expected_version).toBe(2);
-    await user.click(within(footer(drawer)).getByRole('button', { name: 'Load the latest version' }));
+    await user.click(within(drawer).getByRole('button', { name: 'Load the latest version' }));
     await review(user, drawer);
     // A save on top of the version it loaded makes the one after it.
     expect(drawer.textContent).toContain('Saving makes version 4 of this judge.');
@@ -496,22 +544,22 @@ describe('a stored judge', () => {
   it('writes nothing when it is closed with no change', async () => {
     const { user, calls } = renderWithApp({ hash: '#/judges/helpful', routes: routes() });
     const drawer = await openEdit(user, 'helpful');
-    await user.click(button(footer(drawer), 'Cancel'));
+    await user.click(button(drawer, 'Cancel'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
     expect(judge('helpful')!.version).toBe(2);
     expect(within(await header('helpful')).getByText('v2')).toBeTruthy();
   });
 
-  it("points a runner judge's calibration card at Edit judge, and shows a reader the fields to set", async () => {
+  it("points a runner judge's calibration card at Edit, and shows a reader the fields to set", async () => {
     store({ ...judge('tone')!, name: 'tone-cli', spec: { rubric: 'tone', kind: 'classify', runner: 'cli/large-1' } });
     renderWithApp({ hash: '#/judges/tone-cli', routes: routes() });
-    expect(await screen.findByText(/Pick a model or a panel with Edit judge to calibrate it\./)).toBeTruthy();
-    expect(within(await header('tone-cli')).getByRole('button', { name: 'Edit judge' })).toBeTruthy();
+    expect(await screen.findByText(/Pick a model or a panel with Edit to calibrate it\./)).toBeTruthy();
+    expect(within(await header('tone-cli')).getByRole('button', { name: 'Edit' })).toBeTruthy();
     cleanup();
     renderWithApp({ hash: '#/judges/tone-cli', routes: routes([asPerson('read')]) });
     expect(await screen.findByText(/This version runs no runner judge/)).toBeTruthy();
-    expect(screen.queryByText(/with Edit judge/)).toBeNull();
+    expect(screen.queryByText(/with Edit to/)).toBeNull();
     expect(screen.getByText(/This version runs no runner judge/).textContent).toContain('Name a model or a panel to calibrate it.');
   });
 });

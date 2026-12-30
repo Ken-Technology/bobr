@@ -73,14 +73,11 @@ export async function writeLevels(rows: ThinkingMismatch[], note: string, onBeha
   return { written };
 }
 
-// A sentence is words and names; a name is drawn in mono.
+// A sentence is words and names. plain is the sentence as the dialog draws it: a name is in the text face, as the
+// words around it.
 type Part = string | { name: string };
 
 export const plain = (parts: Part[]): string => parts.map((p) => (typeof p === 'string' ? p : p.name)).join('');
-
-function Words({ parts }: { parts: Part[] }) {
-  return <>{parts.map((p, i) => (typeof p === 'string' ? p : <span key={i} className="mono">{p.name}</span>))}</>;
-}
 
 const names = (list: string[]): Part[] => list.flatMap((n, i) => [...(i ? [i === list.length - 1 ? ' and ' : ', '] : []), { name: n }]);
 
@@ -145,10 +142,10 @@ function FixDialog({ item, notify, done, onClose }: ActionProps & { onClose(): v
   else {
     body = (
       <>
-        <ul className="dlg-text ib-fix-rows">{rows.map((m) => <li key={m.variant}><Words parts={rowParts(m)} /></li>)}</ul>
+        <ul className="dlg-text ib-fix-rows">{rows.map((m) => <li key={m.variant}>{plain(rowParts(m))}</li>)}</ul>
         <NoteField value={note} onChange={setNote} error={noteError} onEnter={() => void fix()} />
         {behalf.field}
-        {problem && <div className="dlg-err" role="alert"><Words parts={problemParts(problem)} /></div>}
+        {problem && <div className="dlg-err" role="alert">{plain(problemParts(problem))}</div>}
       </>
     );
   }
@@ -173,7 +170,7 @@ export function FixLevelsAction(p: ActionProps): ReactNode {
   if (!p.canChange) return null;
   return (
     <>
-      <Button size="sm" variant={p.item.actions[0] === 'fix_levels' ? 'primary' : 'outline'} onClick={() => setOpen(true)}>Fix levels</Button>
+      <Button size="sm" variant={p.item.actions[0] === 'fix_levels' && !p.outline ? 'primary' : 'outline'} onClick={() => setOpen(true)}>Fix levels</Button>
       {open && <FixDialog {...p} onClose={() => setOpen(false)} />}
     </>
   );

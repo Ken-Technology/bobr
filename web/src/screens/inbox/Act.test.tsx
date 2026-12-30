@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { act, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { actSentence } from './ActAction';
+import { ItemActions } from './actions';
 import { inboxItems, inboxRoutes } from './fixtures';
 import type { InboxItem } from './types';
 import { byTitle, findTitle, queryTitle } from './testTitle';
@@ -52,25 +53,40 @@ describe('inbox actions', () => {
     expect(actSentence(price, 'undo')).toBe('bobr puts back what this change replaced, as one change in history. This item will not open again. If something changed the same object since, bobr changes nothing and says what changed.');
   });
 
-  it('applies a price after asking, then undoes it from the status line', async () => {
+  it("draws an item's first action filled, and as the kit's outline in a box that asks for outlines", () => {
+    const price = byId('price_change:large-1:fake-a:3f9a0c1b2d4e');
+    const props = { item: price, canChange: true, notify: () => undefined, done: () => undefined };
+    const classes = () => screen.getAllByRole('button').map((b) => [b.textContent, b.className]);
+    render(<ItemActions {...props} />);
+    expect(classes()).toEqual([['Use this price', 'btn pri sm'], ['Always follow', 'btn out sm'], ['Dismiss', 'btn gh sm']]);
+    cleanup();
+    // The box says outline to each action, which draws the outline button itself: no stylesheet repaints a filled one.
+    render(<ItemActions {...props} outline />);
+    expect(classes()).toEqual([['Use this price', 'btn out sm'], ['Always follow', 'btn out sm'], ['Dismiss', 'btn gh sm']]);
+  });
+
+  it('applies a price after asking, then undoes it from the toast', async () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     await findTitle(PRICE);
     const apply = within(rowOf(PRICE)).getByRole('button', { name: 'Use this price' });
-    expect(apply.classList.contains('pri')).toBe(true);
+    // The Inbox has no filled button: a row's first action is an outline like the one beside it.
+    expect(apply.classList.contains('out')).toBe(true);
     expect(within(rowOf(PRICE)).getByRole('button', { name: 'Always follow' }).classList.contains('out')).toBe(true);
     await user.click(apply);
     const dialog = screen.getByRole('dialog', { name: 'Use this price for large-1' });
-    expect(dialog.querySelector('.dlg-text .mono')?.textContent).toBe('large-1');
+    // The names in its sentence, a model's and a vendor's, are in the text face.
+    expect(dialog.querySelector('.dlg-text')?.textContent).toMatch(/^Calls to large-1 at fake-a bill /);
+    expect(dialog.querySelector('.dlg-text .mono')).toBeNull();
     await user.type(within(dialog).getByRole('textbox', { name: 'Note (optional)' }), 'cheaper now');
     await user.click(within(dialog).getByRole('button', { name: 'Use this price' }));
     expect(await screen.findByText('Applied the new price to large-1.')).toBeTruthy();
-    expect(within(screen.getByText('Applied the new price to large-1.').closest('.ib-notice') as HTMLElement).queryByRole('link')).toBeNull();
+    expect(within(screen.getByText('Applied the new price to large-1.').closest('.toast') as HTMLElement).queryByRole('link')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(JSON.parse(acts(calls)[0].body!)).toEqual({ id: 'price_change:large-1:fake-a:3f9a0c1b2d4e', action: 'apply_price' });
     expect(acts(calls)[0].headers['X-Bobr-Reason']).toBe('cheaper now');
     expect(queryTitle(PRICE)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
+    expect(await screen.findByText('Undid the change. bobr put back what it replaced.')).toBeTruthy();
     expect(JSON.parse(acts(calls)[1].body!)).toEqual({ id: 'price_change:large-1:fake-a:3f9a0c1b2d4e', action: 'undo' });
     expect(acts(calls)[1].headers['X-Bobr-Reason']).toBeUndefined();
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
@@ -90,7 +106,7 @@ describe('inbox actions', () => {
     expect(await screen.findByText('Applied the new price to large-1.')).toBeTruthy();
     expect(behalfOf(acts(calls)[0])).toBe('OPS-142');
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
+    expect(await screen.findByText('Undid the change. bobr put back what it replaced.')).toBeTruthy();
     expect(JSON.parse(acts(calls)[1].body!)).toEqual({ id: 'price_change:large-1:fake-a:3f9a0c1b2d4e', action: 'undo' });
     expect(behalfOf(acts(calls)[1])).toBe('OPS-142');
   });
@@ -102,14 +118,16 @@ describe('inbox actions', () => {
     await user.click(within(rowOf(VERSION)).getByRole('button', { name: 'Add model only' }));
     await user.click(within(screen.getByRole('dialog', { name: 'Add small-1-1214' })).getByRole('button', { name: 'Add model only' }));
     expect(await screen.findByText('Added small-1-1214. Nothing uses it yet.')).toBeTruthy();
-    const line = screen.getByText('Added small-1-1214. Nothing uses it yet.').closest('.ib-notice') as HTMLElement;
+    const line = screen.getByText('Added small-1-1214. Nothing uses it yet.').closest('.toast') as HTMLElement;
     // Replace switches to the model just added, and keeps the vendor's id should that model be gone by then.
     expect(within(line).getByRole('link', { name: 'Review switch' }).getAttribute('href'))
       .toBe('#/replace?from=small-1&to=small-1-1214&vendor=fake-b&vendor_model=small-1-1214');
+    // Beside Undo the link is in the toast's sentence: a toast has one button.
+    expect(within(line).getByRole('link', { name: 'Review switch' }).className).toBe('ib-next');
     expect(acts(calls)[0].headers['X-Bobr-Reason']).toBeUndefined();
     // The model went into the demo's registry, which the next test shares: its undo takes it out again.
     await user.click(within(line).getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
+    expect(await screen.findByText('Undid the change. bobr put back what it replaced.')).toBeTruthy();
   });
 
   it('drops Review switch from the line once the add is undone, and never offers it after a plain Add model', async () => {
@@ -119,12 +137,12 @@ describe('inbox actions', () => {
     await user.click(within(screen.getByRole('dialog', { name: 'Add small-1-1214' })).getByRole('button', { name: 'Add model only' }));
     await screen.findByText('Added small-1-1214. Nothing uses it yet.');
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    const undone = (await screen.findByText('Undone. bobr put back what the change replaced.')).closest('.ib-notice') as HTMLElement;
+    const undone = (await screen.findByText('Undid the change. bobr put back what it replaced.')).closest('.toast') as HTMLElement;
     expect(within(undone).queryByRole('link')).toBeNull();
     await user.click(within(rowOf(NIMBUS)).getByRole('button', { name: 'Add model' }));
     await user.click(within(screen.getByRole('dialog', { name: 'Add fake-a/nimbus-2' })).getByRole('button', { name: 'Add model' }));
     // The server names the model from the id: fake-a-nimbus-2.
-    const added = (await screen.findByText(/^Added fake-a-nimbus-2\./)).closest('.ib-notice') as HTMLElement;
+    const added = (await screen.findByText(/^Added fake-a-nimbus-2\./)).closest('.toast') as HTMLElement;
     expect(within(added).getByRole('button', { name: 'Undo' })).toBeTruthy();
     expect(within(added).queryByRole('link')).toBeNull();
   });
@@ -134,7 +152,7 @@ describe('inbox actions', () => {
     await findTitle(PRICE);
     await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Always follow' }));
     await user.click(within(screen.getByRole('dialog', { name: 'Always follow the price of large-1' })).getByRole('button', { name: 'Always follow' }));
-    expect(await screen.findByText('large-1 now follows the price at fake-a.')).toBeTruthy();
+    expect(await screen.findByText('Set large-1 to follow the price at fake-a.')).toBeTruthy();
     const limits = "The catalog raised large-1's max output from 32,000 to 64,000 tokens.";
     await user.click(within(rowOf(limits)).getByRole('button', { name: 'Apply limits' }));
     await user.click(within(screen.getByRole('dialog', { name: 'Apply limits to large-1' })).getByRole('button', { name: 'Apply limits' }));
@@ -152,11 +170,11 @@ describe('inbox actions', () => {
     const dialog = screen.getByRole('dialog', { name: 'Undo: fake-b lowered the price of small-2: output $1.60 -> $1.20 per 1M tokens' });
     expect(within(dialog).getByText('bobr puts back what this change replaced, as one change in history. This item will not open again. If something changed the same object since, bobr changes nothing and says what changed.')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
+    expect(await screen.findByText('Undid the change. bobr put back what it replaced.')).toBeTruthy();
     expect(JSON.parse(acts(calls)[0].body!)).toEqual({ id: 'price_change:small-2:fake-b:7c1d2e3f4a5b', action: 'undo' });
     expect(queryTitle(title)).toBeNull();
     // An undo has nothing to undo in turn.
-    expect(within(screen.getByRole('status')).queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(within(screen.getByText('Undid the change. bobr put back what it replaced.').closest('.toast') as HTMLElement).queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
   it('keeps the dialog open with the server message on a refusal', async () => {
@@ -212,16 +230,16 @@ describe('inbox actions', () => {
     await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Use this price' }));
     await user.click(within(screen.getByRole('dialog', { name: 'Use this price for large-1' })).getByRole('button', { name: 'Use this price' }));
     expect(await screen.findByText('Applied the new price to large-1.')).toBeTruthy();
-    expect(within(screen.getByRole('status')).queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(within(screen.getByText('Applied the new price to large-1.').closest('.toast') as HTMLElement).queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
   it('still dismisses a row that has the new buttons, with its own undo', async () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     await findTitle(PRICE);
     await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Dismiss' }));
-    expect(await screen.findByText('1 dismissed. It is under Dismissed.')).toBeTruthy();
+    expect(await screen.findByText('Dismissed 1 item. It is under Dismissed.')).toBeTruthy();
     expect(acts(calls)).toHaveLength(0);
-    await user.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }));
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await findTitle(PRICE)).toBeTruthy();
     expect(acts(calls)).toHaveLength(0);
   });

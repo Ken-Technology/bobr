@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -49,7 +50,7 @@ const (
 const traceColumns = `project, trace_id, name, root_span_id, started_at, ended_at, duration_ms, status, errors, spans,
   calls, cost_usd, input_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, output_tokens, unpriced_calls,
   user_id, session_id, tenant, environment, release, tags, metadata, operations, models, names, tools, agents,
-  failed_steps, truncated, sensitive, updated_at`
+  failed_steps, root_status, first_failed_step, truncated, sensitive, updated_at`
 
 // scanTrace reads one row of traceColumns. Lists and the map are never nil, and times are UTC.
 func scanTrace(row pgx.Row) (core.TraceSummary, error) {
@@ -59,7 +60,7 @@ func scanTrace(row pgx.Row) (core.TraceSummary, error) {
 		&s.Errors, &s.Spans, &s.Calls, &s.CostUSD, &s.InputTokens, &s.CacheReadTokens, &s.CacheWriteTokens,
 		&s.ReasoningTokens, &s.OutputTokens, &s.UnpricedCalls, &s.UserID, &s.SessionID, &s.Tenant, &s.Environment,
 		&s.Release, &s.Tags, &meta, &s.Operations, &s.Models, &s.Names, &s.Tools, &s.Agents, &s.FailedSteps,
-		&s.Truncated, &s.Sensitive, &s.UpdatedAt)
+		&s.RootStatus, &s.FirstFailedStep, &s.Truncated, &s.Sensitive, &s.UpdatedAt)
 	if err != nil {
 		return core.TraceSummary{}, err
 	}
@@ -112,8 +113,16 @@ type traceMark struct{ project, traceID string }
 
 // RefreshTraces takes up to limit marks of traces_dirty, oldest first; waits until the writes in flight when it
 // took them have ended (at most settleWait); then recomputes each trace's summary in its own transaction, and
-// answers how many marks it took. A trace that fails is marked dirty again, and the others go on; the first
-// error is returned.
+// answers how many marks it took. A trace that fails is marked dirty again, and the others go on; the error is a
+// *core.TraceRefreshError that holds the first failure and how many traces failed. Any other error means no trace
+// was rebuilt: the marks could not be taken, or the wait failed and they were all put back.
+//
+// One trace that fails is not marked again: one whose summary the scan of the summaries stored before root_status
+// has read and that is still without one (scanMarked). Such a summary fails for what is stored, its spans or its
+// project's settings, so its mark would come back on every round for good, one more in the queue of the traces
+// coming in for each such summary of the installation. It keeps its summary as stored, with an empty root_status,
+// until a new span or call of the trace marks it and the rebuild goes through. A failure with ctx ended is the
+// round's, not the trace's, and its mark is put back.
 //
 // Why the wait: a trigger adds a mark with ON CONFLICT DO NOTHING, which takes no lock, so a writer whose
 // trigger found the mark already there may still be running when the marks are taken. Its rows would be missed
@@ -140,7 +149,7 @@ func (s *PG) RefreshTraces(ctx context.Context, limit int) (int, error) {
 		return len(marks), err
 	}
 	settings := map[string]core.TraceSettings{}
-	var first error
+	failed := &core.TraceRefreshError{}
 	for _, m := range marks {
 		ts, ok := settings[m.project]
 		var err error
@@ -153,13 +162,26 @@ func (s *PG) RefreshTraces(ctx context.Context, limit int) (int, error) {
 			err = s.refreshTrace(ctx, m, ts, now)
 		}
 		if err != nil {
-			s.remark(ctx, m)
-			if first == nil {
-				first = fmt.Errorf("trace %s of project %s: %w", m.traceID, m.project, err)
+			if !s.scanFailed(ctx, m) {
+				s.remark(ctx, m)
+			}
+			if failed.Failed++; failed.Err == nil {
+				failed.Err = fmt.Errorf("trace %s of project %s: %w", m.traceID, m.project, err)
 			}
 		}
 	}
-	return len(marks), first
+	if failed.Err != nil {
+		return len(marks), failed
+	}
+	return len(marks), nil
+}
+
+// scanFailed reports whether the trace of m, which could not be rebuilt, is one whose mark is not put back: its
+// summary is one the scan has read and that still has no root_status (scanMarked). Not when ctx has ended, which
+// fails every trace left, nor when the read fails: then the mark is put back, as for any other trace.
+func (s *PG) scanFailed(ctx context.Context, m traceMark) bool {
+	var scan bool
+	return ctx.Err() == nil && s.pool.QueryRow(ctx, scanMarked, m.project, m.traceID).Scan(&scan) == nil && scan
 }
 
 // settle waits until every transaction in flight now has ended, or settleWait has passed, and answers the
@@ -210,9 +232,23 @@ func (s *PG) remark(ctx context.Context, marks ...traceMark) {
 	}
 }
 
+// scanMarked reports whether the trace $2 of project $1 has a summary that ScanTraceSummaries marked and that was
+// not rebuilt since: one with no root_status that the scan has read, which is every such summary once the scan has
+// ended, and before that those up to the key traces_summary_scan holds. The scan marks each one it reads, and a
+// rebuild sets root_status, so the two facts say it without a column on the mark: a trace that a new call marks
+// before the scan reaches it is not the scan's, and one whose rebuild failed stays the scan's, also when a new
+// call marks it later.
+const scanMarked = `SELECT EXISTS (SELECT 1 FROM traces t WHERE t.project = $1 AND t.trace_id = $2 AND t.root_status = ''
+	AND NOT EXISTS (SELECT 1 FROM traces_summary_scan k WHERE (k.project, k.trace_id) < (t.project, t.trace_id)))`
+
 // refreshTrace recomputes one trace's summary in one transaction, with the media check. The transaction holds the
 // project lock a trace deletion holds and reads the spans after taking it, so a deletion either waits for the
 // summary and deletes it, or commits first and the summary is built without the deleted spans.
+//
+// A trace with no stored span gets no summary when its project has tracing off or its sample rate leaves the trace
+// out, and loses the one it has. Not when the mark is the scan's (scanMarked): that summary was stored while the
+// project kept the trace, nothing of the trace is new, and the rebuild only adds its root_status. An upgrade must
+// not take old traces off the list because the project lowered its sample rate or turned tracing off since.
 func (s *PG) refreshTrace(ctx context.Context, m traceMark, ts core.TraceSettings, now time.Time) error {
 	return s.writeTx(ctx, []string{m.project}, func(tx pgx.Tx) error {
 		spans, err := traceSpans(ctx, tx, m.project, m.traceID)
@@ -226,7 +262,13 @@ func (s *PG) refreshTrace(ctx context.Context, m traceMark, ts core.TraceSetting
 			return err
 		}
 		sum, listed := traces.Summarize(m.project, m.traceID, spans, calls, ts.MaxSpansPerTrace, now)
-		if !listed || len(spans) == 0 && (ts.Disabled || !traces.SampleKeeps(m.traceID, *ts.Sample)) {
+		keep := listed
+		if keep && len(spans) == 0 && (ts.Disabled || !traces.SampleKeeps(m.traceID, *ts.Sample)) {
+			if err := tx.QueryRow(ctx, scanMarked, m.project, m.traceID).Scan(&keep); err != nil {
+				return err
+			}
+		}
+		if !keep {
 			_, err := tx.Exec(ctx, `DELETE FROM traces WHERE project = $1 AND trace_id = $2`, m.project, m.traceID)
 			return err
 		}
@@ -238,7 +280,8 @@ func (s *PG) refreshTrace(ctx context.Context, m traceMark, ts core.TraceSetting
 			sum.DurationMS, sum.Status, sum.Errors, sum.Spans, sum.Calls, nanoText(traces.CostNanos(calls)), sum.InputTokens,
 			sum.CacheReadTokens, sum.CacheWriteTokens, sum.ReasoningTokens, sum.OutputTokens, sum.UnpricedCalls, sum.UserID,
 			sum.SessionID, sum.Tenant, sum.Environment, sum.Release, sum.Tags, string(meta), sum.Operations, sum.Models,
-			sum.Names, sum.Tools, sum.Agents, sum.FailedSteps, sum.Truncated, sum.Sensitive, sum.UpdatedAt); err != nil {
+			sum.Names, sum.Tools, sum.Agents, sum.FailedSteps, sum.RootStatus, sum.FirstFailedStep, sum.Truncated, sum.Sensitive,
+			sum.UpdatedAt); err != nil {
 			return err
 		}
 		// The media check: media follows its span's text rules. An upload can come before its span; once the span
@@ -249,6 +292,88 @@ func (s *PG) refreshTrace(ctx context.Context, m traceMark, ts core.TraceSetting
 			m.project, m.traceID, sum.RootSpanID)
 		return err
 	})
+}
+
+// summaryPass is where this process's own pass over the trace summaries stands (ScanTraceSummaries). It is kept
+// in memory, so every server start has one, and none is stored.
+type summaryPass struct {
+	mu   sync.Mutex
+	key  [2]string // the project and trace id of the last summary the pass read
+	done bool      // the pass has ended, or this process read the stored scan and makes none
+}
+
+// ScanTraceSummaries implements core.TraceStore: it reads the next limit summaries stored before migration 1210, in
+// key order after the key traces_summary_scan holds, marks dirty each that has no root_status, so RefreshTraces
+// rebuilds it with one, and moves the key past them, all in one transaction. When fewer than limit are left it
+// deletes the key, and it answers done once there is none. A summary written after 1210 has its root_status and is
+// only read. The marks go in byte order of project, then trace id, as the triggers add theirs. The rebuild of a
+// summary it marked adds the root_status and deletes no summary for the project's sample rate or for tracing
+// turned off (refreshTrace). The scan marks a summary once: one whose rebuild fails is not marked again
+// (RefreshTraces) and keeps its empty root_status, and the key is past it.
+//
+// Such a summary is read again at the next server start. A process that finds no key stored makes one pass of its
+// own, from the first key, with the same reads and the same marks, and keeps its place in memory (summaryPass):
+// what failed for a moment, as on a busy database, is rebuilt then, and what never rebuilds fails once more and is
+// skipped again. No key is stored during that pass, so each summary it marks is the scan's (scanMarked): its mark
+// does not come back, and its rebuild deletes nothing. A process that read the stored key makes no pass of its own:
+// the scan it ran is its pass, so no summary is marked twice in one run.
+func (s *PG) ScanTraceSummaries(ctx context.Context, limit int) (bool, error) {
+	s.rescan.mu.Lock()
+	defer s.rescan.mu.Unlock()
+	done, stored, key := false, false, s.rescan.key
+	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		var at [2]string
+		err := tx.QueryRow(ctx, `SELECT project, trace_id FROM traces_summary_scan LIMIT 1 FOR UPDATE`).Scan(&at[0], &at[1])
+		switch {
+		case err == nil:
+			stored, key = true, at
+		case !errors.Is(err, pgx.ErrNoRows):
+			return err
+		case s.rescan.done:
+			done = true
+			return nil
+		}
+		rows, _ := tx.Query(ctx, `SELECT project, trace_id, root_status = '' FROM traces
+			WHERE (project, trace_id) > ($1, $2) ORDER BY project, trace_id LIMIT $3`, key[0], key[1], limit)
+		var projects, traces []string
+		var unset bool
+		n := 0
+		if _, err := pgx.ForEachRow(rows, []any{&key[0], &key[1], &unset}, func() error {
+			n++
+			if unset {
+				projects, traces = append(projects, key[0]), append(traces, key[1])
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		if len(traces) > 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO traces_dirty (project, trace_id)
+				SELECT p COLLATE "C", t COLLATE "C" FROM unnest($1::text[], $2::text[]) AS u(p, t) ORDER BY 1, 2
+				ON CONFLICT DO NOTHING`, projects, traces); err != nil {
+				return err
+			}
+		}
+		done = n < limit
+		switch {
+		case !stored:
+			return nil
+		case done:
+			_, err = tx.Exec(ctx, `DELETE FROM traces_summary_scan`)
+		default:
+			_, err = tx.Exec(ctx, `UPDATE traces_summary_scan SET project = $1, trace_id = $2`, key[0], key[1])
+		}
+		return err
+	})
+	if err != nil {
+		return false, err
+	}
+	if stored {
+		s.rescan.done = true
+	} else {
+		s.rescan.key, s.rescan.done = key, done
+	}
+	return done, nil
 }
 
 // GetTrace answers a trace's stored summary, or core.ErrNotFound.

@@ -4,7 +4,7 @@
 // A rubric's words for its form: the judges that use a rubric, the form's own check (the server's rules,
 // said in words), the review's lines and the notice that names the judges a change reaches.
 import type { components } from '../../api/schema';
-import { count, decimal } from '../../lib/format';
+import { count, decimal, twoDecimals } from '../../lib/format';
 import { changedPaths, NAME, valueText } from '../../lib/objects';
 import type { Problem } from '../../ui/ObjectEditor';
 import type { JudgeObject, RubricSpec } from './judges';
@@ -37,6 +37,14 @@ export function usedBy(rubric: string, judges: JudgeObject[]): string[] {
 
 const BAD_NAME = 'use lowercase letters, digits, dots, dashes and underscores, starting with a letter or digit.';
 const isScore = (n: unknown) => typeof n === 'number' && n >= 0 && n <= 1;
+
+// rubricMissing names what a new rubric still needs before it can be reviewed: "a question" when it asks none, and
+// "a name for question 2" for each question without one. The form says them while Review and create is held.
+export function rubricMissing(spec: RubricSpec): string[] {
+  const criteria = list(spec.criteria);
+  if (!criteria.length) return ['a question'];
+  return criteria.flatMap((c, i) => (c.name ? [] : [`a name for question ${i + 1}`]));
+}
 
 // rubricProblem is everything the server would refuse, in the form's order, so the person fixes it in one
 // pass; each problem names the data-field it is about: criteria.<i>.name, criteria.<i>.choices.<j>.score,
@@ -110,7 +118,7 @@ export function rubricWarnings(spec: RubricSpec): string[] {
 export const percentOf = (share: number) => Number((share * 100).toFixed(6));
 const scoreText = (n: unknown) => (typeof n === 'number' ? decimal(n) : 'none');
 const labelsText = (n: number | undefined) => count(n && n > 0 ? n : DEFAULT_LABELS);
-const kappaText = (n: number | null | undefined) => (n ?? DEFAULT_KAPPA).toFixed(2);
+const kappaText = (n: number | null | undefined) => twoDecimals(n ?? DEFAULT_KAPPA);
 const shareText = (n: number | undefined) => `${percentOf(n ?? 0)}%`;
 const weightText = (n: number | undefined) => decimal(n || 1);
 

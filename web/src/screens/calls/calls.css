@@ -1,148 +1,169 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The calls screen. Every rule sits under .calls-page, so nothing reaches the other screens. */
+/* The calls screen. A rule sits under .calls-page, the page's root; under .dtbl, the kit's table, for a call's
+   cells, which another page's table of calls draws too (columns.tsx); under .sd-call, a call's detail, or .sd, a
+   step's detail, which the traces screen draws too. So nothing else reaches the other screens. */
 .calls-page{display:flex;flex-direction:column;flex:1;min-height:0}
-.calls-page .calls{position:relative}
-.calls-page .calls-bar{display:flex;align-items:flex-start;gap:8px;flex:none;padding:10px 20px;border-bottom:1px solid var(--line)}
-.calls-page .calls-bar .filter{flex:1;max-width:600px}
-.calls-page .calls-bar .seg{margin-top:2px}
-
-.calls-page .calls-note{display:flex;align-items:baseline;gap:6px;flex:none;margin:0;padding:8px 20px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
-
-/* the list. A pill goes under its model or vendor, so the name is not cut; the row grows to hold it. */
-.calls-page .ctr{display:grid;grid-template-columns:96px minmax(130px,2fr) minmax(90px,1fr) minmax(80px,.8fr) 32px 60px 44px 60px 80px 72px 92px;gap:12px;align-items:center;min-height:40px;padding:4px 20px;border-bottom:1px solid var(--line);font-size:13.5px;cursor:pointer;transition:background-color 150ms var(--ease)}
-.calls-page .ctr.th{position:sticky;top:0;z-index:2;min-height:34px;font-size:12px;color:var(--muted);background:var(--surface);cursor:default}
-.calls-page .ctr:not(.th):hover{background:var(--hover)}
-.calls-page .ctr.sel,.calls-page .ctr.sel:hover{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
-.calls-page .ctr .r{text-align:right}
-.calls-page .ctr .cell{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
-.calls-page .ctr .cell .mono{overflow:hidden;text-overflow:ellipsis}
-.calls-page .ctr .c-model,.calls-page .ctr .c-vendor{flex-direction:column;align-items:flex-start;gap:3px}
-.calls-page .ctr .c-model .mono,.calls-page .ctr .c-vendor .mono{max-width:100%}
-.calls-page .ctr .c-time{color:var(--muted);white-space:nowrap}
-.calls-page .ctr .c-st .st{font-size:13.5px}
-.calls-page .ctr .c-st .st.warn{color:var(--amber)}
-.calls-page .ctr .fbk{display:inline-flex;color:var(--amber)}
-.calls-page .ctr .lk{display:inline-flex;color:var(--muted)}
-.calls-page .c-meta,.calls-page .c-dot,.calls-page .c-why,.calls-page .c-utc{display:none}
-.calls-page .c-meta .dt{color:var(--faint)}
-/* the columns of an attempt, the chevron that opens a call's attempts, and the attempts under it */
-.calls-page .ctr .c-tier,.calls-page .ctr .c-att,.calls-page .ctr .c-cache,.calls-page .ctr .c-ttft{white-space:nowrap;color:var(--text-2)}
-.calls-page .ctr .c-att{display:flex;align-items:center;justify-content:flex-end;gap:4px}
-.calls-page .ctr.th .c-tier,.calls-page .ctr.th .c-att,.calls-page .ctr.th .c-cache,.calls-page .ctr.th .c-ttft{color:var(--muted)}
-.calls-page .ctr.th .c-tier{cursor:help}
-.calls-page .cgrp{position:relative}
-.calls-page .c-chev{position:absolute;left:0;top:10px;z-index:1;width:20px;height:20px;border-radius:5px}
-.calls-page .ctr.sub{min-height:34px;font-size:12.5px;color:var(--text-2);background:var(--well)}
-.calls-page .ctr.sub .c-op{padding-left:14px;color:var(--muted)}
-.calls-page .ctr.sub .c-st .st{font-size:12.5px}
-
-/* the trace line of the call panel */
-.calls-page .ptrace{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:-6px 0 16px;font-size:12.5px;color:var(--muted)}
-.calls-page .ptrace .mono{color:var(--text-2);overflow-wrap:anywhere}
-.calls-page .ptrace a{color:var(--violet);font-weight:500}
-.calls-page .ptrace a:hover{text-decoration:underline}
-
-.calls-page .calls-more{display:flex;justify-content:center;padding:12px 20px;border-bottom:1px solid var(--line)}
-.calls-page .legend2{display:flex;gap:18px;padding:12px 20px;font-size:12px;color:var(--muted)}
-.calls-page .legend2 span{display:inline-flex;align-items:center;gap:6px}
-.calls-page .legend2 .fbk{color:var(--amber)}
-.calls-page > .empty{padding-bottom:64px}
-
-/* the call panel */
-.calls-page .cp-t{display:flex;align-items:center;gap:10px;min-width:0}
-.calls-page .cp-t .mono{overflow:hidden;text-overflow:ellipsis}
-.calls-page .pmeta{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12.5px;color:var(--muted);margin-bottom:14px}
-.calls-page .pstats{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);margin-bottom:22px}
-.calls-page .pstats > div{padding:10px 12px;min-width:0}
-.calls-page .pstats > div + div{border-left:1px solid var(--line)}
-.calls-page .pstats small{display:block;font-size:12px;color:var(--muted)}
-.calls-page .pstats b{font-size:15px;font-weight:500}
-.calls-page .pstats .pv{display:block;font-size:12px;color:var(--muted)}
-.calls-page .ps-h{font-size:12.5px;font-weight:600;margin:0 0 8px;color:var(--text)}
-.calls-page .cr-now{margin:0 0 4px;font-size:12.5px}
-.calls-page .rv{margin:0 -14px 18px}
-.calls-page .att{position:relative;margin-bottom:22px}
-.calls-page .at{position:relative;display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:10px;padding:8px 0;align-items:start}
-.calls-page .at .nd{width:20px;height:20px;border-radius:99px;display:inline-flex;align-items:center;justify-content:center;margin-top:1px}
-.calls-page .at .nd.x{background:var(--red-bg);color:var(--red)}
-.calls-page .at .nd.ok{background:var(--green-bg);color:var(--green)}
-.calls-page .at .t1{font-weight:500}
-.calls-page .at .t1 .vm{font-weight:400;font-size:12px}
-.calls-page .at .tr{margin-left:4px;font-size:12px;font-weight:400;color:var(--muted)}
-.calls-page .at .t2{font-size:12.5px;color:var(--muted)}
-.calls-page .at .em{color:var(--faint);overflow-wrap:anywhere}
-.calls-page .at .fn{color:var(--amber)}
-.calls-page .at .t3{font-size:12.5px;text-align:right;color:var(--muted)}
-.calls-page .at:not(:last-child)::after{content:"";position:absolute;left:9.5px;top:31px;bottom:-9px;width:1px;background:var(--line)}
-.calls-page .tk{margin-bottom:22px}
-.calls-page .toks{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.calls-page .toks div{padding:8px 10px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
-.calls-page .toks small{display:block;font-size:12px;color:var(--muted)}
-.calls-page .toks b{font-weight:500}
-.calls-page details > summary{font-size:12.5px;color:var(--muted);cursor:pointer;width:max-content}
-.calls-page details > summary:hover{color:var(--text)}
-.calls-page .vusage{margin-top:10px}
-.calls-page .vusage .vrows{margin:8px 0 0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;max-height:260px;overflow:auto}
-.calls-page .txt{border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);margin-bottom:16px;overflow:hidden}
-.calls-page .txt > .lbl{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);background:var(--well)}
-.calls-page .txt .tn{padding:10px 12px;font-size:13.5px;line-height:1.6;color:var(--text-2);white-space:pre-wrap;overflow-wrap:anywhere}
-.calls-page .txt .tn + .tn{border-top:1px dashed var(--line)}
-.calls-page .txt .role{display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
-.calls-page .txt .think-t{margin-top:4px;color:var(--muted)}
-.calls-page .txt .tool{border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);overflow:hidden;white-space:normal}
-.calls-page .txt .tool .lbl{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);background:var(--well)}
-.calls-page .txt .tool .lbl .mono{color:var(--text-2)}
-.calls-page .txt pre{margin:0;font-size:12.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
-.calls-page .txt .tool pre,.calls-page .txt .tool .vrows{padding:8px 10px}
-.calls-page .txt .raw{padding:10px 12px;max-height:420px;overflow:auto;color:var(--text-2)}
-.calls-page .txt .cut{padding:8px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
-.calls-page .trunc{margin:-6px 0 16px;font-size:12.5px;color:var(--muted)}
-.calls-page .ns{display:flex;gap:10px;align-items:flex-start;padding:14px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2);margin-bottom:16px}
-.calls-page .ns svg{color:var(--muted);margin-top:2px}
-.calls-page .ns b{display:block;font-weight:500;color:var(--text)}
-
-/* a laptop, the sidebar beside the list: Tier, Attempt, Cache and TTFT step aside, so the list fits without
-   scrolling sideways; a call's attempts are a click away */
-@media (min-width:1024px) and (max-width:1279px){
-  .calls-page .ctr{grid-template-columns:96px minmax(130px,2fr) minmax(90px,1fr) minmax(80px,.8fr) 80px 72px 92px}
-  .calls-page .ctr .c-tier,.calls-page .ctr .c-att,.calls-page .ctr .c-cache,.calls-page .ctr .c-ttft{display:none}
+/* a call's cells, under the table that holds them and not under this page: a chart's peek lists calls with the
+   same columns, and needs no calls page around its table. A call's name is one line, cut with an ellipsis at
+   320px (its tooltip holds all of it), so one long operation cannot push the other columns off the screen. */
+.dtbl .calls-name{display:flex;align-items:center;gap:8px;min-width:0}
+.dtbl .calls-name > :first-child{min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dtbl .calls-lk{flex:none}
+.dtbl .calls-muted{color:var(--muted)}
+.dtbl .calls-who{display:block;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* a cell's chips wrap under each other where its column is short of room: a call that failed and also fell back
+   has two after its vendor, and a narrow card's table must not scroll sideways for the second */
+.dtbl .calls-cell{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0}
+/* the chip that shows a call's attempts is a button around the kit's chip, with no box of its own: the chip's
+   outline answers the pointer and says that the attempts show, and the focus ring is the button's */
+.dtbl .calls-tg{position:relative;display:inline-flex;flex:none;margin:0;padding:0;border:0;border-radius:5px;background:transparent;font:inherit;color:inherit;cursor:pointer}
+.dtbl .calls-tg > span{transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
+.dtbl .calls-tg:hover > span,.dtbl .calls-tg[aria-expanded="true"] > span{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text)}
+.dtbl .calls-tg:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+/* a call's attempts, in the row under it. A line starts where the call's row starts: its mark under the row's
+   status icon and its words under the row's name, and a line that wraps goes on under the name. Those two places
+   are the kit's, and not the same on a page, beside an open call and on a phone, so no number of them is written
+   here: the list says them as --row-icon and --row-name (styles/listbody.css). The mark
+   is 14px to the icon's 16px, so it stands 1px in; with the line's 10px gap that is the 25px its margin leaves. */
+.dtbl .calls-atts{margin:0;padding:6px 20px 8px var(--row-name,0px);list-style:none;background:var(--well)}
+.dtbl .calls-att{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:32px;font-size:12.5px;color:var(--text-2)}
+.dtbl .calls-att > :first-child{flex:none;margin-left:calc(var(--row-icon,0px) - var(--row-name,0px) + 1px);margin-right:max(0px,calc(var(--row-name,0px) - var(--row-icon,0px) - 25px))}
+.dtbl .calls-att:hover{color:var(--text)}
+.dtbl .calls-att-n{min-width:72px;color:var(--muted)}
+/* the call list keeps its cells on one line with its columns' own nowrap (the kit's dtbl-nw), and scrolls
+   sideways when it has not the room; a cell's chips then stay on that line too. The gutters are the call list's
+   table's, found by its name so no other table is reached: thirteen columns, 6px at each side of a cell, not the
+   table's 10px, as on Traces */
+@media (min-width:768px){
+  .dtbl .dtbl-nw .calls-cell{flex-wrap:nowrap}
+  /* a table in a narrow card whose rows are one line (columns.tsx's oneLine): the vendor's column takes the width
+     the others leave and asks for none, so what a call says of its end never widens the table. The vendor stays
+     whole and the chips after it give way, the last one first, each cut with an ellipsis inside its own box */
+  .dtbl .dtbl-row > td:has(.calls-one){width:100%;min-width:120px;max-width:0}
+  .dtbl .dtbl-row td .calls-cell.calls-one{display:flex;flex-wrap:nowrap;padding:0;white-space:nowrap}
+  .dtbl .calls-one > *{flex:0 1 auto;min-width:26px}
+  .dtbl .calls-one > .ent{flex:none}
+  .dtbl .calls-one > :nth-child(n+3){flex-shrink:1000}
+  .dtbl .calls-cut{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .calls-page .dtbl[aria-label="Calls"] :is(th,td):not(:first-child){padding-left:6px}
+  .calls-page .dtbl[aria-label="Calls"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}
+}
+@media (max-width:767px){
+  .dtbl .calls-name > :first-child{max-width:100%}
+  .dtbl .calls-atts{padding-right:16px}
+  /* an attempt wraps to a second line here, so each keeps clear of the next: its own lines stand closer to
+     each other than to another attempt's */
+  .dtbl .calls-att{padding:5px 0}
+  /* under a thumb the attempts chip's hit area is taller than its box, as a tag's is */
+  .dtbl .calls-tg::after{content:"";position:absolute;inset:-8px -2px}
+  /* a chip's cell shows no label on a phone, so one with no value would be a dash that says nothing: a failed
+     call's line is its duration and its vendor */
+  .calls-page .dtbl[aria-label="Calls"] .dtbl-row > td:not(.dtbl-named):not(.dtbl-aside):has(> .dtbl-v > .none){display:none}
+  /* A call's card is two lines, every card, and both are the kit's (styles/datatable.css): the caller rides on
+     the first after the name and is the part that gives way (the column's phone 'first'), and the second, what
+     answered and what it took, never wraps (the table's phoneOneLine). A long caller is cut at the line's end
+     here, not at the 200px of its column on a wide screen. */
+  .dtbl .dtbl-first .calls-who{max-width:100%}
+  /* a tag or a name longer than its share of the line is cut inside its own box, which stays whole */
+  .calls-page .dtbl[aria-label="Calls"] .calls-cell{flex-wrap:nowrap;max-width:100%}
+  .calls-page .dtbl[aria-label="Calls"] .calls-cell > *{flex:0 1 auto;min-width:0;overflow:hidden}
 }
 
-/* a tablet or a phone: the sidebar leaves the list no room for a table, so each call is two lines */
-@media (max-width:1023px){
-  .calls-page .ctr{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"op cost" "meta lat";gap:0 12px;padding:9px 20px;min-height:58px}
-  .calls-page .ctr.th{display:none}
-  .calls-page .ctr .c-time,.calls-page .ctr .c-model,.calls-page .ctr .c-vendor,.calls-page .ctr .c-st{display:none}
-  .calls-page .ctr .c-tier,.calls-page .ctr .c-att,.calls-page .ctr .c-cache,.calls-page .ctr .c-ttft{display:none}
-  .calls-page .c-chev{top:19px;width:16px}
-  .calls-page .ctr.sub{min-height:48px}
-  .calls-page .ctr .c-op{display:flex;grid-area:op}
-  .calls-page .ctr .c-cost{display:block;grid-area:cost;font-weight:500}
-  .calls-page .ctr .c-lat{display:block;grid-area:lat;font-size:12.5px;color:var(--muted)}
-  .calls-page .ctr .c-meta{display:flex;grid-area:meta;font-size:12.5px;color:var(--muted);gap:6px;align-items:center;min-width:0;white-space:nowrap;overflow:hidden}
-  /* the line's last item, the time or the tier, always shows; a long model or vendor name gives way */
-  .calls-page .ctr .c-meta > .mono{min-width:0;overflow:hidden;text-overflow:ellipsis}
-  .calls-page .ctr .c-meta > :last-child{flex:none}
-  .calls-page .c-utc{display:block;margin:0;padding:6px 20px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}
-  .calls-page .ctr .c-dot{display:inline-block;width:6px;height:6px;border-radius:9px;background:var(--green-dot);flex:none;margin-right:2px}
-  .calls-page .ctr .c-dot.fail{background:var(--red-dot)}
-  .calls-page .ctr .c-dot.warn{background:var(--amber-dot)}
-  .calls-page .ctr .c-why{display:block;flex:0 100 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
-  .calls-page .ctr .c-why.fail{color:var(--red)}
-  .calls-page .ctr .c-why.warn{color:var(--amber)}
-}
+/* the trace of the call's attributes: the id to copy (the kit's chip, cut where the line is short), then the links */
+.sd-call .ptrace{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0}
+.sd-call .ptrace .idchip{flex:0 1 auto;min-width:0}
+.sd-call .ptrace .link{display:inline-flex;align-items:center;gap:4px;font-size:inherit;white-space:nowrap}
+
+/* the call's attributes and its tokens are the kit's rows, a label and a value each, as a span's step has them */
+.sd-call .pfacts dd > *{vertical-align:middle}
+/* the head over a call's scores, which the datasets screen draws in the call's Feedback section */
+.sd-call .ps-h{font-size:12.5px;font-weight:600;margin:0 0 8px;color:var(--text)}
+/* a section of the call's attributes (the kit's Section): the route, the tokens, the units, the verdicts */
+.sd-call .sd-panel > .fsec{padding:6px 0 0;border-top:0}
+.sd-call .sd-panel > .fsec > .fsec-h h3{font-size:12.5px}
+.sd-call .rv{margin:0 -14px}
+.sd-call .vusage{padding:0}
+.sd-call .vusage .vrows{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;max-height:260px;overflow:auto}
+/* a step's detail (CallParts.tsx): a call here, a trace's span in the traces screen. Its root .sd has no side
+   padding: the panel or the peek column that holds it pads it. */
+.sd{display:flex;flex-direction:column;min-width:0}
+.sd-h{display:flex;align-items:center;gap:10px;min-width:0;padding-top:14px}
+.sd-h h2{margin:0;min-width:0;font-size:15px;font-weight:600;letter-spacing:-.005em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* a long name and a long id share the line: the id gives way first, down to its first letters, then the name is
+   cut; the action at the end keeps its size, so nothing leaves the column */
+.sd-h .idchip{flex:0 1000 auto;min-width:56px;max-width:132px}
+.sd-h > .btn,.sd-h > .ibtn{flex:none}
+.sd-kind{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;background:var(--hover);color:var(--text-2);flex:none}
+.sd-sp{flex:1}
+.sd-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 0 4px}
+/* a chip longer than the line (a model's id on a phone) is cut at the line's end, never wider than the step */
+.sd .sd-meta > *{flex:0 1 auto;min-width:0;overflow:hidden}
+.sd-st{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
+.sd .sd-meta > .sd-st{margin-right:4px;overflow:visible}
+/* the records the step ran for, as linked tags on a line of their own under the measures, then that it went through
+   bobr, a plain chip of the same line (traces/TreeRow.tsx, StepKind). What kind of step it is, the tile before its
+   name says. The line wraps: a chip that does not fit starts the next one, whole */
+.sd-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;padding:2px 0 6px}
+.sd-tags > *{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden}
+/* the tabs stay at the top of what scrolls the step while the picked panel scrolls under them, on the color of
+   what holds the step: the page's surface, or --sd-bg where the holder says so (the call's side panel here, the
+   span's in traces.css, whose surface is the sheet's). They stick under the padding of the box that scrolls: the
+   band of their own color above them covers that padding, and what sits before the tabs is drawn over the band. */
+.sd-top{position:relative;z-index:3;display:flex;flex-direction:column;min-width:0}
+.sd-tabs.btabs{position:sticky;top:0;z-index:2;flex:none;background:var(--sd-bg,var(--surface));box-shadow:inset 0 -1px 0 var(--line),0 -24px 0 var(--sd-bg,var(--surface))}
+/* the call's peek floats over another page on the sheet's color, and sits beside the call list on the page's */
+.cpanel .sd{--sd-bg:var(--sheet)}
+.calls-page .peek-layout > .cpanel .sd{--sd-bg:var(--surface)}
+/* the note that no text is kept is the kit's note with this sheet's class beside it: in the text's place under its
+   tab */
+.sd .sd-panel > .pnote{margin:4px 0 8px;font-size:12.5px}
+.sd-call .pnote b{font-weight:500;color:var(--text)}
+/* a tab says how much its panel holds */
+.sd-tabs .tab{gap:6px}
+.sd-tabs .n{font-size:12.5px;font-weight:400;color:var(--faint)}
+.sd-tabs .tab.on .n{color:inherit;opacity:.75}
+.sd-secs{display:flex;flex-direction:column;padding:4px 0 32px}
+/* the title line of a section that folds (a call's attempts, over the tabs): the title, how much it holds */
+.sd .sd-sec .fsec-h{gap:8px}
+/* the title keeps its own width on one line: its button's negative margin must not make it wrap */
+.sd .sd-sec .fsec-h h3{flex:none;font-size:13.5px;white-space:nowrap}
+.sd .sd-sec .fsec-h h3 > button{max-width:none}
+/* the picked tab's panel, with a line over it for a count in words and its tools */
+.sd-panel{display:flex;flex-direction:column;gap:8px;min-width:0;padding-top:12px}
+.sd-panel[hidden]{display:none}
+.sd-panel-h{display:flex;align-items:center;gap:8px;min-height:28px}
+.sd-n{min-width:0;font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sd-fmt{flex:none}
+.sd .sd-fmt button{height:22px;padding:0 8px;font-size:12px}
+.sd-copy,.sd-add{flex:none}
+/* the attempts of a call a step went through, over its tabs: a row an attempt */
+.sd .sd-atts{padding:4px 0 6px;border-top:0}
+.sd .sd-at-rows{grid-template-columns:minmax(0,132px) minmax(0,1fr)}
+.sd-at{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;white-space:normal}
+/* An attempt's own lines, under its row: the thinking level, then how it ended. */
+.sd .sd-at-l{flex:1 1 100%;min-width:0;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.sd .sd-at-fn{color:var(--amber)}
+.sd .sd-at-em{color:var(--faint)}
+.sd-call .sd-at-notes{margin-bottom:22px}
+.sd-empty{margin:0;font-size:12.5px;color:var(--muted)}
+.sd-wait{min-height:96px}
+.sd-rows{padding:10px 12px;max-height:420px;overflow:auto;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
+/* as rows of worded keys, the keys take what they need and at most two fifths, so a nested value keeps its width */
+.sd dl.sd-rows{grid-template-columns:fit-content(40%) minmax(0,1fr)}
+/* a turn's thinking, folded away (the kit's Section fold) in a box of its own among the message cards */
+.sd .sd-think.fsec{padding:4px 12px;border-top:0;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
+.sd .sd-think .fsec-h h3{font-size:12.5px;font-weight:400}
+.sd .sd-think .fsec-tg{color:var(--muted)}
+.sd .sd-think .fsec-body > div{color:var(--muted);line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+/* a call's detail has a root of its own, so its rules reach it on any screen that draws a call; the root is no
+   box: the step's frame is laid out by what holds it */
+.sd-call{display:contents}
 
 @media (max-width:767px){
-  .calls-page .calls-bar{padding:10px 16px}
-  .calls-page .calls-bar .filter{max-width:none}
-  .calls-page .calls-note{padding:8px 16px}
-  .calls-page .c-utc{padding:6px 16px}
-  .calls-page .ctr{padding:9px 16px}
-  .calls-page .calls-more{padding:12px 16px}
-  .calls-page .legend2{padding:12px 16px;flex-wrap:wrap;gap:8px 16px}
-  .calls-page .pstats{grid-template-columns:1fr 1fr 1.4fr}
-  .calls-page .pstats b{font-size:14px}
-  .calls-page .toks{grid-template-columns:repeat(2,1fr)}
+  .sd-h{flex-wrap:wrap}
+  .sd-h h2{flex:1 1 150px}
+  .sd-h .idchip{order:5;max-width:100%}
+  .sd .sd-fmt button{height:28px;padding:0 10px}
 }

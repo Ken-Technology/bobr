@@ -6,7 +6,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { setTransport } from '../api/client';
 import type { RouteVendor, Tier } from '../api/types';
 import { fixtureTransport } from '../fixtures/transport';
-import { RouteLanes, RouteView, routeSentence, takenOrder } from './RouteView';
+import { RouteLanes, RouteNames, RouteTags, RouteView, routeSentence, takenOrder } from './RouteView';
 
 const A: RouteVendor = { vendor: 'fake-a', vendor_model: 'a-large' };
 const B: RouteVendor = { vendor: 'fake-b', vendor_model: 'b-large' };
@@ -17,6 +17,13 @@ const LARGE: Tier[] = [
   { vendors: [{ ...C, capabilities: { thinking_levels: ['low', 'high'] } }] },
 ];
 const texts = (root: ParentNode, selector: string) => [...root.querySelectorAll(selector)].map((e) => e.textContent);
+// note is the line under a vendor's row: its sentence, the words that say how many more rules there are (the kit's
+// Term) and those rules, which the words' tooltip holds.
+const note = (row: ParentNode) => ({
+  line: row.querySelector('.rv-notes .rv-note')?.textContent,
+  more: row.querySelector('.rv-notes .rv-more > .term')?.textContent,
+  tip: row.querySelector('.rv-notes .rv-more > [role="tooltip"]')?.textContent,
+});
 
 describe('routeSentence', () => {
   it('says who a route sends calls to, tier by tier', () => {
@@ -46,11 +53,32 @@ describe('routeSentence', () => {
 });
 
 describe('RouteView', () => {
-  it("links each entry's vendor to its page", () => {
+  it("draws each entry's vendor as the record it is: the kit's tag, with the vendor's icon, that opens its page", () => {
     render(<RouteView route={LARGE} model="large-1" />);
     expect([...document.querySelectorAll('.vrow .n a')].map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
-      ['fake-a', '#/vendors/fake-a', 'ent mono'], ['fake-b', '#/vendors/fake-b', 'ent mono'], ['fake-c', '#/vendors/fake-c', 'ent mono'],
+      ['fake-a', '#/vendors/fake-a', 'chip ol'], ['fake-b', '#/vendors/fake-b', 'chip ol'], ['fake-c', '#/vendors/fake-c', 'chip ol'],
     ]);
+    // The tag is the one RouteTags draws on a list: the icon first, then the name, and nothing else in the cell.
+    const tag = document.querySelector('.vrow .n')!;
+    expect([tag.children.length, tag.querySelector('a > svg:first-child') !== null]).toEqual([1, true]);
+    render(<RouteTags tiers={[{ vendors: [A] }]} />);
+    expect(document.querySelector('.rv-tags a')!.innerHTML).toBe(tag.querySelector('a')!.innerHTML);
+    // A vendor's name is a name, in the text's font; the id the vendor knows the model by is in the code font.
+    expect(tag.querySelector('.mono')).toBeNull();
+    expect(document.querySelector('.vrow .vm > .mono')!.textContent).toBe(A.vendor_model);
+  });
+
+  it('writes a route as names in the text font, and never ends a line on the arrow', async () => {
+    const { container } = render(<RouteNames route={[{ vendors: [A, B] }, { vendors: [C] }]} />);
+    const route = container.querySelector('.rg-route')!;
+    expect(route.textContent).toBe('fake-a, fake-b → fake-c');
+    expect([...route.querySelectorAll('a')].map((a) => a.className)).toEqual(['ent', 'ent', 'ent']);
+    // The arrow and the name after it are one piece that does not break.
+    expect(route.querySelector('.rv-keep')!.textContent).toBe('→ fake-c');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/route.css`, 'utf8');
+    expect(css).toContain('.rv-keep{white-space:nowrap}');
   });
 
   it("names a third tier's place in words, with its stored number under it", () => {
@@ -69,7 +97,9 @@ describe('RouteView', () => {
     render(<RouteView route={LARGE} model="large-1" />);
     const route = screen.getByRole('group', { name: 'Route of large-1' });
     expect(route.querySelector('.rv-say')?.textContent).toBe('Calls go to fake-a (75%) and fake-b (25%). If both fail or are at their limits, they go to fake-c.');
-    expect(texts(route, '.rv-say .mono')).toEqual(['fake-a', 'fake-b', 'fake-c']);
+    // A vendor's name is a name: the text face, and no code font in the sentence.
+    expect(texts(route, '.rv-say .nm')).toEqual(['fake-a', 'fake-b', 'fake-c']);
+    expect(texts(route, '.rv-say .mono')).toEqual([]);
     expect(within(screen.getByRole('group', { name: 'Tier 0' })).getByText('First choice').tagName).toBe('B');
     expect(within(screen.getByRole('group', { name: 'Tier 1' })).getByText('Fallback').tagName).toBe('B');
     expect(texts(route, '.tier .tl small')).toEqual(['Tier 0', 'Tier 1']);
@@ -78,7 +108,7 @@ describe('RouteView', () => {
     expect(route.querySelector('.rseg.first')).toBeTruthy();
   });
 
-  it("says each vendor's timeouts, limits and own rules under its row, and the route's rules once", () => {
+  it("says each vendor's limits in its row and its timeout on one line under it, its other rules in that line's tooltip, and the route's rules once", () => {
     const route: Tier[] = [
       { vendors: [{ ...A, limits: { concurrency: 32, rpm: 1200 }, timeout_ms: 30000, on: { timeout: 'retry', rate_limit: 'next_tier' }, retry_ms: 30000 }] },
       { vendors: [B] },
@@ -86,13 +116,22 @@ describe('RouteView', () => {
     render(<RouteView route={route} model="large-1" />);
     const [a, b] = [...document.querySelectorAll('.vrow')];
     expect(a.querySelector('.lim')?.textContent).toBe('32 at once, 1,200 a minute');
-    expect(texts(a, '.rv-notes p')).toEqual([
-      'Each try may take up to 30 s (a stream, up to its first chunk), then counts as failed.',
-      'On a timeout, bobr retries it for up to 30 s, then tries another vendor.',
-      "On the vendor's rate limit, the call goes straight to the next tier.",
-    ]);
+    // Each limit is one piece with its unit: a narrow row breaks between two of them, never inside one.
+    expect(texts(a, '.lim > .rv-keep')).toEqual(['32 at once,', '1,200 a minute']);
+    // One line under the row: how long a try may take. What else the entry sets is in the tooltip of the words
+    // after it, which say how many rules that is.
+    expect(a.querySelectorAll('.rv-notes p')).toHaveLength(1);
+    expect(note(a)).toEqual({
+      line: 'Each try may take up to 30\u00a0s (a stream, up to its first chunk), then counts as failed.',
+      more: '2 more rules',
+      tip: "On a timeout, bobr retries it for up to 30\u00a0s, then tries another vendor. On the vendor's rate limit, the call goes straight to the next tier.",
+    });
+    // The words take the focus, and the tooltip is their description: a keyboard and a screen reader get the rules.
+    const words = a.querySelector<HTMLElement>('.rv-more > .term')!;
+    expect([words.tabIndex, words.getAttribute('aria-describedby')]).toEqual([0, a.querySelector('.rv-more > [role="tooltip"]')!.id]);
     expect(b.querySelector('.lim')?.textContent).toBe('No limits');
-    expect(texts(b, '.rv-notes p')).toEqual(["Each try may take as long as the call's own deadline."]);
+    // An entry with nothing more to say has the line alone.
+    expect(note(b)).toEqual({ line: "Each try may take as long as the call's own deadline.", more: undefined, tip: undefined });
     expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails', 'When a vendor is at its limit']);
     expect(texts(document, '.rv-rules dd')).toEqual([
       'bobr tries another vendor of the tier, then the next tier. A refusal, a bad request or a canceled call stops the call. Rules a vendor sets for itself are under its row.',
@@ -100,10 +139,24 @@ describe('RouteView', () => {
     ]);
   });
 
+  it("draws the line under a row muted, and holds a vendor's tag to its cell", async () => {
+    // jsdom lays nothing out, so the rules are read from the stylesheet, without its comments.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/../styles/route.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.rv .rv-notes{grid-column:2 / -1;font-size:12.5px;color:var(--muted)}');
+    // A long vendor name is cut inside its tag, which never leaves the name's column: the tag is a block there,
+    // as a flex box ends no text in an ellipsis, with its icon set as the chip's own gap sets it.
+    expect(css).toContain('.rv .vrow .n{min-width:0}');
+    expect(css).toContain('.rv .vrow .n > a{display:block;width:fit-content;max-width:100%;line-height:22px;overflow:hidden;text-overflow:ellipsis}');
+    expect(css).toContain('.rv .vrow .n > a > svg{display:inline-block;margin-right:4px;vertical-align:-2px}');
+  });
+
   it("says when a vendor's own rule for bobr's own limit replaces the skip", () => {
     // The gate refuses a full entry with the failure kind limited, and the engine follows the entry's rule for it.
     render(<RouteView route={[{ vendors: [{ ...A, limits: { concurrency: 4 }, on: { limited: 'stop' } }] }]} />);
-    expect(texts(document, '.vrow .rv-notes p')).toContain("On bobr's own limit, the call stops with that error.");
+    expect(note(document)).toMatchObject({ more: '1 more rule', tip: "On bobr's own limit, the call stops with that error." });
     expect(texts(document, '.rv-rules dd')[1]).toBe(
       "A vendor at its limit is skipped at once: the call goes to the next vendor, as after a failure. A vendor with its own rule for bobr's own limit follows that rule when its limits are full.",
     );
@@ -118,26 +171,28 @@ describe('RouteView', () => {
   it("says a stream's bounds, and leaves out the limit rule when nothing is limited", () => {
     render(<RouteView route={LARGE} />);
     const a = document.querySelector('.vrow') as HTMLElement;
-    expect(texts(a, '.rv-notes p')).toEqual([
-      'Each try may take up to 30 s (a stream, up to its first chunk), then counts as failed.',
-      'A stream counts as failed when its first output takes over 3.0 s, its first answer text takes over 6.0 s or a gap between chunks passes 10 s.',
-    ]);
+    expect(note(a)).toEqual({
+      line: 'Each try may take up to 30\u00a0s (a stream, up to its first chunk), then counts as failed.',
+      more: '1 more rule',
+      tip: 'A stream counts as failed when its first output takes over 3.0\u00a0s, its first answer text takes over 6.0\u00a0s or a gap between chunks passes 10\u00a0s.',
+    });
     expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails']);
   });
 
   it("names the body fields an entry sends, in name order", () => {
     render(<RouteView route={[{ vendors: [{ ...A, body: { route_hint: 'x', provider: { ignore: ['h1'] } } }] }]} />);
     const a = document.querySelector('.vrow') as HTMLElement;
-    expect(texts(a, '.rv-notes p')).toContain('Each request to it sends the body fields provider, route_hint as set here.');
+    // In a tooltip a field's name is the name alone, with no mark around it.
+    expect(note(a).tip).toBe('Each request to it sends the body fields provider, route_hint as set here.');
   });
 
   it("draws a pool tier's sharing, and its wait as the first tier's", () => {
     render(<RouteView route={[{ vendors: [A, B], pool: { initial: 8, min: 2, queue_ms: 2000 } }, { vendors: [C] }]} />);
     expect(texts(document, '.rv-pool')).toEqual([
-      'Its vendors share the load by the limits bobr learns. A new vendor starts at 8 at once, never below 2 at once. When every vendor is full, a call waits up to 2.0 s for a free slot.',
+      'Its vendors share the load by the limits bobr learns. A new vendor starts at 8 at once, never below 2 at once. When every vendor is full, a call waits up to 2.0\u00a0s for a free slot.',
     ]);
     expect(texts(document, '.rv-rules dd')[1]).toBe(
-      'When every vendor of the first tier is full, a call waits up to 2.0 s for a free slot. A vendor at its limit is skipped at once: the call goes to the next vendor, as after a failure.',
+      'When every vendor of the first tier is full, a call waits up to 2.0\u00a0s for a free slot. A vendor at its limit is skipped at once: the call goes to the next vendor, as after a failure.',
     );
   });
 
@@ -207,6 +262,24 @@ describe('RouteView', () => {
   });
 });
 
+describe('RouteTags', () => {
+  it("draws the kit's arrow before each tier after the first, named for a screen reader, and no text arrow", () => {
+    const { container } = render(<RouteTags tiers={[{ vendors: [A, B, A] }, { vendors: [] }, { vendors: [C] }]} />);
+    // A vendor named twice in a tier is drawn once, and a tier with no vendor is left out.
+    expect([...container.querySelectorAll('.rv-tier')].map((t) => t.textContent)).toEqual(['fake-afake-b', 'fake-c']);
+    const then = screen.getAllByRole('img', { name: 'then' });
+    expect(then).toHaveLength(1);
+    expect(then[0].querySelector('svg')).toBeTruthy();
+    expect(then[0].parentElement!.textContent).toBe('fake-c');
+    expect(container.textContent).not.toContain('→');
+  });
+
+  it('says "No route" for a route with no vendor', () => {
+    const { container } = render(<RouteTags tiers={[{ vendors: [] }]} />);
+    expect(container.textContent).toBe('No route');
+  });
+});
+
 describe('RouteLanes', () => {
   it('draws each lane of a model under its title, the batch lane without rules', () => {
     const lanes: Tier[] = [{ vendors: [A, { ...B, vendor_model: 'b-flex', lane: 'flex' }, { ...C, vendor_model: 'c-batch', lane: 'batch' }] }];
@@ -237,10 +310,11 @@ describe('RouteView says what the server does', () => {
 
   it('says a retry with no retry_ms as up to 2 more tries', () => {
     render(<RouteView route={[{ vendors: [{ ...A, on: { server_error: 'retry', timeout: 'retry' } }] }]} />);
-    expect(texts(document, '.vrow .rv-notes p')).toEqual([
-      "Each try may take as long as the call's own deadline.",
-      'On a server error or a timeout, bobr retries it up to 2 times, then tries another vendor.',
-    ]);
+    expect(note(document)).toEqual({
+      line: "Each try may take as long as the call's own deadline.",
+      more: '1 more rule',
+      tip: 'On a server error or a timeout, bobr retries it up to 2 times, then tries another vendor.',
+    });
   });
 
   it("says a later tier's pool wait does not apply", () => {
@@ -268,7 +342,7 @@ describe('RouteView says when bobr stops sending to a vendor', () => {
     setTransport(status({ breaker: { failures: 5, cool_down_ms: 30_000, vendor_cool_down_ms: 300_000, max_open_ms: 3_600_000, slow_timeout_ms: 5_000 } }));
     render(<RouteView route={LARGE} />);
     await waitFor(() => expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails', 'When a vendor keeps failing']));
-    expect(texts(document, '.rv-rules dd')[1]).toMatch(/^After 5 failures in a row, bobr stops sending this model's calls to that vendor for 30 s/);
+    expect(texts(document, '.rv-rules dd')[1]).toMatch(/^After 5 failures in a row, bobr stops sending this model's calls to that vendor for 30\u00a0s/);
   });
 
   it('puts it between a failed try and a vendor at its limit', async () => {

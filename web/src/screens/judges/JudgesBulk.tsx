@@ -51,7 +51,7 @@ export function judgeProblem(e: JudgeEdit): string | undefined {
 }
 
 // judgeEditWords is what e sets, in words for the set's title and the banner: ["max tokens to 400", "temperature to 0"].
-// named writes the model's name: as it is for the title, in backticks for the banner, which draws it in mono.
+// named writes the model's name: as it is for the title, in backticks for the banner, which draws it as a name, in the text face.
 export function judgeEditWords(e: JudgeEdit, named: (name: string) => string = (n) => n): string[] {
   const w: string[] = [];
   if (e.model !== null) w.push(`the model to ${named(e.model)}`);
@@ -62,21 +62,23 @@ export function judgeEditWords(e: JudgeEdit, named: (name: string) => string = (
 }
 
 
-// Names lists judge names in mono, the first SHOWN of them, then "and N more".
+// Names lists judge or model names, each a name in the text face (the kit's .nm), the first SHOWN of them, then
+// "and N more".
 function Names({ names }: { names: string[] }) {
   const more = names.length - SHOWN;
   return (
     <>
-      {names.slice(0, SHOWN).map((n, i) => <span key={n}>{i > 0 && ', '}<code>{n}</code></span>)}
+      {names.slice(0, SHOWN).map((n, i) => <span key={n}>{i > 0 && ', '}<span className="nm">{n}</span></span>)}
       {more > 0 && ` and ${count(more)} more`}
     </>
   );
 }
 
-// Now is what a judge sends today, its model's or runner's names in mono: "small-2, 300 max tokens, the model's temperature".
+// Now is what a judge sends today: "small-2, 300 max tokens, the model's temperature". Its model's name is a name,
+// in the text face as a name is everywhere; a runner is no object of the project, and its id is in the code font.
 function Now({ j }: { j: JudgeObject }) {
   const s = j.spec;
-  const runs = s.model ? <code>{s.model}</code> : s.runner ? <>runner <code>{s.runner}</code></> : <>panel <Names names={s.panel ?? []} /></>;
+  const runs = s.model ? <span className="nm">{s.model}</span> : s.runner ? <>runner <span className="mono">{s.runner}</span></> : <>panel <Names names={s.panel ?? []} /></>;
   return (
     <>
       {runs}
@@ -103,7 +105,7 @@ export function EditJudgesDrawer({ picked, onClose, onApplied }: ActionProps<Jud
       <div className="jb-now">
         <div className="jb-lbl">Now</div>
         <ul>
-          {picked.slice(0, SHOWN).map((j) => <li key={j.name}><code>{j.name}</code> <span className="muted"><Now j={j} /></span></li>)}
+          {picked.slice(0, SHOWN).map((j) => <li key={j.name}><span className="nm">{j.name}</span> <span className="muted"><Now j={j} /></span></li>)}
         </ul>
         {picked.length > SHOWN && <p className="muted">and {count(picked.length - SHOWN)} more</p>}
       </div>

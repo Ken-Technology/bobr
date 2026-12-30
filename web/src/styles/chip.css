@@ -1,0 +1,76 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* StatusIcon: the state of a row as a filled circle with a glyph, first in the row. Green passes or runs, red fails,
+   amber warns, grey is switched off, and a grey ring with a dash is neutral. The glyph is cut in the color of the surface; the amber circle is the bright
+   amber, so its dash is dark in both themes. 16px in a row, 14px in a tight line, 20px in a header. */
+.si{position:relative;display:inline-block;width:16px;height:16px;border-radius:99px;flex:none;vertical-align:-3px;background:var(--faint)}
+.si.s14{width:14px;height:14px;vertical-align:-2px}
+.si.s20{width:20px;height:20px;vertical-align:-5px}
+.si svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--surface);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.si[data-tone="ok"]{background:var(--green)}
+.si[data-tone="fail"]{background:var(--red)}
+.si[data-tone="warn"]{background:var(--amber-dot)}
+.si[data-tone="warn"] svg{stroke:var(--text)}
+.dark .si[data-tone="warn"] svg{stroke:var(--surface)}
+.si[data-tone="off"]{background:var(--faint)}
+/* muted is grey as what is off is, told by its glyph: red, amber and green say failing, warning and passing */
+.si[data-tone="muted"]{background:var(--faint)}
+/* running is a green ring, as strong on the page as the discs beside it, with one quarter of it light: the
+   quarter that turns. On the track's grey the ring was a quarter of an arc and three of nothing. */
+.si[data-tone="run"],.si[data-tone="running"]{background:transparent;border:2px solid var(--green);border-right-color:color-mix(in srgb,var(--green) 28%,transparent);animation:si-spin 900ms linear infinite}
+/* none is neutral (undecided, a draft, no status): a grey ring of eight dashes, as large as a disc, with nothing
+   in it. A whole ring read as a radio button beside a row's checkbox, and a ring with a dash in it as the
+   warning's mark without its fill. */
+.si[data-tone="none"]{background:transparent}
+.si[data-tone="none"] svg{stroke:var(--muted);stroke-dasharray:2.2 3.494}
+@keyframes si-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){
+  .si[data-tone="run"],.si[data-tone="running"]{animation:none}
+}
+/* StatusMark with its word: the icon, then the status in words. In a line of text the mark sits on the line's
+   baseline by its word: the word is what the box is aligned by, and the icon is centred beside it. With the icon
+   as the first part the box stood on the icon's foot, and its word 2 to 3px over the words around it. */
+.si-w{display:inline-flex;align-items:baseline;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
+.si-w > .si{align-self:center;vertical-align:0}
+
+/* Chip: one measure or tag of a row. Neutral unless it is the row's problem. It holds one short value: no tabular
+   digits, so a hyphen in a name keeps its own width. sm is the 20px chip of a tree row; ol is a tag, a hairline box
+   with no fill. */
+.chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px;border-radius:6px;background:var(--hover);color:var(--text-2);font-size:12.5px;line-height:1;white-space:nowrap;flex:none;font-variant-numeric:normal}
+.chip svg{color:var(--muted);margin-left:-1px}
+/* A chip that starts with an icon stands, in a line of text, on its icon's foot, which is 2.25px under its
+   text's baseline (2px in the small chip): it is set down by that, so its text is on the line's baseline as the
+   text of a chip with no icon is. A chip in a row of chips is centred by the row, and this says nothing there. */
+.chip:has(> svg:first-child){vertical-align:-2.25px}
+.chip.sm:has(> svg:first-child){vertical-align:-2px}
+.chip.ok{background:var(--green-bg);color:var(--green)}
+/* run is the green of running, the one green of passing: bobr at work ("Catching up") */
+.chip.run{background:var(--green-bg);color:var(--green)}
+.chip.warn{background:var(--amber-bg);color:var(--amber)}
+/* the failing chip has its own pair of reds: the theme's in the light theme, a brighter red on a box that stands off
+   the surface in the dark one (tokens.css) */
+.chip.fail{background:var(--red-chip-bg);color:var(--red-chip)}
+.chip.ok svg,.chip.run svg,.chip.warn svg,.chip.fail svg{color:inherit}
+.chip.ol{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.chip.sm{height:20px;padding:0 6px;border-radius:5px;font-size:12px}
+.chip.mono{font-family:var(--mono);font-size:11.5px;letter-spacing:-.01em}
+/* a measure in a column of them (a cost at the column's precision): digits of one width, so the column lines up */
+.chip.nums{font-variant-numeric:tabular-nums}
+.chip .mono{white-space:nowrap}
+.chip-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.chips{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}
+/* a line of chips that never wraps: a tree row's */
+.chips.one{flex-wrap:nowrap;min-width:0}
+/* The red pill takes the chip's pair. A screen's own red pill (al-red, ib-red, exp-red) is raised in the dark theme
+   too: tokens.css gives every pill there the chip's pair as its reds. */
+.pill.rd{background:var(--red-chip-bg);color:var(--red-chip)}
+/* a record's tag (an operation, a model, a vendor, an agent beside a row or a step) is one link: the whole chip */
+a.chip{color:var(--text-2);text-decoration:none;transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
+a.chip:hover,a.chip:focus-visible,a.chip[aria-describedby]{background:var(--hover);color:var(--text)}
+a.chip.ol:hover,a.chip.ol[aria-describedby]{box-shadow:inset 0 0 0 1px var(--line-strong)}
+/* a phone: a tag is a link under a thumb, so its hit area is taller than its box */
+@media (max-width:767px){
+  a.chip{position:relative}
+  a.chip::after{content:"";position:absolute;inset:-8px -2px}
+}

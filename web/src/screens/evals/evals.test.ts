@@ -2,10 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
+import { NONE } from '../../lib/format';
 import {
   codeDiffOf,
   diffTone,
   type EvalRun,
+  type GateDecision,
+  decidedBy,
+  decidedText,
+  fmtBetween,
   fmtDiff,
   fmtInterval,
   fmtScore,
@@ -177,18 +182,31 @@ describe('runStatus', () => {
 });
 
 describe('formats', () => {
-  it('writes scores, intervals and diffs, and "-" for null', () => {
+  it("writes scores, intervals and diffs with a real minus sign, and the table's dash for none", () => {
     expect(fmtScore(0.93939)).toBe('0.939');
     expect(fmtScore(1)).toBe('1.000');
-    expect(fmtScore(null)).toBe('-');
+    expect(fmtScore(-0.061)).toBe('\u22120.061');
+    // A score that rounds to nothing has no sign.
+    expect(fmtScore(-0.0001)).toBe('0.000');
+    expect(fmtScore(null)).toBe(NONE);
     expect(fmtInterval(0.804, 0.983)).toBe('[0.804, 0.983]');
-    expect(fmtInterval(-0.061, 0.121)).toBe('[-0.061, 0.121]');
-    expect(fmtInterval(null, null)).toBe('-');
+    expect(fmtInterval(-0.061, 0.121)).toBe('[\u22120.061, 0.121]');
+    expect(fmtInterval(null, null)).toBe(NONE);
+    expect(fmtInterval(0.1, undefined)).toBe(NONE);
+    // The same range in words, as a page writes it beside its value: "0.939, between 0.804 and 0.983".
+    expect(fmtBetween(0.804, 0.983)).toBe('between 0.804 and 0.983');
+    expect(fmtBetween(-0.061, 0.121)).toBe('between \u22120.061 and 0.121');
+    expect(fmtBetween(0, 0)).toBe('between 0.000 and 0.000');
+    expect(fmtBetween(null, null)).toBe(NONE);
+    expect(fmtBetween(0.1, undefined)).toBe(NONE);
     expect(fmtDiff(0.03)).toBe('+0.030');
-    expect(fmtDiff(-0.012)).toBe('-0.012');
-    expect(fmtDiff(0)).toBe('+0.000');
-    expect(fmtDiff(-0.0001)).toBe('+0.000');
-    expect(fmtDiff(null)).toBe('-');
+    expect(fmtDiff(-0.012)).toBe('\u22120.012');
+    // As the kit's delta: a change that rounds to nothing has no sign.
+    expect(fmtDiff(0)).toBe('0.000');
+    expect(fmtDiff(-0.0001)).toBe('0.000');
+    expect(fmtDiff(null)).toBe(NONE);
+    // Never the hyphen a keyboard types: it reads as a dash, and an empty cell's dash as a minus.
+    for (const said of [fmtScore(-1), fmtInterval(-1, -0.5), fmtDiff(-1), fmtScore(null), fmtDiff(undefined)]) expect(said).not.toContain('-');
   });
 });
 
@@ -221,5 +239,29 @@ describe('plural', () => {
     expect(plural(34, 'case')).toBe('34 cases');
     expect(plural(2, 'loss', 'losses')).toBe('2 losses');
     expect(plural(1200, 'case')).toBe('1,200 cases');
+  });
+});
+
+describe('who decided a result', () => {
+  const suite = (scorers: { name: string; type: string; judge?: string }[]) => ({ specs: { suite: { scorers } } }) as unknown as Pick<EvalRun, 'specs'>;
+  const gate = { reasons: ['judge helpful v2 is advisory (too few held-out labels): its scores are shown, not counted'] } as unknown as GateDecision;
+
+  it('names the judge behind a judge check, so a page can link it, and says a judge scored it', () => {
+    const run = suite([{ name: 'quality', type: 'judge', judge: 'helpful' }, { name: 'format', type: 'contains' }]);
+    expect(decidedBy(run, 'quality')).toEqual({ verb: 'scored by', name: 'quality', judge: 'helpful', note: undefined });
+    expect(decidedText(run, 'quality')).toBe('scored by quality');
+  });
+
+  it('says any other check decided it, with no judge to link', () => {
+    const run = suite([{ name: 'format', type: 'contains' }]);
+    expect(decidedBy(run, 'format')).toEqual({ verb: 'decided by', name: 'format' });
+    expect(decidedBy({ specs: {} }, 'format')).toEqual({ verb: 'decided by', name: 'format' });
+    expect(decidedText(run, 'format')).toBe('decided by format');
+  });
+
+  it('notes a judge the gate leaves out, as the gate words it', () => {
+    const run = suite([{ name: 'helpful', type: 'judge', judge: 'helpful' }]);
+    expect(decidedBy(run, 'helpful', gate).note).toBe('advisory, not in the gate');
+    expect(decidedText(run, 'helpful', gate)).toBe('scored by helpful (advisory, not in the gate)');
   });
 });

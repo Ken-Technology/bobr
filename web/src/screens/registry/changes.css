@@ -16,7 +16,7 @@
 /* A name in a change sentence wraps as a whole: it moves to the next line, and breaks at its parts (nameBreaks)
    only when it is longer than the line. */
 .rg .chg .what .mono{display:inline-block;max-width:100%}
-/* the catalog's name on its changes links to Settings > Upstream changes, in the meta line's size */
+/* the set a change is part of is a link in the meta line's size */
 .rg .chg .meta .link{font-size:inherit}
 /* A change's Revert is quiet text (.btn.gh): the secondary text color, the text color on hover (kit) and on focus */
 .rg .chg .btn.gh:focus-visible{color:var(--text)}
@@ -25,6 +25,8 @@
    across only: each of these keeps its own top margin (registry.css). */
 .rg .rg-changes .chg{row-gap:0}
 .rg .rg-changes .chg > .why,.rg .rg-changes .chg > .rg-route-after,.rg .rg-changes .chg > .rg-revert{grid-column:2 / -1}
+/* the revert form's refusal is the kit's red line (.field-err), without a paragraph's margin */
+.rg .rg-revert .field-err{margin:0}
 @media (max-width:767px){
   /* the buttons stay last, under the note */
   .rg .rg-changes .chg > .rg-chg-acts{order:1;margin-top:12px}

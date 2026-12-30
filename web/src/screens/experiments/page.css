@@ -5,21 +5,18 @@
 .exp-page{display:flex;flex:1;min-height:0;flex-direction:column}
 .exp-page code{font-size:12.5px}
 
-/* the line under the header, banners and report state lines */
-.exp-page .exp-info{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin:0 0 16px;font-size:13px;color:var(--muted)}
-.exp-page .exp-info .mono{color:var(--text);font-weight:500}
+/* the header's facts, banners and report state lines */
+.exp-page .exp-ended,.exp-page .exp-ran{min-width:0;margin-left:4px;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+/* the phase switch and its dates are one fact: they move to a second line together */
+.exp-page .exp-phase{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0}
+.exp-page .exp-ran:empty{display:none}
+.exp-page .exp-phases{max-width:100%;overflow-x:auto}
 .exp-page .exp-banner{margin:0 0 12px;padding:10px 14px;border-radius:10px;font-size:13.5px;font-weight:500}
 .exp-page .exp-banner.exp-bad{background:var(--red-bg);color:var(--red)}
 .exp-page .exp-banner.exp-warn{background:var(--amber-bg);color:var(--amber)}
 .exp-page .exp-lines{display:flex;flex-direction:column;gap:2px;margin:0 0 12px;font-size:12.5px;color:var(--muted)}
 .exp-page .exp-lines p{margin:0}
 .exp-page .exp-warn-t{color:var(--amber)}
-
-/* the tabs and the phase picker */
-.exp-page .exp-nav{display:flex;align-items:stretch;gap:12px;height:40px;margin:0 0 16px;border-bottom:1px solid var(--line)}
-.exp-page .exp-nav .tabs{margin-left:0}
-.exp-page .exp-nav .sp{flex:1}
-.exp-page .exp-phases{align-self:center;max-width:100%;overflow-x:auto}
 
 /* cards */
 .exp-page .exp-card + .exp-card{margin-top:16px}
@@ -31,57 +28,46 @@
 .exp-page .exp-kv dt{color:var(--muted)}
 .exp-page .exp-kv dd{margin:0;font-weight:500;overflow-wrap:anywhere}
 
-/* tables, edge to edge */
-.exp-page .exp-wrap{overflow-x:auto}
-.exp-page .exp-table{width:100%;border-collapse:collapse;font-size:13.5px}
-.exp-page .exp-table th{height:34px;padding:0 16px;font-size:12px;font-weight:400;color:var(--muted);text-align:left;white-space:nowrap}
-.exp-page .exp-table td,.exp-page .exp-table tbody th{padding:8px 16px;border-top:1px solid var(--line);vertical-align:top;text-align:left}
-.exp-page .exp-table tbody th{font-size:13.5px;color:var(--text);font-weight:500;white-space:normal}
-.exp-page .exp-table tbody tr:last-child > :first-child{border-radius:0 0 0 10px}
-.exp-page .exp-table tbody tr:last-child > :last-child{border-radius:0 0 10px 0}
-.exp-page .exp-metrics tbody tr:hover{background:var(--hover)}
+/* the tables are the kit's; these are what their cells draw. A metric that does not decide is quieter. */
 .exp-page .exp-quiet td{color:var(--text-2)}
-.exp-page .exp-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.exp-page .exp-tags{display:inline-flex;flex-wrap:wrap;gap:4px}
+.exp-page .exp-val{display:inline-flex;flex-direction:column;gap:1px}
+.exp-page .exp-gchg{white-space:nowrap}
 .exp-page .exp-n{font-size:12px;color:var(--muted)}
 .exp-page .exp-cmp{display:flex;flex-direction:column;gap:4px;min-width:180px}
 .exp-page .exp-chg{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .exp-page .exp-need{font-size:12px;color:var(--muted)}
 .exp-page .exp-none{font-size:12px;color:var(--faint)}
 
-/* chips the kit has no tone for */
-.exp-page .pill.exp-red{background:var(--red-bg);color:var(--red)}
-.exp-page .pill.exp-muted{color:var(--faint)}
-
 /* the interval bar: a tick at 0, the interval, a dot at the change */
 .exp-page .exp-bar{display:block;flex:none;overflow:visible}
 .exp-page .exp-zero{stroke:var(--muted);stroke-width:1}
 .exp-page .exp-ci{fill:var(--faint)}
-.exp-page .exp-better .exp-ci{fill:var(--green)}
-.exp-page .exp-worse .exp-ci{fill:var(--red)}
 .exp-page .exp-dot{fill:var(--text);stroke:var(--surface);stroke-width:1.5}
 
-/* the action forms */
+/* the forms on a sheet: Start and Replay */
 .exp-page .exp-form{display:flex;flex-direction:column;gap:14px}
-.exp-page .exp-hint{margin:0;font-size:12.5px}
-.exp-page .exp-acts{display:flex;align-items:center;gap:8px}
 .exp-page .exp-err{margin:0;font-size:12.5px;color:var(--red)}
 .exp-page .exp-warned{margin:0;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+/* a sheet that only says something starts under the bar with the room a section has */
+.exp-page .exp-said{padding-top:22px}
+
+/* The Ramp, Stop and Conclude dialog is drawn outside .exp-page (a portal on the body): its rules start with its own class. */
+.exp-act .exp-form{display:flex;flex-direction:column;gap:16px}
+.exp-act .exp-hint{margin:0;font-size:12.5px}
+.exp-act .exp-warned{margin:0;font-size:13px;line-height:1.5;color:var(--amber);overflow-wrap:anywhere}
 
 @media (max-width:767px){
-  .exp-page .exp-nav{height:auto;flex-wrap:wrap;padding-bottom:8px;gap:8px}
-  .exp-page .exp-nav .tabs{height:36px}
-  .exp-page .exp-nav .sp{display:none}
-  .exp-page .exp-cb,.exp-page .exp-note{padding-left:14px;padding-right:14px}
-  /* tables stack: one block per row, each cell under its column's name */
-  .exp-page .exp-table thead{display:none}
-  .exp-page .exp-table,.exp-page .exp-table tbody,.exp-page .exp-table tr,.exp-page .exp-table td,.exp-page .exp-table tbody th{display:block}
-  .exp-page .exp-table tr{padding:10px 14px;border-top:1px solid var(--line)}
-  .exp-page .exp-table td,.exp-page .exp-table tbody th{height:auto;padding:3px 0;border-top:0;border-radius:0 !important}
-  .exp-page .exp-table td[data-label]::before{content:attr(data-label);display:block;font-size:11.5px;color:var(--muted)}
+  /* the end and the phase's dates start their own line at the edge of the tags over them */
+  .exp-page .exp-ended,.exp-page .exp-ran{margin-left:0}
+  /* a comparison's label names two arms: it wraps in the label's column, not over the value */
+  .exp-page .dtbl-named > .dtbl-lbl{white-space:normal;overflow-wrap:anywhere}
+  /* a phone row writes a value and its units on one line */
+  .exp-page .exp-val{flex-direction:row;align-items:baseline;gap:6px}
   .exp-page .exp-cmp{min-width:0}
 }
 
-/* Start: the traffic shares (TrafficShares.tsx) and the start panel (Start.tsx) */
+/* Start: the traffic shares (TrafficShares.tsx) and the start sheet (Start.tsx) */
 .exp-page .ts{display:flex;flex-direction:column;gap:10px;min-width:0}
 .exp-page .ts-rows{display:flex;flex-direction:column}
 .exp-page .ts-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 92px;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
@@ -118,7 +104,10 @@
 .exp-page .exs-changes ul{margin:0;padding-left:18px;color:var(--text-2)}
 .exp-page .exs-obj{font-weight:500}
 .exp-page .exs-done{display:flex;flex-direction:column;gap:10px}
-.exp-page .exs-foot{flex-wrap:wrap;justify-content:flex-end}
+.exp-page .exs-foot{display:flex;flex:1;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.exp-page .exs-body{display:flex;flex-direction:column;gap:16px;min-width:0}
+/* a step that is no form section starts under the bar with the room a section has */
+.exp-page .exs-body:not(:has(> .fsec)){padding-top:22px}
 .exp-page .exs-err{flex-basis:100%;margin:0;font-size:12.5px;font-weight:500;color:var(--red);line-height:1.4;overflow-wrap:anywhere}
 .exp-page .exs-err ul{margin:4px 0 0;padding-left:18px;font-weight:400}
 .exp-page .exs-status{flex:1;min-width:0;font-size:12.5px;color:var(--muted)}

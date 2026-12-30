@@ -23,6 +23,27 @@ describe('ThinkingSelect', () => {
     expect(select.value).toBe('');
   });
 
+  it('writes Not set in the placeholder tone, as a combobox with nothing picked beside it, and a level in the text tone', async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const [v, setV] = useState<string | undefined>();
+      return <Field label="Thinking"><ThinkingSelect value={v} onChange={setV} /></Field>;
+    }
+    render(<Harness />);
+    const select = screen.getByLabelText('Thinking') as HTMLSelectElement;
+    // sel-ph is the tone of a select with nothing picked (styles/form.css); the list under it keeps the text tone.
+    expect(select.className).toBe('input sel-in sel-ph');
+    await user.selectOptions(select, 'High');
+    expect(select.className).toBe('input sel-in');
+    await user.selectOptions(select, 'Not set');
+    expect(select.className).toBe('input sel-in sel-ph');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/form.css`, 'utf8');
+    expect(css).toContain('.sel-in.sel-ph{color:var(--faint)}');
+    expect(css).toContain('.sel-in.sel-ph option{color:var(--text)}');
+  });
+
   it('reports a pick, and Not set as undefined', async () => {
     const user = userEvent.setup();
     const onPick = vi.fn();
@@ -116,6 +137,9 @@ describe('ThinkingSelect for a model', () => {
     expect(await screen.findByText(/has no thinking control\./)).toBeTruthy();
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.getByText(/takes no thinking level\. Calls send none\./)).toBeTruthy();
+    // The model is a name: the text face, never the code font.
+    expect([...document.querySelectorAll('.th-pick .nm')].map((n) => n.textContent)).toEqual(['small-2', 'small-2']);
+    expect(document.querySelector('.th-pick .mono')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(onChange).toHaveBeenCalledWith(undefined);
   });

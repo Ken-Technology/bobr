@@ -9,11 +9,12 @@ import type { ApiObject, ModelSpec } from '../../api/types';
 import { howMany, sendWrites, specWrite } from '../../lib/changeSets';
 import { andList, code } from '../../lib/describeChange';
 import { count } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import type { ActionProps, ListAction } from '../../ui/BulkBar';
 import { BulkDrawer } from '../../ui/BulkDrawer';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Select } from '../../ui/form';
-import { Field } from '../../ui/kit';
+import { Field, Icon } from '../../ui/kit';
 import { Choice, type ChoiceOption } from './bulkFields';
 import { LimitsFields } from './LimitsFields';
 import { type Registry, routeText, specOf } from './registry';
@@ -81,7 +82,7 @@ function VendorsDrawer({ picked, onClose, onApplied, r }: ActionProps<ApiObject>
     setIds({});
   };
   const v = code(vendor);
-  const idOf = (o: ApiObject) => ids[o.name] ?? o.name;
+  const idOf = (o: ApiObject) => lookup(ids, o.name) ?? o.name;
   const change = (o: ApiObject, m: ModelSpec): ModelSpec => (!vendor ? m
     : what === 'add' ? withVendorAdded(m, vendor, idOf(o).trim())
     : what === 'remove' ? withVendorRemoved(m, vendor)
@@ -149,7 +150,7 @@ function VendorsDrawer({ picked, onClose, onApplied, r }: ActionProps<ApiObject>
         </div>
       )}
       <Hints lines={hints} />
-      {thin.length > 0 && <p className="mb-warn"><ChangeLine text={warn} /></p>}
+      {thin.length > 0 && <p className="note warn"><Icon name="warn" size={14} /><span><ChangeLine text={warn} /></span></p>}
     </BulkDrawer>
   );
 }

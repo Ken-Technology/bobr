@@ -3,14 +3,14 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type ComponentProps, useState } from 'react';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { setTransport } from '../../api/client';
 import type { ApiObject, ObjectKind, OperationSpec, Settings } from '../../api/types';
 import { thinkingFixtures } from '../../fixtures/thinking';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import type { Registry } from './registry';
-import { inheritedFor, SettingsForm } from './SettingsForm';
+import { FoldSection, inheritedFor, settingsFields, SettingsForm } from './SettingsForm';
 
 const obj = (kind: ObjectKind, name: string, spec: unknown = {}): ApiObject => ({
   project: 'demo', kind, name, version: 1, spec: spec as ApiObject['spec'], updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -173,8 +173,8 @@ describe('SettingsForm', () => {
     render(<Harness start={{ model: 'large-1', thinking: 'high' }} seen={seen} level="operation" admin
       inherited={{ model: { value: 'small-1', from: 'group support' } }} />);
     expect(sourceOf('model')).toBe('Set here, over small-1 from group support');
-    expect(sourceOf('max_tokens')).toBe("Not set: the model's default");
-    expect(sourceOf('eval_gate')).toBe('Not set: off');
+    expect(sourceOf('max_tokens')).toBe("Uses the model's default.");
+    expect(sourceOf('eval_gate')).toBe('The gate is off.');
     await user.click(screen.getByRole('button', { name: 'Clear Model' }));
     expect(seen.at(-1)).toEqual({ thinking: 'high' });
     expect(sourceOf('model')).toBe('Inherited: small-1, from group support');
@@ -216,7 +216,7 @@ describe('SettingsForm', () => {
     await user.click(screen.getByRole('button', { name: 'Clear Thinking' }));
     expect(seen.at(-1)).toEqual({ model: 'small-1' });
     expect(thinking().value).toBe('');
-    expect(sourceOf('thinking')).toBe("Not set: the model's default");
+    expect(sourceOf('thinking')).toBe("Uses the model's default.");
     cleanup();
 
     // A level from above says the same.
@@ -303,7 +303,7 @@ describe('SettingsForm', () => {
     expect(sourceOf('vendors')).toBe('Inherited: fake-c, from project defaults');
     cleanup();
     render(<Harness start={{ model: 'small-1' }} level="group" inherited={inherited} admin />);
-    expect(sourceOf('vendors')).toBe("Not set: the model's own route");
+    expect(sourceOf('vendors')).toBe("Uses the model's own route.");
   });
 
   it("says what the model in force allows: its most output tokens, and no temperature", async () => {
@@ -341,7 +341,7 @@ describe('SettingsForm', () => {
     render(<Harness level="group" inherited={{}} admin />);
     expect((screen.getByRole('combobox', { name: 'Capture' }) as HTMLSelectElement).disabled).toBe(false);
     expect(screen.queryByText('Changing capture needs the admin role.')).toBeNull();
-    expect(sourceOf('capture')).toBe('Not set: on');
+    expect(sourceOf('capture')).toBe('Capture is on.');
   });
 
   it('writes a prompt by label or by pinned version, never both', async () => {
@@ -525,5 +525,293 @@ describe('SettingsForm: a level the model lacks', () => {
   it('labels the levels and says what each vendor gets in the vendor order in force', async () => {
     render(<Harness start={{ model: 'large-1', vendors: ['fake-c', 'fake-a'], thinking: 'medium' }} level="operation" inherited={{}} admin />);
     expect(await within(fieldOf('thinking')).findByText('fake-c gets High, fake-a gets Medium')).toBeTruthy();
+  });
+});
+
+describe('SettingsForm: help under its field, and one word for unset', () => {
+  it('draws a field in two parts: its label and one line of what it is, then its control and where its value comes from', () => {
+    render(<Harness level="operation" inherited={{}} admin />);
+    const first = (el: Element) => (el.tagName === 'LABEL' ? 'label' : el.className.split(' ')[0]);
+    const [left, right] = [...fieldOf('max_tokens').children];
+    // A sheet draws the two side by side, in its two columns: the help is under the label, not under the control.
+    expect([first(left), first(right)]).toEqual(['sf-fl', 'sf-fc']);
+    expect([...left.children].map(first)).toEqual(['sf-lh', 'sf-what']);
+    expect([...left.querySelector('.sf-lh')!.children].map(first)).toEqual(['label']);
+    expect([...right.children].map(first)).toEqual(['numf', 'sf-src']);
+    expect(left.querySelectorAll('.sf-what')).toHaveLength(1);
+  });
+
+  it('says Set here once, on the label\'s row, with the x that clears the field: one quiet control, and no line under the control', () => {
+    render(<Harness start={{ model: 'large-1' }} level="operation" inherited={{}} admin />);
+    const clear = screen.getByRole('button', { name: 'Clear Model' });
+    const set = clear.closest('.sf-set') as HTMLElement;
+    // The control that clears says what it does, in a word: "Set here", then Clear.
+    expect([...set.children].map((c) => c.textContent)).toEqual(['Set here', 'Clear']);
+    expect([clear.tagName, clear.textContent, clear.querySelector('svg')]).toEqual(['BUTTON', 'Clear', null]);
+    expect(set.parentElement?.className).toBe('sf-lh');
+    expect(set.parentElement?.querySelector('label')?.textContent).toBe('Model');
+    // The line describes the control, so a word that is no part of it would be read with it. A plain "Set here"
+    // is for a screen reader alone there: the label's row shows it.
+    const control = screen.getByRole('combobox', { name: 'Model' });
+    const lines = control.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!);
+    const said = lines.map((l) => l.textContent).join(' ');
+    expect(said).toContain('Set here');
+    expect(said).not.toContain('Clear');
+    expect(fieldOf('model').querySelector('.sf-src')?.className).toBe('sf-src sr');
+    // A field this level does not set has neither the words nor the x, and its line says what a call runs with.
+    expect(fieldOf('thinking').querySelector('.sf-set')).toBeNull();
+    expect(fieldOf('thinking').querySelector('.sf-src')?.className).toBe('sf-src');
+  });
+
+  it('says under the control only what a value set here stands over', () => {
+    render(<Harness start={{ thinking: 'high' }} level="operation" inherited={{ thinking: { value: 'low', from: 'group support' } }} admin />);
+    const src = fieldOf('thinking').querySelector('.sf-src') as HTMLElement;
+    expect(src.className).toBe('sf-src');
+    // Read whole by a screen reader; the two words the label's row shows are not drawn twice.
+    expect(src.textContent).toBe('Set here, over Low from group support');
+    expect(src.querySelector('.sr')?.textContent).toBe('Set here, ');
+    expect(src.querySelector('.sf-more')?.textContent).toBe('over Low from group support');
+    expect(fieldOf('thinking').querySelector('.sf-set > [aria-hidden]')?.textContent).toBe('Set here');
+  });
+
+  it('keeps to one line under the vendor order: a note about the model stands in for what an empty order uses', async () => {
+    render(<Harness level="operation" inherited={{}} admin />);
+    const field = fieldOf('vendors');
+    expect(await within(field).findByText('Pick a model first: the vendors come from its route.')).toBeTruthy();
+    // The line of an unset order is still what the control is described by, for a screen reader alone.
+    expect(field.querySelector('.sf-src')?.className).toBe('sf-src sr');
+    const shown = [...field.querySelectorAll('.sf-fc > :is(.sf-note, .sf-src):not(.sr)')].map((l) => l.textContent);
+    expect(shown).toEqual(['Pick a model first: the vendors come from its route.']);
+    cleanup();
+    // With a model, nothing is to be said about it: the one line says what an empty order uses.
+    render(<Harness start={{ model: 'large-1' }} level="operation" inherited={{}} admin />);
+    await waitFor(() => expect(fieldOf('vendors').querySelector('.sf-note')).toBeNull());
+    expect(fieldOf('vendors').querySelector('.sf-src')?.className).toBe('sf-src');
+    expect(sourceOf('vendors')).toBe("Uses the model's own route.");
+  });
+
+  it('draws a block of a sheet as the kit\'s section, and a field in it as the kit\'s field: what it is behind the mark after its label', () => {
+    render(<Harness fold level="operation" inherited={{}} admin />);
+    const section = screen.getByRole('region', { name: 'Model and thinking' });
+    expect(section.className).toBe('fsec sf-sec');
+    const field = fieldOf('model');
+    // The label's row: the label, then the kit's help mark, which says what the field is on hover, focus and a press.
+    const mark = within(field).getByText('About Model').closest('[tabindex]') as HTMLElement;
+    expect(mark.closest('.sf-lh')).not.toBeNull();
+    fireEvent.focus(mark);
+    expect(screen.getByRole('tooltip').textContent).toBe('The model calls run on. Pick a family to follow its current model.');
+    // No line of help stands in the form beside it; the control is still described by it for a screen reader.
+    const what = field.querySelector('.sf-what') as HTMLElement;
+    expect(what.className).toBe('sf-what sr');
+    expect(screen.getByRole('combobox', { name: 'Model' }).getAttribute('aria-describedby')!.split(' ')).toContain(what.id);
+    // One mark a field: the eval gate's says what it is and what each choice does.
+    cleanup();
+    render(<Harness fold level="operation" inherited={{}} admin sections={['data']} />);
+    const marks = fieldOf('eval_gate').querySelectorAll('.flag');
+    expect(marks).toHaveLength(1);
+    fireEvent.focus(marks[0].querySelector('[tabindex]')!);
+    expect(screen.getByRole('tooltip').textContent).toMatch(/^Whether evals must pass before a production move\. Advisory shows what the evals say/);
+  });
+
+  it('says in one line what the eval gate is, and what each choice does behind a help mark', () => {
+    render(<Harness level="operation" inherited={{}} admin />);
+    const field = fieldOf('eval_gate');
+    expect(field.querySelector('.sf-what')?.textContent).toBe('Whether evals must pass before a production move.');
+    fireEvent.focus(within(field).getByText('About Eval gate').closest('[tabindex]')!);
+    const tip = screen.getByRole('tooltip').textContent!;
+    expect(tip).toContain('Advisory shows what the evals say and never refuses the move.');
+    expect(tip).toContain('Lowering the gate needs the admin role.');
+  });
+
+  it('says Not set once for a value nobody set, in the control: the line under it says only what a call then runs with', () => {
+    render(<Harness level="operation" inherited={{}} admin />);
+    const first = (name: string) => (screen.getByRole('combobox', { name }) as HTMLSelectElement).options[0].textContent;
+    expect(['Thinking', 'Capture', 'Eval gate', 'Models callers may pick', 'Tenant keys', 'Flex lane first', 'Cache settings'].map(first))
+      .toEqual(['Not set', 'Not set', 'Not set', 'Not set', 'Not set', 'Not set', 'Not set']);
+    expect((screen.getByRole('combobox', { name: 'Model' }) as HTMLInputElement).placeholder).toBe('Not set');
+    expect((screen.getByRole('combobox', { name: 'Allowed regions' }) as HTMLInputElement).placeholder).toBe('Not set');
+    expect((screen.getByLabelText('Max tokens') as HTMLInputElement).placeholder).toBe('Not set');
+    expect((screen.getByLabelText('Temperature') as HTMLInputElement).placeholder).toBe('Not set');
+    expect(sourceOf('max_tokens')).toBe("Uses the model's default.");
+    expect(sourceOf('model')).toBe('Uses the model the request names.');
+    expect(sourceOf('prompt')).toBe("Uses the request's own messages.");
+    // No line under a control of the form says "Not set" a second time to a person who sees the control: where the
+    // words are there, they are for a screen reader, before what the line says.
+    for (const line of document.querySelectorAll('.sf-src:not(.sr)')) {
+      const shown = line.cloneNode(true) as HTMLElement;
+      for (const hidden of shown.querySelectorAll('.sr')) hidden.remove();
+      expect(shown.textContent).not.toMatch(/^Not set/);
+    }
+    expect(document.body.textContent).not.toMatch(/\bInherit\b/);
+  });
+
+  it('keeps a value from the level above as the placeholder, and says where it comes from under the field', () => {
+    render(<Harness level="operation" admin inherited={{ max_tokens: { value: 1024, from: 'group support' } }} />);
+    expect((screen.getByLabelText('Max tokens') as HTMLInputElement).placeholder).toBe('1,024');
+    expect(sourceOf('max_tokens')).toBe('Inherited: 1,024, from group support');
+  });
+});
+
+describe('SettingsForm with fold: the blocks most levels leave alone start closed', () => {
+  const FOLDS = ['Answer', 'Cache', 'Text and evals', 'Privacy and picks'];
+  const toggle = (title: string) => screen.getByRole('button', { name: title });
+  const open = () => FOLDS.filter((t) => toggle(t).getAttribute('aria-expanded') === 'true');
+
+  it('keeps Model and thinking open with no way to close it, and folds the other four', () => {
+    render(<Harness fold about="Each field set here wins over the group and the project defaults." level="operation" inherited={{}} admin />);
+    const first = screen.getByRole('region', { name: 'Model and thinking' });
+    expect(first.querySelector('.fsec-tg')).toBeNull();
+    expect(first.querySelector('.fsec-d')?.textContent)
+      .toBe('What the calls run on, through which vendors, and how hard the model thinks. Each field set here wins over the group and the project defaults.');
+    expect(open()).toEqual([]);
+    expect(screen.getByRole('combobox', { name: 'Model' })).toBeTruthy();
+    expect(screen.queryByRole('spinbutton', { name: 'Max tokens' })).toBeNull();
+    // A closed fold keeps its fields drawn, so nothing typed is lost and a problem still finds its field.
+    expect(fieldOf('max_tokens')).toBeTruthy();
+    expect(document.querySelector('.sf-block')).toBeNull();
+  });
+
+  it('says beside a closed fold\'s title what is inside it', () => {
+    render(<Harness fold level="operation" inherited={{}} admin />);
+    expect(FOLDS.map((t) => toggle(t).closest('.fsec')!.querySelector('.sf-in')?.textContent)).toEqual([
+      'Max tokens, temperature and the stored prompt.', 'Saved answers for repeated requests, and prompt-cache plans.',
+      'Capture and the eval gate.', 'Vendor rules, regions, model picks, tenant keys and the flex lane.',
+    ]);
+  });
+
+  it('opens a fold that holds a value set here, and a closed one says how many it holds', async () => {
+    const user = userEvent.setup();
+    render(<Harness fold start={{ max_tokens: 512, temperature: 0, capture: false }} level="operation" inherited={{}} admin />);
+    expect(open()).toEqual(['Answer', 'Text and evals']);
+    const chip = (title: string) => toggle(title).closest('.fsec')!.querySelector('.fsec-h .chip')?.textContent;
+    // Open, a fold says nothing beside its title; so does a closed one that holds nothing.
+    expect([chip('Answer'), chip('Cache')]).toEqual([undefined, undefined]);
+    await user.click(toggle('Answer'));
+    expect(open()).toEqual(['Text and evals']);
+    expect(chip('Answer')).toBe('2 set');
+    await user.click(toggle('Text and evals'));
+    expect(chip('Text and evals')).toBe('1 set');
+  });
+
+  it('keeps what was typed in a fold that is closed and opened again', async () => {
+    const user = userEvent.setup();
+    const seen: (Settings | undefined)[] = [];
+    render(<Harness fold seen={seen} level="operation" inherited={{}} admin />);
+    await user.click(toggle('Answer'));
+    await user.type(screen.getByRole('spinbutton', { name: 'Max tokens' }), '256');
+    await user.click(toggle('Answer'));
+    expect(screen.queryByRole('spinbutton', { name: 'Max tokens' })).toBeNull();
+    await user.click(toggle('Answer'));
+    expect((screen.getByRole('spinbutton', { name: 'Max tokens' }) as HTMLInputElement).value).toBe('256');
+    expect(seen.at(-1)).toEqual({ max_tokens: 256 });
+  });
+
+  it('opens a fold when a problem names one of its fields, and keeps it open while it does', async () => {
+    const user = userEvent.setup();
+    const errorFor = (f: string) => (f === 'settings.flex' ? 'Flex lane first is 0 to 600 seconds.' : undefined);
+    render(<Harness fold level="operation" inherited={{}} admin errorFor={errorFor} />);
+    expect(open()).toEqual(['Privacy and picks']);
+    await user.click(toggle('Privacy and picks'));
+    expect(open()).toEqual(['Privacy and picks']);
+  });
+
+  it('opens and closes a fold of a form nobody can change, by the pointer and by the keyboard', () => {
+    render(<Harness fold start={{ max_tokens: 512 }} level="operation" inherited={{}} admin disabled />);
+    // The folds start as in any form: open where this level sets a value.
+    expect(open()).toEqual(['Answer']);
+    // A browser sends this click: a fieldset turns off form controls only. (user-event sends none inside one.)
+    fireEvent.click(toggle('Cache'));
+    expect(open()).toEqual(['Answer', 'Cache']);
+    fireEvent.keyDown(toggle('Text and evals'), { key: 'Enter' });
+    expect(open()).toEqual(['Answer', 'Cache', 'Text and evals']);
+    fireEvent.keyDown(toggle('Text and evals'), { key: ' ' });
+    expect(open()).toEqual(['Answer', 'Cache']);
+    // The fields inside stay off.
+    expect((screen.getByRole('spinbutton', { name: 'Max tokens' }) as HTMLInputElement).matches(':disabled')).toBe(true);
+  });
+
+  it('lists in settingsFields every field the form can draw, so no problem misses its fold', async () => {
+    const user = userEvent.setup();
+    render(<Harness start={{ cache: { response: true }, picks: { models: [] } }} level="operation" inherited={{}} admin />);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Keep answers for' }), 'custom');
+    const drawn = [...document.querySelectorAll<HTMLElement>('[data-field]')].map((el) => el.dataset.field!);
+    expect(drawn.length).toBeGreaterThan(20);
+    expect(drawn.filter((f) => !settingsFields('settings').includes(f))).toEqual([]);
+    expect(settingsFields('variants.0.settings', ['output']))
+      .toEqual(['variants.0.settings.max_tokens', 'variants.0.settings.temperature', 'variants.0.settings.prompt']);
+  });
+});
+
+describe('FoldSection', () => {
+  const toggle = () => screen.getByRole('button', { name: 'Variants' });
+  const noteOf = () => document.querySelector('.fsec-h .chip')?.textContent;
+
+  it('starts closed with nothing in it, and open when startOpen says the editor was opened at it', () => {
+    const { unmount } = render(<FoldSection title="Variants" held={0} fields={['variants']}><button type="button">Add variant</button></FoldSection>);
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('button', { name: 'Add variant' })).toBeNull();
+    expect(noteOf()).toBeUndefined();
+    unmount();
+    render(<FoldSection title="Variants" held={0} startOpen fields={['variants']}><button type="button">Add variant</button></FoldSection>);
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Add variant' })).toBeTruthy();
+  });
+
+  it('says what a closed fold holds with its own noun, one or many, and the chip describes the title', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<FoldSection title="Variants" held={1} noun={['variant', 'variants']} fields={[]}>rows</FoldSection>);
+    expect(noteOf()).toBeUndefined();
+    await user.click(toggle());
+    expect(noteOf()).toBe('1 variant');
+    expect(toggle().getAttribute('aria-describedby')).toBe(document.querySelector('.fsec-h .chip')!.id);
+    rerender(<FoldSection title="Variants" held={1200} noun={['variant', 'variants']} fields={[]}>rows</FoldSection>);
+    expect(noteOf()).toBe('1,200 variants');
+  });
+
+  it('opens when a problem names one of its fields after it was drawn', () => {
+    const problem = (f: string) => (f === 'variants.0.weight' ? 'A weight is a whole number from 0 to 1,000,000.' : undefined);
+    const fold = (errorFor?: (f: string) => string | undefined) => (
+      <FoldSection title="Variants" held={0} fields={['variants', 'variants.0.weight']} errorFor={errorFor}>rows</FoldSection>
+    );
+    const { rerender } = render(fold(() => undefined));
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    rerender(fold(problem));
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    // Once the problem is gone the fold stays as it is, and can be closed again.
+    rerender(fold(() => undefined));
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('stays open under a press while a problem names one of its fields, and closes on one after', async () => {
+    const user = userEvent.setup();
+    const problem = (f: string) => (f === 'variants' ? 'Add a variant, or remove the split.' : undefined);
+    const fold = (errorFor: (f: string) => string | undefined) => <FoldSection title="Variants" held={0} fields={['variants']} errorFor={errorFor}>rows</FoldSection>;
+    const { rerender } = render(fold(problem));
+    await user.click(toggle());
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    rerender(fold(() => undefined));
+    await user.click(toggle());
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('is the kit\'s Section and nothing of its own: no class, and no rule here for a closed fold or a first section\'s line', async () => {
+    render(<FoldSection title="Variants" held={0} fields={[]} className="sf-sec">rows</FoldSection>);
+    expect(screen.getByRole('region', { name: 'Variants' }).className).toBe('fsec fold closed sf-sec');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const own = fs.readFileSync(`${dir}/settings-form.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // The kit owns both now (sheet.css, form.css): a closed fold takes the sheet's width, and the first section of
+    // the settings keeps its line after the operation's own section.
+    expect(own).not.toMatch(/sf-fold(?!s)/);
+    expect(own).not.toContain('grid-template-columns');
+    expect(own).not.toMatch(/\.sf-sec:first-child/);
+    // A block of the form is the kit's section as it is, open too: its title and hint in the sheet's left column, its
+    // fields in the right. Nothing here lays a section out its own way, or puts a field's label in the left column.
+    expect(own).not.toMatch(/\.fsec\.sf-sec[^{]*\{[^}]*(display|flex-direction)/);
+    expect(own).not.toMatch(/\.sf-fl\{flex/);
+    const read = (name: string) => fs.readFileSync(`${dir}/../../styles/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(read('sheet.css')).toContain('.panel.sht .fsec.fold.closed{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;padding:8px 0}');
+    expect(read('form.css')).toContain('.fsec:first-child:not(:where(.fsec ~ * > .fsec)){padding-top:4px;border-top:0}');
   });
 });

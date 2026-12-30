@@ -1,0 +1,10 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* What a sheet says of a made key's role (RolePicker, NewKey.tsx): a card on the surface, the passing mark first,
+   then the role in a line of its own over what it may do. Not the grey well of a hint: this is a thing that was
+   done. Not scoped to a screen: New key and Connect an agent both draw it. */
+.rp-made{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card);min-width:0}
+.rp-made > .rp-made-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.rp-made p{margin:0;font-size:13px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
+.rp-made p:first-child{font-size:13.5px;font-weight:500;color:var(--text)}

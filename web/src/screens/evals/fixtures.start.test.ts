@@ -26,3 +26,21 @@ describe('Start run in the demo', () => {
     expect((await api.get<EvalRunDetail>(`/admin/v1/eval/runs/${run.id}`)).tested?.cases).toBe(0);
   });
 });
+
+describe('Stop in the demo', () => {
+  it('keeps the stop: the run, the list and its result say stopped from then on, and a second stop is refused', async () => {
+    const started = await api.send<EvalRunDetail>('POST', '/admin/v1/eval/runs', { suite: 'support-quality', candidates: ['variant:default', 'variant:concise'] });
+    const answer = await api.send<EvalRunDetail>('POST', `/admin/v1/eval/runs/${started.id}/stop`);
+    expect([answer.status, answer.stop_reason]).toEqual(['stopped', 'requested']);
+    const read = await api.get<EvalRunDetail>(`/admin/v1/eval/runs/${started.id}`);
+    expect([read.status, read.stop_reason, read.finished_at]).toEqual(['stopped', 'requested', answer.finished_at]);
+    // The result says why it is undecided as the server words a stop, and no longer that the run is running.
+    const candidate = read.verdicts!.find((v) => v.role === 'candidate')!;
+    expect(candidate.sentence).toBe('variant:concise is undecided: the run was stopped (requested).');
+    expect(read.verdicts!.flatMap((v) => v.reasons.map((r) => r.code))).not.toContain('run_running');
+    expect(candidate.reasons.find((r) => r.code === 'run_stopped')).toEqual({ code: 'run_stopped', effect: 'blocks', text: 'the run was stopped: requested', why: 'requested' });
+    const listed = (await api.get<{ runs: { id: string; status: string }[] }>('/admin/v1/eval/runs')).runs.find((r) => r.id === started.id);
+    expect(listed?.status).toBe('stopped');
+    await expect(api.send('POST', `/admin/v1/eval/runs/${started.id}/stop`)).rejects.toMatchObject({ status: 409 });
+  });
+});

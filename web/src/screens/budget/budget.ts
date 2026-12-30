@@ -5,7 +5,7 @@
 // line and its forecast, the window's end, and the budget, its alerts and its explain in words.
 import type { components } from '../../api/schema';
 import { dateShort, percent } from '../../lib/format';
-import { amount, type BudgetMetric, type BudgetSpec, type BudgetStatus, dateTime, dayIn, scopeWords, unit, windowWords } from '../budgets/budgets';
+import { amount, type BudgetMetric, type BudgetSpec, type BudgetStatus, dateTime, dayIn, scopeWords, share, unit, usedWord, windowWords } from '../budgets/budgets';
 
 type S = components['schemas'];
 export type BudgetBucket = S['BudgetBucket'];
@@ -148,6 +148,55 @@ export function forecastLine(status: BudgetStatus, now: number): Point[] | null 
   return [{ t: now, v: spent }, { t: end, v: spent + (rate * (end - now)) / DAY }];
 }
 
+// BurnSeries is the burn as a line chart with evenly spaced buckets takes it: the moments read, in time order, and
+// at each the spend so far and the forecast, null where a line has no value.
+export interface BurnSeries { times: number[]; spent: (number | null)[]; forecast: (number | null)[] }
+
+// STEPS are the steps a window is read at, in ms: the smallest that takes it in 40 steps or fewer.
+const STEPS = [1, 3, 6, 12, 24, 48, 7 * 24, 14 * 24, 30 * 24, 91 * 24, 365 * 24].map((h) => h * 3_600_000);
+
+// valueAt reads a line of points, in time order, at t: straight between two points, and the last value after them.
+function valueAt(line: Point[], t: number): number {
+  let i = 0;
+  while (i + 1 < line.length && line[i + 1].t <= t) i++;
+  const [a, b] = [line[i], line[i + 1]];
+  if (!b || t <= a.t || b.t === a.t) return a.v;
+  return a.v + ((b.v - a.v) * (t - a.t)) / (b.t - a.t);
+}
+
+// burnSeries reads the burn (points, ending at now) and its forecast (from now on) at even steps of the window, a
+// day for a month, an hour for a day. The steps are counted from now, so both lines are straight where they meet;
+// the window's start and end, and the moment the forecast ends, each take the place of a step within half a step
+// of them, so both lines keep their ends. The spend has a value up to now, the forecast from now to its end.
+export function burnSeries(points: Point[], forecast: Point[] | null, start: number, end: number): BurnSeries {
+  const span = Math.max(1, end - start);
+  const step = STEPS.find((s) => span / s <= 40) ?? span / 40;
+  const now = Math.min(Math.max(points[points.length - 1]?.t ?? start, start), end);
+  const last = forecast?.[forecast.length - 1];
+  const fixed = [start, end, ...(last && last.t > start && last.t < end ? [last.t] : [])];
+  const set = new Set<number>([...fixed, now]);
+  const free = (t: number) => fixed.every((f) => Math.abs(t - f) >= step / 2);
+  for (let t = now - step; t > start; t -= step) if (free(t)) set.add(t);
+  for (let t = now + step; t < end; t += step) if (free(t)) set.add(t);
+  const times = [...set].sort((a, b) => a - b);
+  return {
+    times,
+    spent: times.map((t) => (points.length && t <= now ? valueAt(points, t) : null)),
+    forecast: times.map((t) => (forecast && last && t >= now && t <= last.t ? valueAt(forecast, t) : null)),
+  };
+}
+
+// alertBand is where the budget alerts: from its first alert mark up to the limit, named by the marks. None for a
+// budget whose only mark is the limit. No screen draws it any more: the burn chart draws each mark as a dashed
+// level line named with its percent (BurnChart.tsx).
+export function alertBand(alertAt: number[], limit: number): { from: number; to: number; label: string } | undefined {
+  const marks = [...new Set(alertAt)].filter((f) => f > 0 && f < 1).sort((a, b) => a - b);
+  if (!marks.length) return undefined;
+  const words = marks.map(share);
+  const label = words.length === 1 ? `Alerts from ${words[0]}` : `Alerts at ${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+  return { from: marks[0] * limit, to: limit, label };
+}
+
 const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // sentence is what the budget counts: the explain answer's sentence, else its scope and window.
@@ -220,15 +269,17 @@ export function resetsText(status: BudgetStatus): string | null {
 const SO_FAR: Record<string, string> = { day: 'today', week: 'this week', month: 'this month' };
 
 // chartLabel says the chart in words: "Spend $4.10 of $5.00 so far this month; at this rate the
-// limit is reached on Nov 28."
+// limit is reached on Nov 28." A budget counted in calls or tokens uses them, it does not spend: "Used 9 of 7
+// calls so far this month; the limit is used up."
 export function chartLabel(focus: Focus, line: Point[] | null): string {
   const st = focus.status;
   const m = st.spec.metric;
   const w = st.spec.window || 'month';
   const when = SO_FAR[w] ?? `since ${dayIn(st.window_start, st.spec.timezone)}`;
   const where = focus.bucket ? ` in bucket ${focus.bucket}` : '';
-  const head = `Spend ${amount(m, st.spent)} of ${amountOf(m, st.limit)}${where} so far ${when}`;
-  if (st.spent >= st.limit) return `${head}; the limit is spent.`;
+  const used = usedWord(m) === 'Used';
+  const head = `${used ? 'Used' : 'Spend'} ${amount(m, st.spent)} of ${amountOf(m, st.limit)}${where} so far ${when}`;
+  if (st.spent >= st.limit) return `${head}; the limit is ${used ? 'used up' : 'spent'}.`;
   if (!line) return `${head}.`;
   const end = line[line.length - 1];
   const day = dateShort(new Date(end.t).toISOString());
@@ -236,13 +287,14 @@ export function chartLabel(focus: Focus, line: Point[] | null): string {
   return `${head}; at this rate it reaches ${amountOf(m, end.v)} by ${day}.`;
 }
 
-// alertWords is an alert's kind in words: "Reached 80%", "Switched: calls run on tiny-1".
+// alertWords is an alert's kind in words: "Reached 80%", "Switched: calls run on tiny-1". A limit in dollars is
+// "Spent", one in calls or tokens "Used up".
 export function alertWords(a: BudgetAlert): string {
   switch (a.kind) {
     case 'threshold':
       return `Reached ${percent(a.fraction)}`;
     case 'exhausted':
-      return 'Spent';
+      return usedWord(a.metric) === 'Used' ? 'Used up' : 'Spent';
     case 'over':
       return 'Over: a call went ahead with no vendor left';
     case 'blocked':
@@ -260,13 +312,14 @@ export function alertWords(a: BudgetAlert): string {
   }
 }
 
-// delivery says where an alert went: delivered, the error that stopped it, kept because the budget
+// delivery says where an alert went: delivered, the error that stopped it, to no one because the budget
 // names no channel (notify is the budget's channels; undefined while they are not known), or still
-// on its way.
+// on its way. NO_CHANNEL is that third line: the page ends it with the link that names one (Budget.tsx).
+export const NO_CHANNEL = 'No one was notified: the budget names no channel.';
 export function delivery(a: BudgetAlert, notify: string[] | undefined): { text: string; tone: 'ok' | 'warn' | 'muted' } {
   if (a.delivered_at) return { text: `Delivered ${dateTime(a.delivered_at)}`, tone: 'ok' };
   if (a.delivery_error) return { text: a.delivery_error, tone: 'warn' };
-  if (notify && !notify.length) return { text: 'Kept, no channel named', tone: 'muted' };
+  if (notify && !notify.length) return { text: NO_CHANNEL, tone: 'muted' };
   return { text: 'Not delivered yet', tone: 'muted' };
 }
 

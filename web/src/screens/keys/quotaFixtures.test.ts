@@ -9,7 +9,7 @@ import { fixtureTransport } from '../../fixtures/transport';
 import { budgetFixtures } from '../budgets/fixtures';
 import { operatorSpend } from '../spend/fixtures';
 import { keyFixtures } from './fixtures';
-import { quotaBudgetName, quotaFixtures } from './quotaFixtures';
+import { newQuotaStore, quotaBudgetName, quotaFixtures } from './quotaFixtures';
 
 const put = (body: unknown, o: { dryRun?: boolean; reason?: string } = {}) => api.send<QuotaSetResult>('PUT', '/admin/v1/quotas', body, o);
 const list = async () => (await api.get<QuotaList>('/admin/v1/quotas')).quotas;
@@ -31,20 +31,44 @@ describe('the demo quota routes', () => {
   });
 
   it('list the seeds with what each spent this month, on calls the operator paid', async () => {
-    setTransport(fixtureTransport(quotaFixtures()));
-    const qs = await list();
+    setTransport(fixtureTransport(quotaFixtures(true, true)));
+    const all = await list();
+    // Two agents' limits follow what each has spent, so one is near its quota and one over it on any day.
+    const follows = ['pr-reviewer', 'ide-assist'];
+    const qs = all.filter((q) => !follows.includes(q.caller ?? ''));
     expect(qs.map((q) => [q.budget, q.limit_usd, q.at_limit])).toEqual([
       [quotaBudgetName('caller', 'ana@example.com'), 5, 'block'], ['quota.caller.checkout-web', 8000, 'block'], ['quota.caller.evals', 50, 'alert'],
       ['quota.caller.support-bot', 3000, 'switch'], ['quota.tenant.tenant-7', 2000, 'alert'], ['quota.tenant.tenant-9', 500, 'block'],
     ]);
+    const [near, over] = follows.map((name) => all.find((q) => q.caller === name)!);
+    expect([near.at_limit, over.at_limit]).toEqual(['block', 'alert']);
+    expect(near.spent_usd).toBeCloseTo(operatorSpend('caller', 'pr-reviewer', MONTH), 6);
+    expect(near.share).toBeGreaterThan(0.8);
+    expect(near.share).toBeLessThan(1);
+    expect(over.share).toBeGreaterThan(1);
+    expect(over.share).toBeLessThan(1.25);
+    // Each limit is written to two digits, as a person would.
+    for (const q of [near, over]) expect(Number(q.limit_usd.toPrecision(2))).toBe(q.limit_usd);
+    // A test of a screen, which reads no ledger, has neither: a limit that follows spend needs the spend.
+    expect([...newQuotaStore().keys()].filter((name) => /pr-reviewer|ide-assist/.test(name))).toEqual([]);
     const web = qs.find((q) => q.caller === 'checkout-web')!;
     expect(web.spent_usd).toBeCloseTo(operatorSpend('caller', 'checkout-web', MONTH), 6);
     expect(web.share).toBeCloseTo(web.spent_usd / 8000, 9);
     expect(qs.find((q) => q.caller === 'support-bot')!.switch_to).toBe('small-1');
-    // A person past a small quota, and bobr's own eval caller and a tenant with no calls.
+    // A person a small quota stopped at the call that used it up, and bobr's own eval caller and a tenant with no calls.
     expect(qs.find((q) => q.caller === 'ana@example.com')!.share).toBeGreaterThanOrEqual(1);
+    expect(qs.find((q) => q.caller === 'ana@example.com')!.share).toBeLessThan(1.05);
     expect(qs.find((q) => q.caller === 'evals')).toMatchObject({ window: 'day', spent_usd: 0 });
     expect(qs.find((q) => q.tenant === 'tenant-9')).toMatchObject({ spent_usd: 0, share: 0 });
+  });
+
+  it("spend at a steady invented pace in a screen's test, where a new quota can be one its caller is past", async () => {
+    setTransport(fixtureTransport(quotaFixtures()));
+    const qs = await list();
+    // 14 and a half days of the month at $90 a day, and half a day at nothing.
+    expect(qs.find((q) => q.caller === 'checkout-web')).toMatchObject({ spent_usd: 1305, share: 1305 / 8000 });
+    expect(qs.find((q) => q.caller === 'ana@example.com')!.spent_usd).toBe(870);
+    expect(qs.find((q) => q.caller === 'evals')).toMatchObject({ window: 'day', spent_usd: 0 });
   });
 
   it('write one set for many, nothing on a dry run, and leave a quota already as asked', async () => {

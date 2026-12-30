@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The drawer that creates, edits and deletes a group: its settings, which every operation in it starts
-// from, and its owners. The editor checks the change with a dry run, says it in words, and saves it with
-// an optional note and the version it opened at. A group operations still use cannot be deleted: the
-// server's refusal names them.
+// from (the model and thinking open, the other blocks folded), and its owners. The editor checks the change
+// with a dry run, says it in words, and saves it with an optional note and the version it opened at. A group
+// operations still use cannot be deleted: the server's refusal names them.
 import { type ReactElement, useMemo } from 'react';
 import type { ApiObject, GroupSpec, SettingsSpec } from '../../api/types';
 import { patch, unlessDefault } from '../../lib/objects';
@@ -50,10 +50,9 @@ export function GroupEditor(p: {
       })}>
       {(draft, set, ctx) => (
         <>
-          <Section title="Settings" hint="Every operation in the group starts from these, unless it sets its own.">
-            <SettingsForm value={draft.settings} level="group" inherited={inherited} admin={admin} disabled={ctx.readOnly}
-              path="settings" errorFor={ctx.errorFor} stored={ctx.stored?.settings ?? {}} onChange={(s) => set(patch(draft, { settings: s }))} />
-          </Section>
+          <SettingsForm fold about="Every operation in the group starts from these, unless it sets its own."
+            value={draft.settings} level="group" inherited={inherited} admin={admin} disabled={ctx.readOnly}
+            path="settings" errorFor={ctx.errorFor} stored={ctx.stored?.settings ?? {}} onChange={(s) => set(patch(draft, { settings: s }))} />
           <Section title="Owners" hint="Who looks after these operations, as emails or team names. Shown only; it grants nothing.">
             <div data-field="owners">
               <MultiSelect aria-label="Owners" value={draft.owners ?? []} options={owners} allowCustom placeholder="Type an email or a team name"

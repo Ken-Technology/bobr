@@ -7,6 +7,9 @@
 import { createContext, createElement, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, ApiError, onUnauthorized } from '../api/client';
 import type { Health, Principal, Role4Key } from '../api/types';
+import { forgetBack } from '../shell/back';
+import { forgetRecent } from '../shell/recent';
+import { forgetFolds } from '../ui/folds';
 import { forgetKey, storedKey, storeKey } from './key';
 
 export { storedKey } from './key';
@@ -37,7 +40,7 @@ export function can(s: Session, needed: Role4Key): boolean {
 // signInError reads ?error= that /auth/callback sends the browser back with.
 function signInError(): string | undefined {
   const e = new URLSearchParams(location.search).get('error');
-  return e ? (SIGN_IN_ERRORS[e] ?? SIGN_IN_ERRORS.unauthorized) : undefined;
+  return e ? (Object.hasOwn(SIGN_IN_ERRORS, e) ? SIGN_IN_ERRORS[e] : SIGN_IN_ERRORS.unauthorized) : undefined;
 }
 
 // dropSignInError removes error from the address bar, keeping the rest of the query and the hash.
@@ -99,10 +102,13 @@ export function SessionProvider(props: { children: ReactNode }) {
     };
   }, [error]);
 
-  // Any 401 after signing in returns to the sign-in screen.
+  // Any 401 after signing in returns to the sign-in screen. The pages the person viewed stay in this browser,
+  // as they do when the session had ended before the page loaded (the 401 above): each list is kept under its
+  // project and person (shell/recent), so whoever signs back in finds their own and nobody reads another's.
+  // Only signing out forgets them.
   useEffect(
     () =>
-      onUnauthorized(() =>
+      onUnauthorized(() => {
         setS((prev) => {
           if (prev.status !== 'signed-in') return prev;
           if (prev.mode === 'key') forgetKey();
@@ -111,8 +117,8 @@ export function SessionProvider(props: { children: ReactNode }) {
             mode: prev.mode,
             message: prev.mode === 'key' ? KEY_REFUSED : 'You were signed out. Sign in again.',
           };
-        }),
-      ),
+        });
+      }),
     [],
   );
 
@@ -145,12 +151,21 @@ export function SessionProvider(props: { children: ReactNode }) {
     const mode = s.mode;
     // In either mode: a key kept from key mode must not outlive signing out.
     forgetKey();
+    // Nor the pages this person viewed in this project on this browser: signing out is how a person clears their
+    // own, and an ended session (a 401) is not. The lists of other people on the browser stay theirs. The same
+    // goes for the groups this person folded in a list (ui/folds.ts).
+    if (s.principal) {
+      forgetRecent(s.principal.project, s.principal.name);
+      forgetFolds(s.principal.project, s.principal.name);
+    }
+    // Nor the page "Back to app" opens (shell/back.ts): it is the tab's, and the tab stays open for the next person.
+    forgetBack();
     if (mode === 'oidc') {
       // POST /auth/logout ends the session's cookie; if it fails, the app signs out all the same.
       await api.send('POST', '/auth/logout').catch(() => undefined);
     }
     setS({ status: 'signed-out', mode });
-  }, [s.mode]);
+  }, [s.mode, s.principal]);
 
   const value = useMemo(() => ({ ...s, signInWithKey, signOut }), [s, signInWithKey, signOut]);
   return createElement(Context.Provider, { value }, props.children);

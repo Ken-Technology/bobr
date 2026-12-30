@@ -4,12 +4,11 @@
 /* The result and what-each-variant-ran cards that open an experiment's page (Result.tsx). */
 .exp-page .xr-ban{margin:0 0 16px;padding:20px 22px 18px}
 .exp-page .xr-hl{display:flex;align-items:flex-start;gap:14px}
-.exp-page .xr-ic{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:var(--well);color:var(--muted)}
-.exp-page .xr-ic.ok{background:var(--green-bg);color:var(--green)}
-.exp-page .xr-ic.fail{background:var(--red-bg);color:var(--red)}
-.exp-page .xr-ic.warn{background:var(--amber-bg);color:var(--amber)}
+/* the result's status mark, the kit's at 20px, level with the headline's first line: the mark holds the color */
+.exp-page .xr-ic{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:25px;margin-top:4px}
 .exp-page .xr-h{margin:4px 0 0;font-size:18px;line-height:1.4;font-weight:600;color:var(--text)}
-.exp-page .xr-h .mono{font-size:.92em}
+.exp-page .xr-said{min-width:0;overflow-wrap:anywhere}
+.exp-page .xr-rest{margin:4px 0 0;font-size:13px;color:var(--muted)}
 .exp-page .xr-nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px 24px;margin:16px 0 0 46px;padding:14px 0 0;border-top:1px solid var(--line)}
 .exp-page .xr-num{min-width:0}
 .exp-page .xr-num dt{font-size:12px;color:var(--muted)}
@@ -17,19 +16,17 @@
 .exp-page .xr-v{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
 .exp-page .xr-s{font-size:12px}
 .exp-page .xr-sent{margin:0 0 16px}
-.exp-page .xr-arms{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));column-gap:16px}
-.exp-page .xr-arm{padding:12px 0 4px;border-top:1px solid var(--line);min-width:0}
-.exp-page .xr-ah{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:0 16px;font-size:13.5px}
+/* The variants' tables sit side by side with no gap, so their header rows are one band across the card; a
+   hairline parts two variants. It is drawn outside each one's left edge: on the card's own border for the first,
+   and for all of them once they stack. */
+.exp-page .xr-arms{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr))}
+.exp-page .xr-arm{padding:12px 0 4px;border-top:1px solid var(--line);box-shadow:-1px 0 0 var(--line);min-width:0}
+.exp-page .xr-ah{display:flex;align-items:center;gap:8px;min-height:24px;margin:0 0 8px;padding:0 16px;font-size:13.5px}
 .exp-page .xr-ah .sp{flex:1}
 .exp-page .xr-an{font-weight:600}
 .exp-page .xr-none{margin:0;padding:0 16px 10px;font-size:13px}
-.exp-page .xr-sent .r{text-align:right}
-/* tighter cells in the half-width tables; on a phone the rows stack as page.css draws them */
-@media (min-width:768px){
-  .exp-page .xr-sent .exp-table th,.exp-page .xr-sent .exp-table td{padding-left:10px;padding-right:10px}
-  .exp-page .xr-sent .exp-table :is(th,td):first-child{padding-left:16px}
-  .exp-page .xr-sent .exp-table :is(th,td):last-child{padding-right:16px}
-}
-.exp-page .xr-sent .ent,.exp-page .xr-share,.exp-page .xr-calls{white-space:nowrap}
+/* a tag is one line by itself; so are the thinking level and the share */
+.exp-page .xr-think,.exp-page .xr-share,.exp-page .xr-calls{white-space:nowrap}
+.exp-page .xr-ver{color:var(--muted)}
 .exp-page .xr-share{font-variant-numeric:tabular-nums}
-@media (max-width:767px){.exp-page .xr-nums{margin-left:0}.exp-page .xr-arms{grid-template-columns:1fr}.exp-page .xr-sent .r{text-align:left}}
+@media (max-width:767px){.exp-page .xr-nums{margin-left:0}.exp-page .xr-arms{grid-template-columns:1fr}}

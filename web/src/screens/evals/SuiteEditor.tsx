@@ -1,19 +1,21 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Creating and editing a suite from the app. NewSuiteButton sits in the Suites tab's header and EditSuiteButton
-// in each suite's row; both need the role a suite write needs and draw nothing without it. SuiteEditor is the
-// suite's form in ObjectEditor's wide drawer: what it tests (calls, agent traces or sessions; the operation,
-// the dataset, the trace filter, the cases the gate counts and how many times each case runs), then its checks
-// as cards (SuiteChecks.tsx), where a case passes, the gate, what it guards and live scoring (SuiteBar.tsx).
-// Every change goes through patch, so a field the form does not show (a key it does not know, or what it guards
-// on a stored trace or session suite) is written back as it was. A trace filter is checked as the Traces page
-// checks its own: the server's trace list reads it, and a filter it refuses shows its message under the field
-// and holds the review. Styled by suite-editor.css.
+// Creating and editing a suite from the app. NewSuiteButton sits in the Suites tab's header; a suite's row opens
+// SuiteEditor on it from its More menu (Suites.tsx), and EditSuiteButton is the same as a button for another
+// place. Each needs the role a suite write needs and draws nothing without it. A new suite starts on a
+// step of templates (suiteTemplates.ts). SuiteEditor is the suite's form in ObjectEditor's wide drawer: what it
+// tests (calls, agent traces or sessions; the operation, the dataset, the trace filter, the cases the gate counts
+// and how many times each case runs), then its checks as cards (SuiteChecks.tsx), where a case passes, the gate,
+// what it guards and live scoring (SuiteBar.tsx). Every change goes through patch, so a field the form does not
+// show (a key it does not know, or what it guards on a stored trace or session suite) is written back as it was. A
+// trace filter is checked as the Traces page checks its own: the server's trace list reads it, and a filter it
+// refuses shows its message under the field and holds the review. Styled by suite-editor.css.
 import { type ReactElement, useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject } from '../../api/types';
+import { andList } from '../../lib/describeChange';
 import { count } from '../../lib/format';
 import { editRole, patch, unlessDefault, useSharedGet } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
@@ -24,17 +26,20 @@ import { type FormContext, useFormProblem } from '../../ui/formContext';
 import { Button, Field, Segmented } from '../../ui/kit';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { OperationPicker } from '../../ui/pickers';
+import { TemplateStart } from '../registry/TemplateStart';
 import type { SuiteSpec } from './evals';
 import { OptionalField } from './OptionalField';
 import { type EvalSplit, type EvalSubject, type GateSpec, scorersChanged, SPLITS, SUBJECTS, subjectOf, suiteProblems } from './suite';
 import { GateSection, GuardSection, LiveSection, PassingSection } from './SuiteBar';
 import { Checks } from './SuiteChecks';
+import { SUITE_TEMPLATES, type SuiteTemplate } from './suiteTemplates';
 import './suite-editor.css';
 
 type Dataset = components['schemas']['Dataset'];
 type DatasetList = components['schemas']['DatasetList'];
 
-export interface NewSuiteButtonProps { onSaved(o: ApiObject): void }
+// header is the button of the page's header, the size every list's header button has.
+export interface NewSuiteButtonProps { onSaved(o: ApiObject): void; header?: boolean }
 export interface EditSuiteButtonProps { suite: ApiObject; onSaved(o: ApiObject): void }
 
 const NAME_HINT = 'Lowercase letters, digits, dots and dashes. It cannot change later.';
@@ -50,14 +55,14 @@ const DATASETS = '/admin/v1/eval/datasets';
 const WHERE_WAIT = 400;
 
 // NewSuiteButton opens the editor on a new suite, for a role that may write suites.
-export function NewSuiteButton({ onSaved }: NewSuiteButtonProps): ReactElement | null {
+export function NewSuiteButton({ onSaved, header }: NewSuiteButtonProps): ReactElement | null {
   const session = useSession();
   const [open, setOpen] = useState(false);
   if (!can(session, editRole('suite'))) return null;
   const close = () => setOpen(false);
   return (
     <>
-      <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>New suite</Button>
+      <Button variant="primary" icon="plus" size={header ? 'sm' : 'md'} onClick={() => setOpen(true)}>New suite</Button>
       {open && (
         <SuiteEditor onClose={close} onSaved={(o) => {
           close();
@@ -69,9 +74,9 @@ export function NewSuiteButton({ onSaved }: NewSuiteButtonProps): ReactElement |
 }
 
 // EditSuiteButton opens the editor on a stored suite, for a role that may write suites. A delete reaches
-// onSaved too, with the suite marked deleted, so the list reads itself again. The drawer is drawn in the
-// table's right-aligned actions cell (Panel has no portal), so .se-host gives it back the page's alignment
-// and text size, which it would otherwise inherit from the cell.
+// onSaved too, with the suite marked deleted, so the list reads itself again. The sheet is drawn in the
+// table's right-aligned actions cell (Panel has no portal); a sheet starts its own text over (sheet.css), so
+// it takes nothing from the cell.
 export function EditSuiteButton({ suite, onSaved }: EditSuiteButtonProps): ReactElement | null {
   const session = useSession();
   const [open, setOpen] = useState(false);
@@ -81,33 +86,63 @@ export function EditSuiteButton({ suite, onSaved }: EditSuiteButtonProps): React
     <>
       <Button size="sm" variant="ghost" aria-label={`Edit ${suite.name}`} onClick={() => setOpen(true)}>Edit</Button>
       {open && (
-        <div className="se-host">
-          <SuiteEditor object={suite} onClose={close}
-            onSaved={(o) => {
-              close();
-              onSaved(o);
-            }}
-            onDeleted={() => {
-              close();
-              onSaved({ ...suite, deleted: true });
-            }} />
-        </div>
+        <SuiteEditor object={suite} onClose={close}
+          onSaved={(o) => {
+            close();
+            onSaved(o);
+          }}
+          onDeleted={() => {
+            close();
+            onSaved({ ...suite, deleted: true });
+          }} />
       )}
     </>
   );
 }
 
-// SuiteEditor creates a suite (object absent) or edits a stored one. onSaved gets the saved suite; Delete is
-// offered when onDeleted is given.
+// suiteReady says a new suite's required fields are filled: a suite of calls names its operation and its dataset.
+// Its checks are a list, not a field: the review says when there is none.
+const suiteReady = (draft: SuiteSpec) => subjectOf(draft) !== 'call' || (!!draft.operation && !!draft.dataset);
+
+// waitsFor says what Review and create waits for on a new suite, each required field still empty by its name:
+// "Review and create waits for a name, the operation it tests and a dataset." Nothing once all are filled. The
+// button's own tooltip says only that fields are missing, and a tooltip is not read on a phone or without a
+// hover, so the form says which ones in a line of its own.
+export function waitsFor(draft: SuiteSpec, name: string): string | undefined {
+  const missing = [
+    !name.trim() && 'a name',
+    subjectOf(draft) === 'call' && !draft.operation && 'the operation it tests',
+    subjectOf(draft) === 'call' && !draft.dataset && 'a dataset',
+  ].filter((m): m is string => !!m);
+  return missing.length ? `Review and create waits for ${andList(missing)}.` : undefined;
+}
+
+// SuiteEditor creates a suite (object absent) or edits a stored one. A new suite starts on the template step: a
+// card picks the template the form opens filled from (it says which beside its title), and Empty suite opens it
+// empty; Review and create waits for what the suite tests. onSaved gets the saved suite; Delete is offered when
+// onDeleted is given.
 export function SuiteEditor({ object, onClose, onSaved, onDeleted }: {
   object?: ApiObject;
   onClose(): void;
   onSaved(o: ApiObject): void;
   onDeleted?(): void;
 }): ReactElement {
+  // start is what a new suite starts from: undefined while the template step is open, then the template picked, or
+  // 'scratch'.
+  const [start, setStart] = useState<SuiteTemplate | 'scratch' | undefined>(object ? 'scratch' : undefined);
+  if (start === undefined) {
+    return (
+      <TemplateStart title="New suite" icon="suite" question="What should it check?"
+        lede="A template fills the checks and the gate. You pick what it tests, and everything stays editable before you create it."
+        templates={SUITE_TEMPLATES} onPick={(key) => setStart(SUITE_TEMPLATES.find((t) => t.key === key))}
+        scratch="Empty suite" onScratch={() => setStart('scratch')} onClose={onClose} />
+    );
+  }
+  const template = start === 'scratch' ? undefined : start;
   return (
-    <ObjectEditor<SuiteSpec> kind="suite" noun="suite" object={object} wide initial={INITIAL} nameHint={NAME_HINT}
-      problem={suiteProblems} notice={notice} onClose={onClose} onSaved={onSaved} onDeleted={onDeleted}>
+    <ObjectEditor<SuiteSpec> kind="suite" noun="suite" object={object} wide initial={template?.initial ?? INITIAL} suggestedName={template?.name}
+      sub={template && `From the template ${template.title}`} ready={suiteReady} nameHint={NAME_HINT} problem={suiteProblems}
+      notice={notice} onClose={onClose} onSaved={onSaved} onDeleted={onDeleted}>
       {(draft, set, ctx) => <SuiteForm draft={draft} set={set} ctx={ctx} />}
     </ObjectEditor>
   );
@@ -136,8 +171,10 @@ function SuiteForm({ draft, set, ctx }: { draft: SuiteSpec; set(next: SuiteSpec)
           online: draft.online && patch(draft.online, { settle: undefined }),
         }
       : { subject: s, operation: undefined, dataset: keptDataset(s, undefined), default: undefined, promotes: undefined, floor: undefined }));
+  const waits = ctx.isNew && !ctx.readOnly ? waitsFor(draft, ctx.name) : undefined;
   return (
     <div className="se-form">
+      {waits && <p className="se-waits" role="status">{waits}</p>}
       <Section title="What it tests" hint="The operation whose answers this suite scores, and the cases it runs.">
         <div className="field" data-field="subject">
           <span className="se-lbl">It scores</span>

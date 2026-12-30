@@ -1,0 +1,32 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The template step of a new operation, suite or budget (TemplateStart.tsx): the question and its line over the
+   cards, beside the new thing's icon in the square a card's icon has (the kit's .tcard-kind), and the room under
+   the sheet's bar that a form's first section brings itself. The cards are the kit's TemplateGrid and are styled
+   there. */
+.stf{display:flex;flex-direction:column;gap:22px;padding-top:22px}
+.stf-intro{display:flex;align-items:center;gap:12px;min-width:0}
+.stf-q{margin:0;font-size:17px;font-weight:600;letter-spacing:-.01em;line-height:1.3}
+.stf-d{margin:2px 0 0;font-size:13.5px;line-height:1.45;color:var(--muted)}
+/* The step's sheet is the kit's sheet at its one width, the width of the editor that a pick opens (880px): a pick
+   changes what the sheet holds and never where its edge is. In it the two groups stand one under the other, the
+   empty form's first, and the cards are two to a row, each row as high as the tallest, so the empty form's card is
+   as wide as a template's. The kit's own classes are not named here (styles/classClash.test.ts): the grid is what
+   follows the question, a group is a child of it and the cards' rows are a group's box. */
+.stf > .stf-intro + div{grid-template-columns:minmax(0,1fr);gap:22px}
+.stf > .stf-intro + div > div + div{order:-1}
+.stf > .stf-intro + div > div > div{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr}
+/* The empty form's card (the kit's scratch card, a button) is the one card that fills nothing in: it has no fill of
+   its own and its edge is the strong line, a step darker than a template's, as the design draws it. Its icon stands
+   on the first line, where every card's is. Picked it is the kit's: that rule names the card's state and so
+   outranks this one. */
+.stf button.scratch{align-items:flex-start;background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong)}
+.stf button.scratch:hover{background:var(--hover)}
+@media (max-width:767px){
+  .stf{gap:18px;padding-top:18px}
+  /* a phone's cards are one to a row */
+  .stf > .stf-intro + div > div > div{grid-template-columns:minmax(0,1fr)}
+  /* the lines beside the square are three or more here: it stands at their top */
+  .stf-intro{align-items:flex-start}
+}

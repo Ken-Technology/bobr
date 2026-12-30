@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { money } from '../../lib/format';
+import { money, oneCost } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { fixtures as datasetFixtures } from '../datasets/fixtures';
 import { fixtures } from './fixtures';
@@ -28,13 +28,19 @@ describe('a run: what was tested', () => {
   it('names the operation, the data, who started the run and what it cost', async () => {
     at('#/evals/runs/run-q3');
     const c = await card();
-    expect(screen.getByRole('heading', { name: 'What was tested', level: 2 }).nextElementSibling).toBe(c);
+    // The title is in the card's own header, where the page's other cards have theirs.
+    const head = c.firstElementChild!;
+    expect(head.className).toBe('card-h');
+    expect(within(c).getByRole('heading', { name: 'What was tested', level: 2 }).parentElement).toBe(head);
     expect(within(c).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
     expect(within(c).getByRole('link', { name: 'support-gold' }).getAttribute('href')).toBe('#/datasets/support-gold');
+    // The operation and the dataset are their tags, as a list's cell names them: one record, one shape.
+    expect(within(c).getByRole('link', { name: 'support-gold' }).className.split(' ')).toEqual(['chip', 'ol', 'sm']);
+    expect(within(c).getByRole('link', { name: 'support.reply' }).className.split(' ')).toEqual(['chip', 'ol', 'sm']);
     expect(within(c).getByText(casesWords(runTested['run-q3'], true))).toBeTruthy();
     expect(within(c).getByText(/^by ana@example\.com, /)).toBeTruthy();
     const r = runs['run-q3'];
-    expect(within(c).getByText(`${money(r.spent_usd)} of ${money(r.cap_usd)}`)).toBeTruthy();
+    expect(within(c).getByText('Cost').nextElementSibling!.textContent).toBe(`${oneCost(r.spent_usd)} of ${money(r.cap_usd)}`);
   });
 
   it('shows what each side ran, marks the rows that differ and says the level sent', async () => {
@@ -72,7 +78,13 @@ describe('a run: what was tested', () => {
   it('says a side the run did not record is not recorded', async () => {
     at('#/evals/runs/run-q2');
     const table = await screen.findByRole('table', { name: 'What each side ran' });
-    expect(within(table).getAllByText(NOT_RECORDED)).toHaveLength(2);
+    // Neither side was recorded: one cell under both says so, once. A phone labels it with the sides it covers.
+    const said = within(table).getAllByText(NOT_RECORDED);
+    expect(said).toHaveLength(1);
+    const cell = said[0].closest('td')!;
+    expect(cell.getAttribute('colspan')).toBe('2');
+    expect(cell.getAttribute('data-side')).toBe('Both sides');
+    expect(table.querySelectorAll('thead th')).toHaveLength(2);
     expect(within(table).queryByRole('rowheader', { name: /^Model/ })).toBeNull();
   });
 
@@ -111,14 +123,40 @@ describe('a run: what was tested', () => {
       + 'and a lowest likely agreement with people of 0.60 or more. Only held-out labels count toward the bar.');
   });
 
-  it('keeps the facts on one line at 1280: only the dataset line wraps', async () => {
+  // The strip is two groups, what was tested and the run's own facts: where both do not fit on a line the second
+  // moves down whole, so the dataset's sentence never wraps under its own label.
+  it('breaks the facts between their two groups, never inside a fact', async () => {
     at('#/evals/runs/run-q3');
+    const groups = [...(await card()).querySelectorAll('.rt-props > dl')].map((g) => [...g.querySelectorAll('dt')].map((d) => d.textContent));
+    expect(groups).toEqual([['Operation', 'Dataset'], ['Started', 'Cost']]);
     expect((await card()).querySelector('.rt-props .rt-grow dt')!.textContent).toBe('Dataset');
     const css = await cssOf('run-tested.css');
     const wide = css.slice(css.lastIndexOf('@media (min-width:768px)'));
-    expect(wide).toMatch(/\.rt-props\{flex-wrap:nowrap\}/);
-    expect(wide).toMatch(/\.rt-props > div\{flex:none\}/);
-    expect(wide).toMatch(/\.rt-props > \.rt-grow\{flex:0 1 auto\}/);
+    expect(css).toMatch(/\.rt-props\{display:flex;flex-wrap:wrap;/);
+    expect(wide).toMatch(/\.rt-props > dl\{flex-wrap:nowrap\}/);
+    expect(wide).toMatch(/\.rt-props > dl > div\{flex:none\}/);
+    expect(wide).toMatch(/\.rt-props > dl > \.rt-grow\{flex:0 1 auto\}/);
+  });
+
+  it("shows what the run cost as a measure chip, of its cap, red when the cap is what failed it", async () => {
+    const cost = async () => [...(await card()).querySelectorAll('.rt-props dt')].find((d) => d.textContent === 'Cost')!.nextElementSibling as HTMLElement;
+    at('#/evals/runs/run-q2');
+    expect((await cost()).textContent).toBe(`${oneCost(runs['run-q2'].spent_usd)} of ${money(runs['run-q2'].cap_usd)}`);
+    expect((await cost()).querySelector('.chip')!.className).toBe('chip sm');
+    cleanup();
+    const capped = { ...runs['run-q2'], tested: runTested['run-q2'], status: 'failed', stop_reason: 'budget' };
+    at('#/evals/runs/run-q2', [{ method: 'GET', path: '/admin/v1/eval/runs/run-q2', reply: () => ({ body: capped }) }]);
+    expect((await cost()).querySelector('.chip')!.className).toBe('chip fail sm');
+  });
+
+  // With no fact to compare there is no column of row labels, so no empty cell pushes the sides off the card's edge.
+  it('starts the sides at the card\'s left edge when nothing was recorded', async () => {
+    at('#/evals/runs/run-q2');
+    const t = within(await card()).getByRole('table', { name: 'What each side ran' });
+    // No column of row labels: the two side headers, and under them the one cell that covers both.
+    expect([...t.querySelectorAll('tr')].map((r) => r.children.length)).toEqual([2, 1]);
+    expect(t.querySelector('tbody td')!.getAttribute('colspan')).toBe('2');
+    expect(await cssOf('run-tested.css')).toMatch(/\.rt-cmp tr > :first-child\{padding-left:0\}/);
   });
 
   it('shows what was tested on every demo run, and no facts line', async () => {
@@ -135,7 +173,18 @@ describe('a run: what was tested', () => {
     await card();
     expect(screen.getByText(/^Imported from promptfoo \(eval-demo-0001\)/)).toBeTruthy();
     expect(screen.getAllByText('From the answers recorded on each case')).toHaveLength(2);
-    expect(screen.getByText('No checks: the run has no suite.')).toBeTruthy();
+    // A run with no suite has no check: the card's half says so as the kit's small empty state, as its other
+    // half says a run with no candidate, and offers no step.
+    const none = [...screen.getByRole('region', { name: 'What was tested' }).querySelectorAll('.empty')].find((e) => e.textContent?.includes('No checks'))!;
+    expect(none.classList.contains('sm')).toBe(true);
+    expect([...none.children].map((el) => [el.className, el.textContent])).toEqual([
+      ['empty-i', ''],
+      ['empty-t', 'No checks'],
+      ['empty-b', 'This run has no suite, so no check scored its answers.'],
+    ]);
+    expect(none.querySelector('a, button')).toBeNull();
+    // An import records no cost: the runs list shows its dash, and the strip says nothing, never $0.00.
+    expect([...document.querySelectorAll('.rt-props dt')].map((d) => d.textContent)).toEqual(['Cases', 'Started']);
   });
 
   it('links a prompt whose name has a slash to its own page', async () => {
@@ -167,9 +216,23 @@ describe('a run: what was tested', () => {
     render(<TestedCard tested={{ ...t, subject: 'trace', sides: [t.sides[0]] }} />);
     const c = screen.getByRole('region', { name: 'What was tested' });
     expect([...c.querySelectorAll('.rt-props dt')].map((d) => d.textContent)).toEqual(['Operation', 'Each case', 'Dataset']);
+    // The form that draws the preview titles it: the card alone has no heading of its own.
+    expect(within(c).queryByRole('heading', { level: 2 })).toBeNull();
     expect(within(c).getByText('A whole trace')).toBeTruthy();
     expect(c.querySelector('thead th')!.textContent).toBe('variant:default');
     expect(within(c).queryByText('differs')).toBeNull();
+  });
+
+  it('says a run with no candidate has nothing to show for a side, and offers no step', () => {
+    render(<TestedCard tested={{ ...runTested['run-q3'], sides: [] }} />);
+    const empty = screen.getByRole('region', { name: 'What was tested' }).querySelector('.empty')!;
+    expect([...empty.children].map((el) => [el.className, el.textContent])).toEqual([
+      ['empty-i', ''],
+      ['empty-t', 'No candidates'],
+      ['empty-b', 'This run names no candidate, so there is no model or setting to show here.'],
+    ]);
+    // The checks of the run are still listed beside it.
+    expect(screen.getByRole('list', { name: 'Checks on every case' })).toBeTruthy();
   });
 
   it('still says whether a judge counts on the card alone, as the start preview draws it', () => {
@@ -182,7 +245,7 @@ describe('a run: what was tested', () => {
     const { calls } = at('#/evals/runs/run-q2', datasetFixtures);
     expect((await card()).textContent).toContain('34 of 40 cases, the dev split');
     expect(screen.queryByRole('progressbar')).toBeNull();
-    expect(screen.getByText('done', { selector: '.pill .ev-ell' })).toBeTruthy();
+    expect(within(screen.getByRole('heading', { level: 1 }).closest('header') as HTMLElement).getByText('Done')).toBeTruthy();
     expect(calls.some((c) => c.path.startsWith('/admin/v1/eval/datasets/'))).toBe(false);
   });
 

@@ -62,7 +62,12 @@ function seed(): Record<string, Prompt> {
       // The registry fixtures bind only production, the low-thinking variant included; the calls on v2
       // come from an app that renders staging itself and names it in X-Bobr-Prompt.
       labels: { production: 1, staging: 2 },
-      bindings: [{ kind: 'operation', name: 'support.reply', label: 'production' }],
+      // Three operations bind it (the registry fixtures give each the same prompt), so the list's Used by cell
+      // names two and counts the third: the demo shows the "+1".
+      bindings: [
+        { kind: 'operation', name: 'support.reply', label: 'production' }, { kind: 'operation', name: 'support.draft', label: 'production' },
+        { kind: 'operation', name: 'agents.plan', label: 'production' },
+      ],
       stats: [
         { version: 2, calls: 300, errors: 6, cost_usd: 0.9, p50_ms: 1100, p95_ms: 2400 },
         { version: 1, calls: 1200, errors: 12, cost_usd: 2.4, p50_ms: 950, p95_ms: 2100 },
@@ -424,10 +429,16 @@ export function promptFixtures(): FixtureRoute[] {
       reply: (req, m) => {
         const { name, p } = lookup(m);
         if (!p) return notFound(`prompt ${name} does not exist`);
+        // The stored numbers are a week's, the route's default. The list asks for the last 24 hours: a seventh.
+        const since = req.query.get('since');
+        const part = (n: number) => (since === '24h' ? Math.round(n / 7) : n);
         return {
           body: {
-            name, since: req.query.get('since') ?? at(24 * 7),
-            versions: p.stats.map((s) => ({ ...s, refused: 0, mean_input_tokens: 640, mean_output_tokens: 180 })),
+            name, since: since ?? at(24 * 7),
+            versions: p.stats.map((s) => ({
+              ...s, calls: part(s.calls), errors: part(s.errors), cost_usd: since === '24h' ? s.cost_usd / 7 : s.cost_usd,
+              refused: 0, mean_input_tokens: 640, mean_output_tokens: 180,
+            })),
           } satisfies PromptStats,
         };
       },

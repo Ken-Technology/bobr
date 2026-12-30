@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Three invented batch jobs for `pnpm demo` and the tests: one running, one that escalated from a late
-// vendor batch to sync, and one completed on batch. Times are relative to now.
+// vendor batch to sync, and one completed on batch. Times are relative to now. In the demo the jobs are a key's
+// of the demo's project, and the rows each job has finished are calls of the demo's ledger (jobCalls), so a job's
+// "Calls of this job" lists them and every report counts them.
+import type { CallRow } from '../../api/types';
+import { callerOf, opNamed, PRICES, TENANTS } from '../../fixtures/demo';
+import { BORN, NONE, SERVER_ERROR, setFixed } from '../../fixtures/ledger';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { Chunk, Explain, Job, JobEvent, JobPage } from './batch';
 
@@ -80,46 +85,64 @@ export const detail = (d: Record<string, unknown>) => d as JobEvent['detail'];
 const lane = (rows: number, cost: number, sync: number, superseded = 0) =>
   ({ rows, attempts: rows, cost_usd: cost, sync_equivalent_usd: sync, savings_usd: sync - cost, superseded_usd: superseded });
 
-// batchData is the three jobs, newest first, each with its explain, at now.
-export function batchData(now: Date): { jobs: Job[]; running: Explain; escalated: Explain; completed: Explain } {
+// batchData is the three jobs, newest first, each with its explain, at now. With ledger they are the demo's own:
+// made by the key that calls support.reply, the escalated job on that operation's model, and the running job's
+// cost what its finished rows cost so far, so the calls jobCalls makes of them add up to what each job says. The
+// demo's running job started 25 minutes ago, not 10 (still after the escalated one), so its 38 calls are not all
+// that the newest page of the call list shows.
+export function batchData(now: Date, ledger = false): { jobs: Job[]; running: Explain; escalated: Explain; completed: Explain } {
   const n = now.getTime();
   const ago = (minutes: number) => new Date(n - minutes * 60_000).toISOString();
+  const reply = opNamed('support.reply');
+  const own: Partial<Job> = ledger ? { created_by: callerOf(reply) } : {};
+  const replyModel: Partial<Chunk> = ledger ? { model: reply.model, vendor_model: reply.route[0][1] } : {};
+  // The demo's jobs run operations of its registry, so a job's operation opens that operation's page.
+  const [tagging, summaries] = ledger ? ['support.classify', 'support.draft'] : ['catalog.tag', 'docs.summarize'];
 
   // Running: 38 of 100 rows done after 10 minutes, 70 rows in a vendor batch and 30 on sync.
   const runningId = '019ab7c4-1f00-7a3c-9d41-6e2b8c0f5a17';
+  const began = ledger ? 25 : 10; // minutes ago
   const running = job({
     id: runningId,
-    operation: 'catalog.tag',
+    operation: tagging,
     state: 'running',
-    spec: { operation: 'catalog.tag', within: '3h' },
-    created_at: ago(11),
-    started_at: ago(10),
-    deadline_at: ago(10 - 180),
+    spec: { operation: tagging, within: '3h' },
+    created_at: ago(began + 1),
+    started_at: ago(began),
+    deadline_at: ago(began - 180),
     counts: { total: 100, queued: 0, running: 62, succeeded: 36, failed: 2, canceled: 0 },
     bytes: 48_200,
     by_lane: { batch: lane(70, 0.21, 0.42), sync: lane(30, 0.18, 0.18) },
     cost_usd: 0.39,
     sync_equivalent_usd: 0.6,
     savings_usd: 0.21,
+    // So far: 8 answers from the vendor batch at half the sync price, 28 answers and 2 failed rows on sync.
+    ...(ledger && {
+      by_lane: { batch: lane(8, 0.024, 0.048), sync: { ...lane(28, 0.168, 0.168), attempts: 30 } },
+      cost_usd: 0.192,
+      sync_equivalent_usd: 0.216,
+      savings_usd: 0.024,
+    }),
+    ...own,
   });
   const runBatch = '019ab7c4-2000-7000-8000-0000000a0001';
   const runSync = '019ab7c4-2000-7000-8000-0000000a0002';
   const runningChunks = [
     chunk({ id: runBatch, job_id: runningId, lane: 'batch', vendor: 'fake-a', state: 'running', rows: 70,
-      counts: { total: 70, queued: 0, running: 62, succeeded: 8, failed: 0, canceled: 0 }, est_usd: 0.42, created_at: ago(10), submitted_at: ago(10) }),
+      counts: { total: 70, queued: 0, running: 62, succeeded: 8, failed: 0, canceled: 0 }, est_usd: 0.42, created_at: ago(began), submitted_at: ago(began) }),
     chunk({ id: runSync, job_id: runningId, lane: 'sync', vendor: 'fake-b', state: 'ended', rows: 30,
-      counts: { total: 30, queued: 0, running: 0, succeeded: 28, failed: 2, canceled: 0 }, est_usd: 0.18, created_at: ago(10), submitted_at: ago(10), ended_at: ago(6) }),
+      counts: { total: 30, queued: 0, running: 0, succeeded: 28, failed: 2, canceled: 0 }, est_usd: 0.18, created_at: ago(began), submitted_at: ago(began), ended_at: ago(began - 4) }),
   ];
 
   // The running job's events, as the server writes them: the plan, then the vendor batch made for the
   // batch chunk. The sync chunk sends its rows itself, so it has no vendor batch.
   const run = (kind: string, at: string, over: Partial<JobEvent> = {}) => event({ job_id: runningId, kind, at, ...over });
   const runningEvents = [
-    run('created', ago(11), { rows: 100, detail: detail({ rows: 100, source: 'native' }) }),
-    run('started', ago(10), { detail: detail({ deadline_at: ago(10 - 180) }) }),
-    run('planned', ago(10), { rows: 100, detail: detail({ chunks: [
+    run('created', ago(began + 1), { rows: 100, detail: detail({ rows: 100, source: 'native' }) }),
+    run('started', ago(began), { detail: detail({ deadline_at: ago(began - 180) }) }),
+    run('planned', ago(began), { rows: 100, detail: detail({ chunks: [
       { chunk_id: runBatch, target: 'fake-a@batch', rows: 70 }, { chunk_id: runSync, target: 'fake-b@sync', rows: 30 }], est_usd: 0.6 }) }),
-    run('submitted', ago(10), { chunk_id: runBatch, rows: 70, detail: detail({ vendor_batch_id: 'batch_demo_0002' }) }),
+    run('submitted', ago(began), { chunk_id: runBatch, rows: 70, detail: detail({ vendor_batch_id: 'batch_demo_0002' }) }),
   ];
 
   // Escalated: the batch on fake-a was cancelled ahead at minute 3, its 50 rows ran on sync from minute 3
@@ -144,14 +167,15 @@ export function batchData(now: Date): { jobs: Job[]; running: Explain; escalated
     savings_usd: -0.11,
     superseded_usd: 0.11,
     results_expire_at: ago(30 - 7 * 24 * 60),
+    ...own,
   });
   const batchChunk = '019ab7a0-6000-7000-8000-0000000b0001';
   const syncChunk = '019ab7a0-6000-7000-8000-0000000b0002';
   const escalatedChunks = [
-    chunk({ id: batchChunk, job_id: escalatedId, lane: 'batch', vendor: 'fake-a', state: 'abandoned', rows: 50,
+    chunk({ id: batchChunk, job_id: escalatedId, lane: 'batch', vendor: 'fake-a', state: 'abandoned', rows: 50, ...replyModel,
       counts: { total: 50, queued: 0, running: 0, succeeded: 0, failed: 0, canceled: 50 }, est_usd: 0.42,
       created_at: t(0), submitted_at: t(0), cancel_requested_at: t(3), ended_at: t(5) }),
-    chunk({ id: syncChunk, job_id: escalatedId, lane: 'sync', vendor: 'fake-a', state: 'ended', rows: 50,
+    chunk({ id: syncChunk, job_id: escalatedId, lane: 'sync', vendor: 'fake-a', state: 'ended', rows: 50, ...replyModel,
       counts: { total: 50, queued: 0, running: 0, succeeded: 50, failed: 0, canceled: 0 }, est_usd: 0.84,
       created_at: t(3), submitted_at: t(3), ended_at: t(4) }),
   ];
@@ -172,9 +196,9 @@ export function batchData(now: Date): { jobs: Job[]; running: Explain; escalated
   const start = 2 * 24 * 60;
   const completed = job({
     id: completedId,
-    operation: 'docs.summarize',
+    operation: summaries,
     state: 'completed',
-    spec: { operation: 'docs.summarize', within: '24h' },
+    spec: { operation: summaries, within: '24h' },
     created_by: 'nightly',
     created_at: ago(start + 1),
     started_at: ago(start),
@@ -187,6 +211,7 @@ export function batchData(now: Date): { jobs: Job[]; running: Explain; escalated
     sync_equivalent_usd: 6.24,
     savings_usd: 3.12,
     results_expire_at: ago(start - 7 * 24 * 60),
+    ...own,
   });
   const doneChunk = '019ab1e2-1000-7000-8000-0000000d0001';
   const completedChunks = [
@@ -212,18 +237,73 @@ export function batchData(now: Date): { jobs: Job[]; running: Explain; escalated
   };
 }
 
-// batchRoutes answers the list (filtered by state, two jobs a page with a cursor), each job, and each
-// explain, from data.
-export function batchRoutes(data: ReturnType<typeof batchData>): FixtureRoute[] {
+// jobCalls is the ledger rows of the rows data's jobs have finished, one call a row: each chunk's answers and
+// failed rows, spread from when the chunk was sent to when it ended (or to a minute before now, while it runs),
+// by the job's key, on the chunk's lane, vendor and model. A lane's answers share what the job says the lane cost,
+// to the last billionth of a dollar; a failed row cost nothing. The vendor batch an escalation abandoned answered
+// no row, so it lists none.
+export function jobCalls(data: ReturnType<typeof batchData>, now: Date): CallRow[] {
+  const rows: CallRow[] = [];
+  const reply = opNamed('support.reply');
+  [data.running, data.escalated, data.completed].forEach((e, j) => {
+    for (const [c, ch] of e.chunks.entries()) {
+      const { succeeded, failed } = ch.counts;
+      const done = succeeded + failed;
+      if (!done) continue;
+      const lane = ch.lane as NonNullable<CallRow['lane']>;
+      const total = e.job.by_lane[lane]?.cost_usd ?? 0;
+      const each = Math.round((total / Math.max(succeeded, 1)) * 1e9) / 1e9;
+      const from = Date.parse(ch.submitted_at ?? ch.created_at);
+      const to = ch.ended_at ? Date.parse(ch.ended_at) : now.getTime() - 60_000;
+      // A batch entry bills at half the model's price: the tokens are what the cost buys, a quarter of it input.
+      const price = PRICES[ch.model];
+      const rate = lane === 'batch' ? 0.5 : 1;
+      let answered = 0;
+      for (let i = 0; i < done; i++) {
+        // The failed rows fall evenly among the answers.
+        const ok = failed === 0 || (i + 1) % Math.ceil(done / failed) !== 0 || i - answered >= failed;
+        if (ok) answered++;
+        const cost = !ok ? 0 : answered < succeeded ? each : Math.round((total - each * (succeeded - 1)) * 1e9) / 1e9;
+        const id = `019ab7c5-${j}${c}00-7000-8000-${(i * 16 + 1).toString(16).padStart(12, '0')}`;
+        rows.push({
+          id, call_id: id, project: 'demo', operation: e.job.operation, group: e.job.operation.split('.')[0], type: 'chat', model: ch.model,
+          model_version: 3, variant: 'default', vendor: ch.vendor, vendor_model: ch.vendor_model, tier: ch.tier, attempt: 1,
+          started_at: new Date(from + Math.floor(((to - from) * (i + 0.5)) / done)).toISOString(), source: 'gateway', trusted: true, cache_status: 'off',
+          payer: 'operator', caller: e.job.created_by, job_id: e.job.id, lane, trace_id: `4bf92f3577b34da6a3ceb47c${j}${c}${i.toString(16).padStart(6, '0')}`,
+          latency_ms: 600 + ((i * 97) % 900),
+          // A support.reply call names its tenant, as every other call of the operation does.
+          ...(e.job.operation === reply.op && { tenant: TENANTS[1][0], entity: `ticket-${6000 + i}` }),
+          ...(ok ? {
+            status: 'ok', finish_reason: 'stop', cost_usd: cost, cost_source: 'price_table',
+            usage: {
+              ...NONE, input_tokens: Math.round((cost * 0.25 * 1e6) / ((price?.input ?? 1) * rate)),
+              output_tokens: Math.round((cost * 0.75 * 1e6) / ((price?.output ?? 1) * rate)),
+            },
+          } : {
+            status: 'error', error_kind: SERVER_ERROR.kind, http_status: SERVER_ERROR.http, error_message: SERVER_ERROR.message, cost_usd: 0,
+            cost_source: 'none', usage: NONE,
+          }),
+        });
+      }
+    }
+  });
+  return rows;
+}
+
+// batchRoutes answers the list (filtered by state and operation, pageSize jobs a page with a cursor), each job, and
+// each explain, from data. A page is two jobs unless pageSize says, so a test of Load more has a second page; the
+// last page has no next cursor.
+export function batchRoutes(data: ReturnType<typeof batchData>, pageSize = 2): FixtureRoute[] {
   const explains = [data.running, data.escalated, data.completed];
-  const PAGE = 2;
+  const PAGE = pageSize;
   return [
     {
       method: 'GET',
       path: '/admin/v1/batch/jobs',
       reply: (req) => {
         const state = req.query.get('state');
-        const jobs = data.jobs.filter((j) => !state || j.state === state);
+        const operation = req.query.get('operation');
+        const jobs = data.jobs.filter((j) => (!state || j.state === state) && (!operation || j.operation === operation));
         const from = Number(req.query.get('cursor') ?? 0);
         const page: JobPage = { jobs: jobs.slice(from, from + PAGE) };
         if (from + PAGE < jobs.length) page.next_cursor = String(from + PAGE);
@@ -249,4 +329,10 @@ export function batchRoutes(data: ReturnType<typeof batchData>): FixtureRoute[] 
   ];
 }
 
-export const fixtures: FixtureRoute[] = batchRoutes(batchData(new Date()));
+// The demo's jobs, at the time its ledger starts from, and their calls in the ledger.
+const DEMO = batchData(new Date(BORN), true);
+setFixed('batch-jobs', jobCalls(DEMO, new Date(BORN)));
+
+// The demo has three jobs and a server's page holds many more, so its list is one page: no next cursor, and no
+// "Load more" under jobs that are all there are.
+export const fixtures: FixtureRoute[] = batchRoutes(DEMO, 50);

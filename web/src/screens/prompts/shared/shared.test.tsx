@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EditorView } from '@codemirror/view';
 import { type ApiRequest, setTransport } from '../../../api/client';
@@ -51,6 +51,23 @@ describe('CodeEditor', () => {
     }
     render(<CodeEditor label="Next" value="loads" />);
     expect((await editorOf('Next')).state.doc.toString()).toBe('loads');
+  });
+
+  it('keeps the room of its lines before CodeMirror has loaded: the least it is made with, or the lines its text has', async () => {
+    const { container, rerender } = render(<CodeEditor label="Short" value="one line" />);
+    const host = container.querySelector<HTMLElement>('.pr-code')!;
+    // No editor is mounted yet: the host alone holds the height (prompts.css reads --pr-lines).
+    expect(host.shadowRoot).toBeNull();
+    expect(host.style.getPropertyValue('--pr-lines')).toBe('3');
+    rerender(<CodeEditor label="Short" value={'a\nb\nc\nd\ne'} minLines={2} />);
+    expect(host.style.getPropertyValue('--pr-lines')).toBe('5');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../prompts.css`, 'utf8');
+    // A line is 1.55 of 12.5px, and the content has 8px over and under it, inside a 1px border: the editor's own
+    // least height (minHeight), so the block does not move when the editor arrives.
+    expect(css).toContain('.pr-code{min-height:calc(var(--pr-lines,3) * 19.375px + 18px)}');
+    await editorOf('Short');
   });
 
   it('shows its value in a shadow root, marks the tokens, and reports a change', async () => {
@@ -121,8 +138,19 @@ describe('VariablesForm', () => {
       );
     }
     render(<Host />);
-    expect(screen.getByText('product (required)')).toBeTruthy();
-    expect(screen.getByText('plan')).toBeTruthy();
+    // A variable is written as the prompt's page writes one: its name, which the stylesheet sets in the code font,
+    // and "required" quiet beside it, not in the name.
+    const product = screen.getByText('product');
+    expect([product.tagName, product.parentElement!.className, product.nextElementSibling?.className, product.nextElementSibling?.textContent])
+      .toEqual(['LABEL', 'field-l', 'pr-need', 'required']);
+    expect(screen.queryByText('product (required)')).toBeNull();
+    const plan = screen.getByText('plan');
+    expect([plan.tagName, plan.closest('.field')!.querySelector('.pr-need')]).toEqual(['LABEL', null]);
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../prompts.css`, 'utf8');
+    expect(css).toContain('.pr-varform .field label{font-family:var(--mono);font-size:12.5px;font-weight:400;letter-spacing:-.01em;color:var(--text)}');
+    expect(css).toContain('.pr-varform .pr-need{font-size:12.5px;color:var(--muted)}');
     expect(screen.getByText('What the customer bought')).toBeTruthy();
     expect(screen.getByLabelText('plan').getAttribute('placeholder')).toBe('free');
     await userEvent.setup().type(screen.getByLabelText('product'), 'Kite');
@@ -250,12 +278,35 @@ describe('SaveVersion', () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
-  it('turns Save off for a key below change, and on for a change key', async () => {
+  it('holds Save for a key below change, and says why in words on the dialog', async () => {
     const { calls } = renderSave([signedInAs('read')]);
     const save = await screen.findByRole('button', { name: 'Save' });
     await signedIn(calls);
     expect((save as HTMLButtonElement).disabled).toBe(true);
-    expect(save.getAttribute('title')).toBe('Saving needs a key with role change or admin');
+    // The reason is text a person reads, not a tooltip.
+    expect(save.getAttribute('title')).toBeNull();
+    expect(within(screen.getByRole('dialog')).getByText('Saving needs a key with role change or admin.')).toBeTruthy();
+  });
+
+  it("is the kit's confirm dialog: named by its question, Cancel then the one filled Save in its foot", async () => {
+    const { calls } = renderSave([signedInAs('change')]);
+    const dialog = await screen.findByRole('dialog', { name: 'Save support/reply-system as v4?' });
+    await signedIn(calls);
+    expect(dialog.classList.contains('dlg')).toBe(true);
+    const foot = [...dialog.querySelectorAll('.dlg-f button')].map((b) => b.textContent);
+    expect(foot).toEqual(['Cancel', 'Save']);
+    expect(dialog.querySelectorAll('.btn.pri')).toHaveLength(1);
+    expect(within(dialog).queryByText(/Saving needs a key/)).toBeNull();
+  });
+
+  it('says what is wrong with a note it cannot send, and sends nothing', async () => {
+    const { calls, user } = renderSave([]);
+    const save = await screen.findByRole('button', { name: 'Save' });
+    await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'x'.repeat(1001) } });
+    await user.click(save);
+    expect((await screen.findByRole('alert')).textContent).toBe('Keep the note under 1000 bytes, on one line.');
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 
   it('lets a change key save', async () => {

@@ -96,7 +96,8 @@ describe('WhereUsed', () => {
     const suites = await screen.findByRole('list', { name: 'Suites' });
     const a = within(suites).getByRole('link', { name: 'support-quality' });
     expect(a.getAttribute('href')).toBe('#/evals?suite=support-quality');
-    expect(a.className).toBe('ent mono');
+    // A suite's name is a name, not an id: the text's font.
+    expect(a.className).toBe('ent');
   });
 
   it("reads the object's references and lists each group with its rows", async () => {
@@ -109,6 +110,9 @@ describe('WhereUsed', () => {
     expect(within(ops).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
     expect(within(ops).getByText('switches to it when spent')).toBeTruthy();
     expect(within(screen.getByRole('list', { name: 'Variants' })).getByRole('listitem').querySelector('.wu-wh')?.textContent).toBe('runs it in variant low-thinking');
+    // A variant's name is a name: the text face.
+    expect(screen.getByRole('list', { name: 'Variants' }).querySelector('.wu-wh .nm')?.textContent).toBe('low-thinking');
+    expect(document.querySelector('.wu-wh .mono')).toBeNull();
     const groups = screen.getByRole('list', { name: 'Group defaults' });
     expect(within(groups).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
     expect(within(screen.getByRole('list', { name: 'Budgets' })).getByRole('link', { name: 'tenant-cap' }).getAttribute('href')).toBe('#/budget/tenant-cap');

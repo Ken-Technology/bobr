@@ -1,21 +1,27 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Start, on a draft's page: in two steps as ObjectEditor does it. First the share of traffic each variant gets, with
+// Start, on a draft's page: in two steps on a sheet, as ObjectEditor does it. First the share of traffic each variant gets, with
 // what the plan says at those shares; then the review of what starts, from the server's dry run of the start, an
 // optional note and Start. POST /admin/v1/experiments/{name}/start writes the operation's weights and the
 // experiment's state in one audited change. This form sends every variant's weight, 0 included, as whole percents
 // that add up to 100, so the weights read as shares on every page. The route takes no expected_version: the server
-// holds its A/B lock and refuses anything but a draft.
-import { Fragment, type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+// holds its A/B lock and refuses anything but a draft. A start the server applied says so in a toast, also when it
+// answers warnings, which stay in the sheet until Done. Inside the sheet an operation is plain text: a tag's hover
+// card would take the sheet's Escape.
+import { Fragment, type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 import { type ApiCheck, api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { OperationSpec } from '../../api/types';
 import { count, dateShort, timeOfDay } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useObjects } from '../../lib/objects';
-import { Button, ErrorState, Icon, Panel } from '../../ui/kit';
+import { Section } from '../../ui/form';
+import { Button, ErrorState, Icon } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { useBehalf } from '../../ui/ObjectEditor';
+import { Sheet } from '../../ui/Sheet';
+import { toast } from '../../ui/Toast';
 import { changeLines, headerProblem } from '../registry/registry';
 import { EditExperiment } from './ExperimentForm';
 import { isCallMeasure, type Measure, useMeasures } from './measures';
@@ -54,11 +60,11 @@ export function useVariants(name: string): { variants?: string[]; missing: boole
 // sharesProblem is what is wrong with the shares, checked before any request, or undefined.
 function sharesProblem(s: Shares, variants: string[], control: string, operation: string): string | undefined {
   if (!variants.includes(control)) return `${operation} has no variant ${control}, the control. Edit the experiment, or add the variant on the operation's page.`;
-  const values = variants.map((v) => s[v] ?? 0);
+  const values = variants.map((v) => lookup(s, v) ?? 0);
   if (values.some((n) => !Number.isInteger(n) || n < 0 || n > 100)) return 'Each share is a whole percent from 0 to 100.';
   if (values.reduce((a, b) => a + b, 0) !== 100) return 'Make the shares add up to 100%.';
-  if (!((s[control] ?? 0) > 0)) return 'The control needs traffic: every other variant is measured against it.';
-  if (!variants.some((v) => v !== control && (s[v] ?? 0) > 0)) return `Give at least one variant other than ${control} some traffic.`;
+  if (!((lookup(s, control) ?? 0) > 0)) return 'The control needs traffic: every other variant is measured against it.';
+  if (!variants.some((v) => v !== control && (lookup(s, v) ?? 0) > 0)) return `Give at least one variant other than ${control} some traffic.`;
   return undefined;
 }
 
@@ -66,14 +72,15 @@ function sharesProblem(s: Shares, variants: string[], control: string, operation
 function nodeList(xs: ReactNode[], word = 'and'): ReactNode {
   return xs.map((x, i) => <Fragment key={i}>{i === 0 ? '' : i === xs.length - 1 ? ` ${word} ` : ', '}{x}</Fragment>);
 }
-const code = (name: string) => <span className="mono">{name}</span>;
+// code is a variant's name in a sentence: a name, in the text face, a little heavier than the words around it.
+const code = (name: string) => <span className="nm">{name}</span>;
 
-// splitWords is the split in words, names in mono: "From now, of demo.hello's units, 50% get default and 50% get b,
+// splitWords is the split in words, each variant by its name: "From now, of demo.hello's units, 50% get default and 50% get b,
 // and none get c."
 function splitWords(s: Shares, variants: string[], operation: string, unit: Unit): ReactNode {
-  const on = variants.filter((v) => (s[v] ?? 0) > 0).map((v) => <>{`${s[v]}% get `}{code(v)}</>);
-  const off = variants.filter((v) => !((s[v] ?? 0) > 0)).map(code);
-  return <>From now, of {code(operation)}'s {MANY[unit]}, {nodeList(on)}{off.length ? <>, and none get {nodeList(off, 'or')}</> : ''}.</>;
+  const on = variants.filter((v) => (lookup(s, v) ?? 0) > 0).map((v) => <>{`${lookup(s, v)}% get `}{code(v)}</>);
+  const off = variants.filter((v) => !((lookup(s, v) ?? 0) > 0)).map(code);
+  return <>From now, of {operation}'s {MANY[unit]}, {nodeList(on)}{off.length ? <>, and none get {nodeList(off, 'or')}</> : ''}.</>;
 }
 
 // decidesWords is "It decides on cost per call: lower is better.", with the catalog's label.
@@ -110,7 +117,7 @@ const refusalOf = (e: unknown): Refusal => (e instanceof ApiError
   ? { text: e.message, checks: e.code === 'check_failed' ? e.checks?.filter((c) => !c.ok) : undefined }
   : { text: 'Something went wrong.' });
 
-// StartExperiment is the Start panel of a draft. onEdited is called after the plan line's Edit saved the experiment,
+// StartExperiment is the Start sheet of a draft. onEdited is called after the plan line's Edit saved the experiment,
 // so the page reads it again.
 export function StartExperiment(p: { d: Detail; onClose(): void; onStarted(): void; onEdited?(): void }): ReactElement {
   const { d } = p;
@@ -120,7 +127,6 @@ export function StartExperiment(p: { d: Detail; onClose(): void; onStarted(): vo
   const unit = spec.unit ?? 'unit';
   // A change key names who each write is for, a dry run too; a person may.
   const behalf = useBehalf();
-  const titleId = useId();
   const op = useVariants(operation);
   const measures = useMeasures();
   const variants = op.variants ? ordered(op.variants, control) : undefined;
@@ -136,7 +142,7 @@ export function StartExperiment(p: { d: Detail; onClose(): void; onStarted(): vo
   const [warnings, setWarnings] = useState<ApiCheck[]>();
   const [editing, setEditing] = useState(false);
   const reasonRef = useRef<HTMLInputElement>(null);
-  const foot = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const cameBack = useRef(false);
 
   const shares: Shares = picked ?? (variants ? evenShares(variants, control) : {});
@@ -152,16 +158,18 @@ export function StartExperiment(p: { d: Detail; onClose(): void; onStarted(): vo
   const plan = usePlan(variants && !problem && isCallMeasure(metric)
     ? { operation, metric, mde, alpha: spec.alpha || 0.05, unit, share } : null);
 
+  // The sheet draws its buttons in its bar, outside this component's own markup.
+  const inBar = (pick: string) => box.current?.closest('.sht')?.querySelector<HTMLElement>(`.ph-acts ${pick}`);
   // The review puts the focus on the reason; Back puts it on Review, as ObjectEditor does. Each step's buttons go
   // when the other step's come, so the focus would land on the page otherwise.
   useEffect(() => {
     if (step === 'review') reasonRef.current?.focus({ preventScroll: true });
-    else if (cameBack.current) foot.current?.querySelector<HTMLElement>('.exs-go')?.focus();
+    else if (cameBack.current) inBar('.exs-go')?.focus();
     cameBack.current = false;
   }, [step]);
-  // After a start that warned, Start is gone and Done takes the focus.
+  // After a start that warned, the sheet's one button is Done, and it takes the focus.
   useEffect(() => {
-    if (warnings) foot.current?.querySelector<HTMLElement>('.exs-go')?.focus();
+    if (warnings) inBar('.btn')?.focus();
   }, [warnings]);
 
   const pick = (next: Shares) => {
@@ -176,7 +184,7 @@ export function StartExperiment(p: { d: Detail; onClose(): void; onStarted(): vo
       setNote({ text: problem });
       return;
     }
-    const weights = Object.fromEntries(variants.map((v) => [v, shares[v] ?? 0]));
+    const weights = Object.fromEntries(variants.map((v) => [v, lookup(shares, v) ?? 0]));
     setNote(undefined);
     setBusy('review');
     try {
@@ -208,6 +216,8 @@ export function StartExperiment(p: { d: Detail; onClose(): void; onStarted(): vo
     // The start wrote the operation's weights: every list of operations on the page reads them again.
     op.reload();
     setBusy(null);
+    // The start is applied, with or without warnings.
+    toast(`Started the experiment ${d.name}.`);
     if (res.warnings?.length) setWarnings(res.warnings);
     else p.onStarted();
   }
@@ -218,7 +228,7 @@ export function StartExperiment(p: { d: Detail; onClose(): void; onStarted(): vo
     setReasonError(undefined);
     setStep('shares');
   };
-  // A start on its way lands whether the panel is open or not, so closing waits for its answer; after a start that
+  // A start on its way lands whether the sheet is open or not, so closing waits for its answer; after a start that
   // warned, closing is Done.
   const close = () => {
     if (busy === 'start') return;
@@ -236,12 +246,14 @@ export function StartExperiment(p: { d: Detail; onClose(): void; onStarted(): vo
     );
   }
 
-  const intro = (
-    <p className="exs-intro">
-      Starting sends <span className="mono">{operation}</span>'s live calls to its variants at these shares.{' '}
+  // What starting does: the hint of the shares' section, and the sentence over a step that has no shares to show.
+  const says = (
+    <>
+      Starting sends {operation}'s live calls to its variants at these shares.{' '}
       {unit === 'call' ? 'Each call is drawn on its own.' : `Each ${ONE[unit]} keeps its variant for the whole test.`}
-    </p>
+    </>
   );
+  const intro = <p className="exs-intro">{says}</p>;
 
   let planLine: ReactNode = null;
   // No smallest change set: the line says the plan is for 5%, and Edit sets one.
@@ -292,7 +304,7 @@ export function StartExperiment(p: { d: Detail; onClose(): void; onStarted(): vo
         <ul className="oe-lines exs-changes">
           {review.res.changes.map((c, i) => (
             <li key={i}>
-              <span className="exs-obj">{c.kind} <span className="mono">{c.name}</span></span>
+              <span className="exs-obj">{c.kind} {c.name}</span>
               <ul>{changeWords(c).map((l, j) => <li key={j}>{l}</li>)}</ul>
             </li>
           ))}
@@ -315,20 +327,19 @@ export function StartExperiment(p: { d: Detail; onClose(): void; onStarted(): vo
     body = <>{intro}<p className="exs-plan quiet">{`Reading ${operation}'s variants`}</p></>;
   } else {
     body = (
-      <>
-        {intro}
+      <Section title="Traffic shares" hint={says}>
         <TrafficShares variants={variants} control={control} value={shares} onChange={pick} disabled={busy !== null} />
         <div className="exs-planbox">
           <div role="status" aria-live="polite">{planLine}</div>
           {/* Edit sets the smallest change; it sits beside the plan, not inside its sentence. */}
           {!spec.mde && planLine && <Button size="xs" className="exs-edit" onClick={() => setEditing(true)}>Edit</Button>}
         </div>
-      </>
+      </Section>
     );
   }
 
   const off = busy !== null || undefined;
-  // The footer says what bobr is doing, as the object editor's footer does.
+  // The footer says what bobr is doing, as the object editor's footer does, and why a step was refused.
   const status = busy === 'review' ? 'Checking with a dry run' : busy === 'start' ? 'Starting' : '';
   const errorView = note && (
     <div className="exs-err" role="alert">
@@ -337,28 +348,20 @@ export function StartExperiment(p: { d: Detail; onClose(): void; onStarted(): vo
     </div>
   );
 
+  const reviewing = step === 'review' && review !== undefined;
+  // The sheet's bar: Cancel and Review, then Back and Start, and after a start that warned Done alone. The chevron
+  // and the outline button close as close says; Back is the outline button of the review.
   return (
-    <Panel modal initialFocus="title" className="oe exs" aria-labelledby={titleId} onClose={close}
-      title={<span id={titleId} className="oe-title">Start <span className="mono">{d.name}</span></span>}>
-      <div className="oe-scroll">{body}</div>
-      <div ref={foot} className="oe-foot exs-foot">
-        {errorView}
-        {warnings ? (
-          <Button variant="primary" className="exs-go" onClick={p.onStarted}>Done</Button>
-        ) : step === 'review' && review ? (
-          <>
-            <Button aria-disabled={off} onClick={() => busy === null && back()}>Back</Button>
-            <span className="exs-status">{status}</span>
-            <Button variant="primary" aria-disabled={off} onClick={() => void start()}>Start</Button>
-          </>
-        ) : (
-          <>
-            <span className="exs-status">{status}</span>
-            <Button onClick={close}>Cancel</Button>
-            <Button variant="primary" className="exs-go" aria-disabled={off || !variants || undefined} onClick={() => void runReview()}>Review</Button>
-          </>
-        )}
-      </div>
-    </Panel>
+    <Sheet className="exs" initialFocus="title" onClose={close}
+      title={`Start ${d.name}`}
+      done={warnings ? 'Done' : undefined}
+      cancelLabel={reviewing ? 'Back' : 'Cancel'}
+      onCancel={reviewing ? () => busy === null && back() : undefined}
+      primary={reviewing
+        ? <Button variant="primary" aria-disabled={off} onClick={() => void start()}>Start</Button>
+        : <Button variant="primary" className="exs-go" aria-disabled={off || !variants || undefined} onClick={() => void runReview()}>Review</Button>}
+      footer={<div className="exs-foot" hidden={!note && status === ''}>{errorView}<span className="exs-status">{status}</span></div>}>
+      <div ref={box} className="exs-body">{body}</div>
+    </Sheet>
   );
 }

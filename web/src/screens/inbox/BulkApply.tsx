@@ -30,7 +30,7 @@ export function ApplyDrawer({ items, onClose, onApplied }: {
       {left.length > 0 && (
         <p className="ib-skip">
           Left out, since their first action is not one Apply carries out:{' '}
-          {left.map((it, i) => <span key={it.id}>{i > 0 && ', '}<span className="mono">{it.subject.name}</span></span>)}.
+          {left.map((it) => it.subject.name).join(', ')}.
         </p>
       )}
     </BulkDrawer>

@@ -4,21 +4,24 @@
 // An object's change history, newest first, twenty at a time. Each change reads as sentences
 // (describeChange), and Revert first says what reverting would change. A change made in a change set
 // names its set, links it in Settings > History, and offers Undo all, which undoes the whole set.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import './changes.css';
 import { api, ApiError } from '../../api/client';
 import type { Change, ChangeList, ChangeSet, ModelSpec, ObjectKind } from '../../api/types';
 import { changeSetSummary, historyHref, howMany, setUndoable } from '../../lib/changeSets';
-import { code, describeChange, namesIn } from '../../lib/describeChange';
+import { asReview, code, describeChange, namesIn } from '../../lib/describeChange';
 import { ago, count } from '../../lib/format';
 import { specKey } from '../../lib/objects';
 import { renamedBack, renameLine, renames } from '../../lib/renames';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { ChangeLine } from '../../ui/ChangeLine';
-import { Button, Card, CardHeader, ErrorState, Field, Icon, Mark, Pill } from '../../ui/kit';
+import { ENTITY_KINDS, type EntityKind } from '../../ui/EntityLink';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Field, Icon, Mark, Pill } from '../../ui/kit';
 import { useBehalf } from '../../ui/ObjectEditor';
 import { RouteLanes } from '../../ui/RouteView';
+import { toast } from '../../ui/Toast';
 import { UndoSetDialog } from '../../ui/UndoSet';
 import { editRole, headerProblem } from './registry';
 
@@ -48,9 +51,10 @@ export function Avatar({ c }: { c: Pick<Change, 'actor' | 'actor_kind'> }) {
 }
 
 // Actor is who made a change, in words. bobr's catalog applies changes under the upstream rules, so its name links to
-// Settings > Upstream changes, where they are set.
+// Settings > Upstream changes, where they are set: a name that opens a page, so the kit's entity link, with no
+// underline at rest.
 export function Actor({ c }: { c: Pick<Change, 'actor' | 'actor_kind'> }) {
-  return c.actor_kind === 'system' && c.actor === 'catalog' ? <a className="link" href={href('upstream')}>catalog</a> : <>{c.actor}</>;
+  return c.actor_kind === 'system' && c.actor === 'catalog' ? <a className="ent" href={href('upstream')}>catalog</a> : <>{c.actor}</>;
 }
 
 function refusal(e: unknown): string {
@@ -61,10 +65,11 @@ function refusal(e: unknown): string {
 // The server writes c's before, so every change after c is undone with it: later says how many there are.
 // A rename made alone is reverted by renaming the object back, with its spec from before.
 function RevertPreview({ c, now, later }: { c: Change; now: unknown; later: number }) {
-  const lines = [
-    ...(renames(c) ? [`Renames ${c.kind} ${code(c.name)} back to ${code(c.renamed_from ?? '')}.`] : []),
-    ...describeChange(c.kind, now, c.before),
-  ];
+  // The rename's line holds two names and nothing else. The rest mix the objects the revert names with ids and
+  // values: only those names are in the text face.
+  const back = renames(c) ? [`Renames ${c.kind} ${code(c.name)} back to ${code(c.renamed_from ?? '')}.`] : [];
+  const lines = [...back, ...asReview(describeChange(c.kind, now, c.before))];
+  const names = namesIn(now, c.before, c.kind);
   return (
     <>
       {later > 0 && (
@@ -75,7 +80,7 @@ function RevertPreview({ c, now, later }: { c: Change; now: unknown; later: numb
       {lines.length ? (
         <>
           <p className="rg-plain">Reverting makes these changes:</p>
-          <ul className="rg-rv">{lines.map((l, i) => <li key={i}><ChangeLine text={l} /></li>)}</ul>
+          <ul className="rg-rv">{lines.map((l, i) => <li key={i}><ChangeLine text={l} names={i < back.length ? undefined : names} links={false} /></li>)}</ul>
         </>
       ) : (
         <p className="rg-plain"><ChangeLine text={`Nothing to change: ${c.kind} ${code(c.name)} already holds the state before this change.`} /></p>
@@ -85,8 +90,9 @@ function RevertPreview({ c, now, later }: { c: Change; now: unknown; later: numb
 }
 
 // Revert takes an optional note, then posts the revert; the server writes the change's before. The change that
-// created the object is not offered here: Settings > History reverts it, which deletes the object.
-function Revert({ c, now, later, onDone }: { c: Change; now: unknown; later: number; onDone(): void }) {
+// created the object is not offered here: Settings > History reverts it, which deletes the object. Its button is an
+// outline one, since the page's header holds the one filled button, and Escape closes it as Cancel does.
+function Revert({ c, now, later, onDone, onCancel }: { c: Change; now: unknown; later: number; onDone(): void; onCancel(): void }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -115,6 +121,11 @@ function Revert({ c, now, later, onDone }: { c: Change; now: unknown; later: num
         e.preventDefault();
         void go();
       }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || busy) return;
+        e.stopPropagation();
+        onCancel();
+      }}
     >
       <RevertPreview c={c} now={now} later={later} />
       <Field label="Note (optional)">
@@ -123,9 +134,9 @@ function Revert({ c, now, later, onDone }: { c: Change; now: unknown; later: num
       </Field>
       {behalf.field}
       <div className="rg-acts">
-        <Button type="submit" variant="primary" size="sm" disabled={busy}>Revert</Button>
+        <Button type="submit" size="sm" disabled={busy}>Revert</Button>
       </div>
-      {error && <p className="rg-err" role="alert">{error}</p>}
+      {error && <p className="field-err" role="alert">{error}</p>}
     </form>
   );
 }
@@ -151,6 +162,19 @@ export function entryWords(c: Change): string[] {
   return renamed ? [renamed, ...lines] : lines;
 }
 
+// entryNames are the names entryWords' sentences hold, each with its kind: the objects of the project the change's
+// specs name (namesIn, told the change's kind, so the object's own name in its spec, a key's, is one), and the name
+// a rename left behind, which is a name of the object's kind. ChangeLine sets these in the text face and every
+// other part in backticks in the code font. formerName says which of them is the name left behind: no record has
+// it now, so a line that links its names draws that one as the name alone.
+export function entryNames(c: Change): Map<string, EntityKind> {
+  const names = namesIn(c.before, c.after, c.kind);
+  const own = ENTITY_KINDS.find((k) => k === c.kind);
+  if (own && c.renamed_from && renames(c) && !names.has(c.renamed_from)) names.set(c.renamed_from, own);
+  return names;
+}
+export const formerName = (c: Change, name: string): boolean => renames(c) && name === c.renamed_from;
+
 // FOLD is the length from which an entry shows only its first sentence, with a toggle for the rest.
 const FOLD = 4;
 
@@ -166,6 +190,12 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
 }) {
   const lines = entryWords(c);
   const [open, setOpen] = useState(false);
+  const acts = useRef<HTMLSpanElement>(null);
+  // close shuts the revert form and gives the keyboard back to the Revert button that opened it.
+  const close = () => {
+    flushSync(() => setOpen(false));
+    acts.current?.querySelector<HTMLButtonElement>('button:last-of-type')?.focus();
+  };
   const said = lines.length ? lines : ['Saved again with no change to its settings.'];
   const [all, setAll] = useState(false);
   const [route, setRoute] = useState(false);
@@ -173,14 +203,14 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
   const created = c.before === null || c.before === undefined;
   const moved = routeMoved(c);
   const after = c.after as ModelSpec | null;
-  const names = namesIn(c.before, c.after);
+  const names = entryNames(c);
   const revertable = !created && !(renames(c) && c.change_set);
   const undoAll = set && setUndoable(set) ? set : undefined;
   return (
     <div className="chg">
       <Avatar c={c} />
       <div>
-        {(folds && !all ? said.slice(0, 1) : said).map((l, i) => <div key={i} className="what"><ChangeLine text={l} names={names} breaks /></div>)}
+        {(folds && !all ? said.slice(0, 1) : said).map((l, i) => <div key={i} className="what"><ChangeLine text={l} names={names} links={(n) => !formerName(c, n)} breaks /></div>)}
         {folds && (
           <button type="button" className="rg-fold" aria-expanded={all} onClick={() => setAll(!all)}>
             {all ? 'Show fewer' : `and ${count(said.length - 1)} more changes`}
@@ -203,9 +233,9 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
         )}
       </div>
       {canRevert && (open || undoAll || revertable) && (
-        <span className="rg-chg-acts">
+        <span className="rg-chg-acts" ref={acts}>
           {open
-            ? <Button size="xs" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+            ? <Button size="xs" variant="ghost" onClick={close}>Cancel</Button>
             : (
               <>
                 {undoAll && <Button size="xs" icon="undo" onClick={() => onUndoSet(undoAll)}>Undo all {count(undoAll.size)}</Button>}
@@ -225,8 +255,11 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
           c={c}
           now={now}
           later={later}
+          onCancel={close}
           onDone={() => {
             setOpen(false);
+            // A reverted rename is said by the object's page, which follows the name and offers the way back.
+            if (!renames(c)) toast('Reverted the change.');
             onReverted(renames(c) ? c.renamed_from : undefined);
           }}
         />
@@ -302,7 +335,14 @@ export function Changes({ kind, name, title, version, onReverted }: {
   let body;
   if (!current) body = null;
   else if (current.error) body = <ErrorState error={current.error} onRetry={() => setTick((t) => t + 1)} />;
-  else if (!current.changes.length) body = <p className="rg-note">No changes yet.</p>;
+  else if (!current.changes.length) {
+    // Nothing a person presses here makes a change: an edit of the object does, so the empty state names no step.
+    body = (
+      <EmptyState className="sm" icon="hist" title="No changes yet">
+        Each change shows here with who made it, what it changed and a way to revert it.
+      </EmptyState>
+    );
+  }
   else {
     body = (
       <>
@@ -324,7 +364,7 @@ export function Changes({ kind, name, title, version, onReverted }: {
         {current.next && (
           <div className="rg-more">
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => void more()}>Load more</Button>
-            {current.more !== undefined && <span className="rg-err">Could not load more changes.</span>}
+            {current.more !== undefined && <span className="field-err">Could not load more changes.</span>}
           </div>
         )}
       </>

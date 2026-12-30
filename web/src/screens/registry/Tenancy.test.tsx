@@ -8,8 +8,16 @@ import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { ADAPTERS } from './fixtures';
+
+// rowText is a table row as a person reads it on a wide screen: its cells' text, without the column name a cell
+// carries for a phone and a screen reader.
+const rowText = (r: Element) => {
+  const row = r.cloneNode(true) as Element;
+  row.querySelectorAll('.dtbl-lbl').forEach((l) => l.remove());
+  return row.textContent;
+};
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
   project: 'demo', kind, name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -105,12 +113,14 @@ describe('tenancy: vendor badges', () => {
     expect(await screen.findByText('fake-z')).toBeTruthy();
     const z = rowOf('fake-z');
     expect(within(z).getByText('Zero retention').getAttribute('title')).toBe('zdr: account. Evidence: test DPA, section 4');
-    expect(within(z).getByText('No training').getAttribute('title')).toBe('no_training: account. Evidence: test DPA, section 4');
-    expect(within(z).getByText('Region eu-west-1')).toBeTruthy();
+    // A row of the list is one line: the first claim is a pill, the rest a count whose tooltip and name say
+    // them. The vendor's page shows every claim.
+    expect(within(z).getByText('+2').getAttribute('title')).toBe('No training, Region eu-west-1');
+    expect(within(z).getByText('+2').getAttribute('aria-label')).toBe('2 more privacy claims: No training, Region eu-west-1');
     const r = rowOf('fake-r');
-    expect(within(r).getByText('Zero retention on request')).toBeTruthy();
-    expect(within(r).getByText('No training on request')).toBeTruthy();
-    expect(within(r).getByText('Region us')).toBeTruthy();
+    // A row names the claim alone; that it is asked for on request is in the pill's tooltip and on the vendor's page.
+    expect(within(r).getByText('Zero retention').getAttribute('title')).toBe('Zero retention on request. zdr: request. Asked for on each call that needs it');
+    expect(within(r).getByText('+2').getAttribute('title')).toBe('No training on request, Region us');
     expect(within(rowOf('fake-a')).getByText('None declared')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Privacy' })).toBeTruthy();
     // A phone hides the column heads and puts privacy on its own line, so the cell says what it is; the
@@ -213,14 +223,15 @@ describe('tenancy: vendor privacy form', () => {
 
   it('a read user sees badges and no edit control', async () => {
     renderWithApp({ routes: [signedInAs('read'), ...routes([])], hash: '#/vendors' });
-    expect(await screen.findByText('Zero retention')).toBeTruthy();
-    expect(screen.getByText('No training on request')).toBeTruthy();
+    expect((await screen.findAllByText('Zero retention')).length).toBeGreaterThan(0);
+    // The list names the claims after the first in its count.
+    expect(screen.getByLabelText('2 more privacy claims: No training on request, Region us')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /privacy|edit/i })).toBeNull();
 
     window.location.hash = '#/operations/support.private';
     const c = await card();
     expect(within(c).getByText('Zero data retention')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Edit privacy and picks of support.private' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change privacy and picks' })).toBeNull();
     expect(screen.queryByRole('button', { name: /edit/i })).toBeNull();
   });
 });
@@ -240,14 +251,15 @@ describe('tenancy: the operation card', () => {
     expect(picks.querySelectorAll('dd')).toHaveLength(1);
     const keys = rowIn(c, 'Tenant keys');
     expect(keys.querySelector('.mono')).toBeNull();
-    expect(within(keys).getByText('Use (the default)')).toBeTruthy();
+    // What calls do with no level set, as the privacy form says it: a whole phrase, not a word cut off.
+    expect(within(keys).getByText("Not set: use a tenant's own key first")).toBeTruthy();
     expect(within(keys).getByText(/A tenant's own key first/)).toBeTruthy();
     expect(within(keys).getByText("Each key's mode is set on the Tenants screen.")).toBeTruthy();
     expect(within(c).getByText('Tenant overrides can require more for their tenant.')).toBeTruthy();
     expect(await within(c).findByText('No requirement to check.')).toBeTruthy();
     expect(within(c).getByText('Vendors that qualify', { selector: 'dt' })).toBeTruthy();
     expect(within(c).queryByText('Check', { selector: 'dt' })).toBeNull();
-    expect(within(c).getByRole('button', { name: 'Edit privacy and picks of support.private' })).toBeTruthy();
+    expect(within(c).getByRole('button', { name: 'Change privacy and picks' })).toBeTruthy();
   });
 
   it('says when nothing is required and nothing may be picked, and names the tenant_keys level', async () => {
@@ -306,11 +318,12 @@ describe('tenancy: the operation card', () => {
     renderWithApp({ routes: [check, ...routes([])], hash: '#/operations/support.private' });
     const c = await card();
     const met = await within(c).findByText(/met by/);
-    expect(met.textContent).toBe('operation support.private: zdr, met by no vendor');
-    expect(met.querySelector('span.mono:not(.ent)')?.textContent).toBe('zdr'); // the stored requirement, quoted
+    // The requirement in words, as the card's Requires row says it.
+    expect(met.textContent).toBe('operation support.private: zero data retention, met by no vendor');
+    expect(met.querySelector('span.mono:not(.ent)')).toBeNull();
     expect(met.classList.contains('rg-warn')).toBe(true);
-    const unmet = within(c).getByText(/^No vendor on the route meets override/).closest('.rg-unmet') as HTMLElement;
-    expect(unmet.querySelector('.rg-unmet-h')?.textContent)
+    const unmet = within(c).getByText(/^No vendor on the route meets override/).closest('.op-unmet') as HTMLElement;
+    expect(unmet.querySelector('.op-unmet-h')?.textContent)
       .toBe('No vendor on the route meets override eu-tenant, so the calls it covers are refused. It asks for region eu.');
     expect(unmet.querySelector('li')).toBeNull();
   });
@@ -333,19 +346,26 @@ describe('tenancy: the operation card', () => {
     const { calls, user } = renderWithApp({ routes: [check, ...routes([], { ...OBJECTS, override: [override] })], hash: '#/operations/support.private' });
     const c = await card();
     const met = await within(c).findByText(/met by/);
-    expect(met.textContent).toBe('operation support.private: zdr, met by fake-z');
+    expect(met.textContent).toBe('operation support.private: zero data retention, met by fake-z');
     expect(within(met).getByRole('link', { name: 'fake-z' }).getAttribute('href')).toBe('#/vendors/fake-z');
-    expect(within(met).getByRole('link', { name: 'support.private' }).getAttribute('href')).toBe('#/operations/support.private');
-    const unmet = within(c).getByText(/^No vendor on the route meets override/).closest('.rg-unmet') as HTMLElement;
-    expect(unmet.querySelector('.rg-unmet-h')?.textContent)
+    // An operation's name is a name: a plain linked name, not the code font.
+    const scope = within(met).getByRole('link', { name: 'support.private' });
+    expect([scope.getAttribute('href'), scope.className]).toEqual(['#/operations/support.private', 'ent']);
+    const unmet = within(c).getByText(/^No vendor on the route meets override/).closest('.op-unmet') as HTMLElement;
+    expect(unmet.querySelector('.op-unmet-h')?.textContent)
       .toBe('No vendor on the route meets override eu-tenant, so the calls it covers are refused. It asks for zero data retention, region ap.');
-    expect(within(unmet).getByText('eu-tenant').classList.contains('mono')).toBe(true);
+    // An override's and a vendor's name are names: the text face.
+    expect(within(unmet).getByText('eu-tenant').className).toBe('nm');
+    expect([...unmet.querySelectorAll('li .nm')].length).toBeGreaterThan(0);
+    expect(unmet.querySelector('.mono')).toBeNull();
     expect(within(unmet).getAllByRole('listitem').map((li) => li.textContent))
       .toEqual(['fake-z is in eu-west-1, outside ap.', 'fake-a has not declared zero data retention.']);
     expect(unmet.querySelector('.i')).toBeTruthy();
     expect(within(c).queryByText('No requirement to check.')).toBeNull();
     const asked = calls.find((x) => x.path === '/admin/v1/privacy/check')!;
     expect(asked.query.get('operation')).toBe('support.private');
+    // Edit override is a small outline button: violet is not the color of a link.
+    expect(within(unmet).getByRole('button', { name: 'Edit override' }).className).toBe('btn out xs op-unmet-a');
     await user.click(within(unmet).getByRole('button', { name: 'Edit override' }));
     expect(await screen.findByRole('dialog', { name: 'override eu-tenant' })).toBeTruthy();
   });
@@ -363,8 +383,8 @@ describe('tenancy: the operation card', () => {
     };
     renderWithApp({ routes: [check, ...routes([])], hash: '#/operations/support.private' });
     const c = await card();
-    const unmet = (await within(c).findByText(/^No vendor on the route meets what/)).closest('.rg-unmet') as HTMLElement;
-    expect(unmet.querySelector('.rg-unmet-h')?.textContent)
+    const unmet = (await within(c).findByText(/^No vendor on the route meets what/)).closest('.op-unmet') as HTMLElement;
+    expect(unmet.querySelector('.op-unmet-h')?.textContent)
       .toBe('No vendor on the route meets what support.private asks for, so its calls are refused. It asks for zero data retention.');
     expect(within(unmet).getByRole('listitem').textContent).toBe('fake-a has not declared zero data retention.');
     expect(within(unmet).queryByRole('button', { name: 'Edit override' })).toBeNull();
@@ -404,18 +424,16 @@ describe('tenancy: the operation card', () => {
   });
 });
 
-// said is what the review and the history say for a change, as describeChange words it, with the backticks
+// said is what the review says for a change, as describeChange words it, with the backticks
 // ChangeLine draws as mono taken out.
 const said = (kind: Parameters<typeof describeChange>[0], before: unknown, after: unknown) =>
-  describeChange(kind, before, after).map((l) => l.replace(/`/g, ''));
+  asReview(describeChange(kind, before, after)).map((l) => l.replace(/`/g, ''));
 
 describe('tenancy: the operation form', () => {
   const open = async (user: UserEvent) => {
-    await user.click(await screen.findByRole('button', { name: 'Edit privacy and picks of support.private' }));
+    await user.click(await screen.findByRole('button', { name: 'Change privacy and picks' }));
     const drawer = await screen.findByRole('dialog', { name: 'operation support.private' });
     expectFormFirst(drawer);
-    // Opening the drawer clears what the last save said.
-    expect(document.querySelector('.rg-done')?.textContent).toBe('');
     return drawer;
   };
   // save reviews the change and saves it with no note; it answers the review's lines.
@@ -427,15 +445,30 @@ describe('tenancy: the operation form', () => {
     expect(drawer.textContent).not.toMatch(/[{}]|"\w+":/);
     await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    // The page says what was saved, and the card's Edit has the focus back.
-    expect(screen.getByRole('status').textContent).toBe('Saved the privacy and picks of support.private.');
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit privacy and picks of support.private' }));
+    // The editor's toast says what was saved, once, and the card's Edit has the focus back.
+    expect([...document.querySelectorAll('.toasts [role="status"]')].map((el) => el.textContent)).toContain('Saved the privacy and picks of support.private.');
+    expect(document.querySelector('.rg-done')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change privacy and picks' }));
     return lines;
   };
   const sw = (drawer: HTMLElement, name: string | RegExp) => within(drawer).getByRole('switch', { name }) as HTMLButtonElement;
   const sel = (drawer: HTMLElement, name: string) => within(drawer).getByRole('combobox', { name }) as HTMLSelectElement;
   const puts = (writes: ApiRequest[]) => writes.filter((w) => w.method === 'PUT');
   const bodyOf = (w: ApiRequest) => JSON.parse(w.body!) as { spec: { settings?: Record<string, unknown> }; expected_version: number };
+
+  it("draws its one block as a section of the sheet, title and hint beside the fields, open and with nothing to fold", async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/operations/support.private' });
+    await card();
+    const drawer = await open(user);
+    // The kit's Section, as the operation, override and route sheets draw theirs: not a block of the form's own.
+    const section = within(drawer).getByRole('heading', { name: 'Privacy and picks' }).closest('section') as HTMLElement;
+    expect(section.classList.contains('fsec')).toBe(true);
+    expect(section.classList.contains('fold')).toBe(false);
+    expect(section.querySelector('.fsec-d')?.textContent).toBe('What a vendor must offer to serve these calls, and which models a caller may choose.');
+    expect(within(section).getByRole('switch', { name: /zero data retention/i })).toBeTruthy();
+    expect(drawer.querySelector('.sf-block')).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: /Privacy and picks/ })).toBeNull();
+  });
 
   it('reads no thinking levels: it draws no thinking field', async () => {
     const { user, calls } = renderWithApp({ routes: routes([]), hash: '#/operations/support.private' });
@@ -586,7 +619,7 @@ describe('tenancy: overrides', () => {
     };
     renderWithApp({ routes: routes([], withOverride), hash: '#/operations/support.private' });
     expect(await screen.findByText('Overrides')).toBeTruthy();
-    const rows = [...document.querySelectorAll('.rg-ov')].map((r) => r.textContent);
+    const rows = [...document.querySelectorAll('.ov-row')].map(rowText);
     expect(rows).toEqual(['Tenant t-eu for every operationrequires region euEdit']);
   });
 });

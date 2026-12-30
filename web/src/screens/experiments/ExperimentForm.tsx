@@ -17,9 +17,12 @@ import { href } from '../../shell/route';
 import { Combobox, MultiSelect } from '../../ui/Combobox';
 import { NumberField, RowList, Section, Select, Switch } from '../../ui/form';
 import { EntityLink } from '../../ui/EntityLink';
-import { Button, ErrorState, Field, Icon, Panel, Segmented } from '../../ui/kit';
+import { Button, ErrorState, Field, Icon, Segmented } from '../../ui/kit';
 import { type FormContext, ObjectEditor, type Problem, useFormProblem } from '../../ui/ObjectEditor';
 import { ObjectPicker } from '../../ui/pickers';
+import { Sheet } from '../../ui/Sheet';
+import { Missing } from '../judges/Missing';
+import { PlaceTitle } from '../registry/placeTitle';
 import { countsOutcomes, findMeasure, fromShown, isCallMeasure, type Measure, measureLabel, toShown, unitLabel, useMeasures } from './measures';
 import { type Plan, planNote, usePlan } from './plan';
 import { lower, SPLIT_BY, stopWords } from './words';
@@ -207,6 +210,11 @@ function problem(d: Spec, measures: Measure[], stored: Spec | undefined): Proble
   return out.length ? out : undefined;
 }
 
+// experimentMissing is what Review and create still waits for, in the form's order and in words.
+export function experimentMissing(d: Spec): string[] {
+  return [...(d.operation ? [] : ['an operation']), ...(d.primary?.metric ? [] : ['a primary measure'])];
+}
+
 // New experiment (no object) or edit of a stored one, in a wide ObjectEditor drawer. When the stored
 // experiment has started (state running, stopped or concluded), operation, control and unit are read only.
 export function ExperimentForm(p: { object?: ApiObject; operation?: string; onClose(): void; onSaved(saved: ApiObject): void }): ReactElement {
@@ -217,6 +225,9 @@ export function ExperimentForm(p: { object?: ApiObject; operation?: string; onCl
   const initial = useMemo(() => ({ operation: p.operation ?? '', primary: { metric: 'cost_per_call' }, mde: 0.05 }) as Spec, [p.operation]);
   return (
     <ObjectEditor<Spec> kind="experiment" noun="experiment" object={p.object} wide nameHint={NAME_HINT} initial={initial}
+      // Review and create waits for what every experiment has: its operation and its primary measure. The form
+      // says which of them is missing in words (Missing), since the held button says it only on hover.
+      ready={(d) => experimentMissing(d).length === 0}
       problem={(d, _name, saved) => problem(d, m.measures, saved)}
       describe={(before, after) => (before ? describeEdit(before, after, m.measures)
         : describeNew(after, name.current, armsOf(opSpec(ops.data, after.operation)), m.measures))}
@@ -230,19 +241,19 @@ export function ExperimentForm(p: { object?: ApiObject; operation?: string; onCl
   );
 }
 
-// EditExperiment reads the stored experiment and opens ExperimentForm on it; a modal Panel holds its place while
-// it loads.
+// EditExperiment reads the stored experiment and opens ExperimentForm on it. The sheet ObjectEditor opens on it holds
+// its place while it loads, under ObjectEditor's title for a stored object (PlaceTitle) and at the same width, so
+// nothing moves when the experiment arrives.
 export function EditExperiment({ name, onClose, onSaved }: { name: string; onClose(): void; onSaved(saved: ApiObject): void }): ReactElement {
-  const titleId = useId();
   const object = useApi<ApiObject>(`/admin/v1/objects/experiment/${encodeURIComponent(name)}`);
   if (object.data) return <ExperimentForm object={object.data} onClose={onClose} onSaved={onSaved} />;
   return (
-    <Panel size="wide" modal initialFocus="title" className="oe" aria-labelledby={titleId} onClose={onClose}
-      title={<span id={titleId} className="oe-title"><span className="oe-kind">experiment</span> <span className="mono">{name}</span></span>}>
-      <div className="oe-scroll">
+    <Sheet size="wide" className="oe oe-sheet" initialFocus="title" cancelLabel="Close" onClose={onClose}
+      title={<PlaceTitle noun="experiment" name={name} />}>
+      <div className="oe-fields">
         {object.error ? <ErrorState error={object.error} onRetry={object.reload} /> : <p className="exf-quiet">Loading the experiment</p>}
       </div>
-    </Panel>
+    </Sheet>
   );
 }
 
@@ -308,6 +319,7 @@ function ExperimentFields({ draft, set, ctx, started, m }: FieldsProps): ReactEl
 
   return (
     <div className="exf">
+      {ctx.isNew && <Missing parts={[...(ctx.name.trim() ? [] : ['a name']), ...experimentMissing(draft)]} />}
       <Section title="What it tests" hint="An experiment splits one operation's live calls between its variants and tells you which one is better.">
         <Field label="Operation" data-field="operation" hint={FROZEN_HINT} error={errorFor('operation')}>
           <ObjectPicker kind="operation" value={op || null} hint={opHint} disabled={started} onChange={pickOperation} />
@@ -316,7 +328,7 @@ function ExperimentFields({ draft, set, ctx, started, m }: FieldsProps): ReactEl
       </Section>
 
       <Section title="Variants to compare"
-        hint={op ? <>Each variant is a setup of <span className="mono">{op}</span>: a model, a prompt and its settings. {sharesHint(started)}</>
+        hint={op ? <>Each variant is a setup of {op}: a model, a prompt and its settings. {sharesHint(started)}</>
           : `Each variant is a setup of the operation: a model, a prompt and its settings. ${sharesHint(started)}`}>
         <div data-field="control">
           <VariantsSection operation={op} control={draft.control ?? 'default'} onControl={onControl} started={started} />
@@ -382,7 +394,7 @@ function ExperimentFields({ draft, set, ctx, started, m }: FieldsProps): ReactEl
       </Section>
 
       <Section title="The plan"
-        hint={op ? <>How long the test takes to tell, from <span className="mono">{op}</span>'s calls in the last 14 days.</>
+        hint={op ? <>How long the test takes to tell, from {op}'s calls in the last 14 days.</>
           : "How long the test takes to tell, from the operation's calls in the last 14 days."}>
         <Field label="Smallest change worth seeing" data-field="mde" className="exf-mde" error={errorFor('mde')}
           hint="Smaller changes need many more units: half the change takes four times as long.">
@@ -478,7 +490,7 @@ function OtherTests({ operation, self }: { operation: string; self?: string }): 
             <EntityLink kind="experiment" name={e.name} />{` (${e.spec.state ?? 'draft'})`}
           </Fragment>
         ))}
-        {` already ${others.length === 1 ? 'tests' : 'test'} `}<span className="mono">{operation}</span>.
+        {` already ${others.length === 1 ? 'tests' : 'test'} `}<EntityLink kind="operation" name={operation} preview={false} />.
         {running ? ' Only one experiment on an operation is in force at a time.' : ''}
       </span>
     </p>
@@ -505,7 +517,7 @@ export function VariantsSection(p: { operation: string; control: string; onContr
             <input type="radio" name={`${uid}-control`} value={a.name} checked={a.name === p.control} disabled={p.started}
               aria-label={a.name} aria-describedby={`${uid}-${a.name}`} onChange={() => p.onControl(a.name)} />
             <span className="exf-arm-m">
-              <span className="mono exf-arm-n" aria-hidden="true">{a.name}</span>
+              <span className="exf-arm-n" aria-hidden="true">{a.name}</span>
               <span className="exf-arm-s" id={`${uid}-${a.name}`}>
                 {settingsWords(a.settings)}
                 {sum > 0 && <>{' · '}{`${Math.round((a.weight / sum) * 100)}% of calls today`}</>}
@@ -519,7 +531,7 @@ export function VariantsSection(p: { operation: string; control: string; onContr
       </div>
       {arms.length === 1 && (
         <p className="exf-one">
-          <span className="mono">{p.operation}</span> has one variant. Add another on the <a href={href('operations', p.operation)}>operation's page</a> to
+          {p.operation} has one variant. Add another on the <a href={href('operations', p.operation)}>operation's page</a> to
           compare it with.
         </p>
       )}

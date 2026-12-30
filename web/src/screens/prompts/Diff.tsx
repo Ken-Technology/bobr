@@ -3,15 +3,20 @@
 
 // The Diff tab: two versions side by side in a read-only MergeView, the variables the newer one
 // adds and removes, and both versions' measured stats next to it. @codemirror/merge loads on first
-// use, as the rest of CodeMirror does.
+// use, as the rest of CodeMirror does. The two pickers are the kit's select, the stats the kit's table, and a
+// value there is none of is the table's dash.
 import { useEffect, useRef, useState } from 'react';
-import { count, duration, money, percent } from '../../lib/format';
+import { count, duration, money, NONE, percent } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useApi } from '../../lib/useApi';
-import { navigate } from '../../shell/route';
-import { Card, EmptyState, ErrorState, Field } from '../../ui/kit';
+import { href, navigate } from '../../shell/route';
+import { findScreen } from '../../shell/screens';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { Select } from '../../ui/form';
+import { Button, Card, EmptyState, ErrorState, Field } from '../../ui/kit';
 import { detailHref, perCall } from './Detail';
 import { loadCodeMirror, NOT_LOADED, shadowParent } from './shared/CodeEditor';
-import type { PromptDiff, PromptSpec, PromptStats, PromptVersion } from './shared/types';
+import type { PromptDiff, PromptSpec, PromptStats, PromptVersion, PromptVersionStats } from './shared/types';
 
 const ROLE_WORDS: Record<string, string> = { system: 'System', user: 'User', assistant: 'Assistant' };
 
@@ -21,7 +26,7 @@ const ROLE_WORDS: Record<string, string> = { system: 'System', user: 'User', ass
 export function diffDocument(spec: PromptSpec): string {
   if (spec.type !== 'chat') return spec.text ?? '';
   return (spec.messages ?? [])
-    .map((m) => (m.placeholder !== undefined ? `Placeholder: ${m.placeholder}` : `${ROLE_WORDS[m.role ?? 'user'] ?? m.role}:\n${m.content ?? ''}`))
+    .map((m) => (m.placeholder !== undefined ? `Placeholder: ${m.placeholder}` : `${lookup(ROLE_WORDS, m.role ?? 'user') ?? m.role}:\n${m.content ?? ''}`))
     .join('\n\n');
 }
 
@@ -55,25 +60,30 @@ function MergeDiff({ a, b, labelA, labelB }: { a: string; b: string; labelA: str
   return <div ref={host} className="pr-merge">{failed && <p className="pr-err" role="alert">{NOT_LOADED}</p>}</div>;
 }
 
+type Measure = [label: string, of: (s: PromptVersionStats) => string];
+const MEASURES: Measure[] = [
+  ['Calls, 7 days', (s) => count(s.calls)],
+  ['Errors per call', (s) => percent(s.errors / s.calls)],
+  ['Cost per call', (s) => money(s.cost_usd / s.calls)],
+  ['p50 latency', (s) => duration(s.p50_ms)],
+  ['p95 latency', (s) => duration(s.p95_ms)],
+];
+
 function Stats({ from, to, stats }: { from: number; to: number; stats?: PromptStats }) {
   const [a, b] = [from, to].map((v) => stats?.versions.find((s) => s.version === v));
-  const rows: [string, (s: NonNullable<typeof a>) => string][] = [
-    ['Calls, 7 days', (s) => count(s.calls)],
-    ['Errors per call', (s) => percent(s.errors / s.calls)],
-    ['Cost per call', (s) => money(s.cost_usd / s.calls)],
-    ['p50 latency', (s) => duration(s.p50_ms)],
-    ['p95 latency', (s) => duration(s.p95_ms)],
+  // A version with no calls has no value: the table draws its dash for it.
+  const cell = (s: PromptVersionStats | undefined) => ([, of]: Measure) => {
+    const v = perCall(s, of);
+    return v === NONE ? null : v;
+  };
+  const columns: Column<Measure>[] = [
+    { key: 'measure', header: 'Measured', cell: ([label]) => label },
+    { key: 'from', header: <span className="mono">v{from}</span>, label: `v${from}`, align: 'right', phoneLabel: true, cell: cell(a) },
+    { key: 'to', header: <span className="mono">v{to}</span>, label: `v${to}`, align: 'right', phoneLabel: true, cell: cell(b) },
   ];
   return (
     <Card className="pr-dstats">
-      <table className="pr-table" aria-label="Stats of both versions">
-        <thead><tr><th>Measured</th><th className="mono">v{from}</th><th className="mono">v{to}</th></tr></thead>
-        <tbody>
-          {rows.map(([label, f]) => (
-            <tr key={label}><td>{label}</td><td>{perCall(a, f)}</td><td>{perCall(b, f)}</td></tr>
-          ))}
-        </tbody>
-      </table>
+      <DataTable label="Stats of both versions" rows={MEASURES} columns={columns} rowKey={([label]) => label} />
     </Card>
   );
 }
@@ -86,14 +96,20 @@ export function DiffTab({ name, newest, query, stats }: { name: string; newest: 
   const a = useApi<PromptVersion>(one ? null : path, { version: from });
   const b = useApi<PromptVersion>(one ? null : path, { version: to });
   const d = useApi<PromptDiff>(one ? null : `${path}/diff`, { from, to });
-  if (one) return <EmptyState title="This prompt has one version: there is nothing to compare yet." />;
+  if (one) {
+    return (
+      <EmptyState icon="prompt" title="Nothing to compare yet"
+        action={findScreen('prompt-edit') && <Button href={href('prompt-edit', name)}>Edit the prompt</Button>}>
+        This prompt has one version. Save another and its changes show here.
+      </EmptyState>
+    );
+  }
 
   const versions = Array.from({ length: newest }, (_, i) => newest - i);
   const pick = (label: string, value: number, set: (v: number) => string) => (
     <Field label={label}>
-      <select className="input mono" value={value} onChange={(e) => navigate(set(Number(e.target.value)))}>
-        {versions.map((v) => <option key={v} value={v}>v{v}</option>)}
-      </select>
+      <Select className="mono" value={String(value)} onChange={(v) => navigate(set(Number(v)))}
+        options={versions.map((v) => ({ value: String(v), label: `v${v}` }))} />
     </Field>
   );
   const error = a.error ?? b.error;
@@ -104,8 +120,8 @@ export function DiffTab({ name, newest, query, stats }: { name: string; newest: 
         {pick('To', to, (v) => detailHref(name, { tab: 'diff', from, to: v }))}
         {d.data && (
           <dl className="pr-vardiff">
-            <div><dt>variables added</dt><dd className="mono">{d.data.variables_added.join(', ') || '-'}</dd></div>
-            <div><dt>variables removed</dt><dd className="mono">{d.data.variables_removed.join(', ') || '-'}</dd></div>
+            <div><dt>Variables added</dt><dd className={d.data.variables_added.length ? 'mono' : 'none'}>{d.data.variables_added.join(', ') || NONE}</dd></div>
+            <div><dt>Variables removed</dt><dd className={d.data.variables_removed.length ? 'mono' : 'none'}>{d.data.variables_removed.join(', ') || NONE}</dd></div>
           </dl>
         )}
         {d.error !== undefined && <span className="pr-err">{d.error instanceof Error ? d.error.message : 'The diff did not load.'}</span>}

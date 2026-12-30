@@ -2,93 +2,111 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The alerts screen. Every rule sits under .al, the screen's root, so nothing reaches another screen. */
-/* The chart's series colors are the analytics screen's: eight hues mixed from the theme's tokens. */
-.al{display:flex;flex-direction:column;flex:1;min-height:0;
-  --al-1:color-mix(in srgb,var(--violet) 85%,var(--surface));
-  --al-2:color-mix(in srgb,var(--amber-dot) 75%,var(--amber));
-  --al-3:color-mix(in srgb,var(--violet) 60%,var(--green-dot));
-  --al-4:var(--red-dot);
-  --al-5:color-mix(in srgb,var(--violet-2) 60%,var(--violet));
-  --al-6:color-mix(in srgb,var(--green-dot) 60%,var(--green));
-  --al-7:color-mix(in srgb,var(--red-dot) 50%,var(--violet));
-  --al-8:color-mix(in srgb,var(--red-dot) 50%,var(--amber-dot))}
-.dark .al{
-  --al-1:var(--violet-2);
-  --al-3:color-mix(in srgb,var(--green-dot) 50%,var(--violet-2));
-  --al-5:var(--violet);
-  --al-6:var(--green-dot);
-  --al-7:color-mix(in srgb,var(--red-dot) 50%,var(--violet-2))}
-.al > .empty{padding-bottom:64px}
-.al .al-state{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
-.al .al-sub{display:block;font-size:12px;color:var(--muted)}
+.al{display:flex;flex-direction:column;flex:1;min-height:0}
 .al .al-warn{color:var(--amber)}
-/* critical: the kit has no red pill, so red is the kit's outline pill under al-red */
-.al .pill.al-red{background:var(--red-bg);color:var(--red);box-shadow:none}
-.al .al-bad{margin:0 0 14px;padding:8px 12px;border-radius:8px;background:var(--red-bg);color:var(--red);font-size:13px;overflow-wrap:anywhere}
-.al .al-note{margin:0 0 14px;font-size:13px;color:var(--muted)}
 .al .al-msg{font-size:13px;color:var(--muted)}
+/* what a failed write or a failed read says: the kit's error line (field-err), in its place */
+.al .al-err{margin:0 0 14px;font-size:13px;overflow-wrap:anywhere}
 
-/* the list: the filter, the bulk bar, the shared table */
-.al .al-tools{padding:14px 20px 10px}
-.al .al-filter{max-width:100%;flex-wrap:wrap}
-.al .al-n{color:var(--faint);font-variant-numeric:tabular-nums}
-.al .seg button.on .al-n{color:var(--muted)}
-.al .al-scroll > .set-done{margin:0 20px 12px}
-.al .al-rule{color:var(--text-2)}
-.al .al-when{color:var(--muted)}
-/* a phone card shows the state beside the name, as a state needs no label */
-.al .dtbl-aside .dtbl-lbl{display:none}
+/* the list: the cells of the shared table. Every row is one line: the value keeps "<n> series" before it, and
+   the time of the last change does not wrap. The rule is cut by the table (Column cut). A value is the kit's
+   measure chip, last in its cell: the chips of the column end on one edge, and the note stands before them. */
+.al .al-value{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;vertical-align:middle}
+.al .al-sub{font-size:12px;font-weight:400;color:var(--muted)}
+.al .al-when{color:var(--muted);white-space:nowrap}
+/* Muted, after the name: a plain word in the secondary tone, never a pill beside the row's mark */
+.al .al-muted{font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap}
+/* the scope (cells.tsx), one shape for a record, a pattern and a filter: the kind in the secondary tone, then the
+   name in the text face. No box around it, and the line's own height, so no descender is cut. Only a filter as
+   written is in the code font; in a row it is cut at its end, whole in its tooltip. */
+.al .al-scope{white-space:nowrap}
+.al .al-scope-k{color:var(--muted)}
+.al .al-scope-f{display:inline-block;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;line-height:inherit}
+/* the channels of a row (cells.tsx). The row is one line, and with two channels' chips the table is wider than a
+   1280px window has room for: from the phone's width up to 1359px the chips after the first fold into the "+1"
+   chip, which names them in its tooltip. A wider window draws every chip and no "+1"; a phone's row wraps them. */
+.al .al-chans > .al-rest{display:none}
+@media (min-width:768px) and (max-width:1359px){
+  .al .al-chans > :nth-child(n+2):not(.al-rest){display:none}
+  .al .al-chans > .al-rest{display:inline-flex}
+}
+/* In those widths the rule gives way, so the list never scrolls sideways: a table reads a cell with max-width 0 as
+   needing no room, so the rule takes what the other columns leave and is cut there, whole in its tooltip. The
+   cells stand 1px closer on each side, which is what the longest rule needs to be whole at 1280px. Below 1240px the
+   list leaves out columns too (Alerts.tsx). */
+@media (min-width:768px) and (max-width:1359px){
+  .al .peek-list td:has(> .dtbl-cut){width:100%;min-width:180px;max-width:0}
+  .al .peek-list :is(th,td):not(:first-child,:last-child,.dtbl-ic){padding-inline:9px}
+}
+/* a phone's row: the rule has a line of its own, the value ends the scope's line, and the channels have the next.
+   When the scope leaves no room for it, the value starts the channels' line, so it never stands alone in the
+   middle of a row. The channels ask for more than any scope leaves, so they never join its line. */
+@media (max-width:767px){
+  .al .peek-list td:has(> .dtbl-cut){flex:0 0 100%}
+  .al .peek-list td:has(.al-scope){flex:1 1 auto;min-width:148px}
+  .al .peek-list td:has(.al-tells){flex:1 1 calc(100% - 140px)}
+}
+/* an alert that tells no channel: "Inbox only" as plain words in the secondary tone, on the line of the tags
+   beside it in the column. No outline: that is the mark of a link to a record. */
+.al .al-inbox{color:var(--muted);white-space:nowrap}
 /* the bulk drawers */
 .al-bulk-hint{margin:0;font-size:13px;color:var(--muted)}
 .al-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
 
-/* the panel */
-.al .al-top{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+/* the list's status switch is as wide as its words, and never wider than its row */
+.al .al-status{max-width:100%}
+
+/* the panel: the state and the severity, then mute and disable at the line's end; a line too narrow for all four
+   wraps the buttons under the state */
+.al .al-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+.al .al-acts-top{margin-left:auto}
 .al .al-words{margin:0 0 14px;font-size:14px;font-weight:500}
-.al .al-dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0 0 16px;padding:10px 12px;list-style:none;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
-.al .al-dl li{display:contents}
-.al .al-dl li > span:first-child{color:var(--muted)}
-.al .al-dl li > span:last-child{overflow-wrap:anywhere}
-.al .al-actions{margin-bottom:18px}
+/* the kit's note lines (.note), one under the other, and the kit's rows of keys and values (.kv) */
+.al .al-notes{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.al .al-kv{margin:16px 0 0}
+/* in the opened alert the scope has the panel's width: a filter wraps and is never cut */
+.al .al-kv .al-scope{white-space:normal}
+.al .al-kv .al-scope-f{display:inline;max-width:none;white-space:normal;overflow-wrap:anywhere}
+/* the last change: which state to which and the value then, and after it, quiet, how long ago it was */
+.al .al-last{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
+.al .al-change{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.al .al-at{margin-left:8px;color:var(--muted)}
+.al .al-last > .al-at{margin-left:0}
+.al .al-actions{margin-bottom:14px}
 .al .al-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.al .al-form{display:flex;flex-direction:column;gap:10px;margin-top:10px;padding:12px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
+.al .al-form{display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
 .al .al-form-t{margin:0;font-size:13px;font-weight:500}
-.al .al-actions .al-bad{margin:10px 0 0}
-.al .al-h{margin:0 0 8px;font-size:12.5px;font-weight:600;color:var(--text)}
+.al .al-actions .al-err{margin:10px 0 0}
 
-/* the chart */
-.al .al-chart{margin-bottom:20px}
+/* the chart: the kit's LineChart (styles/charts.css) in the kit's chart card; here its waiting and message
+   states, and the line under it that says why it has no threshold */
 .al .al-chart.al-wait{height:160px}
-.al .al-chart.al-msg{padding:24px 0;text-align:center}
-.al .al-chart svg{display:block;width:100%;height:auto;overflow:visible}
-.al .al-chart text{font-size:10px;fill:var(--muted)}
-.al .al-grid{stroke:var(--line)}
-.al .al-line{fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
-.al .al-line.al-open{stroke-dasharray:2 4}
-.al .al-thr line{stroke:var(--red-dot);stroke-width:1.25}
-.al .al-thr text{fill:var(--red)}
-.al .al-chart .al-note{margin:8px 0 0}
-.al .al-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0 0;padding:0;list-style:none;font-size:12px;color:var(--muted)}
-.al .al-legend li{display:inline-flex;align-items:center;gap:6px}
-.al .al-legend i{width:10px;height:2px;border-radius:2px;background:var(--c)}
-.al .al-s1{stroke:var(--al-1);--c:var(--al-1)}
-.al .al-s2{stroke:var(--al-2);--c:var(--al-2)}
-.al .al-s3{stroke:var(--al-3);--c:var(--al-3)}
-.al .al-s4{stroke:var(--al-4);--c:var(--al-4)}
-.al .al-s5{stroke:var(--al-5);--c:var(--al-5)}
-.al .al-s6{stroke:var(--al-6);--c:var(--al-6)}
-.al .al-s7{stroke:var(--al-7);--c:var(--al-7)}
-.al .al-s8{stroke:var(--al-8);--c:var(--al-8)}
+.al .al-chart.al-msg{margin:0;padding:24px 0;text-align:center}
+.al .al-chart .al-note{margin-top:10px}
+/* The threshold is named in the legend under the plot (AlertChart.tsx), not on its line, where a series crosses
+   it: its swatch there is the dashed line it is drawn with, red for a critical alert and amber for a warning, as
+   the plot draws the line. The legend's list and its other swatches are the kit's. */
+.al .al-chart i.al-thr-k{width:14px;height:2px;margin-top:8px;border-radius:0;background:repeating-linear-gradient(90deg,var(--series-fail) 0 4px,transparent 4px 7px)}
+.al .al-chart i.al-thr-k.al-thr-warn{background:repeating-linear-gradient(90deg,var(--amber-dot) 0 4px,transparent 4px 7px)}
+/* The dashed last step of a line, the hour that still runs, is named in the legend too ("This hour so far"): a
+   dashed swatch in the one line's color, or in the secondary tone where every line has the step. */
+.al .al-chart i.al-step-k{width:14px;height:2px;margin-top:8px;border-radius:0;background:repeating-linear-gradient(90deg,var(--c,var(--muted)) 0 4px,transparent 4px 7px)}
+/* under the preview's card: how often the rule would have fired, in the sheet's own heading and line */
+.al .al-fired-h{margin-top:20px}
+.al .al-fired-l{display:inline-flex;margin:0}
+/* the events under the peek's card: the card's own edge divides them, so the section draws no rule of its own */
+.al .al-sec{padding:18px 0 0;border-top:0}
+.al .al-sec .fsec-body{gap:0;margin-top:6px}
 
-/* the events */
+/* the events: the mark of the state entered, the change in words, the series, and the time at the line's end; under
+   it the value then, as the list's chip, against the threshold, and what each channel answered */
 .al .al-events{margin:0;padding:0;list-style:none}
-.al .al-ev{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
-.al .al-ev1{display:flex;flex-wrap:wrap;gap:4px 10px}
-.al .al-ev2{color:var(--text-2)}
-.al .al-ev3{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;color:var(--muted)}
+.al .al-ev{display:flex;flex-direction:column;gap:5px;padding:9px 0;border-top:1px solid var(--line);font-size:13px}
+.al .al-ev:first-child{border-top:0}
+.al .al-ev1{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
+.al .al-ev-s{color:var(--text-2)}
+.al .al-ev-t{margin-left:auto;font-size:12.5px}
+.al .al-ev2{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding-left:22px;color:var(--text-2)}
+.al .al-ev2 .al-ch{font-size:12px;color:var(--muted)}
+.al .al-ev2 .al-ch.al-warn{color:var(--amber)}
 .al .al-more{display:flex;justify-content:center;padding:10px 0}
-
-@media (max-width:767px){
-  /* the chart's 400-wide viewBox draws at about 340 px here, so its text is 12 units to show at about 10 px */
-  .al .al-chart text{font-size:12px}
-}

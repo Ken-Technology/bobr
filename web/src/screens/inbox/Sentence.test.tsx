@@ -14,15 +14,37 @@ const VERSION = 'new_version:fake-b/small-1-1214:small-1';
 const draw = (item: InboxItem, text = item.title) => render(<div className="ib-title"><Sentence text={text} item={item} /></div>).container;
 
 describe('inbox sentence', () => {
-  it('draws each name the item carries in mono, a link where its kind has a page', () => {
+  it('draws a name as a plain link where its kind has a page, and only an id in the code font', () => {
     const version = byId(VERSION);
     const el = draw(version);
     expect(el.textContent).toBe(version.title);
-    expect(screen.getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe(entityHref('vendor', 'fake-b'));
-    expect(screen.getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe(entityHref('model', 'small-1'));
+    const vendor = screen.getByRole('link', { name: 'fake-b' });
+    expect([vendor.getAttribute('href'), vendor.className]).toEqual([entityHref('vendor', 'fake-b'), 'ent']);
+    const model = screen.getByRole('link', { name: 'small-1' });
+    expect([model.getAttribute('href'), model.className]).toEqual([entityHref('model', 'small-1'), 'ent']);
     const id = screen.getByText('small-1-1214');
     expect([id.tagName, id.className]).toEqual(['SPAN', 'mono']); // a vendor's id has no page
-    expect([...el.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['fake-b', 'small-1-1214', 'small-1']);
+    expect([...el.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['small-1-1214']);
+  });
+
+  it("writes a model's name in the text face, also one spelled as its vendor's id: only the id of a model the project does not have is in the code font", () => {
+    // bobr added embed-2 itself, so the project has a model of that name: the sentence links it as a name.
+    const added = byId('new_model:fake-b/embed-2');
+    const el = draw(added);
+    const model = screen.getByRole('link', { name: 'embed-2' });
+    expect([model.getAttribute('href'), model.className]).toEqual([entityHref('model', 'embed-2'), 'ent']);
+    expect(el.querySelector('.mono')).toBeNull();
+    // The same sentence before the model is added names what the vendor lists: its id, in the code font.
+    const { new_model: _none, ...listed } = added;
+    const open = draw(listed);
+    expect([...open.querySelectorAll('.mono')].map((e) => [e.tagName, e.textContent])).toEqual([['SPAN', 'embed-2']]);
+    expect(open.querySelector('a[href="' + entityHref('model', 'embed-2') + '"]')).toBeNull();
+  });
+
+  it('leaves a name whose kind has no page as plain words', () => {
+    const el = draw({ ...byId(VERSION), title: 'The family swift moved.', subject: { kind: 'family', name: 'swift' }, touches: [] });
+    expect(el.textContent).toBe('The family swift moved.');
+    expect(el.querySelector('a, .mono')).toBeNull();
   });
 
   it('takes a name as a whole: a vendor id that holds the vendor name is one name', () => {
@@ -66,5 +88,18 @@ describe('inbox sentence', () => {
     const retiring = items().find((i) => i.kind === 'retiring')!;
     expect(draw(retiring).textContent).toBe(sentenceText(retiring.title));
     expect(draw(retiring).textContent).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  });
+
+  it('keeps a name and the mark that ends it in one piece, so a phone never breaks "small-1" at its hyphen', () => {
+    // The piece (the kit's class nm-whole) goes to the next line as one; a line never starts with the mark either.
+    const version = byId(VERSION);
+    const el = draw(version, 'fake-b lists small-1-1214, a newer small-1. Move to it (small-1)');
+    expect(el.textContent).toBe('fake-b lists small-1-1214, a newer small-1. Move to it (small-1)');
+    expect([...el.querySelectorAll('.nm-whole')].map((w) => [w.tagName, w.textContent, w.firstElementChild!.className])).toEqual([
+      ['SPAN', 'fake-b', 'ent'], ['SPAN', 'small-1-1214,', 'mono'], ['SPAN', 'small-1.', 'ent'], ['SPAN', 'small-1)', 'ent'],
+    ]);
+    // A date and a plain word are no names: they stay words of the sentence.
+    const dated = draw(version, 'small-1 retires on 2027-01-16.');
+    expect([...dated.querySelectorAll('.nm-whole')].map((w) => w.textContent)).toEqual(['small-1']);
   });
 });

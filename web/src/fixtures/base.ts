@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The base fixtures: sign-in, and the server's status with its default breaker. ?fixture= in the page's
-// query picks a state: signed-out (the server answers 401) and key (key sign-in; a key starting "bobr_"
-// is accepted). The default is signed in through single sign-on.
+// query picks a state: signed-out (the server answers 401), key (key sign-in; a key starting "bobr_"
+// is accepted), no-me (single sign-on, and GET /admin/v1/me fails with the server's own message, which the
+// sign-in screen shows) and empty (signed in, and every list answers no rows: ./empty). The default is
+// signed in through single sign-on.
 import type { Health, Principal, Status } from '../api/types';
 import type { ApiRequest } from '../api/client';
 import type { FixtureRoute } from './transport';
 
 const unauthorized = { status: 401, body: { error: { code: 'unauthorized', message: 'not signed in' } } };
+const unreachable = { status: 503, body: { error: { code: 'unavailable', message: 'The store is not reachable.' } } };
 
 function state(): string {
   return new URLSearchParams(location.search).get('fixture') ?? '';
@@ -17,6 +20,7 @@ function state(): string {
 function signedIn(req: ApiRequest): boolean {
   switch (state()) {
     case 'signed-out':
+    case 'no-me':
       return false;
     case 'key':
       return (req.headers['Authorization'] ?? '').startsWith('Bearer bobr_');
@@ -36,6 +40,7 @@ export function baseFixtures(): FixtureRoute[] {
       method: 'GET',
       path: '/admin/v1/me',
       reply: (req) => {
+        if (state() === 'no-me') return unreachable;
         if (!signedIn(req)) return unauthorized;
         const me: Principal = state() === 'key'
           ? { project: 'demo', name: 'admin', kind: 'key', role: 'admin' }

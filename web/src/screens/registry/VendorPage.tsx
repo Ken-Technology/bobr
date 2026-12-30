@@ -9,23 +9,30 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject, ModelSpec, RouteVendor, VendorSpec } from '../../api/types';
 import { circuitOf, type OpenCircuit } from '../../lib/breaker';
-import type { BulkResult } from '../../lib/changeSets';
+import { type BulkResult, howMany } from '../../lib/changeSets';
 import { ago, count, money } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { callsHref } from '../../ui/EntityLink';
+import { Chip } from '../../ui/Chip';
+import { callsHref, EntityLink } from '../../ui/EntityLink';
 import { ConfirmDialog } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
-import { SetApplied } from '../../ui/SetApplied';
+import { dismissApplied, SetApplied } from '../../ui/SetApplied';
+import { StatusMark } from '../../ui/StatusIcon';
+import { toast } from '../../ui/Toast';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { type CapacityMember, isNotBuilt, type VendorHold } from '../capacity/capacity';
 import { Changes } from './Changes';
+import { DeleteObjectDialog } from './DeleteObject';
 import { CircuitText, HoldList, last429Text, loadNote, LoadMeter, RateLimit, tierName, useCapacity, Whole } from './Load';
+import { useUpstreamVendors, waitingKind } from './vendorSeen';
 import { byName, editRole, headerProblem, type Registry, specOf, syncRoute } from './registry';
+import { dismissRenameSaid, RenameSaid } from './RenameSaid';
 import { limitsText } from '../../ui/RouteView';
-import { UnreadUseProp, useUsage } from './usage';
+import { RANGE, useDayUse } from './opsUse';
 import { VendorListFailing } from './VendorListFailing';
 import { VendorListings } from './VendorListings';
 import { VendorEditor } from './VendorForm';
@@ -33,7 +40,8 @@ import { MappingEditor } from './VendorMapping';
 import { VendorPriceRule } from './VendorPriceRule';
 import { headersText, PrivacyBadges, whereOf } from './Vendors';
 import { noKeyWhy, RotateKeyDrawer } from './VendorsBulk';
-import { backWords, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice } from '../../lib/renames';
+import { useVendorChecks, vendorStatus } from './vendorStatus';
+import { aloneRename, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedBackSaid, renamedSaid, usePageNotice } from '../../lib/renames';
 
 // Entry is one route entry of a project model on this vendor: the model, the entry's place in the model's live
 // route, and the entry.
@@ -47,26 +55,30 @@ function entriesOf(r: Registry, vendor: string): Entry[] {
       (t.vendors ?? []).filter((v) => v.vendor === vendor).map((v) => ({ model: o.name, tier, v }))));
 }
 
-const modelLink = (m: string) => <a className="ent mono" href={href('models', m)}>{m}</a>;
+// modelLink is a model in a row: the kit's tag for a model, as every list names one.
+const modelLink = (m: string) => <EntityLink kind="model" name={m} variant="tag" />;
 
-// VendorProps is the line under the header: the vendor's calls and spend of the last 7 days, the project models
-// that route to it, and its version.
-function VendorProps({ o, name, models }: { o: ApiObject; name: string; models: number }) {
-  const use = useUsage('vendor');
-  const u = use.of(name);
+// fact is one chip of the header's line of facts: what it is in grey, then its value.
+const fact = (label: string, value: ReactNode, title?: string) => <Chip title={title}><span className="faint">{label}</span>{value}</Chip>;
+
+// VendorFacts is the header's line of facts, a chip each, as the operation's and the model's pages have theirs:
+// the vendor's calls and spend of the last 24 hours, the range the lists' numbers are of (a fact, so the tinted
+// chip the model's page draws for its own, which here also opens those calls: a fact that leads somewhere stays
+// filled), the project models that route to it, its former names and who changed it last. Its version is the chip
+// after its name.
+function VendorFacts({ o, name, models }: { o: ApiObject; name: string; models: number }) {
+  const day = useDayUse('vendor', name, o.former_names);
   return (
-    <dl className="props">
-      {use.error ? <UnreadUseProp /> : u && (
-        <>
-          <div><dt>Calls, 7 days</dt><dd><a className="rg-mlink" href={callsHref({ vendor: name, since: use.since })}>{count(u.calls)}</a></dd></div>
-          <div><dt>Spend, 7 days</dt><dd>{money(u.cost)}</dd></div>
-        </>
+    <>
+      {day.error ? fact(`Calls and spend, ${RANGE}`, 'Could not be read') : day.use && (
+        <Chip href={callsHref({ vendor: name, since: day.since })} title="Open these calls">
+          <span className="faint">{`Last ${RANGE}`}</span>{howMany(day.use.calls, 'call')}, {money(day.use.cost)}
+        </Chip>
       )}
-      <div><dt>Models</dt><dd>{models ? `${count(models)} in this project` : 'None in this project'}</dd></div>
-      {o.former_names?.length ? <div><dt>Formerly</dt><dd className="mono">{o.former_names.join(', ')}</dd></div> : null}
-      <div><dt>Version</dt><dd>v{o.version}</dd></div>
-      <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
-    </dl>
+      {fact('Models', models ? `${count(models)} in this project` : 'None in this project')}
+      {o.former_names?.length ? fact('Formerly', <span className="mono">{o.former_names.join(', ')}</span>, FORMER_TITLE) : null}
+      {fact('Updated', `${o.updated_by}, ${ago(o.updated_at)}`)}
+    </>
   );
 }
 
@@ -82,7 +94,7 @@ function Connection({ v }: { v: VendorSpec }) {
       <CardHeader title="Connection" />
       <div className="cb">
         <dl className="kv rg-conn">
-          {row('Adapter', <><span className="mono">{v.adapter}</span>{where && <span className="vf-sub muted">{where}</span>}</>)}
+          {row('Adapter', <><span>{v.adapter}</span>{where && <span className="vf-sub muted">{where}</span>}</>)}
           {row('Base URL', v.base_url, 'mono rg-url')}
           {row('Key', v.key_ref ? <>From secret <span className="mono">{v.key_ref}</span></> : <span className="muted">No key</span>)}
           {row('Headers', `${headersText(headers)}${headers === 0 ? '' : headers === 1 ? ', value hidden' : ', values hidden'}`)}
@@ -96,7 +108,8 @@ function Connection({ v }: { v: VendorSpec }) {
 // Prices says how the catalog may set the vendor's prices, in words. A catalog block with no prices setting lets
 // prices come from the catalog, as "catalog" does, and the price_change rule (the vendor's own, else the
 // project's, ask unless set) says whether a change is written or waits in the inbox, so the card says "may" and
-// ends with that rule; "manual" is never written; a vendor with no block gets none from it.
+// ends with that rule; "manual" is never written; a vendor with no block gets none from it, which the rule's own
+// line says ("it has no catalog settings"), so the card says it once.
 function Prices({ r, o }: { r: Registry; o: ApiObject }) {
   const c = specOf<VendorSpec>(o).catalog;
   let lines: ReactNode[] = [];
@@ -111,11 +124,7 @@ function Prices({ r, o }: { r: Registry; o: ApiObject }) {
     <Card>
       <CardHeader title="Prices" />
       <div className="cb">
-        {lines.length ? (
-          <ul className="rg-lines">{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
-        ) : (
-          <p className="rg-plain muted">This vendor has no catalog settings.</p>
-        )}
+        {lines.length > 0 && <ul className="rg-lines">{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>}
         <VendorPriceRule r={r} vendor={o} />
       </div>
     </Card>
@@ -133,7 +142,7 @@ const NOTE_PROBLEM = 'Keep the note under 1000 bytes, on one line.';
 function ReleaseDialog({ hold, onClose, onDone }: { hold: VendorHold; onClose(): void; onDone(): void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const vendor = <span className="mono">{hold.vendor}</span>;
+  const vendor = hold.vendor;
   const release = async (note: string) => {
     if (note && headerProblem(note)) return setError(NOTE_PROBLEM);
     setBusy(true);
@@ -149,6 +158,7 @@ function ReleaseDialog({ hold, onClose, onDone }: { hold: VendorHold; onClose():
     }
     onDone();
     onClose();
+    toast(hold.key_id ? `Released the hold on ${hold.vendor} for the tenant key ${hold.key_id}.` : `Released the hold on ${hold.vendor}.`);
   };
   return (
     <ConfirmDialog title={`Release the hold on ${hold.vendor}?`} confirmLabel="Release" note busy={busy} error={error}
@@ -163,9 +173,8 @@ function ReleaseDialog({ hold, onClose, onDone }: { hold: VendorHold; onClose():
 
 // LimitsAndLoad is one row per route entry of every project model on this vendor: the limits the entry sets next
 // to the load the gateway sees now, with the entry's open circuit after it, read again every 30 seconds, then the
-// vendor's holds.
-function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
-  const cap = useCapacity({ vendor: name });
+// vendor's holds. cap is the page's one read of the vendor's load, which its header's status reads too.
+function LimitsAndLoad({ r, name, cap }: { r: Registry; name: string; cap: ReturnType<typeof useCapacity> }) {
   const admin = can(useSession(), 'admin');
   const [releasing, setReleasing] = useState<VendorHold | null>(null);
   const now = new Date();
@@ -186,9 +195,9 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
     { key: 'model', header: 'Model', cell: (e) => modelLink(e.model) },
     // A vendor id is a name: it keeps to one line (ld-nw) while the limits, rates and times wrap.
     { key: 'id', header: 'Vendor id', mono: true, cell: (e) => <span className="ld-nw">{e.v.vendor_model}</span> },
-    // The place in words, each part whole: "Tier 0," and "first choice" may take a line each, so the table fits its card.
-    { key: 'place', header: 'Place', cell: (e) => <Whole text={tierName(e.tier)} /> },
-    { key: 'limits', header: 'Route limits', cell: (e) => limitsText(e.v.limits) },
+    // The place in words, on one line: "Tier 0, first choice" is short, and a row that wraps for it is twice as high.
+    { key: 'place', header: 'Place', cell: (e) => <span className="ld-nw">{tierName(e.tier)}</span> },
+    { key: 'limits', header: 'Route limits', cell: (e) => <Whole text={limitsText(e.v.limits)} /> },
     {
       key: 'load', header: 'Load now',
       cell: (e) => {
@@ -207,7 +216,12 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
         {off && <p className="ld-note">This server does not report live load.</p>}
         {failed}
         <DataTable label="Limits and load" rows={rows} columns={columns} rowKey={(e) => `${e.model}/${e.tier}/${e.v.vendor_model}`}
-          empty={`No model in this project routes to ${name}.`} />
+          empty={(
+            <EmptyState className="sm" icon="model" title={`No model in this project routes to ${name}`}
+              action={<Button size="sm" href={href('models')}>Open Models</Button>}>
+              Add this vendor to a model's route, and its limits and load show here.
+            </EmptyState>
+          )} />
       </div>
       {holds.length > 0 && (
         <div className="rg-holds">
@@ -224,9 +238,10 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
   );
 }
 
-// VendorPage is one vendor. A person who may edit vendors gets the vendor list's buttons: Edit and Privacy open
-// the vendor form (VendorForm.tsx), Privacy on its Privacy section. A vendor deleted from the form leaves the
-// page for the list. Rotate key and Rename are the list's bulk actions for this one vendor (VendorsBulk.tsx); a
+// VendorPage is one vendor. Edit is the page's filled button, named as on the operation's and the model's pages;
+// Privacy, Mapping, Rotate key, Rename and Delete are in the More menu before it. A person who may edit vendors
+// gets them: Edit and Privacy open the vendor form (VendorForm.tsx), Privacy on its Privacy section. A vendor
+// deleted from the form or from the menu leaves the page for the list. Rotate key and Rename are the list's bulk actions for this one vendor (VendorsBulk.tsx); a
 // renamed vendor's page opens under its new name, and so does an address that names one of its former names.
 export function VendorPage({ r, name }: { r: Registry; name: string }) {
   const session = useSession();
@@ -234,6 +249,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
   const [mappingOf, setMappingOf] = useState<ApiObject | null>(null);
   const [rotating, setRotating] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   // done is the line over the page: after a key was stored, a rename, or an undo that gave the vendor its name back.
   const [done, setDone] = usePageNotice('vendor', name);
   const o = byName(r.vendors, name);
@@ -244,7 +260,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
   const [movedTo, setMovedTo] = useState<string>();
   const arrived = movedTo !== undefined && (byName(r.vendors, movedTo) !== undefined || r.error !== undefined);
   useEffect(() => {
-    if (arrived && movedTo) replaceHash(href('vendors', movedTo));
+    if (arrived && movedTo) replaceHash(href('vendors', movedTo), { renamed: true });
   }, [arrived, movedTo]);
   // follow opens the vendor under to once the list holds it, with message over it.
   const follow = (to: string, message: string, result: BulkResult = NO_RESULT) => {
@@ -255,7 +271,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
   // undone follows the name an undo gave back, else reads the lists again.
   const undone = (res: BulkResult) => {
     const back = renamedBack(res, 'vendor', name);
-    if (back) follow(back, backWords('vendor', name, back), res);
+    if (back) follow(back, renamedBackSaid('vendor', name, back), res);
     else r.reload();
   };
   // nowNamed is the vendor's name now when this address names a former name of it: the page opens there.
@@ -263,51 +279,91 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
   useEffect(() => {
     if (!nowNamed) return;
     leaveNotice('vendor', nowNamed, { message: formerWords('vendor', name, nowNamed), result: NO_RESULT });
-    replaceHash(href('vendors', nowNamed));
+    replaceHash(href('vendors', nowNamed), { renamed: true });
   }, [nowNamed, name]);
+  // The vendor's status in the header, the same read as its row on the list (vendorStatus.ts): a key the vendor
+  // refuses, its failing list check, a change that waits for a person, else how the last check went. So the header
+  // never says a green "Checked" over a refused account, and it says why in words. A vendor bobr checks no list of,
+  // with nothing held and nothing waiting, says nothing there. The load is read once for the page: the Limits and
+  // load card draws the same answer.
+  const checks = useVendorChecks();
+  const cap = useCapacity({ vendor: name });
+  const seen = useUpstreamVendors().data?.vendors.find((s) => s.vendor === name);
+  const st = o
+    ? vendorStatus(checks.of(name), checks.loaded, new Date(), { vendor: name, holds: cap.data?.holds, waiting: waitingKind(seen) })
+    : vendorStatus(undefined, checks.loaded);
+  // A new action takes the last answer's toast away, so it does not lie over the drawer that opens.
+  const renamedAlone = done && aloneRename(done.result);
+  const start = (open: () => void) => {
+    if (renamedAlone) dismissRenameSaid(renamedAlone);
+    else if (done) dismissApplied(done.result);
+    setDone(undefined);
+    open();
+  };
+  // The header's actions, for a person who may edit vendors: the rarer ones in one menu (Rotate key is off there,
+  // with its reason, for a vendor with no key secret), and the page's one filled button, Edit, last. A screen
+  // reader hears which vendor it edits.
   const actions = o && can(session, editRole('vendor')) ? (
     <>
-      <Button size="sm" aria-label={`Edit privacy of vendor ${name}`} onClick={() => setEdit({ object: o, focus: 'privacy' })}>Privacy</Button>
-      <Button size="sm" aria-label={`Edit vendor ${name}`} onClick={() => setEdit({ object: o })}>Edit</Button>
-      {v.adapter === 'mapped' && <Button size="sm" aria-label={`Mapping of vendor ${name}`} onClick={() => setMappingOf(o)}>Mapping</Button>}
-      <Button size="sm" icon="key" disabled={noKeyWhy(o) !== undefined} title={noKeyWhy(o)} onClick={() => {
-        setDone(undefined);
-        setRotating(true);
-      }}>Rotate key</Button>
-      <Button size="sm" onClick={() => setRenaming(true)}>Rename</Button>
+      <span className="vb-more">
+        <MoreMenu label={`More for vendor ${name}`} items={[
+          { key: 'privacy', label: 'Privacy', run: () => setEdit({ object: o, focus: 'privacy' }) },
+          ...(v.adapter === 'mapped' ? [{ key: 'mapping', label: 'Mapping', run: () => setMappingOf(o) }] : []),
+          { key: 'rotate', label: 'Rotate key', disabled: noKeyWhy(o) !== undefined, reason: noKeyWhy(o), run: () => start(() => setRotating(true)) },
+          { key: 'rename', label: 'Rename', run: () => start(() => setRenaming(true)) },
+          { key: 'delete', label: 'Delete', danger: true, run: () => start(() => setDeleting(true)) },
+        ]} />
+      </span>
+      <Button size="sm" variant="primary" aria-label={`Edit vendor ${name}`} onClick={() => setEdit({ object: o })}>Edit</Button>
     </>
   ) : undefined;
-  const header = <PageHeader icon="vendor" crumbs={[{ label: 'Vendors', href: href('vendors') }]} title={<span className="mono">{name}</span>} actions={actions} />;
+  const models = new Set(entriesOf(r, name).map((e) => e.model)).size;
+  // The crumb line is the shell's project and section, then Vendors, then this name, which is plain text.
+  const header = (
+    <PageHeader icon="vendor" crumbs={[{ label: 'Vendors', href: href('vendors') }]} title={name} label={name}
+      status={(o || st.word) && (
+        <>
+          {o && <Chip outline mono aria-label={`Version ${o.version}`} title={`Version ${o.version}`}>v{o.version}</Chip>}
+          {st.word && (st.tone ? <StatusMark tone={st.tone} word={st.word} title={st.label} /> : <StatusMark value={st.value} word label={st.word} />)}
+        </>
+      )}
+      facts={o && <VendorFacts o={o} name={name} models={models} />} actions={actions} />
+  );
   if (r.error) return <>{header}<ErrorState error={r.error} onRetry={r.reload} /></>;
   if (r.loading || movedTo !== undefined || nowNamed !== undefined) return header;
   if (!o) {
     return (
       <>
         {header}
-        <EmptyState title={`No vendor named ${name}.`} action={<a className="link" href={href('vendors')}>All vendors</a>} />
+        {/* As every page says an object that is not there: a title with no period, one sentence, and the way back. */}
+        <EmptyState gone icon="vendor" title={`No vendor named ${name}`} action={<Button href={href('vendors')}>All vendors</Button>}>
+          It may have been renamed or deleted.
+        </EmptyState>
       </>
     );
   }
-  const models = new Set(entriesOf(r, name).map((e) => e.model)).size;
   return (
     <>
       {header}
       <div className="scroll">
         <div className="content">
-          <VendorProps o={o} name={name} models={models} />
-          {done && <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} onUndone={undone} />}
-          <div className="two rg-top">
+          {/* What the last action did. A rename made alone is said as the operation's page says its own: one
+              sentence with Undo. A rename made in a set, a stored key and an undo are SetApplied's. */}
+          {done && (renamedAlone
+            ? <RenameSaid message={done.message} change={renamedAlone} where="under History" onUndone={(back) => follow(back, renamedBackSaid('vendor', name, back))} />
+            : <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} onUndone={undone} />)}
+          <div className="two rg-first">
             <Connection v={v} />
             <Prices r={r} o={o} />
           </div>
-          <LimitsAndLoad r={r} name={name} />
+          <LimitsAndLoad r={r} name={name} cap={cap} />
           <VendorListFailing vendor={name} />
           <VendorListings vendor={name} r={r} />
           <div className="rg-gap">
             <WhereUsed kind="vendor" name={name} />
           </div>
           <div className="rg-gap">
-            <Changes kind="vendor" name={name} title="History" version={o.version} onReverted={(to) => (to ? follow(to, backWords('vendor', name, to)) : r.reload())} />
+            <Changes kind="vendor" name={name} title="History" version={o.version} onReverted={(to) => (to ? follow(to, renamedBackSaid('vendor', name, to)) : r.reload())} />
           </div>
         </div>
       </div>
@@ -326,11 +382,20 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
             setDone({ result, message });
           }} />
       )}
+      {/* Delete from the More menu: the list opens after it, as after the form's own Delete. A vendor a model
+          still routes to is refused, and the dialog says by which. */}
+      {deleting && (
+        <DeleteObjectDialog kind="vendor" noun="vendor" object={o} onClose={() => setDeleting(false)} onChanged={r.reload}
+          onDeleted={() => {
+            r.reload();
+            navigate(href('vendors'));
+          }} />
+      )}
       {renaming && (
         <RenameDrawer target={{ kind: 'vendor', name }} onClose={() => setRenaming(false)}
           onRenamed={(to, res) => {
             setRenaming(false);
-            follow(to, renamedWords('vendor', name, to, res, 'under History'), res);
+            follow(to, renamedSaid('vendor', name, to), res);
           }} />
       )}
     </>

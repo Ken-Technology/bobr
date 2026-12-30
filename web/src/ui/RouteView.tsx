@@ -2,18 +2,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // RouteView draws a route as bobr runs it: a sentence first, then each tier with its vendors, their share, limits,
-// timeouts, own price and claims, and each rule that differs from bobr's defaults, in words. It is the one drawing
+// timeouts, own price and claims, and each rule that differs from bobr's defaults, in words. A vendor is a record:
+// its row names it with the kit's tag, which opens its page. Under a row one quiet line says how long a try may
+// take, and the entry's other rules are in the tooltip of the words after it. It is the one drawing
 // of a route: the model page, an operation's Route tab, a call's panel and the history all use it. Tiers count from
 // 0, as the ledger, the call filter, the CLI and the API count them; a sentence names a tier by its place instead.
 import { Fragment, type ReactElement, type ReactNode } from 'react';
 import type { RouteVendor, Tier } from '../api/types';
 import { breakerWords, useBreakerRules } from '../lib/breaker';
+import { howMany } from '../lib/changeSets';
 import { andList, code, FAILURE_WORDS, ordinal, timeSpan } from '../lib/describeChange';
 import { count, percent } from '../lib/format';
+import { lookup } from '../lib/lookup';
 import { href } from '../shell/route';
 import { type Price, priced, ratesText } from '../screens/registry/price';
 import { claimBadges } from '../screens/registry/registry';
 import { ChangeLine } from './ChangeLine';
+import { type EntityKind, EntityLink } from './EntityLink';
+import { Term } from './form';
 import { Icon, Pill, Status } from './kit';
 import '../styles/route.css';
 
@@ -41,17 +47,42 @@ function laneRoute(route: Tier[], lane: Lane, vendors?: string[]): { tiers: Tier
 }
 
 // RouteNames is a route as routeText words it ("fake-a, fake-b → fake-c"), each vendor a link to its page: the Models
-// list's Route column and the Operations list's Vendors column.
+// list's Route column and the Operations list's Vendors column. A vendor's name is a name, so it is in the text's
+// font (only an id is in the code font), and the arrow stays with the name after it, so no line ends on an arrow.
 export function RouteNames({ route }: { route: Tier[] | undefined }) {
   const tiers = (route ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))]).filter((t) => t.length > 0);
   if (!tiers.length) return <span className="faint">No route</span>;
   return (
     <span className="rg-route">
-      {tiers.map((t, i) => (
-        <Fragment key={i}>
-          {i > 0 && ' → '}
-          {t.map((v, j) => <Fragment key={v}>{j > 0 && ', '}<a className="ent mono" href={href('vendors', v)}>{v}</a></Fragment>)}
-        </Fragment>
+      {tiers.map((t, i) => {
+        const link = (v: string) => <a className="ent" href={href('vendors', v)}>{v}</a>;
+        return (
+          <Fragment key={i}>
+            {i > 0 && ' '}
+            {i > 0 ? <span className="rv-keep">→ {link(t[0])}</span> : link(t[0])}
+            {t.slice(1).map((v) => <Fragment key={v}>, {link(v)}</Fragment>)}
+          </Fragment>
+        );
+      })}
+    </span>
+  );
+}
+
+// RouteTags is a route on a list, as tags: each vendor the kit's tag, which opens its page, tier by tier, with the
+// kit's arrow, on the tags' middle line, before each tier after the first. The Models list's Route column and the
+// Operations list's Vendors column are this one drawing. The arrow belongs to the tier after it, so a long route
+// breaks before an arrow and never after one. tiers is a route's tiers, or any list of them: a vendor named twice in
+// a tier is drawn once, a tier with no vendor is left out, and a route with none says "No route".
+export function RouteTags({ tiers }: { tiers: { vendors?: { vendor: string }[] }[] | undefined }) {
+  const names = (tiers ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))]).filter((t) => t.length > 0);
+  if (!names.length) return <span className="faint">No route</span>;
+  return (
+    <span className="rv-tags">
+      {names.map((t, i) => (
+        <span key={i} className="rv-tier">
+          {i > 0 && <span className="rv-then" role="img" aria-label="then"><Icon name="arrow" size={12} /></span>}
+          {t.map((v) => <EntityLink key={v} kind="vendor" name={v} variant="tag" />)}
+        </span>
       ))}
     </span>
   );
@@ -127,18 +158,32 @@ function hopWords(tiers: Tier[], i: number): string {
 
 // limitsWords is "32 at once, 1,200 a minute, 90,000 tokens a minute", or "No limits".
 export function limitsWords(l: Limits | undefined): string {
+  return limitParts(l).join(', ') || 'No limits';
+}
+
+// limitParts are an entry's limits, each with its unit: "32 at once", "1,200 a minute".
+function limitParts(l: Limits | undefined): string[] {
   const parts: string[] = [];
   if (l?.concurrency) parts.push(`${count(l.concurrency)} at once`);
   if (l?.rpm) parts.push(`${count(l.rpm)} a minute`);
   if (l?.tpm) parts.push(`${count(l.tpm)} tokens a minute`);
-  return parts.length ? parts.join(', ') : 'No limits';
+  return parts;
+}
+
+// LimitsLine is limitsWords on a line that may be too narrow for it: it breaks between two limits, never between a
+// number and its unit.
+function LimitsLine({ of: l }: { of: Limits | undefined }) {
+  const parts = limitParts(l);
+  if (!parts.length) return <>No limits</>;
+  return <>{parts.map((p, i) => <Fragment key={p}>{i > 0 && ' '}<span className="rv-keep">{p}{i < parts.length - 1 && ','}</span></Fragment>)}</>;
 }
 
 // limitsText is limitsWords under the name the live-load table and the vendor page import.
 export const limitsText = limitsWords;
 
-// entryNotes are the sentences under an entry's row: its timeout, a stream's bounds, what makes a call skip it,
-// what it changes in a call, and its own rules after a failure, grouped by what they do.
+// entryNotes are the sentences of an entry's row: its timeout, which is the line under the row, then a stream's
+// bounds, what makes a call skip it, what it changes in a call, and its own rules after a failure, grouped by
+// what they do, which the line's tooltip holds.
 function entryNotes(v: RouteVendor): string[] {
   const out = [v.timeout_ms
     ? `Each try may take up to ${timeSpan(v.timeout_ms)} (a stream, up to its first chunk), then counts as failed.`
@@ -155,7 +200,7 @@ function entryNotes(v: RouteVendor): string[] {
   const body = Object.keys(v.body ?? {}).sort();
   if (body.length) out.push(`Each request to it sends the body ${body.length === 1 ? 'field' : 'fields'} ${body.map(code).join(', ')} as set here.`);
   const by = new Map<string, string[]>();
-  for (const [k, a] of ownRules(v)) by.set(a, [...(by.get(a) ?? []), FAILURE_WORDS[k] ?? code(k)]);
+  for (const [k, a] of ownRules(v)) by.set(a, [...(by.get(a) ?? []), lookup(FAILURE_WORDS, k) ?? code(k)]);
   for (const [a, kinds] of by) out.push(`On ${orList(kinds)}, ${actionWords(a, v)}.`);
   return out;
 }
@@ -214,6 +259,12 @@ function capabilitiesText(c: Capabilities): string {
   return parts.join(' ');
 }
 
+// vendorNames says which names of a route's sentences are vendors, for ChangeLine: a vendor's name is a name, in
+// the text face, where a rate limit, a body field or a vendor's own id for the model stays in the code font.
+function vendorNames(route: Tier[], more: string[] = []): ReadonlyMap<string, EntityKind> {
+  return new Map([...route.flatMap((t) => (t.vendors ?? []).map((v) => v.vendor)), ...more].map((v) => [v, 'vendor' as const]));
+}
+
 type Attempt = NonNullable<RouteViewProps['attempts']>[number];
 
 // tryWords says what a call's tries at one vendor came to: "Answered", "Answered on try 3", "Failed: Timeout",
@@ -248,16 +299,18 @@ function tierPlace(i: number): string {
   return `${w.charAt(0).toUpperCase()}${w.slice(1)} fallback`;
 }
 
-// Entry is one vendor's row: who and as what, its pills, limits, share and the price its calls bill at, then
-// its notes, and with attempts what this call's tries there came to.
-function Entry({ v, tier, lane, share, p }: { v: RouteVendor; tier: number; lane: Lane; share: number; p: RouteViewProps }) {
+// Entry is one vendor's row: who (the vendor's tag) and as what, its pills, limits, share and the price its calls
+// bill at, then one line of its notes, the rest in the tooltip of "2 more rules" (the kit's Term: a pointer, the
+// keyboard's focus and a press show it, and a screen reader reads it as the words' description), and with attempts
+// what this call's tries there came to. A tooltip is plain text: a name in it has no backticks around it.
+function Entry({ v, tier, lane, share, p, names }: { v: RouteVendor; tier: number; lane: Lane; share: number; p: RouteViewProps; names: ReadonlyMap<string, EntityKind> }) {
   const own = v.price != null;
   const price = own ? v.price : p.modelPrice;
   const tries = (p.attempts ?? []).filter((a) => a.vendor === v.vendor);
   const notes = lane === 'batch' ? [] : entryNotes(v);
   return (
     <div className="vrow">
-      <span className="n"><a className="ent mono" href={href('vendors', v.vendor)}>{v.vendor}</a></span>
+      <span className="n"><EntityLink kind="vendor" name={v.vendor} variant="tag" /></span>
       <span className="vm">
         <span className="mono">{v.vendor_model}</span>
         {v.capabilities && <Pill tone="neutral" title={capabilitiesText(v.capabilities)}>Own capabilities</Pill>}
@@ -267,11 +320,18 @@ function Entry({ v, tier, lane, share, p }: { v: RouteVendor; tier: number; lane
           ? <Status tone={tryTone(tries)}>{tryWords(tries)}</Status>
           : <span className="rv-untried">Not tried</span>)}
       </span>
-      <span className="lim">{limitsWords(v.limits)}</span>
+      <span className="lim"><LimitsLine of={v.limits} /></span>
       <span className="w">{percent(share)}</span>
       <span className={priced(price) ? 'pr' : 'pr faint'} title={!own && priced(price) ? "The model's price" : undefined}>{ratesText(price)}</span>
       {p.load && <span className="ld">{p.load(v, { tier, lane })}</span>}
-      {notes.length > 0 && <div className="rv-notes">{notes.map((n, i) => <p key={i}><ChangeLine text={n} /></p>)}</div>}
+      {notes.length > 0 && (
+        <div className="rv-notes">
+          <p>
+            <span className="rv-note"><ChangeLine text={notes[0]} names={names} links={false} /></span>
+            {notes.length > 1 && <>{' '}<Term className="rv-more" help={notes.slice(1).join(' ').replaceAll('`', '')}>{howMany(notes.length - 1, 'more rule')}</Term></>}
+          </p>
+        </div>
+      )}
     </div>
   );
 }
@@ -285,7 +345,9 @@ export function RouteView(p: RouteViewProps): ReactElement {
   const lane: Lane = p.lane ?? 'sync';
   const { tiers, missing } = laneRoute(p.route, lane, p.vendors);
   const label = p.model ? `Route of ${p.model}` : 'Route';
-  const say = <p className={missing ? 'rv-say rv-warn' : 'rv-say'}><ChangeLine text={routeSentence(p.route, { lane, vendors: p.vendors })} /></p>;
+  // The sentences name vendors the rows under them link, so here a name is the name alone.
+  const names = vendorNames(p.route, [...(p.vendors ?? []), ...(p.attempts ?? []).map((a) => a.vendor)]);
+  const say = <p className={missing ? 'rv-say rv-warn' : 'rv-say'}><ChangeLine text={routeSentence(p.route, { lane, vendors: p.vendors })} names={names} links={false} /></p>;
   if (p.compact || missing || !tiers.length) return <div className="rv" role="group" aria-label={label}>{say}</div>;
   const drawn = new Set(tiers.flatMap((t) => t.vendors.map((v) => v.vendor)));
   // A try with no vendor was refused before the route (a budget, a privacy need): it names no vendor to list.
@@ -302,7 +364,7 @@ export function RouteView(p: RouteViewProps): ReactElement {
             {i > 0 && (
               <div className="hop">
                 <Icon name="fallback" size={14} />
-                <span><ChangeLine text={hopWords(tiers, i)} /></span>
+                <span><ChangeLine text={hopWords(tiers, i)} names={names} links={false} /></span>
               </div>
             )}
             <div className="tier" role="group" aria-label={`Tier ${i}`}>
@@ -321,7 +383,7 @@ export function RouteView(p: RouteViewProps): ReactElement {
                   ))}
                 </div>
                 <div className="vrows">
-                  {t.vendors.map((v, j) => <Entry key={j} v={v} tier={i} lane={lane} share={weight(v) / total} p={p} />)}
+                  {t.vendors.map((v, j) => <Entry key={j} v={v} tier={i} lane={lane} share={weight(v) / total} p={p} names={names} />)}
                 </div>
               </div>
             </div>
@@ -351,7 +413,7 @@ export function RouteView(p: RouteViewProps): ReactElement {
       )}
       {elsewhere.length > 0 && (
         <p className="rv-gone">
-          <ChangeLine text={`This call also tried ${andList(elsewhere.map(code))}, which ${elsewhere.length === 1 ? 'is' : 'are'} not in this route now.`} />
+          <ChangeLine names={names} links={false} text={`This call also tried ${andList(elsewhere.map(code))}, which ${elsewhere.length === 1 ? 'is' : 'are'} not in this route now.`} />
         </p>
       )}
     </div>

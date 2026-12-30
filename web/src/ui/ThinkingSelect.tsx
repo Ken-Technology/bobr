@@ -62,12 +62,12 @@ export function ThinkingSelect({
     // the line is drawn. It keeps the id, so a label's for= still points at something.
     return (
       <div className="th-pick">
-        <span id={id} className="th-none"><span className="mono">{model}</span> has no thinking control.</span>
+        <span id={id} className="th-none"><span className="nm">{model}</span> has no thinking control.</span>
         {value && !disabled && (
           <div className={said ? undefined : 'th-note'}>
             {!said && (
               <span>
-                <span className="mono">{model}</span>{mustFix ? ' has no thinking control: clear the level to save.' : ' takes no thinking level. Calls send none.'}
+                <span className="nm">{model}</span>{mustFix ? ' has no thinking control: clear the level to save.' : ' takes no thinking level. Calls send none.'}
               </span>
             )}
             <Button size="xs" onClick={() => onChange(undefined)}>Clear</Button>
@@ -101,13 +101,16 @@ export function ThinkingSelect({
   // One element in every case, so the select a person is on stays the same one when the levels come.
   return (
     <div ref={root} className="th-pick">
-      <Select id={id} value={value ?? ''} options={options} disabled={disabled} onChange={pick} aria-describedby={describedBy} />
+      {/* Not set is the field with nothing picked, so it is written in the placeholder tone (.sel-ph), as the
+          combobox beside it writes its own: one of two fields that say "Not set" must not read as the disabled one. */}
+      <Select id={id} value={value ?? ''} options={options} disabled={disabled} onChange={pick} aria-describedby={describedBy}
+        className={value ? undefined : 'sel-ph'} />
       {sent && <div id={`${uid}-sent`} className="field-hint">{sent}</div>}
       {noted && (
         <div id={`${uid}-note`} className={said ? undefined : 'th-note'}>
           {!said && (
             <span>
-              <span className="mono">{model}</span> does not have {word(noted)}
+              <span className="nm">{model}</span> does not have {word(noted)}
               {mustFix ? ': pick a level it has to save.' : `.${fix ? ` Calls send ${word(fix)}.` : ''}`}
             </span>
           )}

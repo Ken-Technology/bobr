@@ -334,11 +334,11 @@ describe('the bar in words', () => {
     expect(gateWords(suiteOf({ scorers: JUDGED, gate: FULL_GATE }))).toEqual([
       "A candidate passes when bobr is sure its score is at most 0.02 below the baseline's, and fails when bobr is sure it is more than 0.02 below.",
       'It also needs its own score: it fails when bobr is sure that is below 0.6, and passes only when bobr is sure it is at least 0.6.',
-      "It fails when one answer of the candidate costs more than $0.002 to make (judges not counted), or when the candidate's slowest 5% of answers take longer than 3.0 s.",
+      "It fails when one answer of the candidate costs more than $0.002 to make (judges not counted), or when the candidate's slowest 5% of answers take longer than 3.0\u00a0s.",
       "When bobr is not sure either way, the answer is undecided, and so it is when fewer than 30 cases are scored on both sides or more than 5% of either side's calls fail.",
       "While each judge check's judge counts in the gate, more than 20% of either side's cases that a check could not score also makes it undecided. Until then the gate decides on the code checks alone.",
     ]);
-    expect(gateWords(suiteOf({ gate: { max_latency_ms: 800 } }))[1]).toBe("It fails when the candidate's slowest 5% of answers take longer than 800 ms.");
+    expect(gateWords(suiteOf({ gate: { max_latency_ms: 800 } }))[1]).toBe("It fails when the candidate's slowest 5% of answers take longer than 800\u00a0ms.");
   });
 
   it('says a cost limit per answer as it was set, not rounded to the cent', () => {
@@ -388,7 +388,7 @@ describe('the bar in each section', () => {
     await user.click(within(guard).getByRole('switch', { name: 'Main suite of the operation' }));
     // ChangeLine draws the name in mono, so the text has no backticks.
     expect(bar(guard)[0]).toMatch(/^After the catalog moves support\.reply to a newer model of its family/);
-    expect(guard.querySelector('.sb-bar .mono')?.textContent).toBe('support.reply');
+    expect([guard.querySelector('.sb-bar .nm')?.textContent, guard.querySelector('.sb-bar .mono')]).toEqual(['support.reply', null]);
 
     const live = section('Scoring live traffic');
     expect(bar(live)).toEqual(['Off: only the runs you start score this suite.']);

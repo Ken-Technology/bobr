@@ -1,18 +1,18 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The suite editor's form, in ObjectEditor's drawer. Every rule but .se-host sits under .se-form, so nothing reaches the other screens, and the Suites table's own rules (suites.css) do not reach it. */
-/* the drawer Edit opens from a suite's row: it takes no box, and resets what the table's right-aligned cell would pass down to it */
-.se-host{display:contents;text-align:left;font-size:14px}
+/* The suite editor's form, in ObjectEditor's drawer. Every rule sits under .se-form, so nothing reaches the other screens, and the Suites table's own rules (suites.css) do not reach it. */
 .se-form{display:flex;flex-direction:column;min-width:0}
 .se-form .se-lbl{font-size:13px;font-weight:500;color:var(--text-2)}
 .se-form .se-opt{font-weight:400;color:var(--faint)}
+/* what Review and create waits for on a new suite: one muted line over the form, gone once nothing is missing */
+.se-form .se-waits{margin:0;font-size:13px;line-height:1.45;color:var(--muted)}
+.se-form > .se-waits + .fsec{border-top:0}
 .se-form .se-quiet{margin:0;font-size:13px;color:var(--muted)}
 .se-form .field-hint p,.se-form p.field-hint{margin:0}
 .se-form .se-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
 .se-form .se-grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 .se-form .se-grid:empty{display:none}
-.se-form .field > .seg{align-self:flex-start;max-width:100%}
 
 /* a gate on held-out cases of a dataset with none: a warning under Cases the gate counts, with the two ways out */
 .se-form .se-warn{margin:6px 0 0;padding:8px 10px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:12.5px;line-height:1.45;overflow-wrap:anywhere}

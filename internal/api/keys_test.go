@@ -249,6 +249,109 @@ func TestKeysCreateDryRun(t *testing.T) {
 	wantError(t, resp, body, http.StatusConflict, "conflict", "key admin already exists")
 }
 
+// A key keeps the client it was made for: the create answers it, the list answers it, its change row holds it, and
+// a key made without one says nothing of it.
+func TestKeysClient(t *testing.T) {
+	srv := servertest.Start(t)
+	resp, body := srv.Do(t, "POST", "/admin/v1/keys", `{"name":"coder","role":"call","client":"claude-code"}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create: %d %s", resp.StatusCode, body)
+	}
+	if v := decode(t, body); at(v, "api_key", "client") != "claude-code" || at(v, "api_key", "role") != "call" {
+		t.Fatalf("create: %s", body)
+	}
+	chs := rolesKeyChanges(t, srv, "coder")
+	var after any
+	if len(chs) != 1 || json.Unmarshal(chs[0].After, &after) != nil ||
+		!sameJSON(t, after, `{"name":"coder","role":"call","client":"claude-code"}`) {
+		t.Fatalf("changes: %+v", chs)
+	}
+
+	rolesNewKey(t, srv, "plain", core.RoleCall)
+	_, body = srv.Do(t, "GET", "/admin/v1/keys", "")
+	var keys []map[string]any
+	if err := json.Unmarshal(body, &keys); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]any{}
+	for _, k := range keys {
+		client, has := k["client"]
+		if has {
+			seen[k["name"].(string)] = client
+		}
+	}
+	if len(seen) != 1 || seen["coder"] != "claude-code" {
+		t.Fatalf("the list's clients %v, want only coder's: %s", seen, body)
+	}
+
+	// A dry run answers the change with the client and stores nothing.
+	resp, body = srv.Do(t, "POST", "/admin/v1/keys?dry_run=true", `{"name":"coder-2","role":"change","client":"codex"}`, core.HeaderReason, "test")
+	if v := decode(t, body); resp.StatusCode != http.StatusOK ||
+		!sameJSON(t, at(v, "change", "after"), `{"name":"coder-2","role":"change","client":"codex"}`) {
+		t.Fatalf("dry run: %d %s", resp.StatusCode, body)
+	}
+
+	for _, bad := range []string{"Claude Code", "-cli", strings.Repeat("a", 65)} {
+		resp, body = srv.Do(t, "POST", "/admin/v1/keys", `{"name":"odd","role":"call","client":"`+bad+`"}`, core.HeaderReason, "test")
+		wantError(t, resp, body, http.StatusBadRequest, "invalid", core.KeyClientRule)
+	}
+	_, body = srv.Do(t, "GET", "/admin/v1/keys", "")
+	if strings.Contains(string(body), `"odd"`) || strings.Contains(string(body), `"coder-2"`) {
+		t.Fatalf("a refused or dry-run key was stored: %s", body)
+	}
+
+	// The role change, the rename and both revokes answer the key with its client, and a key with none without one.
+	coder, plain := rolesKeyID(t, srv, "coder"), rolesKeyID(t, srv, "plain")
+	clients := func(what string, raw []byte, keys []any, want ...any) {
+		t.Helper()
+		if len(keys) != len(want) {
+			t.Fatalf("%s answers %d keys, want %d: %s", what, len(keys), len(want), raw)
+		}
+		for i, k := range keys {
+			if got := k.(map[string]any)["client"]; got != want[i] {
+				t.Fatalf("%s: key %d has the client %v, want %v: %s", what, i, got, want[i], raw)
+			}
+		}
+	}
+	ids := `{"ids":["` + coder + `","` + plain + `"]`
+	resp, body = srv.Do(t, "POST", "/admin/v1/keys/update", ids+`,"role":"read"}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("role change: %d %s", resp.StatusCode, body)
+	}
+	byID := func(v map[string]any) []any { // the batch answers its keys in id order
+		out := make([]any, 2)
+		for _, k := range v["keys"].([]any) {
+			out[map[string]int{coder: 0, plain: 1}[k.(map[string]any)["id"].(string)]] = k
+		}
+		return out
+	}
+	clients("the role change", body, byID(decode(t, body)), "claude-code", nil)
+	resp, body = srv.Do(t, "POST", "/admin/v1/keys/"+coder+"/rename", `{"to":"coder-3"}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("rename: %d %s", resp.StatusCode, body)
+	}
+	clients("the rename", body, []any{decode(t, body)["key"]}, "claude-code")
+	resp, body = srv.Do(t, "DELETE", "/admin/v1/keys/"+coder+"?dry_run=true", "", core.HeaderReason, "test")
+	if v := decode(t, body); resp.StatusCode != http.StatusOK ||
+		!sameJSON(t, at(v, "change", "before"), `{"name":"coder-3","role":"read","client":"claude-code"}`) {
+		t.Fatalf("revoke dry run: %d %s", resp.StatusCode, body)
+	}
+	resp, body = srv.Do(t, "POST", "/admin/v1/keys/revoke", `{"ids":["`+plain+`"]}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("bulk revoke: %d %s", resp.StatusCode, body)
+	}
+	clients("the bulk revoke", body, decode(t, body)["keys"].([]any), nil)
+	resp, body = srv.Do(t, "DELETE", "/admin/v1/keys/"+coder, "", core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("revoke: %d %s", resp.StatusCode, body)
+	}
+	clients("the revoke", body, []any{decode(t, body)}, "claude-code")
+	if chs := rolesKeyChanges(t, srv, "coder-3"); len(chs) != 4 || json.Unmarshal(chs[0].Before, &after) != nil ||
+		!sameJSON(t, after, `{"name":"coder-3","role":"read","client":"claude-code"}`) {
+		t.Fatalf("the revoked key's changes: %+v", chs)
+	}
+}
+
 func TestKeysRevoke(t *testing.T) {
 	ctx := context.Background()
 	srv := servertest.Start(t)

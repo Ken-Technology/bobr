@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { doneOf, etaOf, eventWords, type Job, type JobEvent, lanesOf, shortId, timelineOf, when } from './batch';
+import { deadline, doneOf, etaOf, eventWords, type Job, type JobEvent, kindWords, lanesOf, shortId, timelineOf, when } from './batch';
 import { batchData, chunk, detail, event, explain, job, T0 } from './fixtures';
 
 const min = (n: number) => T0 + n * 60_000;
@@ -53,6 +53,12 @@ describe('etaOf', () => {
     const j = job({ state: 'running', started_at: iso(0), counts: { total: 100, queued: 90, running: 0, succeeded: 10, failed: 0, canceled: 0 } });
     expect(etaOf(j, new Date(min(60)))).toBe('about 9 h');
   });
+
+  it('has a short form for a table cell, without "about"', () => {
+    const j = job({ state: 'running', started_at: iso(0), counts: { total: 100, queued: 50, running: 25, succeeded: 20, failed: 5, canceled: 0 } });
+    expect(etaOf(j, new Date(min(10)), 'short')).toBe('30 min');
+    expect(etaOf(j, new Date(min(10)))).toBe('about 30 min');
+  });
 });
 
 describe('timelineOf', () => {
@@ -63,7 +69,10 @@ describe('timelineOf', () => {
     expect(t.deadline).toBe(min(6));
     expect(t.to).toBe(min(6));
     const [batch, sync] = t.bars;
-    expect(batch).toMatchObject({ lane: 'batch', rows: 50, start: min(0), end: min(3), open: false, label: 'fake-a, 50 rows' });
+    expect(batch).toMatchObject({ lane: 'batch', rows: 50, start: min(0), end: min(3), open: false, label: 'fake-a@batch, 50 rows' });
+    // The lane is in the bar's words: no colour tells it.
+    expect(sync.label).toBe('fake-a@sync, 50 rows');
+    expect(timelineOf(escalated.job, { ...escalated, chunks: [{ ...escalated.chunks[0], rows: 1 }] }, new Date(min(30))).bars[0].label).toBe('fake-a@batch, 1 row');
     expect(sync).toMatchObject({ lane: 'sync', rows: 50, start: min(3), end: min(4), open: false });
     expect(t.marks).toEqual([
       { kind: 'cancel_point', at: min(3), bar: batch.id },
@@ -111,15 +120,24 @@ describe('eventWords', () => {
     expect(eventWords(e)).toBe('1,200 rows · From fake-a@batch · To fake-b@batch · Estimate $0.0042');
     expect(eventWords(event({ detail: detail({ vendor_batch_id: 'batch_demo_0001' }) }))).toBe('Vendor batch batch_demo_0001');
     expect(eventWords(event({ detail: detail({ chunks: [{ rows: 5 }, { rows: 6 }], lanes: ['sync', 'flex'], usd: 0.11 }) })))
-      .toBe('2 chunks · Lanes sync, flex · Cost $0.11');
+      .toBe('2 chunks · Lanes sync, flex · Cost $0.1100');
   });
 
-  it('writes a date in the app\'s format: the time today, else the day and the time', () => {
+  it('writes a deadline one way everywhere, in UTC: the day and the time, today\'s too', () => {
     const now = new Date(min(30));
-    expect(eventWords(event({ detail: detail({ deadline_at: iso(60) }) }), now)).toBe(`Deadline ${when(iso(60), now)}`);
-    expect(when(iso(60), now)).toMatch(/^\d\d:\d\d$/);
+    expect(deadline(iso(60))).toBe('Nov 25, 11:00');
+    expect(eventWords(event({ detail: detail({ deadline_at: iso(60) }) }), now)).toBe('Deadline Nov 25, 11:00 UTC');
     const later = new Date(min(3 * 24 * 60)).toISOString();
-    expect(eventWords(event({ detail: detail({ deadline_at: later }) }), now)).toMatch(/^Deadline [A-Z][a-z]{2} \d+, \d\d:\d\d$/);
+    expect(deadline(later)).toBe('Nov 28, 10:00');
+    expect(eventWords(event({ detail: detail({ deadline_at: later }) }), now)).toBe('Deadline Nov 28, 10:00 UTC');
+  });
+
+  it('writes another time as the lists do, in UTC: the time today, else the day and the time', () => {
+    const now = new Date(min(30));
+    expect(when(iso(60), now)).toBe('11:00');
+    // The day is the UTC day, whatever zone the browser is in: 23:30 UTC is still today at 10:30 UTC.
+    expect(when('2026-11-25T23:30:00Z', now)).toBe('23:30');
+    expect(when('2026-11-26T00:10:00Z', now)).toBe('Nov 26, 00:10');
   });
 
   it('leaves out the rows and the chunk the event\'s own columns show', () => {
@@ -151,6 +169,15 @@ describe('eventWords', () => {
 
   it('is empty with no detail', () => {
     expect(eventWords(event({ detail: undefined }))).toBe('');
+  });
+});
+
+describe('kindWords', () => {
+  it('says an event kind in words, as a sentence starts', () => {
+    expect(kindWords('created')).toBe('Created');
+    expect(kindWords('cancel_ahead')).toBe('Cancel ahead');
+    expect(kindWords('budget_exceeded')).toBe('Budget exceeded');
+    expect(kindWords('')).toBe('');
   });
 });
 

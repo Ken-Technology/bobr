@@ -1,28 +1,39 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The promote dialog: it runs a label move's checks before the move and shows each result. On a
-// protected label, a failed check stops the move for anyone below admin; an admin can move anyway.
-// A failed advisory check is a warning and never stops it.
-import { useEffect, useId, useState } from 'react';
+// Move a label: the kit's sheet that runs a label move's checks before the move and shows each result, in a
+// word beside its mark. On a protected label, a failed check stops the move for anyone below admin; an admin can
+// move anyway. A failed advisory check is a warning and never stops it. Why Move is held is a line in the sheet's
+// foot, not a tooltip.
+import { useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { can, useSession } from '../../session/session';
-import { Button, Field, Panel, Status } from '../../ui/kit';
+import { Combobox } from '../../ui/Combobox';
+import { Section, Select } from '../../ui/form';
+import { Button, Field } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { Sheet } from '../../ui/Sheet';
+import { StatusMark } from '../../ui/StatusIcon';
+import { toast } from '../../ui/Toast';
 import { reasonProblem } from './shared/reason';
 import { validLabel } from './shared/template';
 import type { CheckRequest, CheckResult, LabelMove, LabelRequest, PromptCheck } from './shared/types';
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 const BAD_LABEL = 'A label is 1 to 64 characters of a-z, 0-9, _ and -, and is not "latest" or "v" and a number.';
+const ADMIN_ONLY = 'A check failed. Only an admin can move this label anyway.';
 
+// CheckLine is one check of a label move: the kit's status mark with its word, the check's name and what it found.
+// A check that passed or failed reads as the kit reads those words (statusOf); a failed advisory check is a state
+// this screen works out from the check's two facts, so it names its own tone and word.
 function CheckLine({ c }: { c: CheckResult }) {
-  const [tone, text] = c.ok ? (['ok', 'Passed'] as const) : c.advisory ? (['warn', 'Warning'] as const) : (['fail', 'Failed'] as const);
   return (
     <li className="pr-check">
-      <span className="mono">{c.name}</span>
-      <Status tone={tone}>{text}</Status>
-      <span className="muted">{c.message}</span>
+      {c.ok || !c.advisory
+        ? <StatusMark className="pr-check-s" value={c.ok ? 'passed' : 'failed'} word size={14} />
+        : <StatusMark className="pr-check-s" tone="warn" word="Warning" size={14} />}
+      <span className="mono pr-check-n">{c.name}</span>
+      <span className="muted pr-check-m">{c.message}</span>
     </li>
   );
 }
@@ -37,7 +48,6 @@ export function Promote({ name, version: initialVersion, label: initialLabel, la
   onMoved(): void;
 }) {
   const admin = can(useSession(), 'admin');
-  const listId = useId();
   const path = `/admin/v1/prompts/${encodeURIComponent(name)}`;
   const [label, setLabel] = useState(initialLabel ?? (labels.includes('production') || !labels.length ? 'production' : labels[0]));
   const [version, setVersion] = useState(initialVersion);
@@ -50,9 +60,8 @@ export function Promote({ name, version: initialVersion, label: initialLabel, la
   const key = `${label}@${version}`;
   const goodLabel = validLabel(label);
 
-  // The checks run on open and again whenever the label or the version changes; a label being
-  // typed is checked once the typing pauses. A move the server refused for a failed check runs them
-  // again, so the list and Move match what the server says.
+  // The checks run on open and again whenever the label or the version changes. A move the server refused for a
+  // failed check runs them again, so the list and Move match what the server says.
   useEffect(() => {
     if (!goodLabel) return;
     let live = true;
@@ -72,8 +81,11 @@ export function Promote({ name, version: initialVersion, label: initialLabel, la
   const result = current?.result;
   // Only a protected label's move runs the checks on the server: a failed check stops no other move.
   const blocked = result !== undefined && result.protected && !result.ok;
+  const force = blocked && admin;
+  const ready = result !== undefined && (!blocked || admin);
 
-  async function move(force: boolean) {
+  async function move() {
+    if (!ready || busy) return;
     const p = reasonProblem(reason);
     setProblem(p);
     setAnswer(undefined);
@@ -82,7 +94,10 @@ export function Promote({ name, version: initialVersion, label: initialLabel, la
     try {
       const res = await api.send<LabelMove>('PUT', `${path}/labels/${encodeURIComponent(label)}`, { version, force } satisfies LabelRequest, { reason: reason.trim() || undefined });
       if ('changed' in res && res.changed === false) setAnswer(`${label} already names v${version}.`);
-      else onMoved();
+      else {
+        onMoved();
+        toast(`Moved the label ${label} to v${version}.`);
+      }
     } catch (e) {
       setAnswer(messageOf(e));
       if (e instanceof ApiError && e.code === 'check_failed') {
@@ -94,19 +109,29 @@ export function Promote({ name, version: initialVersion, label: initialLabel, la
     }
   }
 
+  const waiting = goodLabel && !current?.result && !current?.error;
+  const held = blocked && !admin;
   return (
-    <Panel title={`Move a label of ${name}`} onClose={onClose} className="pr-dialog">
-      <form className="pr-form" onSubmit={(e) => { e.preventDefault(); void move(false); }}>
+    <Sheet title={`Move a label of ${name}`} onClose={onClose} className="pr-dialog" aria-busy={busy || undefined}
+      primary={<Button variant="primary" disabled={!busy && !ready} aria-disabled={busy || undefined} onClick={() => void move()}>{force ? 'Move anyway' : 'Move'}</Button>}
+      footer={(answer || held) && (
+        <div className="pr-foot">
+          {held && <p className="pr-warn">{ADMIN_ONLY}</p>}
+          {answer && <p className="pr-err" role="alert">{answer}</p>}
+        </div>
+      )}>
+      <Section title="Label and version" hint="The label that moves, and the version it will name. Calls that ask for the prompt by this label get that version.">
         <Field label="Label" hint="One of the prompt's labels, or a new one" error={goodLabel ? undefined : BAD_LABEL}>
-          <input className="input mono" list={listId} value={label} autoComplete="off" spellCheck={false} onChange={(e) => setLabel(e.target.value.trim())} />
+          <Combobox className="mono" value={label} allowCustom placeholder="Pick or type a label" options={labels.map((l) => ({ value: l }))}
+            onChange={(v) => setLabel((v ?? '').trim())} />
         </Field>
-        <datalist id={listId}>{labels.map((l) => <option key={l} value={l} />)}</datalist>
         <Field label="Version">
-          <select className="input mono" value={version} onChange={(e) => setVersion(Number(e.target.value))}>
-            {Array.from({ length: newest }, (_, i) => newest - i).map((v) => <option key={v} value={v}>v{v}</option>)}
-          </select>
+          <Select className="mono" value={String(version)} onChange={(v) => setVersion(Number(v))}
+            options={Array.from({ length: newest }, (_, i) => newest - i).map((v) => ({ value: String(v), label: `v${v}` }))} />
         </Field>
-        <section className="pr-checks" aria-label="Checks" aria-busy={goodLabel && !current?.result && !current?.error}>
+      </Section>
+      <Section title="Checks" hint="Run before the move. On a protected label a failed check stops it.">
+        <div className="pr-checks" role="group" aria-label="Checks" aria-busy={waiting}>
           {current?.error && <p className="pr-err" role="alert">{current.error}</p>}
           {result && (
             <>
@@ -117,20 +142,13 @@ export function Promote({ name, version: initialVersion, label: initialLabel, la
               {result.checks.length ? <ul className="pr-checklist">{result.checks.map((c) => <CheckLine key={c.name} c={c} />)}</ul> : <p className="muted pr-plain">No checks run for this move.</p>}
             </>
           )}
-          {goodLabel && !current?.result && !current?.error && <p className="muted pr-plain">Running the checks...</p>}
-        </section>
-        <NoteField value={reason} onChange={setReason} error={problem} />
-        {blocked && !admin && <p className="pr-warn">A check failed. Only an admin can move this label anyway.</p>}
-        <div className="pr-acts">
-          {blocked && admin ? (
-            <Button variant="primary" disabled={busy} onClick={() => void move(true)}>Move anyway</Button>
-          ) : (
-            <Button variant="primary" type="submit" disabled={!result || blocked || busy}>Move</Button>
-          )}
-          <Button onClick={onClose}>Cancel</Button>
+          {waiting && <p className="muted pr-plain">Running the checks...</p>}
+          {!goodLabel && <p className="muted pr-plain">The checks run once the label is one bobr takes.</p>}
         </div>
-        {answer && <p className="pr-err" role="alert">{answer}</p>}
-      </form>
-    </Panel>
+      </Section>
+      <Section title="Note" hint="Kept with the change in the history.">
+        <NoteField value={reason} onChange={setReason} error={problem} onEnter={() => void move()} />
+      </Section>
+    </Sheet>
   );
 }

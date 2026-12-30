@@ -1,0 +1,50 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The operations list (Operations.tsx). Every rule sits under .rg, the registry screens' root, and names a class
+   the list draws itself, so nothing reaches another screen; one rule tightens this table's cells, as the trace
+   list's does. The group's line over the list and the model cell are in registry.css. */
+
+/* A group's row: its name as the mock draws it (bold, in the text's color), how many operations it holds, then
+   what the group sets, quiet and on the same line. A long line is cut: the group's own line, one press on the
+   name away, says it whole. */
+.rg .rg-band{display:flex;align-items:baseline;gap:8px;min-width:0}
+.rg .rg-band-n{flex:none;font-size:13px;font-weight:600;color:var(--text)}
+.rg .rg-band-n a{font-weight:400}
+.rg .rg-band-c{flex:none;font-size:12.5px;font-weight:400;color:var(--muted)}
+.rg .rg-band-set{min-width:0;margin-left:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:400;color:var(--faint)}
+
+/* The table has eleven columns with Thinking and Type ticked: 6px at each side of a cell, not the table's 10px,
+   so they fit a 1280px window with no sideways scroll, as the trace list's and the call list's do in their own
+   sheets. The kit's table has no tighter cell to ask for, so the rule names this one table. */
+@media (min-width:768px){
+  .rg .dtbl[aria-label="Operations"] :is(th,td):not(:first-child){padding-left:6px}
+  .rg .dtbl[aria-label="Operations"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}
+}
+/* Between two right-aligned headers 6px at each side reads as one ("Calls, 24 hours p95"): a number's column starts
+   20px after the one before it, where the window has the room. */
+@media (min-width:1100px){
+  .rg .dtbl[aria-label="Operations"] :is(th,td).r + :is(th,td).r{padding-left:14px}
+}
+/* The operation page's tiles stand over its cards, as far from them as the cards are from each other. */
+.rg .op-tiles{margin-bottom:16px}
+
+/* A phone row has one shape, as the mock's card: the name, its flags and the cost; then the model and the vendors;
+   then the calls, the p95 chip and the error rate. Every number says what it is: the calls and the error rate
+   after their label, and so the p95's chip and the cost (rg-lab), in the label's muted words. A second break keeps the
+   three numbers a line of their own whatever the line over them holds, and a row with no flag, or with no p95 and
+   error rate, draws no empty cell. A group's row wraps, so what the group sets is read whole. */
+@media (max-width:767px){
+  .rg .dtbl[aria-label="Operations"] .dtbl-row > .dtbl-title{flex:0 1 auto}
+  .rg .dtbl[aria-label="Operations"] .dtbl-row > .dtbl-aside{margin-left:auto}
+  .rg .dtbl-row > td:has(.rg-flags){order:1;flex:none}
+  .rg .dtbl-row > td:is(:has(.rg-flags:empty),:has(.none.hide-phone)){display:none}
+  .rg .dtbl[aria-label="Operations"] .dtbl-row::after{content:"";order:5;flex-basis:100%;height:0;margin-top:-6px}
+  .rg .dtbl-row > td:is(:has(.rg-n),:has(.rg-p95)){order:6}
+  .rg :is(.rg-n,.rg-lab)::before{content:attr(data-label) " ";font-size:12.5px;font-weight:400;color:var(--muted)}
+  .rg .rg-lab{display:inline-flex;align-items:center;gap:5px}
+  .rg .rg-lab::before{content:attr(data-label)}
+  .rg .dtbl[aria-label="Operations"] tbody .dtbl-band > td{height:auto}
+  .rg .rg-band{flex-wrap:wrap;gap:0 8px;padding:5px 0}
+  .rg .rg-band-set{margin-left:0;overflow-wrap:anywhere;white-space:normal}
+}

@@ -1,0 +1,146 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* PeekLayout: a toolbar, a list and the detail beside it. The list scrolls by itself; with a peek open it keeps the
+   room the peek leaves (a 452px peek) or narrows to 304px (a wide peek). A toolbar passed to the layout sits above
+   the list (.peek-side holds both) and is as narrow as the list while a wide peek is open, so the peek runs the full
+   height. Which cells of a table stay beside a peek is datatable.css's: the ones marked data-keep. */
+.peek-layout{display:flex;flex:1;min-width:0;min-height:0}
+.peek-side{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
+.peek-tb{flex:none;min-width:0}
+.peek-list{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:auto}
+.peek-layout > .panel.peek{position:static;flex:0 0 452px;width:auto;max-width:none;min-width:0;min-height:0;border-radius:0;border-left:1px solid var(--line);background:var(--surface);box-shadow:none;z-index:auto;animation:peek-in 240ms var(--ease) backwards}
+.peek-layout > .panel.peek.wide{flex:1 1 0}
+.peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-list{flex:0 0 304px}
+.peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-side{flex:0 0 304px}
+@keyframes peek-in{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+/* the fold is for the list side (the toolbar's slot and the list): a marked part inside a panel stays, the peek's
+   own and one drawn inside the layout (a sheet, a drawer, a peek that floats over the list), and so do the two
+   parts a toolbar keeps beside a peek (toolbar.css): its scope as a select, its Add filter and chips */
+.peek-layout[data-peek] .pk-hide:not(.panel *,.seg-sel,.tb > .tb-p > .fbld-wrap,.tb > .tb-p > .tb-chips){display:none !important}
+/* A peek that floats (outside a PeekLayout, or inside its list) lies over a scrim: the page area dimmed, its header
+   too, at half the strength of a sheet's, as the page stays readable beside the peek. A press on it closes the
+   peek. The peek itself keeps kit.css's floating panel, from the top of the page area: a side panel starts under
+   the page header, a peek lies over it with its scrim. */
+.panel.peek:not(.modal){top:10px}
+.pk-scrim{position:absolute;inset:0;z-index:9;background:var(--scrim);opacity:.5;animation:pfade 200ms var(--ease) backwards}
+
+/* The peek's bar. The record leads it, in the title's place (.ph-t): back (only where the peek covers its list),
+   the status and the title, then the id chip and the meta's facts (when it started, whose it is); the first line
+   of that place ends with the position and previous and next with their keys. After it, at the right: the
+   caller's actions, Copy link, the link to the full page and close, which stay on the first line.
+   Where the title's place is 720px or wider (a wide peek from 1440px) there is room for one line: a title, an
+   id of 168px at most (a page header's width for one), three facts after it, and the moves at its end. The
+   parts before the facts are one box there (.pk-head), as wide as its words and no wider than what the facts
+   and the moves leave: a long title is cut, so the moves never leave the first line.
+   Under 720px the bar has two lines, whatever the title's length, so it keeps one height from row to row as J
+   and K move through a list: the first is the status and the title, which takes the rest of it, then the moves,
+   and the second is the id chip, as wide as its id, then the facts. The id chip is never cut to make room, and no
+   width hides it or a fact: facts that do not fit their line wrap as words do, and a single fact wider than the
+   line is cut inside it. The bar is as tall as its lines. In both the moves end the first line, so Previous and
+   Next keep their place as a list is walked.
+   What gives way when the first line is too narrow, in this order: the keys, K and J, each whole or gone (the
+   list's footer says them too), and one that is gone leaves no gap: its box takes back the bar's 2px before it;
+   the labels of text actions are cut; then the title is cut, with an ellipsis; the position goes only under
+   280px (the title's place is a size container, so this follows the peek's own width, not the window's). No
+   width takes the keys: they show in every peek whose first line has room for them. A key's box is 1px wider
+   than its key (20px and its 4px margin), which the bar's rounding cannot take, and it gives way a million
+   times before the title does. The parts stand 8px apart, the bar's 2px gap counted in. The title's place keeps
+   240px or half the bar, so close and the other icons never leave it. */
+.peek .ph{align-items:flex-start;height:auto;min-height:44px;gap:2px;padding:7px 8px 6px 10px;min-width:0}
+.peek .ph-t{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;flex:1 1 0;min-width:min(240px,50%);height:auto;min-height:30px;margin:0;overflow:visible;container-type:inline-size;font-size:13.5px;font-weight:500;line-height:28px}
+.pk-head{display:flex;align-items:center;gap:2px;flex:1 1 0;min-width:0;max-width:max-content;height:30px}
+.pk-back{display:none}
+.peek .pk-nav{display:contents}
+.pk-prev svg{transform:rotate(180deg)}
+.pk-go{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;flex:0 1 auto;height:28px;min-width:0;overflow:hidden}
+.pk-go::before{content:"";width:0;height:28px}
+.pk-go > *{flex:none}
+.pk-keys{flex:0 1000000 25px;margin-left:-2px;font-weight:400}
+.pk-keys > *{width:20px;padding:0;margin:0 4px 0 0}
+.pk-pos{flex:none}
+.pk-pos > span{margin:0 3px 0 8px;font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap}
+/* the moves end the first line: the first of them takes the room the title and the facts leave, and the last
+   key stands 12px before what follows the title's place */
+.peek .pk-pos,.peek :not(.pk-pos) + .pk-nav > .pk-prev{margin-left:auto}
+.peek .pk-nav > .pk-keys:last-child{margin-right:6px}
+.pk-st{display:inline-flex;align-items:center;flex:none;margin:0 -2px 0 6px}
+.pk-t{flex:0 1 auto;min-width:0;margin-left:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-t:focus-visible{border-radius:4px;outline-offset:-2px}
+.pk-t:focus:not(:focus-visible){outline:none}
+.pk-id{display:contents}
+.pk-id > *{flex:none;max-width:min(100%,168px);margin-left:6px}
+/* the facts: a line of their own parts, 22px tall, that wraps; beside the first line's parts it is centred on
+   their 28px, and under them it is the bar's second line */
+.pk-meta{flex:0 1 auto;max-width:100%;height:auto;min-height:22px;margin-left:-2px;overflow:visible;line-height:22px}
+.pk-meta::before{height:22px}
+/* the facts are the line's own parts: the box Peek draws around them is no box */
+.pk-meta > span{display:contents;font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap}
+.pk-meta > span > *{flex:none;max-width:calc(100% - 8px);margin-left:8px;overflow:hidden;text-overflow:ellipsis}
+.pk-brk,.pk-ab{display:none}
+/* not on a phone, where the id and the facts have lines of their own under the title. The bar is 44px with one
+   line: its 30px buttons, the title centred on them, and its line under them. Under 720px
+   the first line's box is no box, and a break after the title starts the line of the id and the facts */
+@media (min-width:768px){
+  @container (max-width:719px){
+    .pk-head{display:contents}
+    .pk-t{flex:1 1 0}
+    .pk-brk{display:block;flex-basis:100%;height:0}
+    .pk-id > *{order:1;max-width:100%}
+    .pk-meta{order:1}
+  }
+  @container (max-width:279px){
+    .pk-pos{display:none}
+  }
+}
+/* the label of a text button among the actions gives way before the title does, with an ellipsis */
+.peek .ph > .btn{display:block;flex:0 1000 auto;min-width:36px;overflow:hidden;text-overflow:ellipsis;align-content:center}
+.peek .ph > .btn > svg{margin-right:6px;vertical-align:-2px}
+.peek .ph .ibtn:disabled{color:color-mix(in srgb,var(--text) 28%,transparent);cursor:default}
+.peek .ph .ibtn:disabled:hover{background:transparent}
+.peek .pbody{padding:16px 20px 32px}
+.peek.flush .pbody{display:flex;padding:0}
+
+/* Below 1150px a peek beside its list leaves the list no usable width, or itself none: it covers the list (and the
+   toolbar above it), takes the whole width, and its bar starts with a back chevron that returns to the list. */
+@media (max-width:1149px){
+  .peek-layout[data-peek] > .peek-list,.peek-layout[data-peek] > .peek-side{display:none}
+  .peek-layout > .panel.peek,.peek-layout > .panel.peek.wide{flex:1 1 auto;border-left:0}
+  .peek-layout > .panel.peek .pk-back{display:inline-flex}
+}
+
+/* A phone: the bar has room for a thumb, and two lines. The first holds back, previous and next, the status and
+   the title, then the actions: the icons, and a text action a screen passed, 36px tall and whole, never alone on
+   a line of its own. The id chip and the facts sit under the title, every fact shown, on as many lines as they
+   take. A picker (a chart's range, as wide as its value) is its icon alone, its value in its name and ticked in the
+   list it opens; one with no icon keeps its words, on the line after. No keys and no position; the peek's own actions (its menu) and Copy link are rows of the More menu at the end of the first line (Peek draws
+   the menu on a phone, and no button for them); in a layout the back chevron is the close.
+   A peek in a layout covers its list, and starts at the top of the screen: the page's header over the layout
+   (its crumbs, title and tabs) is not drawn while the peek is open, and is back with the list when it closes. */
+@media (max-width:767px){
+  :has(> .peek-layout[data-peek]) > .hdr{display:none}
+  .pk-scrim{display:none}
+  .panel.peek:not(.modal){top:0}
+  .peek .ph{flex-wrap:wrap;align-items:flex-start;height:auto;min-height:48px;padding:4px 4px 4px 6px}
+  .peek .ph .ibtn{width:40px;height:40px}
+  .peek .ph > .more .more-list{min-width:200px}
+  .peek .ph-t{flex-wrap:wrap;gap:2px;height:auto;min-width:0;margin:0;font-size:14px;font-weight:600;line-height:40px}
+  /* the first line's box is no box here: its parts are the title's place's own, and the id goes under the title */
+  .pk-head{display:contents}
+  .pk-keys,.pk-pos,.pk-link{display:none}
+  .pk-t{flex:1 1 0}
+  .pk-brk{display:block;flex-basis:100%;height:0}
+  .pk-id > *{order:1;flex:0 1 auto;max-width:100%;margin:2px 0 8px 10px}
+  .pk-meta{order:1;margin:2px 0 8px;line-height:22px;height:auto;min-height:22px}
+  .pk-meta::before{height:22px}
+  .pk-meta > span > *{max-width:calc(100% - 8px);overflow:hidden;text-overflow:ellipsis}
+  .peek-layout > .panel.peek .ph > .ibtn[aria-label="Close"]{display:none}
+  .pk-ab{display:block;flex-basis:100%;height:0;order:2}
+  .peek .ph > .btn{flex:none;height:36px;min-height:36px;margin:2px 0 0 4px;padding:0 12px}
+  .peek .ph > .pop-wrap:has(> .pick > .pick-v:first-child){order:3;margin:0 0 6px 6px}
+  .peek .ph > .pop-wrap > .pick{height:36px}
+  .peek .ph > .pop-wrap > .pick:has(> svg + .pick-v){width:40px;height:40px;padding:0;background:none;box-shadow:none}
+  .peek .ph > .pop-wrap > .pick:has(> svg + .pick-v) > :is(.pick-v,.pick-chev){display:none}
+  .peek .pbody{padding:14px 16px 32px}
+  .peek.flush .pbody{flex-direction:column;padding:0}
+}

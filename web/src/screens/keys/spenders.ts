@@ -4,9 +4,10 @@
 // Everything that can spend in a project: its live API keys, the people the ledger names as callers,
 // bobr's own callers and every caller with a quota, with what each spent this month and its calls in the
 // last 7 days, from spend by caller (GET /admin/v1/spend?by=caller). A call's caller is the name of the
-// key or person that made it. The API has no kind of key: a call key is an app's API key, any other key
-// an agent's.
+// key or person that made it. The API has no kind of key: a key made for a client, and any key whose role
+// is not call, is an agent's; any other call key is an app's API key.
 import type { APIKey, Role4Key, SpendReport } from '../../api/types';
+import type { KeysTab } from './Keys';
 
 export type SpenderKind = 'key' | 'agent' | 'person' | 'bobr';
 
@@ -27,9 +28,28 @@ export interface Spender {
 const DAY = 86_400_000;
 const iso = (t: number) => new Date(t).toISOString().replace(/\.\d+Z$/, 'Z');
 
-// kindOf is a key's kind: an API key for role call, an agent for any other role.
+// kindOf is a key's kind: an agent when the key was made for a client or its role is not call, else an
+// API key. So an agent that only calls, on a call key, still lists as an agent.
 export function kindOf(k: APIKey): SpenderKind {
-  return k.role === 'call' ? 'key' : 'agent';
+  return k.client || k.role !== 'call' ? 'agent' : 'key';
+}
+
+// TAB_KINDS are the kinds of row each tab lists: Agents the agents' keys, API keys the other keys, People the
+// callers that match no key, bobr's own included.
+export const TAB_KINDS: Record<KeysTab, readonly SpenderKind[]> = { agents: ['agent'], keys: ['key'], people: ['person', 'bobr'] };
+
+// tabRows is the rows a tab lists, of rows whose kind is known (the key list was read): the one rule behind a
+// tab's table, its count in the header and its footer.
+export function tabRows(tab: KeysTab, rows: Spender[]): Spender[] {
+  const kinds = TAB_KINDS[tab];
+  return rows.filter((r) => r.kind !== undefined && kinds.includes(r.kind));
+}
+
+// agentKeys is the keys the Agents tab lists: every live key of kind agent. Home's Agents table starts from it and
+// lists fewer, by design: only the keys made for a client (home/steps.ts connectedAgents). A key with a role above
+// call that nobody connected is a row of the Agents tab and no row of Home's table.
+export function agentKeys(keys: APIKey[] | undefined): APIKey[] {
+  return (keys ?? []).filter((k) => !k.revoked_at && kindOf(k) === 'agent');
 }
 
 // monthStart is the first of now's month, 00:00 UTC.

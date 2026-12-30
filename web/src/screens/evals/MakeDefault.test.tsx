@@ -59,7 +59,9 @@ describe('make it the default', () => {
     const { calls, user } = at('change', [OP, experiments([]), SETS]);
     const result = await screen.findByRole('region', { name: 'Result' });
     expect(result.textContent).toContain('Every call of support.reply then runs variant:concise. One entry in history, undone with Revert.');
-    expect([...result.querySelectorAll('.rr-go .mono')].map((e) => e.textContent)).toEqual(['support.reply', 'variant:concise']);
+    // The operation and the candidate are names, in the text face, as the headline over the line writes them.
+    expect([...result.querySelectorAll('.rr-go .nm')].map((e) => e.textContent)).toEqual(['support.reply', 'variant:concise']);
+    expect(result.querySelector('.rr-go .mono')).toBeNull();
     // the baseline's line has no button, and nothing is read before the drawer opens
     expect(within(result).getAllByRole('button', { name: 'Make it the default' })).toHaveLength(1);
     expect(calls.some((c) => c.path === '/admin/v1/objects/operation/support.reply')).toBe(false);
@@ -90,10 +92,12 @@ describe('make it the default', () => {
     expect(posts()[1].query.get('dry_run')).toBeNull();
     expect(posts()[1].headers['X-Bobr-On-Behalf-Of']).toBe('OPS-142');
     expect(JSON.parse(posts()[1].body ?? '{}')).toEqual(JSON.parse(posts()[0].body ?? '{}'));
-    const done = await within(result).findByRole('status');
-    expect(done.textContent).toContain('Done: every call of support.reply now runs variant:concise.');
-    expect(within(done).getByRole('link', { name: 'See the change' }).getAttribute('href')).toBe('#/operations/support.reply/changes');
+    // A toast says so and stays, with the way to the change; the result holds no line of its own.
+    const said = (await screen.findByText('Made variant:concise the default of support.reply.')).closest('.toast') as HTMLElement;
+    expect(within(result).queryByRole('status')).toBeNull();
     expect(within(result).queryByRole('button', { name: 'Make it the default' })).toBeNull();
+    await user.click(within(said).getByRole('button', { name: 'See the change' }));
+    expect(window.location.hash).toBe('#/operations/support.reply/changes');
   });
 
   it('refuses while an experiment runs on the operation', async () => {
@@ -134,6 +138,7 @@ describe('make it the default', () => {
     await user.click(await within(drawer).findByRole('button', { name: 'Make it the default' }));
     expect((await within(drawer).findByRole('alert')).textContent).toContain(
       'operation support.reply is at version 8; the write expected version 7. Someone changed it after this page read it.');
+    expect(screen.queryByText(/^Made variant:concise the default/)).toBeNull();
     expect(screen.getByRole('dialog')).toBe(drawer);
     expect(within(result).queryByRole('status')).toBeNull();
   });

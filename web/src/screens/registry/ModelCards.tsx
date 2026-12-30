@@ -3,12 +3,13 @@
 
 // The model page's cards that read beyond the model itself: the thinking levels and who uses each,
 // the catalog's facts, and every place that names the model.
-import type { ReactElement, ReactNode } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import type { ModelThinking, ThinkingLevel } from '../../api/types';
 import { count } from '../../lib/format';
 import { levelLabels, sentLine } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
+import { EntityLink } from '../../ui/EntityLink';
 import { filterHref } from '../../ui/filter';
 import { Button, Card, CardHeader } from '../../ui/kit';
 import { WhereUsed } from '../../ui/WhereUsed';
@@ -18,7 +19,8 @@ import type { CatalogModelDetail } from '../catalog/types';
 import { effectiveSettings, modelsRun, type OpView, opView, type Registry, THINKING_LADDER } from './registry';
 
 const LEVEL_WORD: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', max: 'Max' };
-const ops = (n: number) => (n === 0 ? 'None' : n === 1 ? '1 operation' : `${count(n)} operations`);
+// NAMED is how many operations a level names before it counts the rest.
+const NAMED = 3;
 
 // useCatalogIdentity reads the catalog identity a model's spec names, such as acme/swift-3; no identity, or one
 // that is not <lab>/<model>, asks nothing.
@@ -58,11 +60,13 @@ const UNSET = 'unset';
 
 // ThinkingCard lists the levels the model's route takes, lowest first, each under the word the vendor of its
 // first entry is sent and, where the vendors are sent different words, what each gets. Until the server says
-// (and when it cannot), it lists the levels the model declares, in bobr's words. Each level has how many of the
-// operations that run the model use it: the level each call on the model is sent at, from the operation, its
-// group or the project, in every A/B arm that runs the model, mapped onto the levels the card lists as the server
-// rounds a level the model lacks. An operation counts under each level one of its arms uses, and as unset when one
-// sets no level at all. words is what GET /admin/v1/thinking/levels says of the model, which the page reads.
+// (and when it cannot), it lists the levels the model declares, in bobr's words. Each level names the operations
+// that run the model at it, each a link to its page: the level each call on the model is sent at, from the
+// operation, its group or the project, in every A/B arm that runs the model, mapped onto the levels the card lists
+// as the server rounds a level the model lacks. An operation is named under each level one of its arms uses, and
+// under Not set when one sets no level at all. A level names its first three and counts the rest in a link to the
+// Operations list filtered to the model. words is what GET /admin/v1/thinking/levels says of the model, which the
+// page reads.
 export function ThinkingCard({ r, name, levels, words }: {
   r: Registry; name: string; levels: ThinkingLevel[] | undefined; words: ModelThinking | undefined;
 }) {
@@ -74,9 +78,9 @@ export function ThinkingCard({ r, name, levels, words }: {
       const sent = s.thinking === undefined ? UNSET : sentLevel(shown, s.thinking.value);
       if (sent) out.add(sent);
     }
-    return out;
+    return { name: v.name, levels: out };
   });
-  const at = (l: string) => uses.filter((u) => u.has(l)).length;
+  const at = (l: string) => uses.filter((u) => u.levels.has(l)).map((u) => u.name).sort();
   const unset = at(UNSET);
   const ordered = [...shown].sort((a, b) => THINKING_LADDER.indexOf(a) - THINKING_LADDER.indexOf(b));
   const labels = words ? levelLabels(words) : {};
@@ -89,26 +93,41 @@ export function ThinkingCard({ r, name, levels, words }: {
   const first = words?.vendors[0]?.vendor;
   const own = first !== undefined && ordered.some((l) => label(l) !== (LEVEL_WORD[l] ?? l));
   const them = filterHref('operations', { model: name });
-  const counted = (n: number, text: string) => (n > 0 ? <a href={them}>{text}</a> : text);
+  // named is a level's operations, each the operation's tag as a list draws it, and the rest as a count. The line
+  // over the list says what the two sides are: a level, and the operations that run the model at it.
+  const named = (names: string[]) => {
+    if (!names.length) return <span className="muted">None</span>;
+    const rest = names.length - NAMED;
+    return (
+      <span className="rg-level-ops">
+        {names.slice(0, NAMED).map((n) => <EntityLink key={n} kind="operation" name={n} variant="tag" />)}
+        {rest > 0 && <a className="rg-level-more" href={them}>and {count(rest)} more</a>}
+      </span>
+    );
+  };
   return (
     <Card>
       <CardHeader title="Thinking">
-        {own && <span className="muted rg-hint">in <span className="mono">{first}</span>'s words</span>}
+        {own && first !== undefined && <span className="muted rg-hint">in <EntityLink kind="vendor" name={first} />'s words</span>}
       </CardHeader>
       <div className="cb">
         {ordered.length ? (
-          <ul className="rg-levels">
+          <ul className="rg-levels" aria-label="Thinking levels and the operations at each">
+            <li className="rg-levels-h" aria-hidden="true"><span>Level</span><span>Operations</span></li>
             {ordered.map((l) => (
+              // What each vendor gets is a line of its own under the level and its operations, as wide as the card,
+              // so a row of tags does not squeeze it into two lines (registry.css orders it last).
               <li key={l}>
-                <div>
-                  {label(l)}
-                  {apart(l) && <div className="muted rg-hint">{apart(l)}</div>}
-                </div>
-                <span className="muted">{counted(at(l), ops(at(l)))}</span>
+                <div>{label(l)}</div>
+                {apart(l) && <div className="muted rg-hint rg-level-sent">{apart(l)}</div>}
+                {named(at(l))}
               </li>
             ))}
-            {unset > 0 && (
-              <li className="muted">{counted(unset, unset === 1 ? '1 operation leaves it unset' : `${count(unset)} operations leave it unset`)}</li>
+            {unset.length > 0 && (
+              <li>
+                <div className="muted">Not set</div>
+                {named(unset)}
+              </li>
             )}
           </ul>
         ) : (

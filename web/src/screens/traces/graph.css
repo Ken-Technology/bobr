@@ -4,37 +4,63 @@
 /* The trace view's Graph tab: the toolbar, its notes and the drawing. Every rule sits under .traces-page. */
 .traces-page .graph{display:flex;flex-direction:column;min-height:0}
 .traces-page .graph-bar{display:flex;align-items:center;gap:8px 12px;padding:8px 20px;border-bottom:1px solid var(--line)}
-.traces-page .graph-notes{align-items:center}
-.traces-page .graph-svg{display:block;height:min(70vh,640px);touch-action:none;user-select:none;cursor:grab;background:var(--canvas)}
-.traces-page .graph-svg:active{cursor:grabbing}
+/* what to know about the graph (cut, folded, stale) is the kit's note, in a strip of the bar's gutters */
+.traces-page .graph-notes{flex:none;padding:8px 20px;border-bottom:1px solid var(--line)}
+/* the legend is the bar's last part, at its right end: a sample of each line and its word. The samples are drawn
+   by the edges' own rules below */
+.traces-page .graph-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin:0 0 0 auto;padding:0;list-style:none;font-size:12px;color:var(--muted)}
+.traces-page .graph-legend li{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.traces-page .graph-legend svg{flex:none}
+/* at its own size a layout unit is a pixel, so a node's text is the page's size; a graph that does not fit its box
+   at that size opens scaled down to it (Graph.tsx). The box takes the room that is left and scrolls both ways, and
+   a graph smaller than the box (also after Fit) sits in its middle both ways: its margins take the room it leaves,
+   so the last node is as far from the box's bottom as the first is from its top. A graph larger than the box has
+   no margin to share, starts at the box's top left and scrolls */
+.traces-page .graph-canvas{display:flex;flex:1;min-height:0;overflow:auto;touch-action:none;user-select:none;cursor:grab;background:var(--canvas)}
+.traces-page .graph-canvas:active{cursor:grabbing}
+.traces-page .graph-svg{display:block;flex:none;margin:auto}
 
-/* edges: calls solid, next dashed, failing ones in the error color; counts sit on a halo */
-.traces-page .graph-edge{fill:none;stroke:var(--faint)}
+/* edges: calls solid, next dashed, failing ones in the error color; counts sit on a halo. An elbow's corners
+   are round, and so are its joins. A failing edge on a rail that passing edges share is red from where it leaves
+   them (Graph.tsx): the trunk under it is a neutral edge like the rest */
+.traces-page :is(.graph-edge,.graph-trunk){fill:none;stroke:var(--faint);stroke-linejoin:round}
 .traces-page .graph-edge-next{stroke-dasharray:5 4}
 .traces-page .graph-edge.graph-fail{stroke:var(--red-dot)}
 .traces-page .graph-arrow{fill:var(--faint)}
 .traces-page .graph-arrow-fail{fill:var(--red-dot)}
 .traces-page .graph-count{font-size:11px;font-weight:500;fill:var(--muted);text-anchor:middle;dominant-baseline:middle;paint-order:stroke;stroke:var(--canvas);stroke-width:4px;stroke-linejoin:round}
 
-/* nodes: a box with the type icon, the name and the numbers; errors in the error color */
+/* nodes: a box with the step's status mark, its kind's icon, the name and the numbers. The mark alone says a
+   step failed: the box and its numbers keep the surface's and the text's colors */
 .traces-page .graph-node{cursor:pointer}
-.traces-page .graph-node rect{fill:var(--surface);stroke:var(--line);stroke-width:1}
-.traces-page .graph-node:hover rect{stroke:var(--faint)}
-.traces-page .graph-node rect.graph-fail{stroke:var(--red-dot);fill:color-mix(in srgb,var(--red-bg) 55%,var(--surface))}
-.traces-page .graph-node rect.graph-selected{stroke:var(--violet);stroke-width:2}
+.traces-page .graph-node > rect{fill:var(--surface);stroke:var(--line);stroke-width:1}
+.traces-page .graph-node:hover > rect{stroke:var(--faint)}
+.traces-page .graph-mark{overflow:visible}
+.traces-page .graph-mark > *{display:flex}
+.traces-page .graph-node > rect.graph-selected{stroke:var(--violet);stroke-width:2}
 .traces-page .graph-node:focus{outline:none}
 .traces-page .graph-node:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.traces-page .graph-node:focus-visible rect{stroke:var(--violet)}
+.traces-page .graph-node:focus-visible > rect{stroke:var(--violet)}
 .traces-page .graph-node .i{color:var(--muted)}
-.traces-page .graph-name{font-size:12px;font-weight:500;fill:var(--text)}
-.traces-page .graph-sub{font-size:11.5px;fill:var(--muted)}
-.traces-page .graph-err{fill:var(--red)}
+.traces-page .graph-name{font-size:13px;font-weight:500;fill:var(--text)}
+/* a node's numbers are the kit's small chips, as a step's are in the tree and the timeline. They are one line, a chip
+   high: one that does not fit the box goes to a second line that is not shown, so a number is whole or absent */
+.traces-page .graph-nums{display:flex;flex-wrap:wrap;gap:0 4px;height:20px;overflow:hidden;font-size:13px;color:var(--text)}
 .traces-page .graph-loop circle{fill:var(--amber-bg);stroke:var(--amber-dot)}
 .traces-page .graph-loop .i{color:var(--amber)}
 .traces-page .graph-runs{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 .traces-page .graph-runs .btn{max-width:100%;overflow-wrap:anywhere;text-align:left;height:auto;min-height:28px}
 
-/* the phone: the toolbar wraps; the drawing keeps the full width and pans */
+/* a node's panel opens inside the graph, under the page's header and the trace's totals: the kit places a panel
+   in its nearest positioned box. On a phone the kit's panel is the whole screen, so the graph is not that box there. */
+@media (min-width:768px){
+  .traces-page .graph{position:relative}
+}
+
+/* the phone: the toolbar wraps; the drawing keeps its size and pans */
 @media (max-width:767px){
   .traces-page .graph-bar{flex-wrap:wrap;padding:8px 14px}
+  /* the legend has the line after the buttons, from the bar's left */
+  .traces-page .graph-legend{flex-basis:100%;margin-left:0}
+  .traces-page .graph-notes{padding-left:14px;padding-right:14px}
 }

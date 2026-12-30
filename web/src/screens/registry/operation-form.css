@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The operation form (OperationForm.tsx). Every rule sits under .of, the form's root, or names an of- class, so
-   nothing reaches another screen; the operation page's status line (.rg-done) is the one rule at the end. */
+   nothing reaches another screen. */
 .of{display:flex;flex-direction:column;min-width:0}
 .of .of-g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
 .of .of-cell{display:flex;flex-direction:column;gap:6px;min-width:0}
@@ -29,8 +29,9 @@
 .of .of-tog.on{background:var(--sel);box-shadow:inset 0 0 0 1px var(--text-2)}
 .of .of-row.on td{border-bottom:0}
 .of .of-ownrow td{padding:2px 0 16px;border-top:0}
-.of .of-own{padding:12px 0 4px 14px;border-left:2px solid var(--violet-tint)}
-.of .of-add{align-self:flex-start}
+.of .of-own{padding:12px 0 4px 14px;border-left:2px solid var(--line)}
+/* Add variant starts where the table's first column does, as the kit's own add buttons do under their rows */
+.of .of-add{align-self:flex-start;margin-left:-10px}
 
 /* the review's notices, one paragraph each */
 .of-notes{display:flex;flex-direction:column;gap:6px}
@@ -47,14 +48,11 @@
   .of .of-vt td[data-k]::before{content:attr(data-k);display:block;margin-bottom:3px;font-size:11.5px;color:var(--faint)}
   .of .of-name{grid-area:name}
   .of .of-weight{grid-area:weight}
-  .of .of-vt .of-share{grid-area:share;padding:0;text-align:left}
+  .of .of-vt .of-share{grid-area:share;padding:0;text-align:left;line-height:36px}
+  .of .of-vt .of-share::before{line-height:1.5}
   .of .of-set{grid-area:set}
   .of .of-acts{grid-area:acts;display:flex;justify-content:space-between;align-items:center}
   .of .of-ownrow{display:block}
   .of .of-ownrow td{display:block;padding:0 0 12px}
   .of .of-own{padding-left:10px}
 }
-
-/* The operation page's status line (Operation.tsx): what the last save from a drawer did, under the tabs. */
-.rg .rg-done{position:sticky;top:0;z-index:2;margin:0;padding:6px 0;background:var(--surface);font-size:13.5px;font-weight:500;color:var(--text)}
-.rg .rg-done:empty{display:none}

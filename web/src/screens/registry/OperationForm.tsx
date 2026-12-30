@@ -1,29 +1,34 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The drawer that creates, edits and deletes an operation: its group and type, whether it is sensitive or
-// refuses batch jobs, the model its calls run on when a budget runs out, every setting through the shared
-// settings form, and its variants as a table of weights, each with settings of its own. The editor checks
-// the change with a dry run, says it in sentences, and saves the whole operation, with an optional note, at
-// the version it opened. Styled by operation-form.css.
+// The drawer that creates, edits and deletes an operation. The form opens on its group, its type and the model
+// its calls run on; the rest folds, each fold open where the operation sets a value or the review finds a
+// problem: the other settings of the shared settings form, its variants as a table of weights, each with
+// settings of its own, and whether it is sensitive, refuses batch jobs, and the model its calls run on when a
+// budget runs out. The editor checks the change with a dry run, says it in sentences, and saves the whole
+// operation, with an optional note, at the version it opened. Styled by operation-form.css.
 import './operation-form.css';
 import { Fragment, type ReactElement, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { components } from '../../api/schema';
-import type { ApiObject, GroupSpec, OperationSpec, Settings, Variant } from '../../api/types';
+import type { ApiObject, GroupSpec, ModelSpec, OperationSpec, Settings, Variant } from '../../api/types';
 import { percent } from '../../lib/format';
 import { NAME, patch, specKey, unlessDefault } from '../../lib/objects';
 import { operationRefusals, type Refused } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { NumberField, Section, Select, Switch } from '../../ui/form';
-import { Button, Field, IconButton } from '../../ui/kit';
+import { NOT_SET, NumberField, Section, Select, Switch } from '../../ui/form';
+import { Button, Field, Icon, IconButton } from '../../ui/kit';
 import { type FormContext, type Problem } from '../../ui/formContext';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { ModelPicker, ObjectPicker } from '../../ui/pickers';
-import { byName, levelSource, ownSettings, refusalProblem, refusalProblems, type Registry, SETTING_KEYS, specOf } from './registry';
+import { offeredTemplates, OPERATION_TEMPLATES, type OperationTemplate } from './operationTemplates';
+import {
+  byName, levelSource, ownSettings, refusalProblem, refusalProblems, type Registry, SETTING_KEYS, type SettingKey, specOf,
+} from './registry';
 import { SETTING_LABEL, settingText } from './Settings';
-import { inheritedFor, SettingsForm } from './SettingsForm';
+import { FoldSection, inheritedFor, settingsFields, SettingsForm } from './SettingsForm';
+import { TemplateStart } from './TemplateStart';
 
 type OperationType = OperationSpec['type'];
 
@@ -34,7 +39,7 @@ const UNSORTED = 'unsorted'; // the group the gateway puts an operation in that 
 
 const HINT = {
   group: 'Operations in a group share its settings.',
-  type: 'What the call does. A model serves an operation only if it lists this type.',
+  type: 'Only a model that lists this type can serve it.',
   sensitive: "Never store this operation's text. Turning it on deletes the text already stored for it; turning it off later does not bring "
     + 'it back. Needs the admin role.',
   no_batch: 'Batch jobs, files and plans for this operation are refused.',
@@ -72,16 +77,22 @@ const groupHint = (o: ApiObject) => {
   return m ? `model ${m}` : undefined;
 };
 
-// ownText is what a variant sets, in words: "Thinking high, Model small-1", or "" when it sets nothing. The
-// operation page's A/B card says it the same way.
-export function ownText(s: Settings | undefined): string {
+// ownParts is what a variant sets, a part each: a setting's name and its value in words ("Thinking", "high"), with
+// the setting itself (own) for the operation page's A/B card, which links the model, the vendors and the prompt it
+// names. A block with no one-line value, and what the form does not draw, are said as set and have no own.
+export function ownParts(s: Settings | undefined): { label: string; words: string; own?: readonly [SettingKey, unknown] }[] {
   const own = ownSettings(s)
     .filter(([k]) => !(k in BLOCK_LABEL))
-    .map(([k, v]) => (k === 'capture' ? `Capture ${onOff(v as boolean)}` : `${SETTING_LABEL[k]} ${settingText(k, v)}`));
+    .map(([k, v]) => ({ label: k === 'capture' ? 'Capture' : SETTING_LABEL[k], words: k === 'capture' ? onOff(v as boolean) : settingText(k, v), own: [k, v] as const }));
   const rest = Object.entries(s ?? {})
     .filter(([k, v]) => ((k in BLOCK_LABEL) || !(SETTING_KEYS as string[]).includes(k)) && v !== undefined && v !== null && v !== '')
-    .map(([k]) => (BLOCK_LABEL[k] ? `${BLOCK_LABEL[k]} set` : 'other settings set'));
-  return [...own, ...new Set(rest)].join(', ');
+    .map(([k]) => BLOCK_LABEL[k] ?? 'other settings');
+  return [...own, ...[...new Set(rest)].map((label) => ({ label, words: 'set' }))];
+}
+
+// ownText is ownParts as one text, "Thinking high, Model small-1", or "" when the variant sets nothing.
+export function ownText(s: Settings | undefined): string {
+  return ownParts(s).map((p) => `${p.label} ${p.words}`).join(', ');
 }
 
 // operationProblems is what the server would refuse in the draft, said before any request and all at once: an
@@ -260,6 +271,10 @@ function VariantTable({ r, draft, set, ctx, admin, refused }: {
 // or an override still names it) shows as the server says it. focus puts the focus on the thinking select, the
 // variants or the model when the drawer opens, for the page's Change and Edit buttons on the Thinking, Model, A/B and
 // Settings cards.
+// A new operation with no fixed name starts on the template step: a card picks the template the form opens filled
+// from (in group, else in unsorted, where an operation needs no group object), and Empty operation opens it empty.
+// A template's form says beside its title which one it came from, and its note under its first fields. Review and create waits for a group and a type,
+// which every template brings.
 export function OperationEditor(p: {
   r: Registry;
   object?: ApiObject;
@@ -273,6 +288,9 @@ export function OperationEditor(p: {
   const admin = can(useSession(), 'admin');
   const { r, object } = p;
   const root = useRef<HTMLDivElement>(null);
+  // start is what a new operation starts from: undefined while the template step is open, then the template picked,
+  // or 'scratch'. A stored operation, and one whose name is fixed (Register, from Ingest), has no step.
+  const [start, setStart] = useState<OperationTemplate | 'scratch' | undefined>(object || p.name !== undefined ? 'scratch' : undefined);
   const running = useApi<components['schemas']['ExperimentList']>(
     object ? '/admin/v1/experiments' : null,
     object ? { operation: object.name, state: 'running' } : undefined,
@@ -299,8 +317,25 @@ export function OperationEditor(p: {
     return lines.length ? <div className="of-notes">{lines.map((l) => <p key={l}>{l}</p>)}</div> : undefined;
   };
 
+  if (start === undefined) {
+    // A template that needs a type of model is off, with the reason, until a model of the project lists it. While
+    // the models are still being read none is off: the reason would not be known to be true.
+    const offered = r.loading ? OPERATION_TEMPLATES
+      : offeredTemplates(new Set<string>(r.models.flatMap((m) => specOf<ModelSpec>(m).types ?? [])));
+    return (
+      <TemplateStart title="New operation" icon="ops" question="What should it do?"
+        lede="A template fills the form: the type, the thinking level, the token limit and the cache. Everything stays editable before you create it."
+        templates={offered} onPick={(key) => setStart(offered.find((t) => t.key === key))}
+        scratch="Empty operation" onScratch={() => setStart('scratch')} onClose={p.onClose} />
+    );
+  }
+  const template = start === 'scratch' ? undefined : start;
+  const initial: OperationSpec = template ? { ...template.initial, group: p.group || UNSORTED }
+    : p.group ? { ...INITIAL, group: p.group } : INITIAL;
+
   return (
-    <ObjectEditor<OperationSpec> kind="operation" noun="operation" object={object} wide initial={p.group ? { ...INITIAL, group: p.group } : INITIAL}
+    <ObjectEditor<OperationSpec> kind="operation" noun="operation" object={object} wide initial={initial} suggestedName={template?.name}
+      sub={template && `From the template ${template.title}`} ready={(d) => !!d.group && !!d.type}
       nameHint={NAME_HINT}
       name={p.name} notice={notice} onClose={p.onClose}
       problem={(d, name, base) => [...operationProblems(d, base), ...refusalProblems(operationRefusals(levelSource(r), name, d, base))]}
@@ -320,11 +355,13 @@ export function OperationEditor(p: {
         const refused = operationRefusals(levelSource(r), ctx.name, draft, ctx.stored);
         return (
           <div ref={root} className="of">
-            <Section title="Operation" hint="What kind of call this is and where it belongs.">
+            {/* One line of help, in the sheet's left column under the title: no line under each field. */}
+            <Section title="Operation" hint={`${HINT.group} ${HINT.type}`}>
               <div className="of-g2">
                 <div className="of-cell">
-                  <Field label="Group" hint={HINT.group} data-field="group" error={ctx.errorFor('group')}>
-                    <ObjectPicker kind="group" allowCustom className="sf-name" value={draft.group || null} hint={groupHint} placeholder="Pick or type a group"
+                  <Field label="Group" data-field="group" error={ctx.errorFor('group')}>
+                    {/* A group's name is a name, read in the text face as the page's header and the list write it. */}
+                    <ObjectPicker kind="group" allowCustom value={draft.group || null} hint={groupHint} placeholder="Pick or type a group"
                       onChange={(g) => set(patch(draft, { group: g ?? '' }))} />
                   </Field>
                   {missing && (
@@ -334,11 +371,33 @@ export function OperationEditor(p: {
                     </div>
                   )}
                 </div>
-                <Field label="Type" hint={HINT.type} data-field="type" error={ctx.errorFor('type')}>
+                <Field label="Type" data-field="type" error={ctx.errorFor('type')}>
                   <Select<OperationType> value={draft.type ?? ''} options={TYPE_OPTIONS} placeholder="Pick a type"
                     onChange={(t) => set(patch(draft, { type: t }))} />
                 </Field>
               </div>
+              {/* What the template's card had no room to say. */}
+              {template?.note && <p className="note"><Icon name="info" size={14} />{template.note}</p>}
+            </Section>
+            {/* The settings: what the calls run on stays open, the blocks most operations leave alone fold. */}
+            <SettingsForm fold about="Each field set here wins over the group and the project defaults."
+              value={draft.settings} level="operation" inherited={inheritedFor(r, { level: 'operation', group: draft.group })}
+              group={draft.group} admin={admin} disabled={ctx.readOnly} path="settings" errorFor={ctx.errorFor} stored={ctx.stored?.settings ?? {}}
+              levelRefused={refused.some((x) => x.field === 'settings.thinking')} onChange={(s) => set(patch(draft, { settings: s }))} />
+            {/* Open when the operation has variants, when the page's Edit variants opened the editor, and on a problem
+                with a row or with a variant's own settings. */}
+            <FoldSection title="Variants"
+              hint="Split the calls between configs, for an A/B test."
+              held={draft.variants?.length ?? 0} noun={['variant', 'variants']} errorFor={ctx.errorFor} startOpen={p.focus === 'variants'}
+              fields={['variants', ...(draft.variants ?? []).flatMap((_, i) => [
+                `variants.${i}.name`, `variants.${i}.weight`, ...settingsFields(`variants.${i}.settings`),
+              ])]}>
+              <VariantTable r={r} draft={draft} set={set} ctx={ctx} admin={admin} refused={refused} />
+            </FoldSection>
+            <FoldSection title="Storage, batch and budget"
+              hint="Sensitive text, batch jobs and the model when a budget runs out."
+              held={[draft.sensitive, draft.no_batch, draft.budget_model].filter(Boolean).length}
+              fields={['sensitive', 'no_batch', 'budget_model']} errorFor={ctx.errorFor}>
               <div className="field" data-field="sensitive">
                 <Switch label="Sensitive" hint={HINT.sensitive} checked={!!draft.sensitive} disabled={!admin}
                   onChange={(v) => set(patch(draft, { sensitive: unlessDefault(ctx.stored, 'sensitive', v, false) }))} />
@@ -349,19 +408,10 @@ export function OperationEditor(p: {
               </div>
               <Field label="Model when a budget runs out" hint={HINT.budget_model} data-field="budget_model" className="of-bm"
                 error={ctx.errorFor('budget_model')}>
-                <ModelPicker className="sf-name" value={draft.budget_model || null} clearable disabled={!admin} placeholder="Not set"
+                <ModelPicker className="sf-name" value={draft.budget_model || null} clearable disabled={!admin} placeholder={NOT_SET}
                   onChange={(m) => set(patch(draft, { budget_model: m ?? undefined }))} />
               </Field>
-            </Section>
-            <Section title="Settings" hint="Each field set here wins over the group and the project defaults.">
-              <SettingsForm value={draft.settings} level="operation" inherited={inheritedFor(r, { level: 'operation', group: draft.group })}
-                group={draft.group} admin={admin} disabled={ctx.readOnly} path="settings" errorFor={ctx.errorFor} stored={ctx.stored?.settings ?? {}}
-                levelRefused={refused.some((x) => x.field === 'settings.thinking')} onChange={(s) => set(patch(draft, { settings: s }))} />
-            </Section>
-            <Section title="Variants"
-              hint="Split this operation's calls between configs, for an A/B test. With none, one variant named default gets every call.">
-              <VariantTable r={r} draft={draft} set={set} ctx={ctx} admin={admin} refused={refused} />
-            </Section>
+            </FoldSection>
           </div>
         );
       }}
@@ -370,7 +420,10 @@ export function OperationEditor(p: {
 }
 
 // PrivacyEditor is the drawer the operation page's "Privacy and picks" card opens: the settings form's privacy
-// block on the operation. Every other field of the operation is written back as it is stored.
+// block on the operation, as a section of the sheet (its title and hint beside the fields, as the operation's own
+// sheet draws its sections). Every other field of the operation is written back as it is stored. It has no
+// preview beside the form: which vendors qualify is the server's check of the stored operation, and the review
+// step is where a draft is checked.
 export function PrivacyEditor({ r, object, onClose, onSaved }: {
   r: Registry; object: ApiObject; onClose(): void; onSaved(saved: ApiObject): void;
 }): ReactElement {
@@ -378,13 +431,13 @@ export function PrivacyEditor({ r, object, onClose, onSaved }: {
   const spec = specOf<OperationSpec>(object);
   const inherited = inheritedFor(r, { level: 'operation', group: spec.group });
   return (
-    <ObjectEditor<OperationSpec> kind="operation" noun="operation" object={object} initial={spec} onClose={onClose}
+    <ObjectEditor<OperationSpec> kind="operation" noun="operation" object={object} initial={spec} onClose={onClose} savedNoun="privacy and picks of"
       onSaved={(saved) => {
         onSaved(saved);
         onClose();
       }}>
       {(draft, set, ctx) => (
-        <SettingsForm value={draft.settings} level="operation" sections={['privacy']} inherited={inherited} admin={admin} disabled={ctx.readOnly}
+        <SettingsForm value={draft.settings} level="operation" sections={['privacy']} fold inherited={inherited} admin={admin} disabled={ctx.readOnly}
           path="settings" errorFor={ctx.errorFor} stored={ctx.stored?.settings ?? {}} onChange={(s) => set(patch(draft, { settings: s }))} />
       )}
     </ObjectEditor>

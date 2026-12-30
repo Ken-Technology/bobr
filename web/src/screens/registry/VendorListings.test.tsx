@@ -48,15 +48,15 @@ describe('models a vendor lists', () => {
 
   it('says what Add made', () => {
     expect(addedText({ created: [{ name: 'fake-a-nimbus-2', vendor_model: 'fake-a/nimbus-2', price_confirmed: true }], changes: [] }))
-      .toBe('Added fake-a-nimbus-2. Nothing uses it yet.');
+      .toBe('Added the model fake-a-nimbus-2.');
     expect(addedText({ created: [{ name: 'a', vendor_model: 'a', price_confirmed: false }], changes: [] }))
-      .toBe('Added a. Nothing uses it yet. Its price is not confirmed.');
+      .toBe('Added the model a. Its price is not confirmed.');
     expect(addedText({
       created: [{ name: 'a', vendor_model: 'a', price_confirmed: true }, { name: 'b', vendor_model: 'b', price_confirmed: false }], changes: [],
-    })).toBe('Added 2 models: a, b. Nothing uses them yet. One has a price that is not confirmed.');
+    })).toBe('Added 2 models: a, b. One has a price that is not confirmed.');
     expect(addedText({
       created: [{ name: 'a', vendor_model: 'a', price_confirmed: false }, { name: 'b', vendor_model: 'b', price_confirmed: false }], changes: [],
-    })).toBe('Added 2 models: a, b. Nothing uses them yet. 2 have a price that is not confirmed.');
+    })).toBe('Added 2 models: a, b. 2 have a price that is not confirmed.');
   });
 
   it('reviews, then adds the picked ids in one write', async () => {
@@ -68,7 +68,7 @@ describe('models a vendor lists', () => {
     const dialog = screen.getByRole('dialog', { name: 'Add 2 models from fake-a' });
     await user.type(within(dialog).getByLabelText('Name for fake-a/nimbus-2'), 'nimbus-2');
     await user.selectOptions(within(dialog).getByLabelText('Copy fake-a/small-3 from'), 'small-1');
-    await user.click(within(dialog).getByRole('button', { name: 'Review' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     expect(await within(dialog).findByText('fake-a-small-3')).toBeTruthy();
     expect(within(dialog).getByText('nimbus-2')).toBeTruthy();
     expect(within(dialog).getAllByText('Price not confirmed')).toHaveLength(1);
@@ -82,7 +82,7 @@ describe('models a vendor lists', () => {
     expect(real.headers['X-Bobr-Reason']).toBeUndefined();
     // Two models are one change set, as the server writes them: one entry in history, undone together.
     expect(await screen.findByText(
-      'Added 2 models: nimbus-2, fake-a-small-3. Nothing uses them yet. One has a price that is not confirmed. One entry in history.',
+      'Added 2 models: nimbus-2, fake-a-small-3. One has a price that is not confirmed. One entry in history.',
     )).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Undo all 2' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -110,10 +110,10 @@ describe('models a vendor lists', () => {
     await user.click(pick('fake-a/small-3'));
     await user.click(screen.getByRole('button', { name: 'Add 2 to project' }));
     const dialog = screen.getByRole('dialog', { name: 'Add 2 models from fake-a' });
-    await user.click(within(dialog).getByRole('button', { name: 'Review' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Add 2 models' }));
     const status = await screen.findByRole('status');
-    expect(status.textContent).toContain('Added 2 models: nimbus-2, fake-a-small-3. Nothing uses them yet.');
+    expect(status.textContent).toContain('Added 2 models: nimbus-2, fake-a-small-3.');
     expect(status.textContent).toContain('One entry in history.');
     expect(within(status).getByRole('button', { name: 'Undo all 2' })).toBeTruthy();
   });
@@ -125,13 +125,13 @@ describe('models a vendor lists', () => {
     await user.click(screen.getByRole('button', { name: 'Add 1 to project' }));
     const dialog = screen.getByRole('dialog', { name: 'Add fake-a/nimbus-2 from fake-a' });
     await user.type(within(dialog).getByLabelText('Note (optional)'), 'try it on support');
-    await user.click(within(dialog).getByRole('button', { name: 'Review' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     expect(await within(dialog).findByText('fake-a-nimbus-2')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Back' }));
     expect((within(dialog).getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('try it on support');
-    await user.click(within(dialog).getByRole('button', { name: 'Review' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Add model' }));
-    expect(await screen.findByText('Added fake-a-nimbus-2. Nothing uses it yet.')).toBeTruthy();
+    expect(await screen.findByText('Added the model fake-a-nimbus-2.')).toBeTruthy();
     const real = posts(calls).at(-1)!;
     expect(real.query.get('dry_run')).toBeNull();
     expect(real.headers['X-Bobr-Reason']).toBe('try it on support');
@@ -154,9 +154,9 @@ describe('models a vendor lists', () => {
     await user.click(screen.getByRole('button', { name: 'Add 1 to project' }));
     const dialog = screen.getByRole('dialog', { name: 'Add fake-a/nimbus-2 from fake-a' });
     await user.type(within(dialog).getByLabelText('Name for fake-a/nimbus-2'), 'large-1');
-    await user.click(within(dialog).getByRole('button', { name: 'Review' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     expect((await within(dialog).findByRole('alert')).textContent).toBe('a model or a family is named large-1: pick another name');
-    expect(within(dialog).getByRole('button', { name: 'Review' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Review changes' })).toBeTruthy();
   });
 
   it('offers to copy only the models that route to this vendor, and reads the registry again after Add', async () => {
@@ -170,9 +170,9 @@ describe('models a vendor lists', () => {
     expect(options).toEqual(['Nothing: build it from the catalog', 'embed-1', 'large-1', 'mid-1', 'small-1', 'small-2']);
     const modelReads = () => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/model').length;
     const before = modelReads();
-    await user.click(within(dialog).getByRole('button', { name: 'Review' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Add model' }));
-    await screen.findByText('Added fake-a-nimbus-2. Nothing uses it yet.');
+    await screen.findByText('Added the model fake-a-nimbus-2.');
     await waitFor(() => expect(modelReads()).toBeGreaterThan(before));
   });
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { evenShares, smallStart, TrafficShares } from './TrafficShares';
@@ -32,6 +32,15 @@ describe('traffic shares', () => {
     expect(evenShares(['default'])).toEqual({ default: 100 });
   });
 
+  it('reads a variant named constructor with no share as 0, not as what every object answers for that name', () => {
+    const onChange = vi.fn();
+    render(<Shares variants={['default', 'constructor']} control="default" initial={{ default: 100 }} onChange={onChange} />);
+    expect(field('constructor').value).toBe('0');
+    expect(slider('constructor').value).toBe('0');
+    fireEvent.change(field('default'), { target: { value: '60' } });
+    expect(onChange).toHaveBeenLastCalledWith({ default: 60, constructor: 0 });
+  });
+
   it('smallStart gives 10% to each other variant', () => {
     expect(smallStart(['default', 'b'], 'default')).toEqual({ default: 90, b: 10 });
     expect(smallStart(['b', 'default', 'c'], 'default')).toEqual({ b: 10, default: 80, c: 10 });
@@ -46,7 +55,9 @@ describe('traffic shares', () => {
     render(<Shares variants={['b', 'default', 'c']} control="default" initial={{ default: 90, b: 10, c: 0 }} />);
     const rows = [...document.querySelectorAll('.ts-row')];
     expect(rows.map((r) => r.querySelector('.ts-name')!.textContent)).toEqual(['default', 'b', 'c']);
-    expect(rows[0].textContent).toContain('Control');
+    expect(rows[0].textContent).toContain('control');
+    // The mark is the kit's outlined chip: violet is for selection.
+    expect(within(rows[0] as HTMLElement).getByText('control').className).toBe('chip ol');
     expect(rows[1].textContent).not.toContain('Control');
     expect(slider('default').min).toBe('0');
     expect(slider('default').max).toBe('100');

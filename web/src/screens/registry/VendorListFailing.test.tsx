@@ -23,7 +23,7 @@ describe("a vendor's failing model list", () => {
     expect(failingText(undefined, NOW)).toBeUndefined();
     expect(failingText(list({ last_ok_at: at(12) }), NOW)).toBeUndefined();
     expect(failingText(list({ failures: 3, last_error: 'GET https://fake-c.example.com/v1/models: HTTP 401', last_ok_at: at(180) }), NOW)).toBe(
-      "The last 3 checks of this vendor's model list failed: the key was refused (HTTP 401). The last good one was 3 h ago, and the list below is from then.");
+      "The last 3 checks of this vendor's model list failed: the key was refused (HTTP 401). The last good one was 3\u00a0h\u00a0ago, and the list below is from then.");
     expect(failingText(list({ failures: 1, last_error: 'GET https://fake-c.example.com/v1/models: HTTP 503' }), NOW)).toBe(
       "The last check of this vendor's model list failed: could not be read (HTTP 503). None has worked yet.");
     expect(failingText(list({ failures: 2 }), NOW)).toBe("The last 2 checks of this vendor's model list failed: no reason given. None has worked yet.");
@@ -34,6 +34,10 @@ describe("a vendor's failing model list", () => {
     const line = await screen.findByText(/^The last 3 checks of this vendor's model list failed: the key was refused \(HTTP 401\)\. The last good one was /);
     expect(line.querySelector('a')?.textContent).toBe('Where bobr looks');
     expect(line.querySelector('a')?.getAttribute('href')).toBe('#/upstream');
+    // A warning is the kit's amber note with its icon, not amber words.
+    const note = line.closest('p') as HTMLElement;
+    expect(note.className).toBe('note warn vb-listfail');
+    expect(note.querySelector('svg')).toBeTruthy();
     expect(screen.getByText(/^Listed .*this week\.$/).textContent).not.toMatch(/min ago/);
   });
 

@@ -3,6 +3,8 @@
 
 /* The judge form in its drawer. Every rule of the form sits under .jf-form, so nothing reaches the rest of the screen;
    the two after it style the drawer's host and its loading line. */
+/* what Review and create waits for, over the form: no rule between it and the first section for it to sit on */
+.jf-form > [role="status"]:first-child + .fsec{border-top:0}
 .jf-form .jf-l{font-size:13px;font-weight:500;color:var(--text-2)}
 .jf-form .jf-seg{align-self:flex-start;max-width:100%}
 

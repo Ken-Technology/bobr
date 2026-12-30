@@ -1,10 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { setTransport } from '../../api/client';
 import type { Role4Key } from '../../api/types';
-import type { FixtureRoute } from '../../fixtures/transport';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { calibrationRoute, fixtures, runs } from './fixtures';
 import { addedText, queuedText, runCaseActions } from './RunCasesBulk';
@@ -31,7 +34,7 @@ const PUT = answer('POST', '/admin/v1/eval/datasets/from-prod/cases', { added: 1
 const at = (role: Role4Key, routes: FixtureRoute[] = []) =>
   renderWithApp({ hash: '#/evals/runs/run-q2', routes: [asKey(role), ...routes, ...fixtures, calibrationRoute] });
 const tick = async (user: ReturnType<typeof at>['user'], ...ids: string[]) => {
-  for (const id of ids) await user.click(await screen.findByRole('checkbox', { name: `Select case ${id}` }));
+  for (const id of ids) await user.click(await screen.findByRole('checkbox', { name: `Select ${id}` }));
 };
 
 describe('a run: ticked cases', () => {
@@ -40,8 +43,20 @@ describe('a run: ticked cases', () => {
     await tick(user, 'c01', 'c02');
     const bar = screen.getByRole('group', { name: 'Selected cases' });
     expect(bar.textContent).toContain('2 selected');
+    // The bar is docked at the foot of the Cases card, as every list docks it: the last thing in the card.
+    expect(bar.classList.contains('foot')).toBe(true);
+    expect(bar.parentElement!.classList.contains('card')).toBe(true);
+    expect(bar.parentElement!.lastElementChild).toBe(bar);
+    expect(bar.parentElement!.contains(screen.getByRole('table', { name: 'Cases' }))).toBe(true);
     await user.click(within(bar).getByRole('button', { name: 'Ask people to label' }));
     const panel = await screen.findByRole('dialog', { name: 'Ask people to label · 2 cases' });
+    // A sheet: Cancel, then the one filled button, in the title bar.
+    const acts = [...panel.querySelectorAll<HTMLElement>('.ph-acts button')];
+    expect(acts.map((b) => b.textContent)).toEqual(['Cancel', 'Queue for labels']);
+    expect(acts.map((b) => b.classList.contains('pri'))).toEqual([false, true]);
+    expect(panel.classList.contains('sht')).toBe(true);
+    // Where people label them is said by the tab's own name.
+    expect(panel.querySelector('.rcb-lede')!.textContent).toContain('for people to label on the Label queues tab.');
     const rubric = await within(panel).findByLabelText<HTMLSelectElement>('Rubric');
     expect([...rubric.options].map((o) => o.value).filter(Boolean)).toEqual(['helpful']);
     await user.click(within(panel).getByRole('button', { name: 'Queue for labels' }));
@@ -50,7 +65,52 @@ describe('a run: ticked cases', () => {
     expect(JSON.parse(post.body ?? '{}')).toEqual({ rubric: 'helpful', run: 'run-q2', cases: ['c01', 'c02'] });
     expect(await screen.findByText(/Queued 3 answers for/)).toBeTruthy();
     expect(document.body.textContent).toContain('Queued 3 answers for helpful; 1 already queued.');
-    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select case c01' }).checked).toBe(false);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select c01' }).checked).toBe(false);
+  });
+
+  it('lands the focus as the sheet leaves, in an effect and on no timer: a turned-off button that opened it takes none, so the first row does', async () => {
+    // A page that keeps the button that opened the sheet, turned off once the cases are queued: it takes no focus
+    // back, and the focus would fall to the body.
+    const Ask = runCaseActions(runs['run-q2']).find((a) => a.key === 'labels')!.Drawer;
+    function Page() {
+      const [picked, setPicked] = useState(true);
+      const [open, setOpen] = useState(false);
+      return (
+        <main>
+          <h1>run-q2</h1>
+          <table><tbody><tr tabIndex={0}><td>c01</td></tr><tr tabIndex={0}><td>c02</td></tr></tbody></table>
+          <button type="button" disabled={!picked} onClick={() => setOpen(true)}>Ask people to label</button>
+          {open && (
+            <Ask picked={['c01', 'c02']} onClose={() => setOpen(false)}
+              onApplied={() => {
+                setOpen(false);
+                setPicked(false);
+              }} />
+          )}
+        </main>
+      );
+    }
+    setTransport(fixtureTransport([RUBRICS, ENQUEUE]));
+    const user = userEvent.setup();
+    render(<Page />);
+    await user.click(screen.getByRole('button', { name: 'Ask people to label' }));
+    const panel = await screen.findByRole('dialog', { name: 'Ask people to label · 2 cases' });
+    await waitFor(() => expect(within(panel).getByLabelText<HTMLSelectElement>('Rubric').value).toBe('helpful'));
+    const queue = within(panel).getByRole('button', { name: 'Queue for labels' });
+    // No timer runs from here: a landing that waited on one could run after React drew something else, or never.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await act(async () => {
+        fireEvent.click(queue);
+      });
+      // The server's answer is a few promises away, and no timer: nothing here waits on the clock.
+      for (let i = 0; i < 20 && screen.queryByRole('dialog'); i++) await act(async () => {});
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect((screen.getByRole('button', { name: 'Ask people to label' }) as HTMLButtonElement).disabled).toBe(true);
+      expect(document.activeElement).toBe(screen.getAllByRole('row')[0]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('says so when no rubric scores calls, and keeps Queue for labels off', async () => {
@@ -87,6 +147,8 @@ describe('a run: ticked cases', () => {
     await user.click(within(panel).getByRole('button', { name: 'Review' }));
     expect(await within(panel).findByText('Adds 1 case to', { exact: false })).toBeTruthy();
     expect(panel.textContent).toContain('Replaces 1 case from-prod already holds under the same id.');
+    // The review's bar: Back in Cancel's place, then the one filled button.
+    expect([...panel.querySelectorAll<HTMLElement>('.ph-acts button')].map((b) => b.textContent)).toEqual(['Back', 'Add 2 cases']);
 
     const read = calls.find((c) => c.method === 'GET' && c.path === '/admin/v1/eval/datasets/support-gold/cases')!;
     expect(read.query.get('as_of')).toBe(runs['run-q2'].dataset_as_of);
@@ -123,7 +185,7 @@ describe('a run: ticked cases', () => {
 
   it('ticks every case shown from the header, and a new filter clears the ticks', async () => {
     const { user } = at('change');
-    await user.click(await screen.findByRole('checkbox', { name: 'Select every case shown' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select all shown rows' }));
     await waitFor(() => expect(screen.getByRole('group', { name: 'Selected cases' }).textContent).toContain('34 selected'));
     await user.click(within(screen.getByRole('group', { name: 'Show cases' })).getByRole('button', { name: /^Failed/ }));
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Selected cases' })).toBeNull());
@@ -132,10 +194,10 @@ describe('a run: ticked cases', () => {
   it('marks the header box mixed when some cases are ticked, and draws a ticked row as selected', async () => {
     const { user } = at('change');
     await tick(user, 'c02');
-    const all = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select every case shown' });
+    const all = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select all shown rows' });
     expect(all.checked).toBe(false);
     expect(all.indeterminate).toBe(true);
-    const row = screen.getByRole('checkbox', { name: 'Select case c02' }).closest('tr')!;
+    const row = screen.getByRole('checkbox', { name: 'Select c02' }).closest('tr')!;
     expect(row.classList.contains('sel')).toBe(true);
   });
 
@@ -148,7 +210,8 @@ describe('a run: ticked cases', () => {
   it('draws no checkbox for the role read', async () => {
     at('read');
     await screen.findByRole('table', { name: 'Cases' });
-    expect(screen.queryByRole('checkbox', { name: 'Select case c01' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Select c01' })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
   it('draws no checkbox on the run of a suite of traces', async () => {
@@ -156,12 +219,13 @@ describe('a run: ticked cases', () => {
     const traced = answer('GET', '/admin/v1/eval/runs/run-q2', { ...q2, specs: { ...q2.specs, suite: { ...q2.specs.suite, subject: 'trace' } } });
     at('change', [traced]);
     await screen.findByRole('table', { name: 'Cases' });
-    expect(screen.queryByRole('checkbox', { name: 'Select case c01' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Select c01' })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
   it('keeps Add to a dataset off on a run that read no dataset', async () => {
     const { user } = renderWithApp({ hash: '#/evals/runs/run-imp-1', routes: [asKey('change'), ...fixtures, calibrationRoute] });
-    const box = await screen.findAllByRole('checkbox', { name: /^Select case / });
+    const box = await screen.findAllByRole('checkbox', { name: /^Select (?!all shown rows)/ });
     await user.click(box[0]);
     const add = within(screen.getByRole('group', { name: 'Selected cases' })).getByRole<HTMLButtonElement>('button', { name: 'Add to a dataset' });
     expect(add.disabled).toBe(true);
@@ -170,18 +234,19 @@ describe('a run: ticked cases', () => {
 });
 
 describe('ticked cases: a phone', () => {
-  it('starts a card\'s text past the checkbox and the chevron, and keeps an open case\'s detail at the card\'s padding', async () => {
-    // On a phone each row is a card with its first cell in the corner, 12 px in: the checkbox (15 px), the gap
-    // (8 px) and the chevron (24 px) end at 59 px, so the card's text must start past that or the chevron covers
-    // the case id. jsdom lays nothing out, so this reads the stylesheet's phone rules.
+  it("leaves the checkbox's gutter to the kit's table, so a card's text starts past the box", async () => {
+    // On a phone each row is a card with its checkbox in the left gutter, which the kit's table keeps clear for a
+    // table that selects (.dtbl.can-sel, styles/datatable.css). jsdom lays nothing out, so this reads the classes
+    // and the screen's stylesheet: no rule of its own moves the card's text or the box.
+    at('change');
+    const table = await screen.findByRole('table', { name: 'Cases' });
+    expect(table.classList.contains('can-sel')).toBe(true);
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
     const css = fs.readFileSync(`${dir}/run-cases.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    const phone = css.slice(css.indexOf('@media (max-width:767px){'));
-    const px = (rule: RegExp) => Number(rule.exec(phone)?.[1]);
-    expect(px(/\.ev-page \.cs-table\.pick \.dtbl-row\{padding-left:(\d+)px\}/)).toBeGreaterThanOrEqual(12 + 15 + 8 + 24 + 8);
-    expect(px(/\.ev-page \.cs-table\.pick tr\.cs-x > td\{padding-left:(\d+)px\}/)).toBe(16);
+    expect(css).not.toMatch(/\.dtbl-row[^{]*\{[^}]*padding-left/);
+    expect(css).not.toMatch(/\.dtbl-ck/);
   });
 });
 

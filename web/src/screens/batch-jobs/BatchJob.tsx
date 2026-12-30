@@ -4,16 +4,23 @@
 // One batch job: what it cost against running every row on sync, how its chunks ran against the
 // deadline, its rows by state, its events, and a link to its calls. The job comes from the admin job
 // read; the chunks and events from the explain route, which a server may not have built yet.
+import { useState } from 'react';
 import { ApiError } from '../../api/client';
-import { count, dateShort, money, timeOfDay } from '../../lib/format';
+import { count, oneCost, utcStamp, utcTime, utcWhen } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { usePhone } from '../../lib/usePhone';
 import { href } from '../../shell/route';
+import { ChartCard } from '../../ui/ChartCard';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
 import { filterHref } from '../../ui/filter';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
-import { doneOf, etaOf, eventWords, type Explain, type Job, type JobEvent, shortId, timelineOf, when } from './batch';
-import { DoneBar, JobState, Lanes } from './BatchJobs';
-import { Timeline } from './Timeline';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader } from '../../ui/kit';
+import { StatTile } from '../../ui/StatTile';
+import { statusOf } from '../../ui/status';
+import { StatusMark } from '../../ui/StatusIcon';
+import { CallerLink } from '../calls/CallerLink';
+import { deadline, etaOf, eventWords, type Explain, type Job, type JobEvent, kindWords, lanesOf, shortId, timelineOf } from './batch';
+import { DoneBar, Lanes, savingText } from './BatchJobs';
+import { Timeline, TimelineLarge } from './Timeline';
 
 // notBuilt is the 404 a server answers for a part it has not built: "... is not built yet".
 function notBuilt(e: unknown): boolean {
@@ -25,27 +32,20 @@ function missing(e: unknown): boolean {
   return e instanceof ApiError && e.status === 404 && !notBuilt(e);
 }
 
-function Figure({ label, value, title }: { label: string; value: string; title?: string }) {
-  return (
-    <div className="bj-fig" title={title}>
-      <div className="bj-fig-l">{label}</div>
-      <div className="bj-fig-v">{value}</div>
-    </div>
-  );
-}
-
-// MoneyLine is the four figures; when the hedge tax pushed savings below zero, a line says why.
+// MoneyLine is the four figures as tiles, each with what it is under its number, so the row is even. A job that cost
+// more than sync has its Savings in the failing tone (the tile's tone, as the chip's in the list's row); when the hedge
+// tax did it, a note says why.
 function MoneyLine({ job }: { job: Job }) {
   return (
     <>
-      <div className="bj-money" data-testid="money-line">
-        <Figure label="Cost" value={money(job.cost_usd)} />
-        <Figure label="Sync equivalent" value={money(job.sync_equivalent_usd)} title="What every row would have cost on sync" />
-        <Figure label="Savings" value={money(job.savings_usd)} />
-        <Figure label="Hedge tax" value={money(job.superseded_usd)} title="Paid for late answers that lost to a faster lane" />
+      <div className="tiles bj-money" data-testid="money-line">
+        <StatTile label="Cost" value={oneCost(job.cost_usd)} hint="What the rows cost on the lanes they ran" />
+        <StatTile label="Sync equivalent" value={oneCost(job.sync_equivalent_usd)} hint="What every row would have cost on sync" />
+        <StatTile label="Savings" value={savingText(job.savings_usd)} tone={job.savings_usd < 0 ? 'fail' : undefined} hint="Sync equivalent minus cost" />
+        <StatTile label="Hedge tax" value={oneCost(job.superseded_usd)} hint="Paid for late answers that lost to a faster lane" />
       </div>
       {job.savings_usd < 0 && job.superseded_usd > 0 && (
-        <p className="bj-note bj-why">Escalated to sync, so the hedge tax was paid with no batch discount.</p>
+        <p className="note bj-says"><Icon name="info" size={14} />Escalated to sync, so the hedge tax was paid with no batch discount.</p>
       )}
     </>
   );
@@ -53,113 +53,87 @@ function MoneyLine({ job }: { job: Job }) {
 
 const STATES = ['queued', 'running', 'succeeded', 'failed', 'canceled'] as const;
 
+// Counts is the rows done, said once, then the rows in each state under the kit's word for it. Rows that failed
+// are red; "Failed 0" is plain.
 function Counts({ job }: { job: Job }) {
-  const { done, total } = doneOf(job);
   return (
     <Card className="bj-card">
       <CardHeader title="Rows" />
       <div className="bj-counts" data-testid="counts">
-        <div className="bj-counts-h">
-          <DoneBar job={job} />
-          <span className="muted">{`${count(done)} of ${count(total)} rows done`}</span>
-        </div>
+        <DoneBar job={job} words="rows done" />
         <div className="bj-states">
-          {STATES.map((s) => (
-            <span key={s} className={`bj-state bj-s-${s}`}>
-              <b>{count(job.counts[s] ?? 0)}</b> {s}
-            </span>
-          ))}
+          {STATES.map((s) => {
+            const n = job.counts[s] ?? 0;
+            return (
+              <span key={s} className={s === 'failed' && n > 0 ? 'bj-state bad' : 'bj-state'}>
+                {statusOf(s).word} <b className="num">{count(n)}</b>
+              </span>
+            );
+          })}
         </div>
       </div>
     </Card>
   );
 }
 
-// at is an event's time: "14:03:12" today, else "Nov 23, 14:03:12".
-function at(iso: string, now: Date): string {
-  return new Date(iso).toDateString() === now.toDateString() ? timeOfDay(iso) : `${dateShort(iso)}, ${timeOfDay(iso)}`;
+// eventTime is an event's time to the second, in UTC: the time of day on now's UTC day, as utcWhen writes it, else
+// the date with it.
+function eventTime(iso: string, now: Date): string {
+  const time = utcTime(iso);
+  return utcWhen(iso, now) === time ? time : utcStamp(iso, true);
 }
 
-// Event is one event on a phone: its time and kind (with its chunk and rows) on one line, its detail
-// under them.
-function Event({ e, now }: { e: JobEvent; now: Date }) {
-  const words = eventWords(e, now);
-  return (
-    <li className="bj-ev">
-      <div className="bj-ev1">
-        <span className="bj-nowrap">{at(e.at, now)}</span>
-        <span className="mono bj-strong">{e.kind}</span>
-        {e.chunk_id && <span className="mono muted">{shortId(e.chunk_id)}</span>}
-        {e.rows ? <span className="muted">{`${count(e.rows)} ${e.rows === 1 ? 'row' : 'rows'}`}</span> : null}
-      </div>
-      {words && <div className="bj-ev2">{words}</div>}
-    </li>
-  );
-}
-
-function Events({ events, now }: { events: JobEvent[]; now: Date }) {
+// Events are the job's events, oldest first, on the kit's table: a phone gets each as a two-line row, the time
+// and the kind, then the chunk, the rows and the detail.
+function Events({ events, now, onRefresh }: { events: JobEvent[]; now: Date; onRefresh(): void }) {
   const sorted = [...events].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id - b.id);
-  const phone = usePhone();
+  const columns: Column<JobEvent>[] = [
+    // UTC, as the lists write a time: "14:03:12" on today's UTC day. On another day the date comes first and the
+    // seconds stay, "Nov 23, 14:03:12": a job plans, submits and escalates seconds apart, on whatever day it ran.
+    { key: 'time', header: 'Time (UTC)', label: 'Time', nowrap: true, cell: (e) => eventTime(e.at, now) },
+    { key: 'kind', header: 'Kind', nowrap: true, phone: 'end', phoneLabel: false, cell: (e) => kindWords(e.kind) },
+    { key: 'chunk', header: 'Chunk', nowrap: true, mono: true, cell: (e) => (e.chunk_id ? shortId(e.chunk_id) : null) },
+    { key: 'rows', header: 'Rows', nowrap: true, align: 'right', cell: (e) => (e.rows ? count(e.rows) : null) },
+    // The detail is the one cell that wraps: the others stay on one line (the kit's nowrap).
+    { key: 'detail', header: 'Detail', phoneLabel: false, cell: (e) => eventWords(e, now) || null },
+  ];
   return (
     <Card className="bj-card">
       <CardHeader title="Events" />
-      {sorted.length === 0 ? (
-        <p className="bj-note">No events yet.</p>
-      ) : phone ? (
-        <ul className="bj-list" aria-label="Events">
-          {sorted.map((e) => <Event key={e.id} e={e} now={now} />)}
-        </ul>
-      ) : (
-        <div className="bj-wrap">
-          <table className="bj-table bj-events" aria-label="Events">
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Kind</th>
-                <th>Chunk</th>
-                <th className="r">Rows</th>
-                <th>Detail</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((e) => (
-                <tr key={e.id}>
-                  <td className="bj-nowrap">{at(e.at, now)}</td>
-                  <td className="mono">{e.kind}</td>
-                  <td className="mono">{e.chunk_id ? shortId(e.chunk_id) : ''}</td>
-                  <td className="r">{e.rows ? count(e.rows) : ''}</td>
-                  <td className="bj-detail">{eventWords(e, now)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataTable
+        label="Events" rows={sorted} columns={columns} rowKey={(e) => String(e.id)}
+        empty={(
+          <EmptyState className="sm" icon="hist" title="No events yet" action={<Button variant="primary" size="sm" onClick={onRefresh}>Refresh</Button>}>
+            The job writes one as it plans, submits and finishes its chunks.
+          </EmptyState>
+        )}
+      />
     </Card>
   );
 }
 
-// Explained is the timeline and the events, or one line when the server has no explain part.
+// Explained is the timeline and the events, or one note when the server has no explain part. The timeline is in
+// the kit's chart card, which also says that a job has no chunk yet; its expand button opens it large.
 function Explained({ job, explain, now }: { job: Job; explain: { data?: Explain; error?: unknown; reload(): void }; now: Date }) {
+  const [large, setLarge] = useState(false);
   if (explain.error) {
-    if (notBuilt(explain.error)) return <p className="bj-note bj-unbuilt">This server does not explain batch jobs yet.</p>;
+    if (notBuilt(explain.error)) return <p className="note bj-says"><Icon name="info" size={14} />The timeline and the events are not on this server yet.</p>;
     return <ErrorState error={explain.error} onRetry={explain.reload} />;
   }
   if (!explain.data) return null;
   const chunks = explain.data.chunks ?? [];
+  const t = timelineOf(job, explain.data, now);
   return (
     <>
-      <Card className="bj-card">
-        <CardHeader title="Timeline" />
-        {chunks.length === 0 ? (
-          <p className="bj-note">No chunks yet: the job has not sent any rows.</p>
-        ) : (
-          <div className="bj-cb">
-            <Timeline t={timelineOf(job, explain.data, now)} chunks={chunks} />
-          </div>
-        )}
-      </Card>
-      <Events events={explain.data.events ?? []} now={now} />
+      <ChartCard className="bj-card" title="Timeline" subtitle="Each chunk from submit to end, in UTC"
+        onExpand={chunks.length > 0 ? () => setLarge(true) : undefined}
+        empty={chunks.length === 0 && (
+          <EmptyState className="sm" icon="chart" title="No chunks yet">Each chunk shows here from submit to end once the job has sent its first rows.</EmptyState>
+        )}>
+        <Timeline t={t} chunks={chunks} />
+      </ChartCard>
+      {large && <TimelineLarge t={t} chunks={chunks} onClose={() => setLarge(false)} />}
+      <Events events={explain.data.events ?? []} now={now} onRefresh={explain.reload} />
     </>
   );
 }
@@ -170,32 +144,34 @@ export function BatchJob({ id }: { id: string }) {
   const explain = useApi<Explain>(`${path}/explain`);
   const now = new Date();
   const j = job.data;
+  const gone = missing(job.error);
   const reload = () => {
     job.reload();
     explain.reload();
   };
 
   let body;
-  if (missing(job.error)) body = <EmptyState title="No batch job with this id" action={<a className="link" href={href('batch')}>All jobs</a>} />;
-  else if (job.error) body = <ErrorState error={job.error} onRetry={job.reload} />;
+  if (gone) {
+    body = (
+      <EmptyState gone icon="stack" title="No batch job with this id" action={<Button variant="primary" href={href('batch')}>Back to Batch jobs</Button>}>
+        The id in the address matches no job on this server.
+      </EmptyState>
+    );
+  } else if (job.error) body = <ErrorState error={job.error} onRetry={job.reload} />;
   else if (!j) body = null;
   else {
     const eta = etaOf(j, now);
     body = (
-      <div className="content bj-content">
+      <div className="content">
         <div className="bj-info">
-          <span className="mono bj-strong">{j.operation}</span>
-          <JobState state={j.state} />
-          <Lanes job={j} />
-          {j.deadline_at && <span>Deadline {when(j.deadline_at, now)}</span>}
+          <EntityLink kind="operation" name={j.operation} variant="tag" />
+          {lanesOf(j).length > 0 && <span>Lanes <Lanes job={j} /></span>}
+          {j.deadline_at && <span>Deadline {deadline(j.deadline_at)} UTC</span>}
           {eta && <span>Done in {eta}</span>}
           {j.cancel_reason && <span>Canceled: {j.cancel_reason}</span>}
-          <span>By {j.created_by}</span>
-          <a className="link" href={filterHref('calls', { job_id: id })}>Calls of this job</a>
+          {j.created_by && <span>By <CallerLink name={j.created_by} variant="tag" /></span>}
         </div>
-        <Card className="bj-card">
-          <MoneyLine job={j} />
-        </Card>
+        <MoneyLine job={j} />
         <Counts job={j} />
         <Explained job={j} explain={explain} now={now} />
       </div>
@@ -206,9 +182,22 @@ export function BatchJob({ id }: { id: string }) {
     <div className="bj">
       <PageHeader
         icon="stack"
-        title={missing(job.error) ? 'Batch job' : shortId(id)}
+        // A job has no name of its own: the operation it runs names the page, as its row does in the list, and the id
+        // after it tells it from the others. Until the job is read the page has its short id.
+        title={gone ? 'Batch job' : j?.operation || shortId(id)}
+        label={gone ? 'Batch job' : shortId(id)}
+        idChip={gone ? undefined : id}
+        idShort={shortId(id)}
+        status={j && <StatusMark value={j.state} word />}
         crumbs={[{ label: 'Batch', href: href('batch') }]}
-        actions={<Button size="sm" onClick={reload}>Refresh</Button>}
+        // The job's calls are a link a person sees as one: an outline button of the header, beside Refresh. It
+        // names its range, All time: the call list's own is the last 24 hours, where an older job has no call.
+        actions={(
+          <>
+            {!gone && <Button size="sm" icon="calls" href={filterHref('calls', { job_id: id, range: 'all' })}>Calls of this job</Button>}
+            <Button size="sm" onClick={reload}>Refresh</Button>
+          </>
+        )}
       />
       <div className="scroll">{body}</div>
     </div>

@@ -36,12 +36,9 @@ export function monoLinks(path: string, text: string): string[] {
 export const MONEY_ALLOWED: Record<string, string> = {
   '../lib/format.ts': 'money, the helper for amounts',
   '../lib/objects.ts': 'priceUsd, the helper for prices',
-  '../screens/alerts/AlertChart.tsx': "the chart's axis labels",
-  '../screens/analytics/Chart.tsx': "the chart's axis labels",
-  '../screens/budget/BurnChart.tsx': "the chart's axis labels",
+  '../ui/charts/axis.ts': "a chart's axis labels (axisText)",
   '../screens/spend/data.ts': "the chart's axis labels (axisFormat)",
   '../screens/experiments/units.ts': "an experiment's metric, in the server's report units",
-  '../screens/experiments/History.tsx': "an experiment's metric, in the server's report units",
   '../screens/experiments/ExperimentForm.tsx': "a guardrail's amount, in the experiment's units",
 };
 

@@ -1,0 +1,89 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The dashboards screen. Every class here starts with dash-, so nothing reaches another screen or a kit sheet. */
+.dash{position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
+
+/* the bar: the strip of dashboards, then the controls */
+.dash-bar{display:flex;flex-direction:column;flex:none;min-width:0}
+.dash-tabs{display:flex;align-items:center;gap:2px;flex:none;min-width:0;padding:10px 14px 8px 20px;overflow-x:auto;scrollbar-width:none}
+.dash-tabs::-webkit-scrollbar{display:none}
+.dash-tab{display:inline-flex;align-items:center;gap:6px;flex:none;height:28px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:var(--muted);font-size:13px;font-weight:500;white-space:nowrap;text-decoration:none;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
+.dash-tab:hover{background:var(--hover);color:var(--text)}
+.dash-tab.on{background:var(--violet-tint);color:var(--violet)}
+.dash-tab:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.dash-sep{flex:none;width:1px;height:18px;margin:0 6px;background:var(--line)}
+.dash-tb{padding-top:0}
+
+/* the project's own dashboards: the strip's last item (the kit's quiet button, which keeps its width in the row),
+   the form that names one, a chart's own filter, a line that says a save was refused, and the wait for the list */
+.dash-new{flex:none}
+.dash-form{display:flex;flex-direction:column;gap:16px;min-width:0}
+.dash-only{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
+.dash-err{color:var(--red);font-size:13px;overflow-wrap:anywhere}
+/* who gets a chart added to the project's dashboard: one quiet line in the sheet's foot */
+.dash-who{font-size:13px}
+.dash-wait{min-height:120px}
+
+/* the body: the tiles and the grid scroll under the bar, and what stands in for them (nothing to show, a filter
+   refused) sits in the middle of the room that is left */
+.dash-body{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;padding:6px 20px 56px}
+.dash-tiles{flex:none;margin-bottom:14px}
+.dash-grid{flex:none}
+/* Under the cards of a dashboard whose every card is empty: when calls show up, and the way to ask again. */
+.dash-again{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 12px;flex:none;margin:18px 0 0;color:var(--muted);font-size:13px;line-height:1.5}
+.dash-num{margin:auto 0;padding:18px 0;color:var(--text);font-size:30px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+/* a range with no value: the faint dash of an empty cell, so it does not read as a minus sign */
+.dash-num.dash-none{color:var(--faint)}
+
+@media (max-width:767px){
+  /* the strip starts where the header does; the kit fades the end that has more to scroll to ([data-more]) */
+  .dash-tabs{padding:10px 12px 8px 16px}
+  /* a finger needs more than the pill: a wider hit area that does not move the layout */
+  .dash-tab{position:relative;height:32px}
+  .dash-tab::after{content:"";position:absolute;inset:-7px -4px}
+  .dash-body{padding:6px 16px 40px}
+}
+
+/* a chart opened large: the plot's card, its series, the calls behind it. The peek's body pads itself. */
+.dash-pk-body{display:flex;flex-direction:column;gap:28px;min-width:0}
+.dash-pk-sec{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dash-pk-h{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;min-height:28px}
+.dash-pk-h h2{margin:0;color:var(--text);font-size:14px;font-weight:600;white-space:nowrap}
+/* the line beside a heading; it takes the room, so what follows it sits at the right */
+.dash-pk-sub{flex:1 1 0;min-width:0;overflow:hidden;color:var(--muted);font-size:12.5px;text-overflow:ellipsis;white-space:nowrap}
+/* the switches of a head, at its right; on a phone they take a line of their own under the heading */
+.dash-pk-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+/* a series' name beside its swatch, the kit's own dot in the color of the series' line */
+.dash-pk-name{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.dash-pk-all{font-weight:600}
+/* the calls: a cell stays on one line, as in the call list. The last one, the vendor, holds up to three chips
+   beside the name: in a 720px card they go under the name when the line has no room for them, so no row is cut
+   at the right and the card does not scroll sideways. */
+@media (min-width:768px){
+  .dash-pk-calls :is(th,td){white-space:nowrap}
+  .dash-pk-calls td:last-child{white-space:normal}
+  .dash-pk-calls td:last-child .calls-cell{flex-wrap:wrap;row-gap:4px;padding:6px 0}
+  /* seven columns in a 720px card: 6px at each side of a cell, as the call list has; the first cell is the status mark */
+  .dash-pk-calls :is(th,td):not(:first-child){padding-left:6px}
+  .dash-pk-calls :is(th,td):not(:first-child):not(:last-child){padding-right:6px}
+}
+@media (max-width:767px){
+  .dash-pk-ctl{flex:1 1 100%}
+  /* a line of a series' card: its label is a phrase ("Against the 7 days before"), longer than the 124px a table's
+     label has. Here the label's column is as wide as the phrase and wraps a longer one, so it never runs under
+     its value. */
+  .dash-pk-body .dash-pk-sec .dtbl .dtbl-row > .dtbl-named:not(.dtbl-nil){grid-template-columns:minmax(0,172px) minmax(0,1fr)}
+  .dash-pk-body .dash-pk-sec .dtbl .dtbl-named > .dtbl-lbl{white-space:normal}
+}
+
+/* a chart the address describes: its own toolbar over the plot (the saved views, the metric, the grouping, the
+   filter). The peek's body pads it, so the kit's own padding goes; it belongs to the card under it and sits 12px
+   over it, closer than a section does to the next. */
+.dash-pk-body > .dash-pick{margin-bottom:-16px;padding:0}
+.dash-sel{flex:1 1 150px;min-width:0;max-width:220px}
+.dash-by{flex:none;color:var(--muted);font-size:13px}
+@media (max-width:767px){
+  /* a phone: the metric and the grouping hold the first line, the saved views and the filter the next */
+  .dash-pick > :is(.dash-sel,.dash-by){order:-1}
+}

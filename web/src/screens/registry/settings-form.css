@@ -1,45 +1,67 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The settings form (SettingsForm.tsx). Every rule sits under .sf, the form's root, so nothing reaches another screen. */
+/* The settings form (SettingsForm.tsx). Every rule sits under .sf, the form's root, so nothing reaches another screen, or
+   names a class of the form's own (.sf-in, in a fold another part of an editor draws with FoldSection). */
 .sf{display:flex;flex-direction:column;gap:20px;min-width:0;min-inline-size:0;margin:0;padding:0;border:0}
 
-/* a block: its title, one line of what it is for, then its fields */
+/* a block, where the form is drawn without fold: its title, one line of what it is for, then its fields */
 .sf .sf-block{display:flex;flex-direction:column;min-width:0}
 .sf .sf-block{padding-top:4px}
+/* in an editor's sheet the first block's heading is on the line of the section's title beside it */
+.oe-sheet .sf > .sf-block:first-child{padding-top:1px}
 .sf .sf-block + .sf-block{padding-top:20px;border-top:1px solid var(--line)}
 .sf .sf-block h4{margin:0;font-size:13px;font-weight:600;color:var(--text)}
 .sf .sf-bd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}
 .sf .sf-fields{display:flex;flex-direction:column;gap:16px;margin-top:12px}
-/* a row list's add button: its icon starts at the fields' left edge, the ghost button's padding hanging outside */
-.sf .rowlist-add{margin-left:-10px}
+/* With fold the blocks are sections of the sheet (ui Section), which carry their own space and line: the line over
+   the first of them after the editor's own section, and the whole width of a closed fold, are the kit's. */
+.sf.sf-folds{gap:0}
+
+/* what a fold holds, at the right of its title while it is closed: open, its hint says it */
+.fsec > .fsec-h > .sf-in{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.fsec:not(.closed) > .fsec-h > .sf-in{display:none}
+/* a phone has no room for it beside the title: every fold says it on a line of its own, under the title's text */
+@media (max-width:767px){
+  .fsec > .fsec-h > .sf-in{flex:1 1 100%;padding-left:22px}
+}
 
 /* Prose, not figures: the app's tabular figures draw a hyphen as wide as a digit ("eu - west - 1"). */
 .sf :is(.sf-bd,.sf-what,.sf-note,.sf-src){font-variant-numeric:normal;font-feature-settings:"cv11" 1}
 
-/* a field: label, what it is, the control, notes, then where its value comes from */
-.sf .sf-f{gap:5px}
+/* a field, in two parts, one under the other: its label and one line of what it is (sf-fl), then the control, notes
+   and where its value comes from (sf-fc). In a section of a sheet the field stands in the section's fields column
+   as any field of the kit does, and the line of what it is is behind the help mark after its label. */
+.sf .sf-f{gap:6px}
+.sf .sf-fl{display:flex;flex-direction:column;gap:2px;min-width:0}
+.sf .sf-fc{display:flex;flex-direction:column;gap:5px;min-width:0}
+.sf .sf-fl label{font-size:13px;font-weight:500;color:var(--text-2)}
 .sf .sf-l{font-size:13px;font-weight:500;color:var(--text-2)}
-.sf .sf-what{max-width:64ch;margin-top:-2px;font-size:12.5px;line-height:1.4;color:var(--muted)}
+.sf .sf-what{max-width:64ch;font-size:12.5px;line-height:1.4;color:var(--muted)}
 .sf .sf-note{font-size:12.5px;line-height:1.4;color:var(--muted)}
-.sf .sf-src{display:flex;align-items:center;gap:4px;min-height:24px;font-size:12.5px;line-height:1.4;color:var(--faint);overflow-wrap:anywhere}
+.sf .sf-src{font-size:12.5px;line-height:1.4;color:var(--faint);overflow-wrap:anywhere}
 .sf .sf-src > span{min-width:0}
-/* On a desktop the line of where a value comes from sits right of the label, so a field is a row shorter. */
+/* what a value set here stands over starts the line, so its first letter is a capital */
+.sf .sf-src .sf-more{display:inline-block}
+.sf .sf-src .sf-more::first-letter{text-transform:uppercase}
+/* a label's row: the label, a help mark after it, and at its end "Set here" with the small button that clears the
+   field, Clear */
+.sf .sf-lh{display:flex;align-items:center;gap:6px;min-width:0;min-height:20px}
+.sf .sf-set{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:12.5px;line-height:20px;color:var(--faint);white-space:nowrap}
+/* as high as the label's row, so a field set here is no taller than one that is not; a phone keeps the kit's height
+   for a finger */
 @media (min-width:768px){
-  .sf .sf-f{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:16px;align-items:baseline}
-  .sf .sf-f > *{grid-column:1 / -1}
-  .sf .sf-f > :is(label,.sf-l):first-child{grid-column:1;grid-row:1;white-space:nowrap}
-  .sf .sf-f > .sf-src{grid-column:2;grid-row:1;justify-self:end;max-width:min(42ch,100%);min-height:0;text-align:right}
+  .sf .sf-lh .sf-x{height:20px;padding:0 6px}
 }
-.sf .sf-x{width:24px;height:24px;border-radius:6px}
-.sf .sf-x svg{width:13px;height:13px}
+.sf .sf-x{flex:none}
 
 /* the prompt: the picker, then by label or by a pinned version */
 .sf .sf-pr{display:flex;gap:8px;min-width:0;flex-wrap:wrap}
 .sf .sf-by{flex:0 0 160px;width:160px}
 .sf .sf-pv{flex:1 1 160px;min-width:0;max-width:none}
-/* A picked value that names a stored object (a group, a model, a prompt, a label, a vendor) is in mono, as names are
-   everywhere else; a placeholder stays sans. OperationForm's own pickers sit in .of, outside .sf. */
+/* A picked value that names a model, a prompt, a label or a vendor is in mono, as those are everywhere else; a
+   placeholder stays sans. An operation's group is a name in the text face and is not marked. OperationForm's own
+   pickers sit in .of, outside .sf. */
 :is(.sf,.of) .sf-name .combo-in:not(:placeholder-shown),:is(.sf,.of) select.sf-name:not(.sel-ph){font-family:var(--mono);font-size:12.5px}
 
 /* the cache block set here: its fields, set off from the Inherit / Set here choice */
@@ -54,12 +76,7 @@
 .sf .sf-pick > .swt-row{flex:0 1 auto}
 .sf .sf-f > .rowlist,.sf .sf-f > .sf-flex{margin-top:6px}
 
-/* On a phone the line of where a value comes from sits right under the label, above what the field is. */
 @media (max-width:767px){
-  .sf .sf-f > :is(label,.sf-l):first-child{order:-2}
-  .sf .sf-f > .sf-src{order:-1;min-height:0}
-}
-@media (max-width:640px){
   .sf .sf-by{flex-basis:100%;width:100%}
   .sf .sf-sub{padding-left:10px}
 }

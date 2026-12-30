@@ -123,16 +123,23 @@ const linesOf = (drawer: HTMLElement) => [...drawer.querySelectorAll('.oe-lines 
 const wordsOf = (drawer: HTMLElement) => within(drawer).getByRole('region', { name: 'In words' }).querySelector('p')?.textContent;
 const alertOf = (drawer: HTMLElement) => within(drawer.querySelector('.oe-foot') as HTMLElement).getByRole('alert').textContent;
 const card = async (title: string) => (await screen.findByText(title, { selector: '.card-h *' })).closest('.card') as HTMLElement;
-const opRows = () => [...document.querySelectorAll('.rg-ov')].map((r) => r.textContent);
+// rowText is a table row as a person reads it on a wide screen: its cells' text, without the column name a cell
+// carries for a phone and a screen reader.
+const rowText = (r: Element) => {
+  const row = r.cloneNode(true) as Element;
+  row.querySelectorAll('.dtbl-lbl').forEach((l) => l.remove());
+  return row.textContent;
+};
+const opRows = () => [...document.querySelectorAll('.ov-row')].map(rowText);
 // A review line is a sentence: no brace, bracket or quote of a JSON value.
 const expectWords = (lines: string[]) => {
   expect(lines.length).toBeGreaterThan(0);
   expect(lines.join(' ')).not.toMatch(/[{}[\]"]/);
 };
 
-// review presses Review changes, waits for the dry run's answer and returns the lines it says.
-async function review(user: UserEvent, drawer: HTMLElement): Promise<string[]> {
-  await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+// review presses Review changes (Review and create on a new override), waits for the dry run's answer and returns the lines it says.
+async function review(user: UserEvent, drawer: HTMLElement, label: 'Review changes' | 'Review and create' = 'Review changes'): Promise<string[]> {
+  await user.click(within(drawer).getByRole('button', { name: label }));
   await within(drawer).findByText(/dry run/);
   return linesOf(drawer);
 }
@@ -170,7 +177,7 @@ describe('override form: the operation page', () => {
     await user.selectOptions(within(drawer).getByRole('combobox', { name: 'Thinking' }), 'low');
     expect(wordsOf(drawer)).toBe('For tenant t-1 on operation support.reply: thinking low.');
 
-    const lines = await review(user, drawer);
+    const lines = await review(user, drawer, 'Review and create');
     expectWords(lines);
     expect(lines.join(' ')).toContain('t-1');
     const spec = { tenant: 't-1', operation: 'support.reply', settings: { thinking: 'low' } };
@@ -201,14 +208,14 @@ describe('override form: the operation page', () => {
     await user.click(await within(drawer).findByRole('option', { name: /^support/ }));
     expect(wordsOf(drawer)).toBe('For tenant acme on group support: sets nothing yet.');
     expect(drawer.querySelector('[data-field="settings.max_tokens"] .sf-src')?.textContent).toBe('Inherited: 1,024, from group support');
-    await review(user, drawer);
+    await review(user, drawer, 'Review and create');
     expect(bodyOf(puts(calls).at(-1)!).spec).toEqual({ tenant: 'acme', group: 'support' });
-    await user.click(within(drawer).getByRole('button', { name: 'Back to the form' }));
+    await user.click(within(drawer).getByRole('button', { name: 'Back' }));
 
     await user.selectOptions(within(drawer).getByRole('combobox', { name: 'Applies to' }), 'Every operation');
     expect(within(drawer).queryByRole('combobox', { name: 'Group' })).toBeNull();
     expect(wordsOf(drawer)).toBe('For tenant acme on every operation: sets nothing yet.');
-    expectWords(await review(user, drawer));
+    expectWords(await review(user, drawer, 'Review and create'));
     expect(bodyOf(puts(calls).at(-1)!).spec).toEqual({ tenant: 'acme' });
   });
 
@@ -217,25 +224,25 @@ describe('override form: the operation page', () => {
     await user.click(within(await card('Overrides')).getByRole('button', { name: 'New override' }));
     const drawer = await screen.findByRole('dialog', { name: 'New override' });
     await user.type(within(drawer).getByLabelText('Name'), 'nobody');
-    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     expect(alertOf(drawer)).toBe('Set a tenant, an entity or both.');
 
     await user.type(within(drawer).getByLabelText('Entity'), ' user-42');
-    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     expect(alertOf(drawer)).toBe('An entity is at most 256 bytes, with no space at either end.');
     expect(document.activeElement).toBe(within(drawer).getByLabelText('Entity'));
 
     await user.clear(within(drawer).getByLabelText('Entity'));
     await user.type(within(drawer).getByLabelText('Entity'), 'user-42');
     await user.selectOptions(within(drawer).getByRole('combobox', { name: 'Applies to' }), 'One group');
-    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     expect(alertOf(drawer)).toBe('Pick the group.');
     expect(drawer.querySelector('[data-field="group"] .field-err')?.textContent).toBe('Pick the group.');
 
     // A settings field the server would refuse is said under that field too, named by its full path, and
     // with the group still to pick, both problems are marked at once.
     await user.type(within(drawer).getByRole('spinbutton', { name: 'Max tokens' }), '-5');
-    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     expect(alertOf(drawer)).toBe('Max tokens is a whole number, 0 or more. 1 more problem to fix.');
     expect(drawer.querySelector('[data-field="settings.max_tokens"] .field-err')?.textContent).toBe('Max tokens is a whole number, 0 or more.');
     expect(drawer.querySelector('[data-field="group"] .field-err')?.textContent).toBe('Pick the group.');
@@ -297,13 +304,23 @@ describe('override form: the operation page', () => {
     const store = { ...objects(), override: [] };
     const { user } = renderWithApp({ routes: serve(store), hash: '#/operations/support.classify' });
     const overrides = await card('Overrides');
-    expect(within(overrides).getByText('No overrides.')).toBeTruthy();
+    // The empty card says what an override is, and its one New override stands under that sentence.
+    const empty = within(overrides).getByText('No overrides').closest('.empty')!;
+    expect(empty.querySelector('.empty-b')!.textContent).toBe("An override changes this operation's settings for one tenant or entity.");
     const buttons = within(overrides).getAllByRole('button', { name: 'New override' });
     expect(buttons).toHaveLength(1);
-    expect(buttons[0].closest('.card-h')).toBeTruthy();
+    expect(buttons[0].closest('.empty-a')).toBeTruthy();
     await user.click(buttons[0]);
     const drawer = await screen.findByRole('dialog', { name: 'New override' });
     expect((within(drawer).getByRole('combobox', { name: 'Operation' }) as HTMLInputElement).value).toBe('support.classify');
+  });
+
+  it('tells a reader what an override is on a card with none, with no New override', async () => {
+    renderWithApp({ routes: [signedInAs('read'), ...serve({ ...objects(), override: [] })], hash: '#/operations/support.classify' });
+    const empty = within(await card('Overrides')).getByText('No overrides').closest('.empty')!;
+    expect(empty.querySelector('.empty-b')!.textContent).toBe("An override changes this operation's settings for one tenant or entity.");
+    expect(empty.querySelector('.empty-a')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New override' })).toBeNull();
   });
 
   it('shows a reader the overrides in words, with no New override and no Edit', async () => {
@@ -344,7 +361,7 @@ describe('override form: who may edit, the other checks, and what the card lists
     await user.selectOptions(within(drawer).getByRole('combobox', { name: 'Applies to' }), 'One operation');
     expect((within(drawer).getByRole('combobox', { name: 'Operation' }) as HTMLInputElement).value).toBe('');
     expect(wordsOf(drawer)).toBe('For tenant acme on an operation not picked yet: sets nothing yet.');
-    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     expect(alertOf(drawer)).toBe('Pick the operation.');
     expect(drawer.querySelector('[data-field="operation"] .field-err')?.textContent).toBe('Pick the operation.');
     await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
@@ -379,7 +396,7 @@ describe('override form: who may edit, the other checks, and what the card lists
     await user.type(within(drawer).getByLabelText('Entity'), 'user-42');
     await user.type(within(drawer).getByRole('spinbutton', { name: 'Max tokens' }), '512');
     expect(wordsOf(drawer)).toBe('For entity user-42 on operation support.reply: max tokens 512.');
-    expectWords(await review(user, drawer));
+    expectWords(await review(user, drawer, 'Review and create'));
     const spec = bodyOf(puts(calls).at(-1)!).spec as Record<string, unknown>;
     expect(spec).toMatchObject({ entity: 'user-42', operation: 'support.reply', settings: { max_tokens: 512 } });
     expect(spec.tenant ?? '').toBe('');

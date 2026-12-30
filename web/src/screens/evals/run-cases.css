@@ -1,74 +1,79 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* A run's cases (RunCases.tsx) and one case opened in place (CaseDetail.tsx). The table is a dtbl
-   (styles/datatable.css); these rules add the chevron, the one-line cells, the opened row and the pinned case. */
-.ev-page .cs-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:8px}
-.ev-page .cs-head .ev-h2{margin:0}
+/* A run's cases (RunCases.tsx) and one case opened in place (CaseDetail.tsx). The table is the kit's DataTable
+   (styles/datatable.css); these rules lay out its columns and what its cells hold, the opened case and the
+   pinned one. */
+/* The card's header (the kit's card-h): the title, the note on what pass and fail read right after it (the
+   header's beside), and the filter at the right edge. It wraps where the three do not fit one line. */
+.ev-page .cs-head{flex-wrap:wrap;gap:8px 16px;padding-bottom:10px}
 .ev-page .cs-head .cs-measure{font-size:13px}
 .ev-page .cs-head .seg{margin-left:auto}
-.ev-page .cs-card{overflow:hidden}
+/* The card clips what it holds to its corners (an open case's tint, a ticked row) without being a scroll box, so
+   the bar of the ticked cases still sticks to the page's. */
+.ev-page .cs-card{overflow:clip}
 .ev-page .cs-card > .ev-hold{padding-top:10px}
-.ev-page .cs-table{table-layout:fixed;min-width:calc(480px + var(--cs-n, 2) * 220px)}
-.ev-page .cs-table col.cs-c-tw{width:46px}
-.ev-page .cs-table col.cs-c-id{width:112px}
-.ev-page .cs-table col.cs-c-exp{width:17%}
-.ev-page .cs-table tbody th,.ev-page .cs-table tbody td{vertical-align:top;padding-top:10px;padding-bottom:10px}
-.ev-page .cs-table .dtbl-row{scroll-margin-top:12px}
-.ev-page .cs-table td.cs-twc{padding-right:0}
-.ev-page .cs-tw{display:flex;align-items:center;justify-content:center;width:24px;height:24px;margin-top:-2px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
-.ev-page .cs-tw:hover{background:var(--hover);color:var(--text)}
-.ev-page .cs-tw svg{transition:transform 150ms var(--ease)}
-.ev-page .cs-tw[aria-expanded="true"] svg{transform:rotate(90deg)}
-/* the checkbox before the chevron (RunCases.tsx, for the bulk actions): the first column widens to hold both */
-.ev-page .cs-table.pick col.cs-c-tw{width:72px}
-.ev-page .cs-tws{display:flex;align-items:center;gap:8px}
-.ev-page .cs-ck{display:block;flex:none;width:15px;height:15px;margin:0;accent-color:var(--fill);cursor:pointer}
-.ev-page .cs-table thead td.cs-twc{vertical-align:middle}
-.ev-page .cs-table th.dtbl-title > *{display:block;width:fit-content}
-/* a long case id is cut with an ellipsis; its span's title holds it whole (RunCases.tsx) */
-.ev-page .cs-table th.dtbl-title > .cs-id{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ev-page .cs-table th.dtbl-title > * + *{margin-top:4px}
-.ev-page .cs-2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;color:var(--text-2)}
-.ev-page .cs-1{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:12.5px}
-.ev-page .cs-sc{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin-top:3px;font-size:12.5px;color:var(--muted)}
-.ev-page .cs-sc .st{font-size:12.5px}
-.ev-page .cs-sc .st b{font-family:var(--mono);font-weight:500}
-.ev-page .cs-table tr.cs-x > td{height:auto;padding:16px 16px 18px 62px;background:var(--well)}
-.ev-page .cs-table.pick tr.cs-x > td{padding-left:88px}
-.ev-page .cs-none{margin:0;padding:28px 16px;text-align:center;font-size:13px}
-.ev-page .cs-foot{display:flex;align-items:center;justify-content:center;gap:12px;padding:12px 16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+/* The columns keep their widths whatever the cases hold: the id and the expected answer as the table says, the
+   question and each candidate's answer share the rest. With more candidates than fit, the table scrolls sideways. */
+.ev-page .cs-card > .dtbl-wrap > .dtbl{table-layout:fixed;min-width:calc(520px + var(--cs-n, 2) * 220px)}
+.ev-page .cs-card > .dtbl-wrap > .dtbl > tbody > .dtbl-row{scroll-margin-top:12px}
+/* With up to two candidates the header sticks to the page's scroll box, so the table is not its own sideways
+   scroll box (ui/DataTable.tsx, stickyHeader): its columns share the card's width and none is cut off. A row
+   brought into view stops right under the header, which is 36px high (45px on a phone, where it is the bar of
+   Select all): with more room than that a strip of the row above shows under it. */
+.ev-page .cs-card > .dtbl-wrap > .dtbl.sticky{min-width:0}
+.ev-page .cs-card > .dtbl-wrap > .dtbl.sticky > tbody > .dtbl-row{scroll-margin-top:36px}
+/* a pill after the id is in the text font: the id's cell is in the code font */
+.ev-page .cs-card .dtbl-after{font-family:var(--sans)}
+.ev-page .cs-2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;color:var(--text-2)}
+/* an answer's first line is a sentence: the text face, as the question beside it */
+.ev-page .cs-1{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-page .cs-sc{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;margin-top:3px;font-size:12.5px;color:var(--muted)}
+/* the mark, then the score: the number is the content */
+.ev-page .cs-n{display:inline-flex;align-items:center;gap:5px}
+.ev-page .cs-n b,.ev-page .cs-num{font-weight:500;font-variant-numeric:tabular-nums;color:var(--text-2)}
+.ev-page .cs-fl{overflow-wrap:anywhere}
+/* the open case, in the row under its row */
+.ev-page .cs-open{padding:16px 16px 18px 20px;background:var(--well)}
+.ev-page .cs-foot{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
+.ev-page .cs-foot > .btn{flex:none;margin-left:auto}
 .ev-page .cs-pin{padding:14px 16px 16px;border-bottom:1px solid var(--line);background:var(--well);scroll-margin-top:12px}
 .ev-page .cs-pinh{display:flex;align-items:center;gap:10px;margin-bottom:12px;font-size:13.5px}
 .ev-page .cs-pinh b{font-weight:600}
 .ev-page .cs-pinh .btn{margin-left:auto}
+/* While cases are ticked their bar is docked over the foot of the page's scroll box: a row brought into view (the
+   focused one, the open one) stops above it. */
+.ev-page .scroll:has(.cs-card > .bulk-bar.foot){scroll-padding-bottom:48px}
 /* the opened case: the message and the expected answer side by side, then the answers */
-.ev-page .cs-msg{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px}
+.ev-page .cs-msg{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;margin-bottom:20px}
+.ev-page .cs-msg > .ev-sec{margin-bottom:0}
 .ev-page .cs-msg:has(> :only-child){grid-template-columns:minmax(0,1fr)}
 .ev-page .cs-checks{margin:0;padding:0;list-style:none}
-.ev-page .cs-mk{display:inline-block;width:14px;text-align:center;font-weight:600}
-.ev-page .cs-mk.ok{color:var(--green)}
-.ev-page .cs-mk.fail{color:var(--red)}
+/* a check that neither passed nor failed keeps the mark's place, so the names line up */
+.ev-page .cs-mk{display:inline-block;flex:none;width:14px}
 .ev-page .cs-why{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
 .ev-page .cs-why h4{margin:0 0 6px;font-size:12px;font-weight:600;color:var(--text-2)}
 .ev-page .cs-why ul{margin:0;padding:0;list-style:none}
 .ev-page .cs-why li + li{margin-top:8px}
 
-/* a phone: each row is a card (datatable.css), the chevron in its corner */
+/* a phone: each row is the kit's two lines, then the question, the expected answer and each candidate's answer,
+   each under its name */
 @media (max-width:767px){
   .ev-page .cs-head .seg{margin-left:0;overflow-x:auto;max-width:100%}
-  .ev-page .cs-table{min-width:0}
-  .ev-page .cs-table tbody th,.ev-page .cs-table tbody td{padding-top:0;padding-bottom:0}
-  .ev-page .cs-table .dtbl-row{padding-left:48px}
-  .ev-page .cs-table .dtbl-row > td.cs-twc{position:absolute;top:8px;left:12px;display:block}
-  /* with the checkbox before the chevron, the card's text starts past both, and an open case's detail keeps the card's padding */
-  .ev-page .cs-table.pick .dtbl-row{padding-left:72px}
-  .ev-page .cs-table.pick tr.cs-x > td{padding-left:16px}
-  .ev-page .cs-table tr.cs-x > td{display:block;padding:14px 16px}
-  .ev-page .cs-1{white-space:normal}
+  .ev-page .cs-card > .dtbl-wrap > .dtbl{min-width:0}
+  .ev-page .cs-card > .dtbl-wrap > .dtbl.sticky > tbody > .dtbl-row{scroll-margin-top:45px}
+  .ev-page .cs-card > .dtbl-wrap > .dtbl > tbody > .dtbl-row > td:has(> .dtbl-v > :is(.cs-1,.cs-2)){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;row-gap:2px;flex-basis:100%}
+  /* a value is a sentence: it starts under its label, at the label's left edge, and an answer's mark and score
+     end the label's line, so the two sides' scores are one under the other */
+  .ev-page .cs-card > .dtbl-wrap > .dtbl > tbody > .dtbl-row > td:has(> .dtbl-v > :is(.cs-1,.cs-2)) > .dtbl-v{display:contents}
+  .ev-page .cs-card .dtbl-row > td > .dtbl-v > :is(.cs-1,.cs-2){grid-area:2 / 1 / auto / -1;text-align:left}
+  .ev-page .cs-card .dtbl-row > td > .dtbl-v > .cs-sc{grid-area:1 / 2;justify-content:flex-end;margin-top:0;text-align:right}
+  .ev-page .cs-1{white-space:normal;overflow-wrap:anywhere}
+  .ev-page .cs-open{padding:14px 16px}
   .ev-page .cs-msg{grid-template-columns:minmax(0,1fr)}
 }
-/* the bulk panels on ticked cases (RunCasesBulk.tsx): a lede, the field, and the dry run's lines in a well */
+/* the sheets of the bulk actions on ticked cases (RunCasesBulk.tsx): a lede, the field, and the dry run's lines in a well */
+.rcb-step{display:flex;flex-direction:column;gap:14px;max-width:560px;padding-top:18px}
 .rcb-lede{margin:0;font-size:13.5px;line-height:1.5;color:var(--text-2)}
 .rcb-none{margin:0;font-size:13px;color:var(--muted)}
 .rcb-review{display:flex;flex-direction:column;gap:4px;margin:0;padding:10px 12px 10px 28px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);background:var(--well);font-size:13.5px;line-height:1.5;color:var(--text-2)}

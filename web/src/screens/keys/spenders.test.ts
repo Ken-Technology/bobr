@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { APIKey, SpendReport } from '../../api/types';
-import { byCaller, kindOf, monthStart, revokedOf, spendersOf, weekStart } from './spenders';
+import { agentKeys, byCaller, kindOf, monthStart, revokedOf, spendersOf, tabRows, weekStart } from './spenders';
 
 const key = (name: string, role: APIKey['role'], revoked = false): APIKey =>
   ({ id: `k-${name}`, project: 'p', name, role, prefix: 'bobr_x', created_at: '2026-11-01T00:00:00Z', ...(revoked ? { revoked_at: '2026-12-01T00:00:00Z' } : {}) });
@@ -18,8 +18,17 @@ describe('spenders', () => {
   const month = report([['checkout-web', 12.5, 400], ['ana@example.com', 3, 20], ['old-ingest', 1, 5]]);
   const week = report([['checkout-web', 2, 90], ['ana@example.com', 0.5, 4]]);
 
-  it('makes a call key an API key and any other key an agent', () => {
+  it('makes a key an agent when it has a client or any role but call, and an API key otherwise', () => {
     expect([kindOf(key('a', 'call')), kindOf(key('b', 'read')), kindOf(key('c', 'change')), kindOf(key('d', 'admin'))]).toEqual(['key', 'agent', 'agent', 'agent']);
+    expect(kindOf({ ...key('sdk-agent', 'call'), client: 'openai-sdk' })).toBe('agent');
+    expect(kindOf({ ...key('e', 'change'), client: 'claude-code' })).toBe('agent');
+    expect(kindOf({ ...key('f', 'call'), client: '' })).toBe('key');
+  });
+
+  it('lists a call key with a client as an agent, live or revoked', () => {
+    const withClient = [{ ...key('sdk-agent', 'call'), client: 'openai-sdk' }, { ...key('old-agent', 'call', true), client: 'codex' }];
+    expect(spendersOf(withClient, undefined, undefined).map((r) => [r.name, r.kind])).toEqual([['sdk-agent', 'agent']]);
+    expect(revokedOf(withClient).map((r) => [r.name, r.kind])).toEqual([['old-agent', 'agent']]);
   });
 
   it('lists live keys and people, with spend and calls, revoked keys apart', () => {
@@ -85,5 +94,19 @@ describe('spenders', () => {
     expect(weekStart(now)).toBe('2026-12-09T00:00:00Z');
     expect(monthStart(new Date('2027-01-01T00:00:00Z'))).toBe('2027-01-01T00:00:00Z');
     expect(weekStart(new Date('2027-01-02T23:59:59Z'))).toBe('2026-12-27T00:00:00Z');
+  });
+
+  it('says which rows each tab lists, and names the same agents for Home as the Agents tab lists', () => {
+    const all = [...keys, { ...key('sdk-agent', 'call'), client: 'openai-sdk' }, key('gone-agent', 'admin', true)];
+    const rows = spendersOf(all, report([['ana@example.com', 3, 20], ['evals', 1, 2]]), undefined);
+    const listed = (tab: 'agents' | 'keys' | 'people') => tabRows(tab, rows).map((r) => r.name);
+    expect(listed('agents')).toEqual(['support-bot', 'sdk-agent']);
+    expect(listed('keys')).toEqual(['checkout-web']);
+    expect(listed('people')).toEqual(['ana@example.com', 'evals']);
+    // Home asks with the keys alone: the live keys of kind agent, the rows the Agents tab lists.
+    expect(agentKeys(all).map((k) => k.name)).toEqual(listed('agents'));
+    expect(agentKeys(undefined)).toEqual([]);
+    // A caller of no known kind (the key list was not read) is on no tab's list of kinds.
+    expect(tabRows('agents', spendersOf(undefined, report([['support-bot', 1, 1]]), undefined))).toEqual([]);
   });
 });

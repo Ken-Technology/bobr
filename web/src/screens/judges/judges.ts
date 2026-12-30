@@ -4,8 +4,9 @@
 // The judges screen's types and pure helpers. Every number comes from the API as it is: these
 // helpers only pick the lowest of numbers the API gave, compare counts and bounds with the
 // rubric's bar to explain a status the API already gave, and word whether a judge's scores count.
-import { count } from '../../lib/format';
+import { count, delta, NONE, twoDecimals } from '../../lib/format';
 import type { components, operations } from '../../api/schema';
+import { statusOf } from '../../ui/status';
 
 type S = components['schemas'];
 
@@ -38,17 +39,21 @@ export function barOf(rubric?: RubricSpec | null): Bar {
   };
 }
 
-// statusTone is the pill tone of a status: gate green, advisory amber, uncalibrated the filled grey pill. An outline
-// pill reads as a button.
+// statusTone is the pill tone of a status, read from the kit's status (ui/status.ts) so a pill and the status mark
+// never disagree: gate green, advisory amber, uncalibrated the filled grey pill. An outline pill reads as a button.
 export function statusTone(status: JudgeStatus): 'green' | 'amber' | 'neutral' {
-  if (status === 'gate') return 'green';
-  if (status === 'advisory') return 'amber';
-  return 'neutral';
+  const { tone } = statusOf(status);
+  return tone === 'ok' ? 'green' : tone === 'warn' ? 'amber' : 'neutral';
 }
 
-// fmtKappa writes a kappa, an alpha or a difference with 2 decimals; null is "-".
+// MINUS is the minus sign lib/format.ts writes a change under zero with: as wide as a plus, never read as a hyphen.
+// format.ts keeps it to itself, so a kappa under zero borrows it from delta, which leads with it.
+const MINUS = delta(-1)[0];
+
+// fmtKappa writes a kappa, an alpha or a difference with 2 decimals (format's twoDecimals), under zero with a real
+// minus sign; a number that rounds to zero has no sign, and none at all is the table's dash (NONE).
 export function fmtKappa(n: number | null | undefined): string {
-  return n === null || n === undefined ? '-' : n.toFixed(2);
+  return n === null || n === undefined ? NONE : twoDecimals(n).replace(/^-/, MINUS);
 }
 
 // heldOutWords says held-out labels against the bar: "19 of 30 held-out labels" while short, and "34 held-out labels
@@ -75,9 +80,17 @@ export function kappaWords(estimate: number | null | undefined, lower: number | 
   return estimate === null || estimate === undefined ? `Agreement: ${low}` : `Agreement ${fmtKappa(estimate)}, ${low}`;
 }
 
-// VERSION_WORDS is a version's status as the trust card above it says it. The judges list keeps the status names,
-// which its filter types.
-export const VERSION_WORDS: Record<JudgeStatus, string> = { gate: 'trusted', advisory: 'not trusted yet', uncalibrated: 'not calibrated' };
+// kappaShort is the same against the bar for a list's one line: the lowest likely agreement alone, which is the number
+// the bar checks, "Agreement at least 0.42, needs 0.60". The bar never stands on a line without its "needs".
+export function kappaShort(lower: number | null | undefined, bar: number): string {
+  const measured = lower === null || lower === undefined ? 'No agreement measured yet' : `Agreement at least ${fmtKappa(lower)}`;
+  return `${measured}, needs\u00a0${fmtKappa(bar)}`;
+}
+
+// VERSION_WORDS is a version's status inside a sentence: the kit's word for it (ui/status.ts), in lower case, so
+// this file keeps no words of its own for a status.
+const JUDGE_STATUSES: JudgeStatus[] = ['gate', 'advisory', 'uncalibrated'];
+export const VERSION_WORDS = Object.fromEntries(JUDGE_STATUSES.map((s) => [s, statusOf(s).word.toLowerCase()])) as Record<JudgeStatus, string>;
 
 // TrustWords is what a judge's page leads with: a title whose part up to its first colon carries the tone,
 // one sentence under it, and the tone (ok green, warn amber, none grey).

@@ -40,24 +40,36 @@ describe('runBody', () => {
     expect(body.columns).toEqual([{ model: 'small-fast' }] satisfies RunRequest['columns']);
   });
 
-  it('leaves out an empty value and an empty message', () => {
+  // The gateway counts a variable that holds "" as given, so it is a value like any other.
+  it('sends an empty value as it is, and leaves out an empty message', () => {
     const body = runBody([{ ...none, operation: 'support.reply' }], { product: 'Widget', customer_name: '' }, [
       { role: 'system', text: '' },
       { role: 'user', text: 'Hi' },
       { role: 'assistant', text: '' },
     ]);
-    expect(body).toEqual({ variables: { product: 'Widget' }, messages: HI_SENT, columns: [{ operation: 'support.reply' }] } satisfies RunRequest);
+    expect(body).toEqual({
+      variables: { product: 'Widget', customer_name: '' }, messages: HI_SENT, columns: [{ operation: 'support.reply' }],
+    } satisfies RunRequest);
   });
 });
 
 describe('columnProblem', () => {
-  const version: ColumnState = { ...none, source: 'version', prompt: NAME, version: 2 };
+  const version: ColumnState = { ...none, source: 'version', prompt: NAME, version: 2, operation: 'support.reply' };
 
   it('passes a column that runs what it shows', () => {
-    expect(columnProblem(none)).toBeUndefined();
+    expect(columnProblem({ ...none, operation: 'support.reply' })).toBeUndefined();
     expect(columnProblem({ ...none, model: 'small-fast', maxTokens: 200 })).toBeUndefined();
     expect(columnProblem(version)).toBeUndefined();
-    expect(columnProblem({ ...none, source: 'label', prompt: NAME, label: 'production' })).toBeUndefined();
+    expect(columnProblem({ ...none, source: 'label', prompt: NAME, label: 'production', model: 'small-fast' })).toBeUndefined();
+  });
+
+  it('asks for an operation or a model on a column that names neither, whatever its source, as the server does', () => {
+    const want = { field: 'target', message: 'Pick an operation or a model first' };
+    expect(columnProblem(none)).toEqual(want);
+    expect(columnProblem({ ...version, operation: '' })).toEqual(want);
+    // What a field says itself comes first.
+    expect(columnProblem({ ...version, operation: '', version: undefined })?.field).toBe('version');
+    expect(columnProblem({ ...none, maxTokens: 0 })?.field).toBe('maxTokens');
   });
 
   it('asks for a prompt on a column with a source', () => {

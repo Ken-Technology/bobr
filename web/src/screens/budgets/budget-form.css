@@ -6,10 +6,9 @@
 .bud .bud-lh{display:flex;align-items:baseline;gap:8px}
 .bud .bud-ll{font-size:13px;font-weight:500;color:var(--text-2)}
 .bud .bud-opt{font-size:12px;color:var(--faint)}
-.bud .bud-rc{flex:none;font-size:12px;color:var(--muted)}
 .bud .bud-quiet{margin:0;font-size:13px;color:var(--muted);line-height:1.45}
-.bud .bud-add,.bud .field > .seg{align-self:flex-start}
-.bud .field > .seg{max-width:100%;flex-wrap:wrap}
+/* the kit keeps a switch in a field at its own width; this form's wraps where the field is narrower */
+.bud .field > .seg{flex-wrap:wrap}
 .bud .bud-cond{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:8px;align-items:start}
 .bud .bud-cond-rm{margin-top:2px}
 .bud .bud-dims{display:flex;flex-wrap:wrap;gap:6px}

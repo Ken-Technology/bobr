@@ -195,8 +195,9 @@ describe('budgets bulk', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Apply 1 change' }));
     expect(await screen.findByText(/^Edited 1 budget\./)).toBeTruthy();
     const fc = () => within(screen.getByRole('link', { name: 'fc' }).closest('tr')!);
-    await waitFor(() => expect(fc().getByText('hard')).toBeTruthy());
-    expect(fc().getByText(/^Total since .*, Europe\/Berlin$/)).toBeTruthy();
+    await waitFor(() => expect(fc().getByText('Hard')).toBeTruthy());
+    // The window's cell says the total and since when; the time zone is in its tooltip and on a phone.
+    expect(fc().getByText(/^Since /).closest('.bud-win')!.getAttribute('title')).toMatch(/^Total since .*, Europe\/Berlin$/);
   });
 
   it('undoes a bulk edit in one step from the banner', async () => {
@@ -217,12 +218,15 @@ describe('budgets bulk', () => {
     expect(used('new-one').getByText('$12.00 of $100.00')).toBeTruthy();
   });
 
-  it("keeps a row's Edit as the whole form for that one budget, with rows ticked", async () => {
+  it("keeps a row the way to its own budget with rows ticked: its page, where Edit is the whole form", async () => {
     const { user } = open();
     await tick(user, 'fake-a-monthly', 'new-one');
-    await user.click(screen.getByRole('button', { name: 'Edit watch' }));
-    const form = await screen.findByRole('dialog', { name: 'budget watch' });
-    expect(await within(form).findByRole('spinbutton', { name: 'Limit' })).toBeTruthy();
+    // The bar edits the ticked rows together; one budget's whole form is on its page, which the row still opens.
+    const row = screen.getByRole('link', { name: 'watch' }).closest('tr') as HTMLElement;
+    expect(within(row).queryByRole('button', { name: /^Edit/ })).toBeNull();
+    expect(screen.getByRole('link', { name: 'watch' }).getAttribute('href')).toBe('#/budget/watch');
+    await user.click(row.querySelector('.bud-amt') as HTMLElement);
+    await waitFor(() => expect(location.hash).toBe('#/budget/watch'));
     expect(screen.queryByRole('dialog', { name: /^Edit settings · / })).toBeNull();
   });
 });

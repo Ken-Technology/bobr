@@ -17,6 +17,7 @@ import { href } from '../../shell/route';
 import { Dialog, Select } from '../../ui/form';
 import { Button, Field } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { toast } from '../../ui/Toast';
 import { INBOX } from '../inbox/count';
 import { inboxHref } from '../inbox/links';
 import type { InboxList } from '../inbox/types';
@@ -46,10 +47,11 @@ export function VendorPriceRule({ r, vendor }: { r: Registry; vendor: ApiObject 
     <div className="rg-rule">
       <div className="rg-rule-h">
         <span>
-          When <span className="mono">{vendor.name}</span> changes a price: <b>{none ? NOTHING : RULE_WORDS[own ?? project]}</b>
+          When {vendor.name} changes a price: <b>{none ? NOTHING : RULE_WORDS[own ?? project]}</b>
           {!none && !own && <span className="muted"> (the project's rule)</span>}
         </span>
-        {admin && spec.catalog && <Button size="xs" variant="ghost" onClick={() => setEditing(true)}>Change</Button>}
+        {/* The outlined button an operation's page changes its model with: one control for one act. */}
+        {admin && spec.catalog && <Button size="xs" onClick={() => setEditing(true)}>Change</Button>}
       </div>
       <div className="muted">
         {none ? `${none.why}${admin ? ` ${spec.catalog ? BACK : BIND}` : ''} ` : 'A price set by hand is never changed without asking. '}
@@ -70,7 +72,8 @@ export function VendorPriceRule({ r, vendor }: { r: Registry; vendor: ApiObject 
 // PriceRuleDialog sets the vendor's price setting: its own price_change rule, the project's (no rule of its own) or
 // By hand (catalog.prices manual), through withPriceSetting; the vendor's other rules stay as they are. It opens only
 // for a vendor with a catalog block. vendor is the registry's copy: reload reads it again after a save, and after a
-// version conflict, so a second Save writes on the latest version.
+// version conflict, so a second Save writes on the latest version. A save ends with a toast, as every write does;
+// the dialog has no review step (it sets one field, and says what the pick does under it), so its button is Save.
 function PriceRuleDialog({ vendor, project, reload, onClose }: { vendor: ApiObject; project: Rule; reload(): void; onClose(): void }) {
   const spec = specOf<VendorSpec>(vendor);
   const [choice, setChoice] = useState<VendorPriceChoice>(priceSettingOf(spec));
@@ -93,6 +96,7 @@ function PriceRuleDialog({ vendor, project, reload, onClose }: { vendor: ApiObje
         { expectedVersion: vendor.version, reason: reason || undefined });
       reload();
       onClose();
+      toast(`Saved the price rule of ${vendor.name}.`);
     } catch (e) {
       // conflict is a version conflict here; a 409 check_failed is a refusal its message explains.
       const stale = e instanceof ApiError && e.status === 409 && e.code === 'conflict';
@@ -104,7 +108,7 @@ function PriceRuleDialog({ vendor, project, reload, onClose }: { vendor: ApiObje
   };
   return (
     <Dialog
-      title={<>Price changes at <span className="mono">{vendor.name}</span></>}
+      title={`Price changes at ${vendor.name}`}
       onClose={onClose}
       size="sm"
       aria-busy={busy || undefined}

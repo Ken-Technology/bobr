@@ -7,12 +7,13 @@
 .ex .ex-body{padding:4px 16px 16px;font-size:13.5px}
 .ex .ex-lead{margin:0 0 12px;color:var(--text-2);line-height:1.5}
 
-/* what the file holds: a kind's words, then its count on the right */
-.ex .ex-kinds{width:100%;max-width:360px;border-collapse:collapse}
-.ex .ex-kinds td{padding:7px 0;border-top:1px solid var(--line)}
-.ex .ex-kinds tr:last-child td{border-bottom:1px solid var(--line)}
-.ex .ex-kinds td.num{text-align:right;padding-left:24px}
-
-.ex .ex-act{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:16px}
-.ex .ex-err{flex-basis:100%;margin:0;font-size:12.5px;color:var(--red)}
+/* what the file holds: a grid of labelled numbers across the card, as many columns as fit (seven at 1280px, two on
+   a phone). A cell is a kind in words over its count, a plain number in tabular figures; a hairline over each cell
+   rules the rows, as the kit's rows of a key and a value are ruled. */
+.ex .ex-kinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(124px,1fr));gap:0 16px;margin:0}
+.ex .ex-kind{min-width:0;padding:10px 0 12px;border-top:1px solid var(--line)}
+.ex .ex-kind > dt{font-size:12.5px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
+.ex .ex-kind > dd{margin:2px 0 0;font-size:15px;font-weight:500;line-height:1.4;color:var(--text);font-variant-numeric:tabular-nums}
+/* a download that failed: the kit's note, under the rows */
+.ex .ex-failed{margin-top:16px}
 .ex .ex-foot{margin:12px 0 0;font-size:12.5px;color:var(--muted)}

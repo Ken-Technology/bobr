@@ -4,8 +4,8 @@
 // No screen shows a person raw JSON (docs/web.md). Pretty-printed JSON and JSON drawn as a JSX child are
 // refused outside ALLOWED, whose every entry is a kind the product allows: the three code fields (a mapped
 // vendor's sample request and response, a schema check's JSON Schema, a privacy rule's request body), Copy as
-// JSON, and setup files the app hands to other tools. Compact JSON used as a key, a comparison or a request
-// body is not display, and passes.
+// JSON, the JSON side of a message card, and setup files the app hands to other tools. Compact JSON used as a
+// key, a comparison or a request body is not display, and passes.
 import { describe, expect, it } from 'vitest';
 
 const files = {
@@ -16,12 +16,14 @@ const files = {
 
 // ALLOWED is file -> reason. A later file that must show JSON adds its line here, with a reason of a kind above.
 export const ALLOWED: Record<string, string> = {
-  '../screens/agents/Agents.tsx': 'the MCP setup files an agent client reads',
+  '../screens/agents/clients.ts': 'the MCP setup files an agent client reads',
   '../screens/evals/suite.ts': "a schema check's JSON Schema, in its code field",
   '../screens/registry/VendorForm.tsx': "a privacy rule's request body, in its code field",
   '../screens/registry/VendorMapping.tsx':
     "a mapped vendor's sample request and response: their code fields, and the request and answer a test run built from them",
+  '../screens/settings/General.tsx': "the More menu's Copy as JSON, as the sheet's",
   '../ui/ObjectEditor.tsx': "the More menu's Copy as JSON",
+  '../ui/MessageCard.tsx': "a message's JSON side, behind the format switch of a step's input and output",
 };
 
 // PRETTY is JSON.stringify with an indent, on one line or across several. CHILD is JSON.stringify drawn

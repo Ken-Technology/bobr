@@ -3,9 +3,9 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  afterLimitText, amount, badge, blockedCallers, blocks, budgetProblem, type BudgetSpec, type BudgetStatus, dateTimeYear, dayKeyIn, exemptState, fillTone, inWords, recounts,
-  recountWhy, sameMoment, scopeParts, scopeWords, setWhenSpent, SHOWN, shownState, shownTone, soFar, sortBudgets, STATE_WORDS, stateFilter, switchAllowed, ticks, usedText, windowLine,
-  windowTitle, windowWords, zoneMidnight,
+  afterLimitText, amount, badge, barTone, blockedCallers, blocks, budgetProblem, type BudgetSpec, type BudgetStatus, dateTimeYear, dayKeyIn, exemptState, fillTone, inWords, recounts,
+  recountWhy, sameMoment, scopeParts, scopeWords, setWhenSpent, SHOWN, shownState, shownTone, soFar, sortBudgets, STATE_WORDS, stateFilter, switchAllowed, ticks, usedText, usedWord, windowLine,
+  windowLines, windowTitle, windowWords, zoneMidnight,
 } from './budgets';
 import * as days from '../../lib/days';
 import { budgetList } from './fixtures';
@@ -27,6 +27,31 @@ describe('scopeParts and windowLine', () => {
     expect(windowLine({ limit: 1, window: 'day', timezone: 'Europe/Berlin' })).toBe('Each day, Europe/Berlin');
     expect(windowLine({ limit: 1, window: 'total' })).toBe('Total');
     expect(windowLine({ limit: 1, window: 'total', starts_at: '2026-11-01T00:00:00Z', timezone: 'UTC' })).toBe('Total since Nov 1');
+  });
+});
+
+describe('windowLines', () => {
+  const of = (spec: Partial<BudgetSpec>, resets_at?: string) => windowLines({ spec: { limit: 1, ...spec }, resets_at });
+  it('says how often a budget starts again, and under it when it does next, on the budget\'s own clock', () => {
+    expect(of({}, '2027-01-01T00:00:00Z')).toEqual({ words: 'Each month', zone: '', when: 'Resets Jan 1', title: 'Each month. Resets Jan 1.' });
+    // 23:00 UTC on Dec 27 is midnight of Dec 28 in Berlin: the day reads there, and the zone is the tooltip's.
+    expect(of({ window: 'day', timezone: 'Europe/Berlin' }, '2026-12-27T23:00:00Z'))
+      .toEqual({ words: 'Each day', zone: 'Europe/Berlin', when: 'Resets Dec 28', title: 'Each day, Europe/Berlin. Resets Dec 28.' });
+  });
+  it('says since when a total counts, which never starts again', () => {
+    expect(of({ window: 'total', starts_at: '2026-11-01T00:00:00Z' })).toEqual({ words: 'Total', zone: '', when: 'Since Nov 1', title: 'Total since Nov 1' });
+    expect(of({ window: 'total', starts_at: '2026-11-01T00:00:00Z', timezone: 'Europe/Berlin' }))
+      .toEqual({ words: 'Total', zone: 'Europe/Berlin', when: 'Since Nov 1', title: 'Total since Nov 1, Europe/Berlin' });
+    expect(of({ window: 'total' })).toEqual({ words: 'Total', zone: '', when: '', title: 'Total' });
+  });
+  it('has no second line while the server has not said when the window ends', () => {
+    expect(of({ window: 'week' })).toEqual({ words: 'Each week', zone: '', when: '', title: 'Each week' });
+  });
+});
+
+describe('usedWord', () => {
+  it('calls what a budget in dollars took spent, and what one in calls or tokens took used', () => {
+    expect([usedWord(undefined), usedWord('usd'), usedWord('calls'), usedWord('tokens')]).toEqual(['Spent', 'Spent', 'Used', 'Used']);
   });
 });
 
@@ -109,6 +134,33 @@ describe('budgets: words', () => {
     expect(fillTone(1, [0.5], false)).toBe('warn');
   });
 
+  it('colors a bar over its limit as failing whether or not the budget blocks, and one past an alert mark as a warning', () => {
+    expect(barTone(1.3, [0.5])).toBe('fail');
+    expect(barTone(1.2, [0.8], 'over')).toBe('fail');
+    expect(barTone(0.999, [0.8], 'exhausted')).toBe('fail');
+    expect(barTone(0.85, [0.8])).toBe('warn');
+    expect(barTone(2.4 / 3, [0.8], 'alert')).toBe('warn');
+    expect(barTone(0.2, [0.8], 'ok')).toBe('');
+    // Every demo budget over its limit, and no other, has the failing bar.
+    for (const b of budgetList()) {
+      const s = shownState(b.spec, b.state);
+      if (s !== 'counting') expect([b.name, barTone(b.used, ticks(b.spec), b.state)]).toEqual([b.name, { ok: '', alert: 'warn', blocking: 'fail', over: 'fail' }[s]]);
+    }
+  });
+
+  it('takes the bar\'s color from the state when it has one, so a bucket exactly at its alert mark is amber', () => {
+    // 2.4 of 3 is 0.7999999999999999 in floating point: under the 0.8 mark by the ratio, at it by the server's state.
+    expect(2.4 / 3 >= 0.8).toBe(false);
+    expect(fillTone(2.4 / 3, [0.8], true)).toBe('');
+    expect(fillTone(2.4 / 3, [0.8], true, 'alert')).toBe('warn');
+    expect(fillTone(0.85, [0.8], true, 'ok')).toBe('');
+    expect(fillTone(0.999, [0.8], true, 'exhausted')).toBe('fail');
+    expect(fillTone(1.2, [0.8], false, 'over')).toBe('warn');
+    // Catching up says nothing of how far the bucket is: the share decides.
+    expect(fillTone(0.9, [0.8], true, 'counting')).toBe('warn');
+    expect(fillTone(0.2, [0.8], true, 'counting')).toBe('');
+  });
+
   it('says what a budget spent in its unit, and across what its buckets are', () => {
     const byName = (n: string) => budgetList().find((b) => b.name === n)!;
     expect(usedText(byName('fake-a-monthly'))).toBe('$4.10 of $5.00');
@@ -137,6 +189,7 @@ describe('budgets: words', () => {
     for (const b of budgetList()) {
       const s = shownState(b.spec, b.state);
       if (s !== 'counting') expect([b.name, fillTone(b.used, ticks(b.spec), blocks(b.spec))]).toEqual([b.name, tone[s]]);
+      if (s !== 'counting') expect([b.name, fillTone(b.used, ticks(b.spec), blocks(b.spec), b.state)]).toEqual([b.name, tone[s]]);
     }
     // tenant-cap is hard but switches to small-1, watch only observes, metered-op is soft: none of them blocks.
     expect(budgetList().map((b) => shownState(b.spec, b.state)).sort()).toEqual(['alert', 'counting', 'ok', 'over', 'over', 'over']);
@@ -229,7 +282,7 @@ describe('budgets: recounts and checks', () => {
   it('refuses a channel that is not set up, as the alert form does, once the channels are read', () => {
     const spec: BudgetSpec = { limit: 5, notify: ['ops-hook', 'slak-ops'] };
     expect(budgetProblem(spec, undefined, undefined, ['ops-hook', 'slack-ops']))
-      .toEqual({ field: 'notify', message: 'No channel named slak-ops. Add it on Observability first.' });
+      .toEqual({ field: 'notify', message: 'No channel named slak-ops. Add it under Settings > Notifications > Channels first.' });
     expect(budgetProblem({ ...spec, notify: ['ops-hook', 'slack-ops'] }, undefined, undefined, ['ops-hook', 'slack-ops'])).toBeUndefined();
     // Before the settings are read there is no list to check against: the server takes any name.
     expect(budgetProblem(spec)).toBeUndefined();

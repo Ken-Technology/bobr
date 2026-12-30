@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
@@ -30,8 +30,6 @@ const texts = (b: HTMLElement, sel: string) => [...b.querySelectorAll(sel)].map(
 const tiles = (b: HTMLElement) => [...b.querySelectorAll('.rr-num')].map((t) => [
   t.querySelector('.k')!.textContent, t.querySelector('.v')!.textContent, t.querySelector('.s')?.textContent ?? '',
 ]);
-// bare is a sentence as a person reads it: a server that wraps names in backticks has them drawn in mono.
-const bare = (s: string) => s.replaceAll('`', '');
 
 const BASELINE: RunVerdict = {
   candidate: 'variant:default', role: 'baseline', result: 'undecided', against: 'none', measure: 'score',
@@ -47,24 +45,78 @@ const RUNNING: VerdictReason = { code: 'run_running', effect: 'blocks', text: 't
 const NO_SUMMARY: VerdictReason = { code: 'no_summary', effect: 'blocks', text: 'the run has no summary yet' };
 
 describe('a run: the result', () => {
-  it("leads the page with the lead verdict's sentence, names in mono, in green", async () => {
+  it("leads the page with the lead verdict's sentence, names in the text face, after the verdict's status mark", async () => {
     at('#/evals/runs/run-q2');
     const b = await banner();
     expect(document.querySelector('.ev-content')!.firstElementChild).toBe(b);
     const lead = runVerdicts['run-q2'].find((v) => v.role === 'candidate')!;
-    expect(title(b).textContent).toBe(bare(lead.sentence));
-    expect(texts(title(b), '.mono')).toEqual(['variant:concise', 'variant:default']);
+    // The sentence is the server's, less the numbers the score's tile holds: the headline is one short line.
+    expect(lead.sentence).toContain('(1.000 vs 1.000, +0.000; a drop of at most 0.020 is allowed)');
+    expect(title(b).textContent).toBe('variant:concise passed: as good as variant:default on the code checks.');
+    // A candidate is a name: the text face, as an experiment's headline writes a variant, here and in the line
+    // about the baseline under the numbers.
+    expect(texts(title(b), '.nm')).toEqual(['variant:concise', 'variant:default']);
+    expect(title(b).querySelector('.mono')).toBeNull();
+    expect(b.querySelector('.rr-others .mono')).toBeNull();
     expect(b.querySelector('.rr-hl')!.className).toContain('ok');
+    // The card leads with the kit's status mark of the verdict, the one the runs list draws: the green check.
+    const mark = b.querySelector('.rr-ic [role="img"]')!;
+    expect([mark.className, mark.getAttribute('data-tone'), mark.getAttribute('aria-label')]).toEqual(['si s20', 'ok', 'Passed']);
+    expect(b.querySelector('.rr-ic > svg')).toBeNull();
+  });
+
+  it('leads a failed and an undecided result with their status marks: the red cross, and the neutral ring', async () => {
+    const failed: RunVerdict = { ...runVerdicts['run-q2'].find((v) => v.role === 'candidate')!, result: 'failed', sentence: 'variant:concise failed: it did not clear the suite\'s bar.' };
+    at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], verdicts: [BASELINE, failed] })]);
+    const tone = (b: HTMLElement) => [b.querySelector('.rr-ic [role="img"]')!.getAttribute('data-tone'), b.querySelector('.rr-ic [role="img"]')!.getAttribute('aria-label')];
+    expect(tone(await banner())).toEqual(['fail', 'Failed']);
+    cleanup();
+    at('#/evals/runs/run-q1');
+    expect(tone(await banner())).toEqual(['none', 'Undecided']);
+  });
+
+  // This card said "a drop of at most 0.020 is allowed" three times: in the headline, in a grey line under it
+  // and in the score's tile. The tile holds the numbers, so it alone says it.
+  it('says the allowed drop once, in the tile of the score', async () => {
+    at('#/evals/runs/run-q2');
+    const b = await banner();
+    expect(b.textContent!.match(/a drop of (at most )?0\.020/g)).toHaveLength(1);
+    // The difference reads as a value with its range in words; the bracket form a report prints is on hover.
+    expect(tiles(b)[0][2]).toBe('Difference 0.000 (range 0.000 to 0.000). The bar allows a drop of 0.020.');
+    expect(b.querySelector('.rr-num .s')!.getAttribute('title')).toBe('0.000 [0.000, 0.000]');
+    // One grey line is left between the headline and the button: why the judge does not count, with its link.
+    // That the result reads the code checks is said by the headline and by the tile's name.
+    expect(texts(b, '.rr-info li')).toEqual(['helpful v2 is not trusted yet, so its scores do not count: too few held-out labels. See where it disagreed with people']);
+    expect(texts(b, '.rr-why li')).toEqual([]);
+  });
+
+  it('keeps a sentence whole when no tile holds its numbers, and never says the drop twice', async () => {
+    // A verdict with no difference yet has no numbers beside the baseline's: its sentence is the only place.
+    const early: RunVerdict = {
+      candidate: 'variant:concise', role: 'candidate', result: 'passed', against: 'baseline', baseline: 'variant:default',
+      measure: 'score', n: 33, score: 0.95, low: 0.9, high: 1, max_drop: 0.02, min_n: 20,
+      sentence: 'variant:concise passed: as good as variant:default (0.950 vs 0.940, +0.010; a drop of at most 0.020 is allowed).',
+      reasons: [],
+    };
+    at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], verdicts: [BASELINE, early] })]);
+    const b = await banner();
+    expect(title(b).textContent).toBe(early.sentence);
+    expect(b.textContent!.match(/a drop of (at most )?0\.020/g)).toHaveLength(1);
+  });
+
+  it('lets the headline use the width of the card before it wraps', async () => {
+    const css = await cssOf('run-result.css');
+    expect(css).not.toMatch(/\.rr-title\{[^}]*text-wrap:balance/);
   });
 
   it('shows the numbers beside the baseline: score, cases, cost and latency', async () => {
     at('#/evals/runs/run-q2');
     const b = await banner();
     expect(tiles(b)).toEqual([
-      ['Code checks score, against the baseline', '1.000 vs 1.000', '+0.000 [0.000, 0.000], a drop of at most 0.020 allowed'],
+      ['Code checks score, against the baseline', '1.000 vs 1.000', 'Difference 0.000 (range 0.000 to 0.000). The bar allows a drop of 0.020.'],
       ['Cases scored', '33', 'on both sides'],
       ['Cost per answer', '$0.0012 vs $0.0012', 'about the same as variant:default'],
-      ['Latency, p95', '1.2 s vs 1.4 s', ''],
+      ['Latency, p95', '1.2\u00a0s vs 1.4\u00a0s', ''],
     ]);
   });
 
@@ -82,7 +134,7 @@ describe('a run: the result', () => {
     };
     at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], verdicts: [BASELINE, failed] })]);
     const b = await banner();
-    expect(title(b).textContent).toBe(failed.sentence);
+    expect(title(b).textContent).toBe('variant:concise failed: 0.060 worse than variant:default. It costs 48% more per item.');
     expect(b.querySelector('.rr-hl')!.className).toContain('fail');
     expect(texts(b, '.rr-why li')).toEqual(['variant:concise costs $0.0031 per answer, above the $0.0025 limit.']);
     expect(texts(b, '.rr-info li')).toEqual(['helpful v2 is not trusted yet, so its scores do not count: too few held-out labels. See where it disagreed with people']);
@@ -90,9 +142,9 @@ describe('a run: the result', () => {
     const css = await cssOf('run-result.css');
     expect(css).toMatch(/\.ev-page \.rr-why,\.ev-page \.rr-info\{[^}]*max-width:68ch/);
     expect(css).toMatch(/\.ev-page \.rr-see\{display:block;width:fit-content;margin-top:4px\}/);
-    expect(texts(b, '.rr-why .mono')).toEqual(['variant:concise']);
+    expect(texts(b, '.rr-why .nm')).toEqual(['variant:concise']);
     expect(tiles(b)).toEqual([
-      ['Score, against the baseline', '0.879 vs 0.939', '-0.060 [-0.110, -0.030], a drop of at most 0.020 allowed'],
+      ['Score, against the baseline', '0.879 vs 0.939', 'Difference \u22120.060 (range \u22120.110 to \u22120.030). The bar allows a drop of 0.020.'],
       ['Cases scored', '33', 'on both sides'],
       ['Cost per answer', '$0.0031 vs $0.0021', '48% more than variant:default'],
     ]);
@@ -108,8 +160,11 @@ describe('a run: the result', () => {
     };
     at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], verdicts: [BASELINE, tie] })]);
     const b = await banner();
+    // This sentence has no numbers in brackets to leave to the tile: it stays whole and says that no drop is
+    // allowed, so the tile under it does not say it again.
     expect(title(b).textContent).toBe(tie.sentence);
-    expect(tiles(b)[0]).toEqual(['Score, against the baseline', '0.900 vs 0.900', '+0.000 [-0.030, 0.030], no drop allowed']);
+    expect(tiles(b)[0]).toEqual(['Score, against the baseline', '0.900 vs 0.900', 'Difference 0.000 (range \u22120.030 to 0.030).']);
+    expect(b.textContent!.match(/no drop/g)).toHaveLength(1);
   });
 
   it('gives every other candidate a line with its result, and the baseline a muted line', async () => {
@@ -128,15 +183,17 @@ describe('a run: the result', () => {
     };
     at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], verdicts: [BASELINE, passed, undecided] })]);
     const b = await banner();
-    expect(title(b).textContent).toBe(passed.sentence);
+    // The headline leaves the numbers to the score's tile.
+    expect(title(b).textContent).toBe('model:small-2 passed: as good as variant:default.');
     const lines = [...b.querySelectorAll<HTMLElement>('.rr-others li')];
     expect(lines).toHaveLength(2);
     expect(lines[0].className).toContain('rr-base');
     expect(lines[0].textContent).toBe('variant:default is the baseline');
-    expect(texts(lines[0], '.mono')).toEqual(['variant:default']);
-    expect(within(lines[1]).getByText('Undecided').className).toContain('warn');
+    expect(texts(lines[0], '.nm')).toEqual(['variant:default']);
+    // Undecided is not a warning: the kit's mark in its empty ring, with the kit's word.
+    expect(within(lines[1]).getByText('Undecided').getAttribute('data-tone')).toBe('none');
     expect(lines[1].querySelector('.rr-line')!.textContent).toBe(undecided.sentence);
-    expect(texts(lines[1], '.mono')).toEqual(['model:large-1']);
+    expect(texts(lines[1], '.nm')).toEqual(['model:large-1']);
   });
 
   it('gives a baseline judged against the suite minimum a line with its result', async () => {
@@ -155,7 +212,7 @@ describe('a run: the result', () => {
     const b = await banner();
     const line = b.querySelector<HTMLElement>('.rr-others li')!;
     expect(line.className).not.toContain('rr-base');
-    expect(within(line).getByText('Passed').className).toContain('ok');
+    expect(within(line).getByText('Passed').getAttribute('data-tone')).toBe('ok');
     expect(line.querySelector('.rr-line')!.textContent).toBe(base.sentence);
     // Under 1% more per answer, the sentence says nothing of cost, and the tile says about the same.
     expect(tiles(b)[2]).toEqual(['Cost per answer', '$0.0012 vs $0.0012', 'about the same as variant:default']);
@@ -175,10 +232,10 @@ describe('a run: the result', () => {
     // The sentence says the one line that failed it, so no list repeats it.
     expect(b.querySelector('.rr-why')).toBeNull();
     expect(tiles(b)).toEqual([
-      ["Score, against the suite's minimum", '0.710 vs 0.800', '[0.600, 0.790]'],
+      ["Score, against the suite's minimum", '0.710 vs 0.800', 'between 0.600 and 0.790'],
       ['Cases scored', '34', ''],
       ['Cost per answer', '$0.0012', ''],
-      ['Latency, p95', '1.4 s', ''],
+      ['Latency, p95', '1.4\u00a0s', ''],
     ]);
     expect(b.querySelector('.rr-others')).toBeNull();
   });
@@ -190,7 +247,7 @@ describe('a run: the result', () => {
     };
     at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], verdicts: [runVerdicts['run-q2'][0], cheaper] })]);
     const b = await banner();
-    expect(title(b).textContent).toBe(cheaper.sentence);
+    expect(title(b).textContent).toBe('variant:concise passed: as good as variant:default on the code checks. It costs 17% less per item.');
     expect(tiles(b)[2]).toEqual(['Cost per answer', '$0.0010 vs $0.0012', '17% less than variant:default']);
   });
 
@@ -201,15 +258,18 @@ describe('a run: the result', () => {
     expect(tiles(b)).toEqual([['Score, against the baseline', '0.600 vs 0.800', '']]);
   });
 
-  it('says a run still running is undecided, in amber, with what else is missing, and no numbers yet', async () => {
+  it('says a run still running is undecided, in the plain grey of no result, with what else is missing, and no numbers yet', async () => {
     at('#/evals/runs/run-q3');
     const b = await banner();
     expect(title(b).textContent).toBe('variant:concise is undecided: the run is still running.');
-    expect(b.querySelector('.rr-hl')!.className).toContain('warn');
+    expect(b.querySelector('.rr-hl')!.className.split(' ')).toEqual(['rr-hl', 'neutral']);
     expect(texts(b, '.rr-why li')).toEqual(['So far 9 cases have a result.']);
     expect(b.querySelector('.rr-nums')).toBeNull();
     const judge = [...b.querySelectorAll('.rr-info li')].find((li) => li.textContent!.startsWith('helpful v2')) as HTMLElement;
-    expect(within(judge).getByRole('link', { name: 'helpful' }).getAttribute('href')).toBe('#/judges/helpful');
+    // The judge is its tag with its version, the shape an opened case names it in.
+    const tag = within(judge).getByRole('link', { name: 'helpful v2' });
+    expect(tag.getAttribute('href')).toBe('#/judges/helpful');
+    expect(tag.className).toBe('chip ol sm');
     expect(within(judge).getByRole('link', { name: 'See where it disagreed with people' }).getAttribute('href')).toBe('#/judges/helpful?show=disagreements');
   });
 
@@ -219,14 +279,14 @@ describe('a run: the result', () => {
     at('#/evals/runs/run-q3', [runAnswer({ ...runs['run-q3'], verdicts: [runVerdicts['run-q3'][0], { ...v, reasons: [...v.reasons, r] }] })]);
     const b = await banner();
     const li = [...b.querySelectorAll('.rr-info li')].find((x) => x.textContent!.startsWith('tone v1')) as HTMLElement;
-    expect(within(li).getByRole('link', { name: 'tone' }).getAttribute('href')).toBe('#/judges/tone');
+    expect(within(li).getByRole('link', { name: 'tone v1' }).getAttribute('href')).toBe('#/judges/tone');
     expect(within(li).queryByRole('link', { name: 'See where it disagreed with people' })).toBeNull();
   });
 
-  it("draws a running run's status as a grey pill", async () => {
+  it("draws a running run's status in the header as the kit's running mark", async () => {
     at('#/evals/runs/run-q3');
-    const pill = (await screen.findAllByText('running')).map((e) => e.closest('.pill')).find(Boolean)!;
-    expect(pill.classList.contains('nt')).toBe(true);
+    const header = (await screen.findByRole('heading', { level: 1 })).closest('header') as HTMLElement;
+    expect((await within(header).findByText(/^Running/)).getAttribute('data-tone')).toBe('run');
   });
 
   it('words the result itself, and lists every line, for a verdict from a server that writes no sentence', async () => {
@@ -237,7 +297,7 @@ describe('a run: the result', () => {
     at('#/evals/runs/run-q3', [runAnswer({ ...runs['run-q3'], verdicts: [{ ...BASELINE, sentence: '' }, quiet] })]);
     const b = await banner();
     expect(title(b).textContent).toBe('variant:concise: undecided.');
-    expect(texts(title(b), '.mono')).toEqual(['variant:concise']);
+    expect(texts(title(b), '.nm')).toEqual(['variant:concise']);
     expect(texts(b, '.rr-why li')).toEqual(['The run is still running, so its numbers can still change.', 'The run has no numbers yet.']);
   });
 
@@ -245,13 +305,13 @@ describe('a run: the result', () => {
     at('#/evals/runs/run-q1');
     const b = await banner();
     expect(title(b).textContent).toBe('variant:default has no result: the run has no other candidate to compare it with, and the suite sets no minimum score.');
-    expect(b.querySelector('.rr-hl')!.className).toContain('warn');
+    expect(b.querySelector('.rr-hl')!.className.split(' ')).toEqual(['rr-hl', 'neutral']);
     expect(b.querySelector('.rr-why')).toBeNull();
     expect(tiles(b)).toEqual([
-      ['Code checks score', '1.000', '[0.898, 1.000]'],
+      ['Code checks score', '1.000', 'between 0.898 and 1.000'],
       ['Cases scored', '34', ''],
       ['Cost per answer', '$0.0012', ''],
-      ['Latency, p95', '1.4 s', ''],
+      ['Latency, p95', '1.4\u00a0s', ''],
     ]);
     expect(b.querySelector('.rr-others')).toBeNull();
   });
@@ -303,9 +363,13 @@ describe('ResultPill', () => {
   it('words each result in its tone, and a faint dash with none', () => {
     const v = (result: RunVerdict['result']): RunVerdict => ({ ...BASELINE, role: 'candidate', against: 'baseline', result });
     render(<div><ResultPill verdict={v('passed')} /><ResultPill verdict={v('failed')} /><ResultPill verdict={v('undecided')} /><ResultPill /><ResultPill verdict={null} /></div>);
-    expect(screen.getByText('Passed').className).toContain('ok');
-    expect(screen.getByText('Failed').className).toContain('fail');
-    expect(screen.getByText('Undecided').className).toContain('warn');
+    // Each is the kit's status mark with the kit's word: no pill of the screen's own.
+    const tone = (word: string) => [screen.getByText(word).className, screen.getByText(word).getAttribute('data-tone')];
+    expect(tone('Passed')).toEqual(['si-w', 'ok']);
+    expect(tone('Failed')).toEqual(['si-w', 'fail']);
+    // Amber is for a warning or something stale; a result the interval leaves open is neither.
+    expect(tone('Undecided')).toEqual(['si-w', 'none']);
+    expect(document.querySelector('.pill')).toBeNull();
     expect(screen.getAllByText(NONE).map((e) => e.className)).toEqual(['faint', 'faint']);
   });
 });

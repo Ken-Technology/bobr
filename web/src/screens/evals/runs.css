@@ -1,12 +1,25 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The runs list (Evals.tsx). Every rule sits under .ev-page, the page's root. */
-.ev-page .rl-filter{margin:0 0 12px}
-.ev-page .rl-hint{margin:6px 0 0;font-size:12px;color:var(--muted)}
-.ev-page .rl-card{overflow:hidden}
-.ev-page .rl-id{font-weight:500}
-.ev-page .rl-suite{color:var(--text-2)}
-.ev-page .rl-st{display:inline-flex;max-width:240px;min-width:0}
-.ev-page .rl-more{display:flex;align-items:center;gap:12px}
-.ev-page .rl-err{color:var(--red);font-size:12px}
+/* The runs list (Evals.tsx) and a run's status in words (RunState.tsx). Every rule sits under .ev-page, the page's root. */
+/* a run's status in words, under Result: plain text in the text face and the secondary tone, on one line, cut
+   at 360px; whole, where the place has the room, it wraps */
+.ev-page .rl-why{display:inline-block;font-family:var(--sans);font-size:13px;font-weight:400;color:var(--muted);max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-page .rl-why.whole{max-width:100%;overflow:visible;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+/* a done run's outcome, then why it ended early, on one line */
+.ev-page .rl-res{display:inline-flex;align-items:baseline;gap:10px;min-width:0}
+/* how far a running run is, under Result: a count, in the secondary tone as the status words beside it are */
+.ev-page .rl-prog{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+/* a run's start: the list's times are muted, as the Traces list's are */
+.ev-page .rl-at{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+/* why nothing decided a run, after "Undecided" and its score: a few words in the secondary tone, on the row's
+   line, cut at 200px with the verdict's whole sentence in the result's tooltip */
+.ev-page .rl-und{display:inline-block;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;color:var(--muted)}
+/* a phone: the card's second line is the operation and, at the line's end, the start, under the result of the
+   first line. The result's word there is in the text's tone, as in the wide table: the end of a card's first
+   line is muted, which is for a time or an amount. Why nothing decided a run has a line of its own, and wraps. */
+@media (max-width:767px){
+  .ev-page .dtbl-row > td:has(> .dtbl-v > .rl-at){margin-left:auto}
+  .ev-page .dtbl-row > .dtbl-aside .resw:not(.quiet) .resw-w{color:var(--text)}
+  .ev-page .dtbl-row .rl-und{max-width:100%;overflow:visible;white-space:normal;overflow-wrap:anywhere}
+}

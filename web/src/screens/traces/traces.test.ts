@@ -7,7 +7,9 @@ import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { fixtures as callFixtures } from '../calls/fixtures';
 import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, at, FEEDBACK_TRACE, fixtures } from './fixtures';
 import { TRACES } from './fixtures_list';
-import { buildTree, type CallNode, FOLD, splitPrompt, TRACE_ID, type TraceDetail, type TraceSpan, type TreeItem, treeRows } from './traces';
+import { failedIn, summaryStatus } from './list';
+import { traceStatus } from './TraceBody';
+import { buildTree, type CallNode, FOLD, providerOf, splitPrompt, TRACE_ID, type TraceDetail, type TraceSpan, type TreeItem, treeRows, vendorNamed, vendorOf } from './traces';
 
 describe('treeRows', () => {
   it('puts the root at depth 0 and its children at 1', () => {
@@ -137,6 +139,66 @@ describe('buildTree', () => {
     expect(tree([parent, child], [])).toEqual([`${S1.span_id} at 0`, `${S2.span_id} at 1`]);
   });
 
+  it('providerOf is the vendor a span names: bobr\'s own attribute first, then the instrumentation\'s', () => {
+    const span = (attributes?: Record<string, string>) => ({ attributes });
+    expect(providerOf(span())).toBeUndefined();
+    expect(providerOf(span({ 'gen_ai.operation.name': 'chat' }))).toBeUndefined();
+    expect(providerOf(span({ 'gen_ai.system': 'fakesdk' }))).toBe('fakesdk');
+    expect(providerOf(span({ 'gen_ai.system': 'fakesdk', 'gen_ai.provider.name': 'cloud.fake' }))).toBe('cloud.fake');
+    expect(providerOf(span({ 'gen_ai.provider.name': 'fake-a', 'bobr.vendor': 'fake-b' }))).toBe('fake-b');
+    expect(providerOf(span({ 'gen_ai.provider.name': '  ', 'llm.provider': 'fake-a' }))).toBe('fake-a'); // an empty name is none
+  });
+
+  it('vendorNamed is the registry\'s vendor for that name, as the server finds it for the ledger row', () => {
+    const vendors = [
+      { name: 'fake-a', spec: { adapter: 'fake' } }, { name: 'fake-b', spec: { adapter: 'fake' } },
+      { name: 'cloud-east', spec: { adapter: 'other', otel_provider: 'cloud.fake' } }, { name: 'plain', spec: { adapter: 'plainsdk' } },
+    ];
+    expect(vendorNamed('fake-a', vendors)).toBe('fake-a'); // by its name
+    expect(vendorNamed('Fake-B', vendors)).toBe('fake-b'); // in any case
+    expect(vendorNamed('cloud.fake', vendors)).toBe('cloud-east'); // by the name its spans carry
+    expect(vendorNamed('plainsdk.chat', vendors)).toBe('plain'); // by its adapter, the part before the dot
+    expect(vendorNamed('other', vendors)).toBe('other'); // cloud-east names another provider, so its adapter is not read
+    expect(vendorNamed('fake', vendors)).toBe('fake'); // two vendors carry it and neither is named so: as written
+    expect(vendorNamed('nobody', vendors)).toBe('nobody');
+    expect(vendorNamed('fake-a', undefined)).toBe('fake-a'); // the registry could not be read
+  });
+
+  it('vendorOf is the registry\'s one vendor for that name, and none when the name leaves a choice or means no vendor', () => {
+    const vendors = [
+      { name: 'fake-a', spec: { adapter: 'fake' } }, { name: 'fake-b', spec: { adapter: 'fake' } },
+      { name: 'cloud-east', spec: { adapter: 'other', otel_provider: 'cloud.fake' } }, { name: 'plain', spec: { adapter: 'plainsdk' } },
+      { name: 'shared', spec: { adapter: 'shared' } }, { name: 'shared-west', spec: { adapter: 'shared' } },
+    ];
+    expect(vendorOf('fake-a', vendors)).toBe('fake-a');
+    expect(vendorOf('Fake-B', vendors)).toBe('fake-b');
+    expect(vendorOf('cloud.fake', vendors)).toBe('cloud-east');
+    expect(vendorOf('plainsdk.chat', vendors)).toBe('plain');
+    expect(vendorOf('fake', vendors)).toBeUndefined(); // two vendors carry it
+    // Two carry it and one is named so: the server chooses by the model's route, and may store the other.
+    expect(vendorOf('shared', vendors)).toBeUndefined();
+    expect(vendorNamed('shared', vendors)).toBe('shared');
+    expect(vendorOf('other', vendors)).toBeUndefined();
+    expect(vendorOf('nobody', vendors)).toBeUndefined();
+    expect(vendorOf('fake-a', undefined)).toBeUndefined(); // the registry could not be read
+  });
+
+  it("the demo's model steps name a vendor: the vendor of the step's ledger row, or the call node's last attempt", async () => {
+    for (const t of TRACES) {
+      const { body: d } = await get<TraceDetail>(fixtures, `/admin/v1/traces/${t.trace_id}`);
+      const models = d.spans.filter((s) => s.type === 'generation');
+      expect(models.length, t.trace_id).toBeGreaterThan(0);
+      for (const s of models) {
+        if (s.via_gateway) expect(d.calls.find((n) => n.parent_span_id === s.span_id)!.attempts.at(-1)!.vendor, s.name).toBeTruthy();
+        else {
+          const call = await get<{ attempts: CallRow[] }>(callFixtures, `/admin/v1/calls/${s.call_id}`);
+          expect(call.status, `${t.trace_id} ${s.name}`).toBe(200);
+          expect(providerOf(s), `${t.trace_id} ${s.name}`).toBe(call.body.attempts.at(-1)!.vendor);
+        }
+      }
+    }
+  });
+
   it('splitPrompt splits at the last @', () => {
     expect(splitPrompt('support/reply@3')).toEqual({ name: 'support/reply', version: '3' });
     expect(splitPrompt('team@x/reply@12')).toEqual({ name: 'team@x/reply', version: '12' });
@@ -161,7 +223,14 @@ describe('demo fixtures', () => {
       expect(d.spans).toHaveLength(t.spans);
       expect(d.spans.filter((s) => s.status === 'error')).toHaveLength(t.errors);
       const [root, ...rest] = d.spans;
-      expect(root).toMatchObject({ span_id: t.root_span_id, name: t.name, latency_ms: t.duration_ms, cost_usd: t.cost_usd, service: t.agents[0] });
+      // The root span is named by its agent; a trace its app named otherwise says so on the root.
+      const rootName = `invoke_agent ${t.agents[0]}`;
+      expect(root).toMatchObject({ span_id: t.root_span_id, name: rootName, latency_ms: t.duration_ms, cost_usd: t.cost_usd, service: t.agents[0] });
+      expect(root.trace_name).toBe(t.name === rootName ? undefined : t.name);
+      // The row and the opened trace say one status, and the row's chip is the step the opened trace names first.
+      expect(summaryStatus(t), t.name).toBe(traceStatus(d).value);
+      expect(failedIn(t)?.step).toBe(d.failing[0]?.name);
+      expect(t.root_status).toBe(root.status === 'error' ? 'error' : 'ok');
       expect(Date.parse(root.started_at)).toBe(Date.parse(t.started_at));
       expect(rest.reduce((sum, s) => sum + s.cost_usd, 0)).toBeCloseTo(t.cost_usd, 9);
       for (const s of d.spans) expect((await get(fixtures, `/admin/v1/traces/${t.trace_id}/spans/${s.span_id}`)).status).toBe(200);
@@ -190,7 +259,8 @@ describe('demo fixtures', () => {
   // A call's panel links to its trace in bobr: every trace id a call carries opens, as bobr opens a
   // trace from its ledger rows, and a trace with a sensitive row is sensitive, the agent run included.
   it("every call's trace opens, with each of its calls, and is sensitive when a call is", async () => {
-    const { body } = await get<{ calls: CallRow[] }>(callFixtures, '/admin/v1/calls', 'limit=500');
+    // The newest two hours: a longer list could end between the two rows of one trace.
+    const { body } = await get<{ calls: CallRow[] }>(callFixtures, '/admin/v1/calls', `limit=500&since=${new Date(Date.now() - 2 * 3_600_000).toISOString()}`);
     const byTrace = new Map<string, CallRow[]>();
     for (const r of body.calls) byTrace.set(r.trace_id!, [...(byTrace.get(r.trace_id!) ?? []), r]);
     expect(byTrace.size).toBeGreaterThan(30);
@@ -203,12 +273,14 @@ describe('demo fixtures', () => {
       for (const r of rows) expect(shown).toContain(r.call_id);
       const g = await get<{ nodes: { span_ids: string[] }[] }>(fixtures, `/admin/v1/traces/${id}/graph`, 'mode=expanded');
       expect(g.status).toBe(200);
-      if (id === AGENT_TRACE) continue; // a stored run, whose first model call is not in the calls fixtures
+      if (id === AGENT_TRACE) continue; // a stored run: its summary is the list's row
       expect(d.trace.calls).toBe(new Set(rows.map((r) => r.call_id)).size);
       expect(d.trace.cost_usd).toBeCloseTo(rows.reduce((a, r) => a + (r.cost_usd ?? 0), 0), 9);
       expect(g.body.nodes).toHaveLength(d.spans.length + d.calls.length);
     }
-    expect(byTrace.get(AGENT_TRACE)!.every((r) => r.call_id === AGENT_CALL.call_id)).toBe(true);
+    // The agent run's rows: its gateway call, and the model call it made itself, which its span names.
+    expect(byTrace.get(AGENT_TRACE)!.filter((r) => r.source === 'gateway').every((r) => r.call_id === AGENT_CALL.call_id)).toBe(true);
+    expect(byTrace.get(AGENT_TRACE)!.filter((r) => r.source !== 'gateway').map((r) => r.call_id)).toEqual([AGENT_SPANS[1].call_id]);
     expect(AGENT_DETAIL.trace.sensitive).toBe(true);
   });
 

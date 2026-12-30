@@ -10,6 +10,7 @@ The docs live in `docs/`. Start with [the quickstart](docs/quickstart.md); [what
 
 - [Observability](docs/observability.md): spans to your trace backend, spans in from apps that skip the gateway, analytics, alerts, channels and `/metrics`.
 - [Traces](docs/traces.md): agent traces kept whole, with sessions, users, scores, comments, export and deletion.
+- [The app](docs/surfaces/app.md): the web app built into the binary: its sections, Home, how every list and editor works, and what each screen shows.
 
 ## Local start
 
@@ -29,7 +30,7 @@ bobr runs in your own process, on `127.0.0.1` and `::1`. Postgres 17 runs in a D
 
 - **The folder** `~/.bobr` (mode 0700) holds `master.key`, which seals the vendor keys bobr stores, `postgres.password`, the lock file `up.lock` and the ledger's spill file. Keep the two keys: without them the data in the volume cannot be read.
 - **In Docker:** the container `bobr-up-<h>` and its volume `bobr-up-<h>-data`, where `<h>` is the first 12 hex digits of the SHA-256 of the folder's absolute path, so each folder has its own. Postgres listens on `127.0.0.1` at a port Docker picks.
-- **On a new database:** the project `default` and its admin key, printed once and saved in `~/.config/bobr/config.json`, as `bobr init` does, unless that file exists. Then the app opens in your browser: sign in with the admin key.
+- **On a new database:** the project `default` and its admin key, printed once and saved in `~/.config/bobr/config.json`, as `bobr init` does, unless that file exists. Then the app opens in your browser: sign in with the admin key. It opens on Home, where Get started lists what a new project still has to set up.
 - **With `--fake`:** the fake vendor runs as a child process, and `bobr up` registers vendor `fake`, model `fake-small`, group `demo` and operation `demo.hello` on it, so a first call works with no vendor key. It needs the `fakevendor` binary next to `bobr` (`make build` and every release archive put it there) or on the `PATH`.
 
 A first call, and its row:
@@ -143,6 +144,8 @@ docker compose --profile fake up -d
 
    The answer is the vendor's chat completion in OpenAI's format, with `X-Bobr-Model`, `X-Bobr-Vendor` and `X-Bobr-Cost` headers.
 
+   The call is now the first row of Calls in the app. The app also walks through this step: Send a call, in the header of Calls, makes a key, fills a snippet with your server's address and waits for the call to arrive ([The app](docs/surfaces/app.md#send-your-first-call)).
+
 The operation picks the model, not the request: `support.reply` runs the model its group sets, `chat-small`, whatever `model` the request names, and bobr sends the vendor its own model name from the route. bobr reads the request's `model` only for an operation that sets no model: a new one, which bobr registers in the group `unsorted` on its first call, or one still in that group. Such a call runs the bobr model the request names, such as `chat-small`.
 
 To point an OpenAI client at bobr, give it the base URL `http://127.0.0.1:8080/v1` and the call key as its API key.
@@ -208,7 +211,7 @@ After you change `.env`, run `docker compose up -d` again.
 
 ## Sign-in with OpenID Connect
 
-Without it, the app signs in with an admin key. To let people sign in with your identity provider, register bobr there with the redirect URL `<BOBR_PUBLIC_URL>/auth/callback` (for example `https://bobr.example.com/auth/callback`), then add to `.env`:
+Without it, the app signs in with a bobr API key of the role `read` or higher, such as the admin key. To let people sign in with your identity provider, register bobr there with the redirect URL `<BOBR_PUBLIC_URL>/auth/callback` (for example `https://bobr.example.com/auth/callback`), then add to `.env`:
 
 ```sh
 BOBR_PUBLIC_URL=https://bobr.example.com

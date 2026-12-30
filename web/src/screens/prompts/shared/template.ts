@@ -143,6 +143,10 @@ export function declaredOrInferred(spec: PromptSpec): PromptVariable[] {
   return usedVariables(spec).map((name) => ({ name, required: true }));
 }
 
+// needWord is whether a call has to give a variable, in the one word every screen that lists variables says: the
+// prompt's page, the editor's switch and the Variables list. A variable is required unless it says it is not.
+export const needWord = (v: Pick<PromptVariable, 'required'>): 'Required' | 'Optional' => (v.required === false ? 'Optional' : 'Required');
+
 // render fills each variable of template with its value, for tests and previews. It applies no
 // default; a variable with no value stays as written. A value is never scanned again.
 export function render(template: string, values: Record<string, string>): string {

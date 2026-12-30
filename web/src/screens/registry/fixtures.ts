@@ -39,7 +39,8 @@ const SEEDS: [ObjectKind, string, unknown][] = [
   ['group', 'support', { settings: { model: 'small-1', eval_gate: 'required' }, owners: ['ana@example.com'] }],
   ['group', 'search', { owners: ['ana@example.com'] }],
   ['group', 'agents', { owners: ['ana@example.com'] }],
-  // Its prompt and support.classify's are the bindings the prompts fixtures list.
+  // Its prompt and support.classify's are the bindings the prompts fixtures list. support.draft and agents.plan
+  // bind support.reply's prompt too: three bindings, so the prompts list shows its "+1".
   ['operation', 'support.reply', {
     group: 'support', type: 'chat',
     settings: {
@@ -60,11 +61,12 @@ const SEEDS: [ObjectKind, string, unknown][] = [
   ['operation', 'search.embed', { group: 'search', type: 'embedding', settings: { model: 'embed-1' } }],
   ['operation', 'search.rerank', { group: 'search', type: 'rerank', settings: { model: 'small-2' } }],
   ['operation', 'agents.plan', {
-    group: 'agents', type: 'chat', sensitive: true, settings: { model: 'large-1', vendors: ['fake-c', 'fake-a'], thinking: 'max' },
+    group: 'agents', type: 'chat', sensitive: true,
+    settings: { model: 'large-1', vendors: ['fake-c', 'fake-a'], thinking: 'max', prompt: { name: 'support/reply-system', label: 'production' } },
   }],
   // The operation the experiment draft-concise ran on: it follows group support's small-1, which has no thinking
   // control, so none is no mismatch.
-  ['operation', 'support.draft', { group: 'support', type: 'chat', settings: { thinking: 'none' } }],
+  ['operation', 'support.draft', { group: 'support', type: 'chat', settings: { thinking: 'none', prompt: { name: 'support/reply-system', label: 'production' } } }],
   // The operation the prompts fixtures bind billing/invoice-note v1 to.
   ['operation', 'billing.note', {
     group: 'support', type: 'chat', settings: { model: 'mid-1', thinking: 'none', prompt: { name: 'billing/invoice-note', version: 1 } },
@@ -1152,3 +1154,24 @@ fixtures.push({
     return { body: { references: findReferences(objs, kind, name) } satisfies ReferenceList };
   },
 });
+
+// ---- The demo's routes of this screen. This file answers any kind of object from its store, but a kind with a
+// screen of its own is that screen's fixture's: ELSEWHERE names, route by route, the kinds another folder's
+// fixture answers, and the demo's routes here leave them out. The keys fixture owns the list of changes there
+// and the observability fixture a revert: each answers its own and calls this file's route for the rest.
+const ONE = /^\/admin\/v1\/objects\/([a-z_]+)\/([^/]+)$/;
+const ELSEWHERE: [method: string, path: RegExp, kinds: string[]][] = [
+  ['GET', /^\/admin\/v1\/objects\/([a-z_]+)$/, ['alert', 'budget', 'family', 'judge', 'rubric', 'settings', 'suite']],
+  ['GET', ONE, ['alert', 'budget', 'experiment', 'family', 'judge', 'rubric', 'settings', 'suite']],
+  ['PUT', ONE, ['alert', 'budget', 'experiment', 'family', 'judge', 'prompt', 'rubric', 'settings', 'suite']],
+  ['DELETE', ONE, ['alert', 'budget', 'experiment', 'family', 'judge', 'rubric', 'suite']],
+  ['POST', /^\/admin\/v1\/objects\/([a-z_]+)\/([^/]+)\/rename$/, ['alert', 'budget', 'judge', 'prompt', 'suite']],
+];
+export const demo: FixtureRoute[] = fixtures
+  .filter((r) => r.path !== '/admin/v1/changes' && !(typeof r.path !== 'string' && r.path.test('/admin/v1/changes/1/revert')))
+  .map((r) => {
+    if (typeof r.path === 'string') return r;
+    const source = r.path.source;
+    const kinds = ELSEWHERE.find(([method, path]) => method === r.method && path.source === source)?.[2];
+    return kinds ? { ...r, path: new RegExp(source.replace('([a-z_]+)', `(?!(?:${kinds.join('|')})(?:\\/|$))([a-z_]+)`)) } : r;
+  });

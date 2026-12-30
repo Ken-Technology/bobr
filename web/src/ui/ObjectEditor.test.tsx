@@ -5,20 +5,21 @@ import { describe, expect, it, vi } from 'vitest';
 import { type ReactNode, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { type ApiRequest, setTransport } from '../api/client';
+import { ApiError, type ApiRequest, setTransport } from '../api/client';
 import type { ApiObject, Principal } from '../api/types';
 import { baseFixtures } from '../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../fixtures/transport';
-import { describeChange } from '../lib/describeChange';
+import { asReview, describeChange } from '../lib/describeChange';
 import { patch } from '../lib/objects';
 import { SessionProvider } from '../session/session';
 import { navigate, useRoute } from '../shell/route';
 import { expectFormFirst } from '../test/formFirst';
 import { ChangeLine } from './ChangeLine';
 import { MultiSelect } from './Combobox';
-import { KeyValueRows, NumberField, Select } from './form';
+import { KeyValueRows, NumberField, Section, Select } from './form';
 import { Field } from './kit';
-import { type FormContext, ObjectEditor, type ObjectEditorProps, type Problem, ProblemScope, useFormProblem } from './ObjectEditor';
+import { EditorPlace, type FormContext, ObjectEditor, type ObjectEditorProps, type Problem, ProblemScope, scrollBox, useFormProblem } from './ObjectEditor';
+import { ToastHost } from './Toast';
 
 interface Spec { limit: number | null; window?: 'day' | 'month'; note?: string; match?: { vendor: string[] }; hosts?: string[]; headers?: Record<string, string> }
 
@@ -107,7 +108,7 @@ async function setup({ me = ADMIN, put = echo, del, get, props = {}, form, route
       }}
     </ObjectEditor>
   );
-  const view = render(<SessionProvider>{routed ? <Routed>{editor}</Routed> : editor}</SessionProvider>);
+  const view = render(<SessionProvider>{routed ? <Routed>{editor}</Routed> : editor}<ToastHost /></SessionProvider>);
   // Wait until the session has asked who is signed in and taken the answer.
   await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/me')).toBe(true));
   await act(async () => {
@@ -118,6 +119,11 @@ async function setup({ me = ADMIN, put = echo, del, get, props = {}, form, route
 
 const limit = () => screen.getByRole('spinbutton', { name: 'Limit' }) as HTMLInputElement;
 const footer = () => document.querySelector('.oe-foot') as HTMLElement;
+// sheet is the editor's dialog: its bar holds the More menu, Cancel and the step's filled button. The footer is
+// in the page from the start, hidden while it has nothing to say.
+const sheet = () => footer().closest('[role="dialog"]') as HTMLElement;
+// goButton is the form's filled button, Review changes or Review and create: off while it has nothing to review.
+const goButton = () => sheet().querySelector<HTMLButtonElement>('.oe-go')!;
 // held answers a request only when release is called.
 function held() {
   let release: () => void = () => undefined;
@@ -134,8 +140,9 @@ async function setLimit(user: ReturnType<typeof userEvent.setup>, v: string) {
   await user.type(limit(), v);
 }
 
+// review presses the form's filled button: Review changes for a stored object, Review and create for a new one.
 async function review(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'Review changes' }));
+  await user.click(screen.getByRole('button', { name: /^Review (changes|and create)$/ }));
 }
 
 const BUDGET = STORED.spec as unknown as Spec;
@@ -146,16 +153,16 @@ const reviewLines = () => [...document.querySelectorAll('.oe-lines li')].map((l)
 // outside waitFor: work out the lines first, then wait for them.
 function linesFor(before: Spec | null, after: Spec): string[] {
   const { container, unmount } = render(
-    <>{describeChange('budget', before, after).map((l, i) => <p key={i}><ChangeLine text={l} /></p>)}</>,
+    <>{asReview(describeChange('budget', before, after)).map((l, i) => <p key={i}><ChangeLine text={l} /></p>)}</>,
     { container: document.createElement('div') },
   );
   const out = [...container.querySelectorAll('p')].map((p) => p.textContent ?? '');
   unmount();
   return out;
 }
-// moreItems opens the footer's More menu, reads the names of its rows and closes it again.
+// moreItems opens the bar's More menu, reads the names of its rows and closes it again.
 async function moreItems(user: ReturnType<typeof userEvent.setup>): Promise<string[]> {
-  await user.click(within(footer()).getByRole('button', { name: 'More' }));
+  await user.click(within(sheet()).getByRole('button', { name: 'More' }));
   const rows = within(await screen.findByRole('menu', { name: 'More' })).getAllByRole('menuitem');
   const names = rows.map((r) => document.getElementById(r.getAttribute('aria-labelledby')!)!.textContent!);
   await user.keyboard('{Escape}');
@@ -163,7 +170,7 @@ async function moreItems(user: ReturnType<typeof userEvent.setup>): Promise<stri
 }
 // openDelete picks Delete in the More menu and returns its confirm.
 async function openDelete(user: ReturnType<typeof userEvent.setup>, noun = 'budget'): Promise<HTMLElement> {
-  await user.click(within(footer()).getByRole('button', { name: 'More' }));
+  await user.click(within(sheet()).getByRole('button', { name: 'More' }));
   await user.click(await screen.findByRole('menuitem', { name: `Delete ${noun}` }));
   return screen.findByRole('dialog', { name: `Delete ${noun} support-cap?` });
 }
@@ -175,22 +182,40 @@ describe('ObjectEditor', () => {
     const dialog = screen.getByRole('dialog', { name: 'budget support-cap' });
     expect(dialog.getAttribute('aria-modal')).toBe('true');
     // Editing a stored object puts the focus on its title.
-    expect(document.activeElement?.textContent).toBe('budget support-cap');
+    expect(document.activeElement?.querySelector('.sht-t')?.textContent).toBe('budget support-cap');
     expect(screen.queryByRole('tab')).toBeNull();
     expect(document.querySelector('[data-json-editor]')).toBeNull();
-    expect(within(footer()).getByRole('button', { name: 'More' })).toBeTruthy();
+    expect(within(sheet()).getByRole('button', { name: 'More' })).toBeTruthy();
     expect(limit().value).toBe('100');
     expect(screen.getByText(/Version 3/)).toBeTruthy();
+  });
+
+  it('lets a long name in the title break after a dot, a dash or a slash, and nowhere else', async () => {
+    await setup({ props: { object: { ...STORED, name: 'quota.caller/ana-example_com.f13e92a8' } } });
+    const name = sheet().querySelector('.sht-t .oe-title > .oe-name')!;
+    // The text is the name, whole: a reader and a copy get it as it is.
+    expect(name.textContent).toBe('quota.caller/ana-example_com.f13e92a8');
+    expect(name.innerHTML).toBe('quota.<wbr>caller/<wbr>ana-<wbr>example_com.<wbr>f13e92a8');
+    // A name is in the text face in a title too: the code font is for an id.
+    expect(sheet().querySelector('.sht-t .mono')).toBeNull();
+    const css = (await import('node:fs' as string) as { readFileSync(p: string, e: 'utf8'): string })
+      .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/object-editor.css`, 'utf8');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    // On a phone the kind keeps the first line when the name needs the second: the name moves there whole.
+    expect(phone).toContain('.oe-sheet .ph-t .oe-title{display:inline}');
+    expect(phone).toContain('.oe-sheet .ph-t .oe-title > .oe-name{display:inline-block;max-width:100%;overflow:visible;vertical-align:top}');
+    // The name's box carries the title's focus mark itself: a line under a box's parent is not drawn under the box.
+    expect(phone).toContain('.oe-sheet .ph-t:focus-visible .oe-title > .oe-name{text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}');
   });
 
   it('takes a title in place of the noun and the name, and keeps the review title', async () => {
     const { user } = await setup({ props: { title: 'Trace link' } });
     const dialog = screen.getByRole('dialog', { name: 'Trace link' });
-    expect(dialog.querySelector('.ph-t')!.textContent).toBe('Trace link');
+    expect(dialog.querySelector('.sht-t')!.textContent).toBe('Trace link');
     // The version line says whose version it is, as the title names only the part.
     expect(dialog.querySelector('.oe-meta')!.textContent).toMatch(/^Budget support-cap, version 3, changed/);
-    // The rest is as it was: the buttons and the footer use the noun.
-    expect(footer().textContent).toContain('No changes yet');
+    // The rest is as it was: the buttons use the noun.
+    expect(goButton().disabled).toBe(true);
     await setLimit(user, '120');
     await review(user);
     expect(await screen.findByRole('dialog', { name: 'Review changes' })).toBeTruthy();
@@ -200,7 +225,7 @@ describe('ObjectEditor', () => {
   it('draws a tag beside the name, outside the name of the drawer, and not in the review', async () => {
     const { user } = await setup({ props: { tag: <span className="pill">team billing</span> } });
     const dialog = screen.getByRole('dialog', { name: 'budget support-cap' });
-    expect(dialog.querySelector('.ph-t')!.textContent).toBe('budget support-capteam billing');
+    expect(dialog.querySelector('.sht-t')!.textContent).toBe('budget support-capteam billing');
     await setLimit(user, '120');
     await review(user);
     await screen.findByText(/dry run/);
@@ -210,7 +235,7 @@ describe('ObjectEditor', () => {
   it('copies the stored spec as JSON from the More menu, and puts no JSON on screen', async () => {
     const { user, container } = await setup();
     await setLimit(user, '150');
-    await user.click(within(footer()).getByRole('button', { name: 'More' }));
+    await user.click(within(sheet()).getByRole('button', { name: 'More' }));
     const copy = await screen.findByRole('menuitem', { name: 'Copy as JSON' });
     expect(document.getElementById(copy.getAttribute('aria-describedby')!)!.textContent).toBe('A read-only copy, for the API');
     await user.click(copy);
@@ -222,21 +247,34 @@ describe('ObjectEditor', () => {
     expect(limit().value).toBe('150');
   });
 
-  it('says so in the footer when the browser does not let bobr copy, and offers no copy without a clipboard', async () => {
+  it('says so in the footer when nothing lets bobr copy, and copies by a field where the browser has no clipboard', async () => {
     const { user } = await setup({ props: { onDeleted: vi.fn() } });
     const refuse = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
     const clipboard = vi.spyOn(navigator, 'clipboard', 'get');
+    const exec = (document as { execCommand?: unknown }).execCommand;
     try {
-      await user.click(within(footer()).getByRole('button', { name: 'More' }));
+      // The clipboard refused, and this browser copies no selected text either.
+      await user.click(within(sheet()).getByRole('button', { name: 'More' }));
       await user.click(await screen.findByRole('menuitem', { name: 'Copy as JSON' }));
       expect((await within(footer()).findByRole('alert')).textContent).toBe('The browser did not let bobr copy it.');
-      // A browser that gives the page no clipboard: the menu holds only what works there.
+      // A browser that gives the page no clipboard (plain http): the menu still offers the copy, and a field
+      // nobody sees takes the JSON.
       clipboard.mockReturnValue(undefined as unknown as Clipboard);
+      const copied: string[] = [];
+      (document as { execCommand?: unknown }).execCommand = vi.fn(() => {
+        copied.push((document.activeElement as HTMLTextAreaElement).value);
+        return true;
+      });
       await setLimit(user, '150');
-      expect(await moreItems(user)).toEqual(['Delete budget']);
+      expect(await moreItems(user)).toEqual(['Copy as JSON', 'Delete budget']);
+      await user.click(within(sheet()).getByRole('button', { name: 'More' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Copy as JSON' }));
+      expect((await within(footer()).findByRole('status')).textContent).toBe('Copied the budget as JSON.');
+      expect(copied).toEqual([JSON.stringify(STORED.spec, null, 2)]);
     } finally {
       refuse.mockRestore();
       clipboard.mockRestore();
+      (document as { execCommand?: unknown }).execCommand = exec;
     }
   });
 
@@ -328,7 +366,7 @@ describe('ObjectEditor', () => {
     });
     await setLimit(user, '150');
     await review(user);
-    await user.click(await within(footer()).findByRole('button', { name: 'Load the latest version' }));
+    await user.click(await within(sheet()).findByRole('button', { name: 'Load the latest version' }));
     await screen.findByText(/Loaded version 7/);
     await review(user);
     expect(await screen.findByText('Based on version 7.')).toBeTruthy();
@@ -403,16 +441,16 @@ describe('ObjectEditor', () => {
     await setLimit(user, '150');
     await review(user);
     expect(seen.at(-1)).toEqual(STORED.spec);
-    await user.click(await within(footer()).findByRole('button', { name: 'Load the latest version' }));
+    await user.click(await within(sheet()).findByRole('button', { name: 'Load the latest version' }));
     await screen.findByText(/Loaded version 4/);
     await review(user);
     expect(seen.at(-1)).toEqual(latest.spec);
   });
 
-  it('draws summary above the version line, with the draft', async () => {
+  it('draws summary above the form, with the draft', async () => {
     const { user } = await setup({ props: { summary: (d) => <p>Caps at {d.limit} USD</p> } });
     const words = screen.getByText('Caps at 100 USD');
-    expect(words.compareDocumentPosition(screen.getByText(/^Version 3/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(words.compareDocumentPosition(limit()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await setLimit(user, '150');
     expect(screen.getByText('Caps at 150 USD')).toBeTruthy();
     // The review shows what changes instead: the summary stays drawn, with the form, under it.
@@ -527,8 +565,8 @@ describe('ObjectEditor', () => {
     expect(footer().contains(alert)).toBe(true);
     expect(alert.textContent).toMatch(/Someone changed this budget since you opened it \(budget support-cap is at version 4, not 3\)/);
     // Review is off until the latest version is loaded: a second try would get the same answer.
-    expect(within(footer()).queryByRole('button', { name: 'Review changes' })).toBeNull();
-    await user.click(within(footer()).getByRole('button', { name: 'Load the latest version' }));
+    expect(within(sheet()).queryByRole('button', { name: 'Review changes' })).toBeNull();
+    await user.click(within(sheet()).getByRole('button', { name: 'Load the latest version' }));
     expect(await screen.findByText(/Loaded version 4/)).toBeTruthy();
     expect(screen.getByText(/Version 4/)).toBeTruthy();
     // The person's edit stays; the other person's change comes in.
@@ -539,6 +577,37 @@ describe('ObjectEditor', () => {
     expect(JSON.parse(puts(calls).at(-1)!.body!)).toEqual({
       spec: { limit: 150, window: 'day', note: 'Kept by the form', match: { vendor: ['fake-a'] } }, expected_version: 4,
     });
+  });
+
+  it('says the latest version already holds the changes when it does, and puts the focus on the title, not on a button that is off', async () => {
+    // Someone else saved the same limit meanwhile: on top of version 4 the draft changes nothing.
+    const latest = { ...STORED, version: 4, spec: { ...(STORED.spec as object), limit: 150 } as unknown as ApiObject['spec'], updated_by: 'bo@example.com' };
+    const { user } = await setup({ put: () => conflict('budget support-cap is at version 4, not 3'), get: () => ({ body: latest }) });
+    await setLimit(user, '150');
+    await review(user);
+    await user.click(await within(sheet()).findByRole('button', { name: 'Load the latest version' }));
+    const note = await within(footer()).findByText(/Loaded version 4/);
+    expect(note.textContent).toMatch(/by bo@example\.com\. It already holds your changes: nothing is left to save\.$/);
+    expect(note.textContent).not.toMatch(/review them again/);
+    expect(limit().value).toBe('150');
+    // Review changes has nothing to review, so it is off and cannot take the focus: the sheet's title does.
+    expect(goButton().disabled).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(sheet().querySelector('.ph-t')));
+    expect(sheet().querySelector('.ph-t')!.textContent).toMatch(/support-cap/);
+    // A change after that is reviewed against version 4.
+    await setLimit(user, '175');
+    expect(goButton().disabled).toBe(false);
+  });
+
+  it('puts the focus on the title when Create it again leaves required fields to fill, not on a button that is off', async () => {
+    const notFound = { status: 404, body: { error: { code: 'not_found', message: 'budget support-cap not found' } } };
+    const { user } = await setup({ put: () => notFound, props: { ready: (d) => d.window === 'day' } });
+    await setLimit(user, '150');
+    await review(user);
+    await user.click(await within(sheet()).findByRole('button', { name: 'Create it again' }));
+    expect(screen.getByRole('dialog', { name: /New budget/ })).toBeTruthy();
+    expect(goButton().disabled).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(sheet().querySelector('.ph-t')));
   });
 
   it('says an object someone deleted meanwhile is gone, and creates it again from the draft', async () => {
@@ -553,14 +622,14 @@ describe('ObjectEditor', () => {
     expect(await moreItems(user)).toEqual(['Copy as JSON', 'Delete budget']);
     await setLimit(user, '150');
     await review(user);
-    await user.click(await within(footer()).findByRole('button', { name: 'Load the latest version' }));
+    await user.click(await within(sheet()).findByRole('button', { name: 'Load the latest version' }));
     const alert = await within(footer()).findByRole('alert');
     expect(alert.textContent).toMatch(/Someone deleted this budget since you opened it/);
-    await waitFor(() => expect(document.activeElement).toBe(within(footer()).getByRole('button', { name: 'Create it again' })));
-    expect(within(footer()).queryByRole('button', { name: 'Load the latest version' })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(within(sheet()).getByRole('button', { name: 'Create it again' })));
+    expect(within(sheet()).queryByRole('button', { name: 'Load the latest version' })).toBeNull();
     // A budget that is gone cannot be deleted again: Delete would only answer that it is not found.
     expect(await moreItems(user)).toEqual(['Copy as JSON']);
-    await user.click(within(footer()).getByRole('button', { name: 'Create it again' }));
+    await user.click(within(sheet()).getByRole('button', { name: 'Create it again' }));
     expect(screen.getByRole('dialog', { name: /New budget/ })).toBeTruthy();
     expect(await moreItems(user)).toEqual(['Copy as JSON']);
     expect(limit().value).toBe('150');
@@ -578,8 +647,8 @@ describe('ObjectEditor', () => {
     await setLimit(user, '150');
     await review(user);
     expect((await within(footer()).findByRole('alert')).textContent).toMatch(/Someone deleted this budget since you opened it/);
-    expect(within(footer()).getByRole('button', { name: 'Create it again' })).toBeTruthy();
-    expect(within(footer()).queryByRole('button', { name: 'Review changes' })).toBeNull();
+    expect(within(sheet()).getByRole('button', { name: 'Create it again' })).toBeTruthy();
+    expect(within(sheet()).queryByRole('button', { name: 'Review changes' })).toBeNull();
   });
 
   it('shows a refused eval gate with its checks, not as a version conflict', async () => {
@@ -601,7 +670,7 @@ describe('ObjectEditor', () => {
     expect(alert.textContent).not.toContain('eval_gate');
     expect(alert.textContent).not.toContain('latency');
     expect(alert.textContent).not.toMatch(/since you opened it/);
-    expect(within(footer()).queryByRole('button', { name: 'Load the latest version' })).toBeNull();
+    expect(within(sheet()).queryByRole('button', { name: 'Load the latest version' })).toBeNull();
   });
 
   it('shows the warnings of a dry run in the review, above the note', async () => {
@@ -646,7 +715,7 @@ describe('ObjectEditor', () => {
     expect((screen.getByRole('button', { name: 'Save budget' }) as HTMLButtonElement).disabled).toBe(true);
     await user.type(screen.getByLabelText('Note (optional)'), '{Enter}');
     expect(puts(calls)).toHaveLength(2);
-    expect(within(footer()).getByRole('button', { name: 'Load the latest version' })).toBeTruthy();
+    expect(within(sheet()).getByRole('button', { name: 'Load the latest version' })).toBeTruthy();
   });
 
   it('creates a new object: a Name field, expected_version 0, and the server\'s message for a name in use', async () => {
@@ -707,6 +776,8 @@ describe('ObjectEditor', () => {
 
     await user.keyboard('{Escape}');
     const again = await screen.findByRole('dialog', { name: 'Discard your changes?' });
+    // Dropping edits nobody saved deletes nothing that is stored: the dialog's filled button, not a red one.
+    expect(within(again).getByRole('button', { name: 'Discard changes' }).className).toBe('btn pri');
     await user.click(within(again).getByRole('button', { name: 'Discard changes' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -750,6 +821,98 @@ describe('ObjectEditor', () => {
     await user.click(confirm);
     await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
     expect(calls.filter((c) => c.method === 'DELETE')[1].headers['X-Bobr-Reason']).toBe('Not used any more');
+  });
+
+  it('after a delete refused because the object changed, reads it again, says so, and the next press deletes the version now stored', async () => {
+    const onDeleted = vi.fn();
+    let at = 4;
+    const del: FixtureRoute['reply'] = (req, m) => (req.query.get('expected_version') === String(at)
+      ? { body: { object: { ...STORED, name: m![2], version: at }, change: { id: 42 } } }
+      : conflict(`budget support-cap is at version ${at}, not ${req.query.get('expected_version')}`));
+    const { user, calls } = await setup({ del, get: () => ({ body: { ...STORED, version: at, updated_by: 'bo@example.com' } }), props: { onDeleted } });
+    const deletes = () => calls.filter((c) => c.method === 'DELETE').map((c) => c.query.get('expected_version'));
+    const reads = () => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/budget/support-cap').length;
+    const dialog = await openDelete(user);
+    const press = () => user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    await press();
+    // The words of the Delete on an object's page (registry/DeleteObject.tsx), not the server's line about versions.
+    expect((await within(dialog).findByRole('alert')).textContent)
+      .toBe('This budget changed since the page read it, and is at version 4 now. Delete budget deletes that version.');
+    expect([deletes(), reads()]).toEqual([['3'], 1]);
+    expect(onDeleted).not.toHaveBeenCalled();
+    // Changed once more before the second press: the editor reads again and names the newer version.
+    at = 5;
+    await press();
+    await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toMatch(/is at version 5 now/));
+    expect([deletes(), reads()]).toEqual([['3', '4'], 2]);
+    await press();
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+    expect(deletes()).toEqual(['3', '4', '5']);
+    expect(screen.queryByRole('dialog', { name: 'Delete budget support-cap?' })).toBeNull();
+  });
+
+  it('reads the changed object through the reload its caller passes, and through its own read when that answers nothing', async () => {
+    const onDeleted = vi.fn();
+    const del: FixtureRoute['reply'] = (req, m) => (req.query.get('expected_version') === '6'
+      ? { body: { object: { ...STORED, name: m![2], version: 6 }, change: { id: 42 } } }
+      : conflict('budget support-cap is at version 6, not 3'));
+    // The caller's read answers the object: the editor asks the server nothing more.
+    const reload = vi.fn(() => Promise.resolve<ApiObject | undefined>({ ...STORED, version: 6 }));
+    const first = await setup({ del, get: () => ({ body: { ...STORED, version: 6 } }), props: { onDeleted, reload } });
+    let dialog = await openDelete(first.user);
+    await first.user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/is at version 6 now/);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(first.calls.filter((c) => c.method === 'GET' && c.path.startsWith('/admin/v1/objects/'))).toHaveLength(0);
+    await first.user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+    first.unmount();
+    // A page's own reload answers nothing (it only renews what the page shows): the editor reads the object itself.
+    const renew = vi.fn(() => Promise.resolve());
+    const second = await setup({ del, get: () => ({ body: { ...STORED, version: 6 } }), props: { onDeleted, reload: renew } });
+    dialog = await openDelete(second.user);
+    await second.user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/is at version 6 now/);
+    expect(renew).toHaveBeenCalledTimes(1);
+    expect(second.calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/budget/support-cap')).toHaveLength(1);
+  });
+
+  it('a reload that fails leaves the server\'s own answer and a Delete that can be pressed again', async () => {
+    const said = 'budget support-cap is at version 4, not 3';
+    for (const reload of [() => { throw new Error('the page is gone'); }, () => Promise.reject(new Error('the read failed'))]) {
+      const { user, calls, unmount } = await setup({ del: () => conflict(said), get: () => ({ body: { ...STORED, version: 4 } }), props: { onDeleted: vi.fn(), reload } });
+      const dialog = await openDelete(user);
+      const button = within(dialog).getByRole('button', { name: 'Delete budget' });
+      await user.click(button);
+      expect((await within(dialog).findByRole('alert')).textContent).toBe(said);
+      await user.click(button);
+      await waitFor(() => expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(2));
+      unmount();
+    }
+  });
+
+  it('keeps the server\'s own words for a delete refused at the same version, or when the object cannot be read again', async () => {
+    const used = 'budget support-cap is still used by the alert Support spend';
+    // Still used: the read answers the version the editor holds, so nothing changed and the refusal stands.
+    const first = await setup({ del: () => conflict(used), get: () => ({ body: STORED }), props: { onDeleted: vi.fn() } });
+    let dialog = await openDelete(first.user);
+    await first.user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(used);
+    await first.user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    await waitFor(() => expect(first.calls.filter((c) => c.method === 'DELETE').map((c) => c.query.get('expected_version'))).toEqual(['3', '3']));
+    first.unmount();
+    // The read fails: the server's answer to the delete is what the dialog says.
+    const second = await setup({ del: () => conflict('budget support-cap is at version 4, not 3'), get: () => ({ status: 500, body: { error: { code: 'internal', message: 'boom' } } }), props: { onDeleted: vi.fn() } });
+    dialog = await openDelete(second.user);
+    await second.user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('budget support-cap is at version 4, not 3');
+    second.unmount();
+    // A refusal that is no conflict is not read again.
+    const third = await setup({ del: () => invalid('Only an admin can delete a budget.', 403), get: () => ({ body: STORED }), props: { onDeleted: vi.fn() } });
+    dialog = await openDelete(third.user);
+    await third.user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('Only an admin can delete a budget.');
+    expect(third.calls.filter((c) => c.method === 'GET' && c.path.startsWith('/admin/v1/objects/'))).toHaveLength(0);
   });
 
   it('refuses a delete note that cannot travel in a header, and sends nothing', async () => {
@@ -1037,7 +1200,7 @@ describe('ObjectEditor', () => {
     await setLimit(user, '150');
     await review(user);
     expect(limit().matches(':disabled')).toBe(true);
-    expect(within(footer()).getByRole('button', { name: 'Checking' })).toBeTruthy();
+    expect(within(sheet()).getByRole('button', { name: 'Checking' })).toBeTruthy();
     // A form's own effect changes the draft while the check runs.
     act(() => outside.set!(patch(outside.draft!, { limit: 160 })));
     await act(async () => gate.release());
@@ -1075,7 +1238,7 @@ describe('ObjectEditor', () => {
     expect(await screen.findByRole('dialog', { name: 'Review changes' })).toBeTruthy();
     expect(within(footer()).queryByText(/reason|note/i)).toBeNull();
     expect((screen.getByRole('button', { name: 'Save budget' }) as HTMLButtonElement).disabled).toBe(false);
-    await user.click(screen.getByRole('button', { name: 'Back to the form' }));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(limit().value).toBe('150');
   });
 
@@ -1114,7 +1277,7 @@ describe('ObjectEditor', () => {
     // No JSON view and no tab: the drawer stays on the form, with its More menu and Review.
     expect(screen.queryByRole('tab')).toBeNull();
     expectFormFirst(container);
-    expect(within(footer()).getByRole('button', { name: 'More' })).toBeTruthy();
+    expect(within(sheet()).getByRole('button', { name: 'More' })).toBeTruthy();
     await review(user);
     await screen.findByRole('button', { name: 'Save budget' });
     expect(specOf(puts(calls)[0])).toEqual(odd.spec);
@@ -1156,6 +1319,8 @@ describe('ObjectEditor', () => {
     await waitFor(() => expect(location.hash).toBe('#/budgets?edit=support-cap'));
     expect(screen.queryByText('The list')).toBeNull();
     expect(limit().value).toBe('150');
+    // As Discard changes: nothing stored is lost, so the button is the dialog's filled one, not a red one.
+    expect(within(dialog).getByRole('button', { name: 'Leave the page' }).className).toBe('btn pri');
     await user.click(within(dialog).getByRole('button', { name: 'Leave the page' }));
     expect(await screen.findByText('The list')).toBeTruthy();
     expect(location.hash).toBe('#/spend');
@@ -1180,10 +1345,10 @@ describe('ObjectEditor', () => {
       },
     });
     await setLimit(user, '150');
-    const go = within(footer()).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement;
+    const go = within(sheet()).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement;
     await user.click(go);
     // While bobr checks, the button says so and keeps the focus: a disabled button would drop it on the body.
-    await within(footer()).findByRole('button', { name: 'Checking' });
+    await within(sheet()).findByRole('button', { name: 'Checking' });
     expect(go.disabled).toBe(false);
     expect(go.getAttribute('aria-disabled')).toBe('true');
     expect(document.activeElement).toBe(go);
@@ -1206,14 +1371,14 @@ describe('ObjectEditor', () => {
     // A version conflict turns Save off: the focus goes to Load the latest version, and after it to Review.
     answer = 'conflict';
     await user.click(save);
-    const load = await within(footer()).findByRole('button', { name: 'Load the latest version' });
+    const load = await within(sheet()).findByRole('button', { name: 'Load the latest version' });
     await waitFor(() => expect(document.activeElement).toBe(load));
     await user.click(load);
     expect(load.getAttribute('aria-disabled')).toBe('true');
     expect(document.activeElement).toBe(load);
     g.release();
     await screen.findByText(/Loaded version 4/);
-    await waitFor(() => expect(document.activeElement).toBe(within(footer()).getByRole('button', { name: 'Review changes' })));
+    await waitFor(() => expect(document.activeElement).toBe(within(sheet()).getByRole('button', { name: 'Review changes' })));
   });
 
   it('never asks a second time after Discard, Save or Delete in an editor the address opens', async () => {
@@ -1233,7 +1398,7 @@ describe('ObjectEditor', () => {
     // Discard
     open();
     await setLimit(user, '150');
-    await user.click(within(footer()).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(sheet()).getByRole('button', { name: 'Cancel' }));
     await user.click(within(await screen.findByRole('dialog', { name: 'Discard your changes?' })).getByRole('button', { name: 'Discard changes' }));
     await gone();
 
@@ -1357,13 +1522,13 @@ describe('ObjectEditor: what the acceptance run found', () => {
     await setLimit(user, '150');
     await review(user);
     expect((await within(footer()).findByRole('alert')).textContent).toMatch(/^Someone changed this budget/);
-    await user.click(within(footer()).getByRole('button', { name: 'Load the latest version' }));
+    await user.click(within(sheet()).getByRole('button', { name: 'Load the latest version' }));
     const alert = await within(footer()).findByText(new RegExp(refused));
     expect(alert.textContent).toBe(`bobr refused this change: ${refused}`);
     expect(alert.textContent).not.toMatch(/Someone changed/);
     // Nothing to load: the conflict is over, the draft stays, and the next step is to change it and review.
-    expect(within(footer()).queryByRole('button', { name: 'Load the latest version' })).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(within(footer()).getByRole('button', { name: 'Review changes' })));
+    expect(within(sheet()).queryByRole('button', { name: 'Load the latest version' })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(within(sheet()).getByRole('button', { name: 'Review changes' })));
     expect(limit().value).toBe('150');
     expect(screen.getByText(/^Version 3/)).toBeTruthy();
     // The same refusal again is said as one at once, with nothing to load.
@@ -1371,8 +1536,8 @@ describe('ObjectEditor: what the acceptance run found', () => {
     await review(user);
     expect(puts(calls)).toHaveLength(2);
     await waitFor(() => expect(within(footer()).getByRole('alert').textContent).toBe(`bobr refused this change: ${refused}`));
-    expect(within(footer()).queryByRole('button', { name: 'Load the latest version' })).toBeNull();
-    expect(within(footer()).getByRole('button', { name: 'Review changes' })).toBeTruthy();
+    expect(within(sheet()).queryByRole('button', { name: 'Load the latest version' })).toBeNull();
+    expect(within(sheet()).getByRole('button', { name: 'Review changes' })).toBeTruthy();
   });
 
   it('still offers the latest version on a version conflict after a refusal', async () => {
@@ -1384,12 +1549,12 @@ describe('ObjectEditor: what the acceptance run found', () => {
     });
     await setLimit(user, '150');
     await review(user);
-    await user.click(await within(footer()).findByRole('button', { name: 'Load the latest version' }));
+    await user.click(await within(sheet()).findByRole('button', { name: 'Load the latest version' }));
     await within(footer()).findByText(`bobr refused this change: ${refused}`);
     await setLimit(user, '160');
     await review(user);
     expect((await within(footer()).findByRole('alert')).textContent).toMatch(/^Someone changed this budget since you opened it \(budget support-cap is at version 4, not 3\)/);
-    await user.click(within(footer()).getByRole('button', { name: 'Load the latest version' }));
+    await user.click(within(sheet()).getByRole('button', { name: 'Load the latest version' }));
     expect(await screen.findByText(/^Loaded version 4/)).toBeTruthy();
   });
 
@@ -1406,7 +1571,7 @@ describe('ObjectEditor: what the acceptance run found', () => {
     }
     const { user, onClose } = await setup({ form: (draft, set, ctx) => <><BudgetForm draft={draft} set={set} ctx={ctx} /><AddBox /></> });
     await user.type(screen.getByRole('spinbutton', { name: 'Alert at' }), '80');
-    expect(footer().textContent).toContain('Not saved yet');
+    expect(goButton().disabled).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await user.click(within(await screen.findByRole('dialog', { name: 'Discard your changes?' })).getByRole('button', { name: 'Cancel' }));
     await user.keyboard('{Escape}');
@@ -1479,9 +1644,9 @@ describe('ObjectEditor: what the acceptance run found', () => {
       );
     }
     const { user, onClose } = await setup({ form: (draft, set, ctx) => <><BudgetForm draft={draft} set={set} ctx={ctx} /><Stored /><AddBox /></> });
-    expect(footer().textContent).toContain('No changes yet');
+    // The stored object's own problem keeps the review open: pressing it says the problem.
+    expect(goButton().disabled).toBe(false);
     await user.type(screen.getByRole('spinbutton', { name: 'Alert at' }), '80');
-    expect(footer().textContent).toContain('Not saved yet');
     act(() => {
       location.hash = '#/spend';
     });
@@ -1491,7 +1656,6 @@ describe('ObjectEditor: what the acceptance run found', () => {
     // Cleared again, only the stored object's own problem is left: nothing of theirs to lose.
     await user.click(within(leave).getByRole('button', { name: 'Cancel' }));
     await user.clear(screen.getByRole('spinbutton', { name: 'Alert at' }));
-    expect(footer().textContent).toContain('No changes yet');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -1572,7 +1736,7 @@ describe('ObjectEditor: what the acceptance run found', () => {
     const { user, calls } = await setup({ put: () => conflict('budget support-cap is at version 4, not 3'), get: () => ({ body: latest }), props: { onDeleted } });
     await setLimit(user, '150');
     await review(user);
-    await user.click(await within(footer()).findByRole('button', { name: 'Load the latest version' }));
+    await user.click(await within(sheet()).findByRole('button', { name: 'Load the latest version' }));
     await screen.findByText(/Loaded version 4/);
     const dialog = await openDelete(user);
     await user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
@@ -1622,6 +1786,8 @@ describe('ObjectEditor: what the acceptance run found', () => {
         problem: (d) => (d.limit === null ? [{ field: 'limit', message: 'Enter a limit above 0.' }, { field: 'window', message: 'Pick how often it starts over.' }] : undefined),
       },
     });
+    // With no name the button waits; a name bobr would refuse is said with the rest.
+    await user.type(screen.getByLabelText('Name'), 'Team A');
     await review(user);
     const alert = within(footer()).getByRole('alert');
     expect(alert.textContent).toMatch(/^A name is 1 to 128 characters.* 2 more problems to fix\.$/);
@@ -1637,7 +1803,7 @@ describe('ObjectEditor: Copy as JSON and the note, at their edges', () => {
   it('copies a new object\'s draft as JSON, since nothing is stored yet', async () => {
     const { user } = await setup({ props: { object: undefined, initial: { limit: 50, window: 'day' } } });
     await setLimit(user, '60');
-    await user.click(within(footer()).getByRole('button', { name: 'More' }));
+    await user.click(within(sheet()).getByRole('button', { name: 'More' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Copy as JSON' }));
     expect(await navigator.clipboard.readText()).toBe(JSON.stringify({ limit: 60, window: 'day' }, null, 2));
     expect((await within(footer()).findByRole('status')).textContent).toBe('Copied the budget as JSON.');
@@ -1658,19 +1824,20 @@ describe('ObjectEditor: Copy as JSON and the note, at their edges', () => {
     });
     await setLimit(user, '150');
     await review(user);
-    await user.click(await within(footer()).findByRole('button', { name: 'Load the latest version' }));
+    await user.click(await within(sheet()).findByRole('button', { name: 'Load the latest version' }));
     await screen.findByText(/Loaded version 4/);
-    await user.click(within(footer()).getByRole('button', { name: 'More' }));
+    await user.click(within(sheet()).getByRole('button', { name: 'More' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Copy as JSON' }));
     expect(await navigator.clipboard.readText()).toBe(JSON.stringify(latest.spec, null, 2));
   });
 
   it('keeps Copy as JSON, read only, for a role that cannot edit the kind', async () => {
     const { user } = await setup({ me: { ...ADMIN, role: 'read' }, props: { onDeleted: () => undefined } });
-    await user.click(within(footer()).getByRole('button', { name: 'More' }));
+    await user.click(within(sheet()).getByRole('button', { name: 'More' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Copy as JSON' }));
     expect(await navigator.clipboard.readText()).toBe(JSON.stringify(STORED.spec, null, 2));
-    expect(within(footer()).getByRole('button', { name: 'Close' })).toBeTruthy();
+    // The sheet's own close button and the one in place of Cancel are both named Close.
+    expect(within(sheet()).getAllByRole('button', { name: 'Close' }).length).toBeGreaterThan(0);
   });
 
   it('takes a note of only spaces as no note on a save', async () => {
@@ -1710,7 +1877,45 @@ describe('ObjectEditor: Copy as JSON and the note, at their edges', () => {
   });
 });
 
+describe('EditorPlace', () => {
+  it("holds a stored object's place while it is read: the editor's sheet and title, a line that says it loads, and Close", async () => {
+    const onClose = vi.fn();
+    render(<EditorPlace noun="budget" name="team-a.support-cap" onClose={onClose} />);
+    const dialog = screen.getByRole('dialog', { name: 'budget team-a.support-cap' });
+    const panel = dialog.closest('.panel')!;
+    expect(['sht', 'oe', 'oe-sheet'].every((c) => panel.classList.contains(c))).toBe(true);
+    // The title the editor gives the object once it is there, so nothing moves when it arrives.
+    expect(panel.querySelector('.oe-title')!.innerHTML).toBe('<span class="oe-kind">budget</span> <span class="oe-name">team-<wbr>a.<wbr>support-<wbr>cap</span>');
+    const wait = within(dialog).getByRole('status');
+    expect([wait.className, wait.textContent]).toEqual(['oe-wait', 'Loading the budget']);
+    expect(within(dialog).queryByRole('button', { name: 'Try again' })).toBeNull();
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what went wrong when the read failed, with Try again when the caller can read again', async () => {
+    const onRetry = vi.fn();
+    render(<EditorPlace noun="judge" name="tone" error={new ApiError(404, 'not_found', 'judge tone was not found')} onRetry={onRetry} onClose={() => undefined} />);
+    const dialog = screen.getByRole('dialog', { name: 'judge tone' });
+    expect(within(dialog).getByText('judge tone was not found')).toBeTruthy();
+    expect(within(dialog).queryByRole('status')).toBeNull();
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('object-editor.css', () => {
+  it("starts a stored object's title with a capital, the kind's first letter, on a wide screen and a phone", async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/../styles/object-editor.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // The title's text stays "operation support.reply" (the dialog's name, a link's words): the capital is drawn.
+    expect(css).toContain('.oe-kind::first-letter{text-transform:uppercase}');
+    // On a phone the title is inline text, where a first letter is styled only in a box of its own.
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.oe-sheet .ph-t .oe-kind{display:inline-block;font-size:inherit;font-weight:inherit}');
+  });
+
   it('clips the drawer box and the editor\'s body, so only the form scrolls, whatever asks to scroll them', async () => {
     // Vitest hands a test every stylesheet as an empty string, so this one is read from disk. The app's types
     // leave Node's out, hence the module name in a variable and the one function named.
@@ -1726,5 +1931,555 @@ describe('object-editor.css', () => {
     // A clipped box is no scroll box, so the body's flex min-height would grow to the whole form and push the
     // footer out of the drawer.
     expect(valueOf('.panel.oe .pbody', 'min-height')).toBe('0');
+    // In a sheet the editor adds no scroll box of its own, and its footer sits in the sheet's footer slot.
+    expect(valueOf('.oe-sheet .oe-scroll', 'overflow')).toBe('visible');
+    expect(valueOf('.oe-sheet .oe-foot', 'border-top')).toBe('0');
+  });
+});
+
+describe('the editor on a sheet', () => {
+  it('opens as a sheet, with the More menu, Cancel and the filled button in its bar', async () => {
+    await setup();
+    const dialog = screen.getByRole('dialog', { name: 'budget support-cap' });
+    expect(dialog.closest('.sht')).not.toBeNull();
+    // oe is the editor's class, which the drawers of the screens share; oe-sheet marks the editor on its sheet.
+    expect(dialog.classList.contains('oe')).toBe(true);
+    expect(dialog.classList.contains('oe-sheet')).toBe(true);
+    const foot = footer();
+    expect(dialog.contains(foot)).toBe(true);
+    // The footer carries a line when there is one, and no button of the form.
+    expect(within(foot).queryByRole('button')).toBeNull();
+    const bar = dialog.querySelector<HTMLElement>('.ph-acts')!;
+    expect(within(bar).getByRole('button', { name: 'More' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Review changes' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  });
+
+  it('keeps Back and Save in the bar of the review', async () => {
+    const { user } = await setup();
+    await setLimit(user, '120');
+    await review(user);
+    const dialog = await screen.findByRole('dialog', { name: 'Review changes' });
+    await within(dialog).findByText(/dry run/);
+    const bar = dialog.querySelector<HTMLElement>('.ph-acts')!;
+    expect(within(bar).getByRole('button', { name: 'Save budget' })).toBeTruthy();
+    // Back puts the focus on the filled button of the form, wherever the sheet draws it.
+    await user.click(within(bar).getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Review changes' })));
+  });
+
+  it('says Close to a reader, with no filled button', async () => {
+    await setup({ me: { ...ADMIN, role: 'read' } });
+    const dialog = screen.getByRole('dialog', { name: 'budget support-cap' });
+    // The bar's one outline button says Close. The sheet's own chevron is still drawn, for the pointer: a screen
+    // reader and the Tab key get one Close, not two.
+    const acts = [...dialog.querySelectorAll<HTMLElement>('.sht > .ph-acts > .btn')];
+    expect(acts.map((b) => [b.textContent, b.className])).toEqual([['Close', 'btn out']]);
+    expect(within(dialog).getAllByRole('button', { name: 'Close' })).toEqual(acts);
+    expect(dialog.querySelector('.ph-x')).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Review changes' })).toBeNull();
+  });
+
+  it('opens a new object with the suggested name, which the person can change', async () => {
+    const { user, calls, onClose } = await setup({ props: { object: undefined, initial: { limit: 50 }, suggestedName: 'support-cap-2' } });
+    const name = screen.getByLabelText('Name') as HTMLInputElement;
+    expect(name.value).toBe('support-cap-2');
+    expect(name.readOnly).toBe(false);
+    // A form that only shows its suggestion is not changed: Cancel closes it without asking.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Discard your changes?')).toBeNull();
+    await user.clear(name);
+    await user.type(name, 'team-a');
+    await review(user);
+    await waitFor(() => expect(puts(calls).at(-1)?.path).toBe('/admin/v1/objects/budget/team-a'));
+  });
+
+  it('asks before closing once the suggested name is changed', async () => {
+    const { user, onClose } = await setup({ props: { object: undefined, initial: { limit: 50 }, suggestedName: 'support-cap-2' } });
+    await user.type(screen.getByLabelText('Name'), 'x');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('Discard your changes?')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('ignores a suggested name for a stored object', async () => {
+    await setup({ props: { suggestedName: 'other' } });
+    expect(screen.getByRole('dialog', { name: 'budget support-cap' })).toBeTruthy();
+    expect(screen.queryByLabelText('Name')).toBeNull();
+  });
+
+  it('draws the preview of the draft beside the form', async () => {
+    const { user } = await setup({ props: { preview: (d) => <p data-testid="preview">The cap is {d.limit ?? 'not set'}</p> } });
+    const dialog = screen.getByRole('dialog', { name: 'budget support-cap' });
+    expect(within(dialog).getByTestId('preview').textContent).toBe('The cap is 100');
+    expect(document.querySelector('.oe-scroll')!.contains(screen.getByTestId('preview'))).toBe(false);
+    await setLimit(user, '120');
+    expect(screen.getByTestId('preview').textContent).toBe('The cap is 120');
+  });
+
+  it('says in a toast that it saved', async () => {
+    const { user, onSaved } = await setup();
+    await setLimit(user, '120');
+    await review(user);
+    await user.click(await screen.findByRole('button', { name: 'Save budget' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    // With the article, as every other toast in the app: "Saved the view failed-traces."
+    expect((await screen.findByText(/^Saved the budget/)).textContent).toBe('Saved the budget support-cap.');
+  });
+
+  it('names what was saved as the page says, for a form that edits one part of the object', async () => {
+    const { user, onSaved } = await setup({ props: { savedNoun: 'limit of the budget' } });
+    await setLimit(user, '120');
+    await review(user);
+    // The title and the button keep the object's noun: only the toast names the part.
+    await user.click(await screen.findByRole('button', { name: 'Save budget' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect((await screen.findByText(/^Saved the limit/)).textContent).toBe('Saved the limit of the budget support-cap.');
+  });
+
+  it('says in a toast that it created', async () => {
+    const { user, onSaved } = await setup({ props: { object: undefined, initial: { limit: 50 } } });
+    await user.type(screen.getByLabelText('Name'), 'team-a');
+    await review(user);
+    await user.click(await screen.findByRole('button', { name: 'Create budget' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    // The review under the toast says "Created the budget.": the toast is the one that names it.
+    // Its name and the full stop after it are one piece (ChangeLine), so the toast's own words end before the name.
+    expect((await screen.findByText(/^Created the budget$/)).textContent).toBe('Created the budget team-a.');
+  });
+
+  it('says in a toast that it saved the settings, named for what they set', async () => {
+    const stored: ApiObject = { ...STORED, kind: 'settings', name: 'project', version: 12 };
+    const { user, onSaved } = await setup({ props: { kind: 'settings', noun: 'project settings', name: 'project', object: stored } });
+    await setLimit(user, '120');
+    await review(user);
+    await user.click(await screen.findByRole('button', { name: 'Save project settings' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Saved the project settings.')).toBeTruthy();
+  });
+
+  it('says in a toast that it deleted', async () => {
+    const onDeleted = vi.fn();
+    const { user } = await setup({ props: { onDeleted } });
+    await user.click(within(sheet()).getByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete budget' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Delete budget support-cap?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Delete budget' }));
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+    expect((await screen.findByText(/^Deleted the budget/)).textContent).toBe('Deleted the budget support-cap.');
+  });
+
+  it('shows no toast when the save is refused', async () => {
+    const put: FixtureRoute['reply'] = (req, m) => (req.query.get('dry_run') === 'true' ? echo(req, m) : invalid('limit must be above 0'));
+    const { user, onSaved } = await setup({ put });
+    await setLimit(user, '120');
+    await review(user);
+    await user.click(await screen.findByRole('button', { name: 'Save budget' }));
+    expect(await within(footer()).findByRole('alert')).toBeTruthy();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.queryByText(/^Saved (the )?budget/)).toBeNull();
+  });
+});
+
+describe('scrollBox', () => {
+  it('is the nearest box around an element that scrolls, or the element where none does', () => {
+    const outer = document.createElement('div');
+    const mid = document.createElement('div');
+    const inner = document.createElement('div');
+    outer.append(mid);
+    mid.append(inner);
+    document.body.append(outer);
+    try {
+      expect(scrollBox(inner)).toBe(inner);
+      outer.style.overflowY = 'auto';
+      expect(scrollBox(inner)).toBe(outer);
+      mid.style.overflowY = 'scroll';
+      expect(scrollBox(inner)).toBe(mid);
+      inner.style.overflowY = 'auto';
+      expect(scrollBox(inner)).toBe(inner);
+      expect(scrollBox(null)).toBeNull();
+    } finally {
+      outer.remove();
+    }
+  });
+});
+
+// The sheet's bar and what it holds: the bar's chrome, the words and the state of the
+// filled button, the review step's ways out, the fields' grid and the preview.
+describe('the editor\'s bar and its filled button', () => {
+  const bar = () => document.querySelector<HTMLElement>('.sht > .ph-acts')!;
+  const barButtons = () => within(bar()).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
+  const go = () => bar().querySelector<HTMLButtonElement>('.btn.pri')!;
+
+  it('says Review and create for a new record, and waits for its name', async () => {
+    const { user, calls } = await setup({ props: { object: undefined } });
+    expect(go().textContent).toBe('Review and create');
+    expect(go().disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Review changes' })).toBeNull();
+    // Enter in the empty Name field asks bobr nothing.
+    await user.type(screen.getByLabelText('Name'), '{Enter}');
+    expect(puts(calls)).toHaveLength(0);
+    await user.type(screen.getByLabelText('Name'), 'team-a');
+    expect(go().disabled).toBe(false);
+    await user.clear(screen.getByLabelText('Name'));
+    expect(go().disabled).toBe(true);
+  });
+
+  it('waits for the form\'s required fields too, when the form says which they are', async () => {
+    const { user } = await setup({ props: { object: undefined, name: 'team-a', ready: (d) => d.limit !== null } });
+    expect(go().textContent).toBe('Review and create');
+    expect(go().disabled).toBe(true);
+    await setLimit(user, '5');
+    expect(go().disabled).toBe(false);
+  });
+
+  it('says in words what a new record\'s button waits for, not only in its tooltip', async () => {
+    // No name yet: the footer says so, and the greyed button is described by it.
+    const { user, unmount } = await setup({ props: { object: undefined, ready: (d) => d.limit !== null } });
+    const said = () => document.getElementById(go().getAttribute('aria-describedby') ?? '')?.textContent;
+    expect(go().disabled).toBe(true);
+    expect(footer().hidden).toBe(false);
+    expect(footer().textContent).toBe('Give it a name first.');
+    expect(said()).toBe('Give it a name first.');
+    expect(go().title).toBe('Give it a name first.');
+    // Named, a required field of the form still empty: the editor's sentence where the form names no field.
+    await user.type(screen.getByLabelText('Name'), 'team-a');
+    expect(footer().textContent).toBe('Fill in the required fields first.');
+    expect(said()).toBe('Fill in the required fields first.');
+    // Filled: the button is on, and the footer has nothing left to say.
+    await setLimit(user, '5');
+    expect(go().disabled).toBe(false);
+    expect(go().hasAttribute('aria-describedby')).toBe(false);
+    expect(footer().hidden).toBe(true);
+    unmount();
+
+    // A form whose problem names the field: its own sentence, the first one.
+    await setup({ props: {
+      object: undefined, name: 'team-a', ready: (d) => d.limit !== null,
+      problem: (d) => (d.limit === null ? [{ field: 'limit', message: 'Set a limit: a budget needs one.' }, 'Pick a window.'] : undefined),
+    } });
+    expect(footer().textContent).toBe('Set a limit: a budget needs one.');
+    expect(document.getElementById(go().getAttribute('aria-describedby')!)!.textContent).toBe('Set a limit: a budget needs one.');
+    // It is a line of plain text, not an alert: nothing went wrong yet, and no field is marked.
+    expect(within(footer()).queryByRole('alert')).toBeNull();
+    expect(document.querySelector('.field-err')).toBeNull();
+  });
+
+  it('says nothing in the footer for a stored record that waits for a change: its button says that', async () => {
+    await setup();
+    expect(go().disabled).toBe(true);
+    expect(go().title).toBe('Nothing changed yet.');
+    expect(footer().hidden).toBe(true);
+    expect(go().hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('marks the words of its filled button that a phone may leave out', async () => {
+    const { unmount } = await setup({ props: { object: undefined, name: 'team-a' } });
+    expect(go().textContent).toBe('Review and create');
+    expect(go().querySelector('.sht-x')!.textContent).toBe('and create');
+    unmount();
+    const { user } = await setup();
+    expect(go().querySelector('.sht-x')!.textContent).toBe('changes');
+    await setLimit(user, '250');
+    await user.click(go());
+    const save = await screen.findByRole('button', { name: 'Save budget' });
+    expect(save.querySelector('.sht-x')!.textContent).toBe('budget');
+  });
+
+  it('is ready at once for a new record that needs nothing more: a fixed name, or a suggested one', async () => {
+    const fixed = await setup({ props: { object: undefined, name: 'team-a' } });
+    expect(go().disabled).toBe(false);
+    fixed.unmount();
+    await setup({ props: { object: undefined, suggestedName: 'support-cap' } });
+    expect(go().disabled).toBe(false);
+  });
+
+  it('says Review changes for a stored record, and waits for a change', async () => {
+    const { user, calls } = await setup();
+    expect(go().textContent).toBe('Review changes');
+    expect(go().disabled).toBe(true);
+    await setLimit(user, '250');
+    expect(go().disabled).toBe(false);
+    // Changed back, there is nothing to review again.
+    await setLimit(user, '100');
+    expect(go().disabled).toBe(true);
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('does not wait for a change when the stored record came with a problem: the press says it', async () => {
+    const { user, calls } = await setup({
+      props: { problem: (d) => (d.limit !== null && d.limit < 500 ? { field: 'limit', message: 'Enter a limit of 500 or more.' } : undefined) },
+    });
+    expect(go().disabled).toBe(false);
+    await user.click(go());
+    expect(screen.getByRole('alert').textContent).toBe('Enter a limit of 500 or more.');
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('holds the chevron, the more menu, an outline Cancel and one filled button, and no footer bar', async () => {
+    await setup({ props: { onDeleted: vi.fn() } });
+    expect(barButtons()).toEqual(['More', 'Cancel', 'Review changes']);
+    expect(within(bar()).getByRole('button', { name: 'Cancel' }).className).toBe('btn out');
+    expect(sheet().querySelectorAll('.btn.pri')).toHaveLength(1);
+    // One way to close beside Cancel: the chevron. No cross, and no back arrow in the title.
+    expect(within(sheet()).getAllByRole('button', { name: 'Close' })).toHaveLength(1);
+    // With nothing to say the footer is not drawn: the more menu is no reason for a bar of its own.
+    expect(footer().hidden).toBe(true);
+    expect(footer().textContent).toBe('');
+  });
+
+  it('opens the more menu downward from the bar', async () => {
+    const { user } = await setup({ props: { onDeleted: vi.fn() } });
+    await user.click(within(bar()).getByRole('button', { name: 'More' }));
+    const menu = await screen.findByRole('menu', { name: 'More' });
+    expect(menu.classList.contains('up')).toBe(false);
+    expect(bar().contains(menu)).toBe(true);
+  });
+
+  it('draws the footer when there is something to say: a problem, an answer, or that a reader cannot change it', async () => {
+    const { user } = await setup({ props: { problem: () => 'The limit is too high.' } });
+    await setLimit(user, '250');
+    await user.click(go());
+    expect(footer().hidden).toBe(false);
+    expect(within(footer()).getByRole('alert').textContent).toBe('The limit is too high.');
+  });
+
+  it('has three controls in the review step: the chevron, Back and the filled Save', async () => {
+    const { user, onClose } = await setup();
+    await setLimit(user, '250');
+    await user.click(go());
+    await screen.findByText('What changes');
+    expect(barButtons()).toEqual(['Back', 'Save budget']);
+    expect(within(sheet()).getAllByRole('button', { name: 'Close' })).toHaveLength(1);
+    for (const gone of ['Cancel', 'More', 'Back to the form']) expect(within(sheet()).queryByRole('button', { name: gone })).toBeNull();
+    expect(sheet().querySelector('.sht-t')!.textContent).toBe('Review changes');
+    expect(sheet().querySelectorAll('.ph .ibtn, .ph button')).toHaveLength(0);
+    // The chevron closes, asking first since the change is not saved; Back goes to the form.
+    await user.click(within(sheet()).getByRole('button', { name: 'Close' }));
+    const ask = await screen.findByRole('dialog', { name: 'Discard your changes?' });
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(bar()).getByRole('button', { name: 'Back' }));
+    expect(barButtons()).toEqual(['More', 'Cancel', 'Review changes']);
+    expect(document.activeElement).toBe(go());
+  });
+
+  it('says Create and the kind on the filled button of a new record\'s review', async () => {
+    const { user } = await setup({ props: { object: undefined } });
+    await user.type(screen.getByLabelText('Name'), 'team-a');
+    await setLimit(user, '5');
+    await user.click(go());
+    await screen.findByText('What it creates');
+    expect(barButtons()).toEqual(['Back', 'Create budget']);
+  });
+
+  // The editor's sheet as the browser reads it, without its comments.
+  const editorCss = async () => (await import('node:fs' as string) as { readFileSync(p: string, e: 'utf8'): string })
+    .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/object-editor.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+
+  it('lays Name out as a settings field is: the label and one line of help at the left, the field at the right', async () => {
+    await setup({ props: { object: undefined, nameHint: 'Like support-cap.' } });
+    const input = screen.getByLabelText('Name');
+    const field = input.closest('.oe-name')!;
+    expect(field.parentElement!.className).toBe('fsec oe-name-sec');
+    // Left: the label, then the help. Right: the field alone.
+    expect([...field.children].map((c) => [c.className, c.textContent])).toEqual([['field-t', 'NameLike support-cap.'], ['field-c', '']]);
+    expect(field.querySelector('.field-t label')!.textContent).toBe('Name');
+    expect(document.getElementById(input.getAttribute('aria-describedby')!)!.textContent).toBe('Like support-cap.');
+    // The row says Name once, in a label that names the field: no title beside it, and none hidden.
+    expect(sheet().querySelectorAll('.oe-name-sec :is(h3, label)')).toHaveLength(1);
+    expect(screen.getAllByLabelText('Name')).toHaveLength(1);
+    const css = await editorCss();
+    // Its columns are the sheet's, as every section's are, and the label is on the field's line.
+    expect(css).toContain('.oe-sheet .oe-name-sec > .oe-name{grid-template-columns:200px minmax(0,1fr);gap:0 32px;align-items:baseline}');
+    expect(css).toContain('.oe-sheet.split .oe-name-sec > .oe-name{grid-template-columns:176px minmax(0,1fr);column-gap:24px}');
+    // The dividing line under the Name row is the row's own: the form's first section draws none above it.
+    expect(css).toContain('.oe-sheet .oe-name-sec{border-bottom:1px solid var(--line)}');
+    // One line between Name and the form's first section, not two: the kit keeps the line of a section that is
+    // first in a wrapper after a section, and the Name row is one.
+    expect(css).toContain('.oe-sheet .oe-name-sec ~ .oe-fields > .fsec:first-child{border-top:0}');
+  });
+
+  it("says a wrong name under the field, with the help still beside it", async () => {
+    const { user } = await setup({ props: { object: undefined, nameHint: 'Like support-cap.' } });
+    await user.type(screen.getByLabelText('Name'), 'Not A Name');
+    await setLimit(user, '5');
+    await user.click(go());
+    await waitFor(() => expect(sheet().querySelector('.oe-name .field-err')).toBeTruthy());
+    const input = screen.getByLabelText('Name');
+    expect(sheet().querySelector('.oe-name .field-err')!.parentElement!.className).toBe('field-c');
+    expect(input.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.className)).toEqual(['field-hint', 'field-err']);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it("takes a line for the Name row's left column, what the name is used for: the field's own help then goes under the field", async () => {
+    await setup({ props: { object: undefined, nameRowHint: 'What the CLI, the API and alerts call it.', nameHint: 'Like support-cap.' } });
+    const input = screen.getByLabelText('Name');
+    const field = input.closest('.oe-name')!;
+    expect(field.querySelector('.field-t .field-hint')!.textContent).toBe('What the CLI, the API and alerts call it.');
+    expect(field.querySelector('.field-c')!.textContent).toBe('Like support-cap.');
+    // The field is described by both.
+    expect(input.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent))
+      .toEqual(['What the CLI, the API and alerts call it.', 'Like support-cap.']);
+  });
+
+  it('draws its caller\'s line beside a new object\'s title: where a template came from', async () => {
+    const { user } = await setup({ props: { object: undefined, initial: { limit: 50 }, suggestedName: 'support-cap-2', sub: 'From the template Support reply' } });
+    const sub = sheet().querySelector('.ph-t > .sht-sub')!;
+    expect(sub.textContent).toBe('From the template Support reply');
+    // Outside the dialog's name, as the version line is.
+    expect(screen.getByRole('dialog', { name: 'New budget' })).toBe(sheet());
+    // The review has its own short title: the line is the form's.
+    await review(user);
+    await screen.findByRole('dialog', { name: 'Review the budget' });
+    expect(sheet().querySelector('.sht-sub')).toBeNull();
+  });
+
+  it('titles the review of a new object by what is made, and of a stored one by its changes', async () => {
+    // Nothing of a new object changes: the step reviews the object, as its button says it creates one.
+    const made = await setup({ props: { object: undefined, initial: { limit: 50 }, suggestedName: 'support-cap-2' } });
+    await review(made.user);
+    const dialog = await screen.findByRole('dialog', { name: 'Review the budget' });
+    expect(dialog.querySelector('.sht-t')!.textContent).toBe('Review the budget');
+    expect(screen.queryByRole('dialog', { name: 'Review changes' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Create budget' })).toBeTruthy();
+    made.unmount();
+    const stored = await setup();
+    await setLimit(stored.user, '120');
+    await review(stored.user);
+    expect((await screen.findByRole('dialog', { name: 'Review changes' })).querySelector('.sht-t')!.textContent).toBe('Review changes');
+  });
+
+  it('draws its caller\'s line after a stored object\'s version, and no line when there is neither', async () => {
+    const first = await setup({ props: { sub: <>In the group <b>search</b></> } });
+    expect([...sheet().querySelectorAll('.ph-t > .sht-sub > span')].map((el) => [el.className, el.textContent])).toEqual([
+      ['oe-meta', expect.stringMatching(/^Version 3, changed .* by ana@example\.com$/)], ['oe-sub', 'In the group search'],
+    ]);
+    first.unmount();
+    await setup({ props: { object: undefined, initial: { limit: 50 }, sub: '' } });
+    expect(sheet().querySelector('.sht-sub')).toBeNull();
+  });
+
+  it('lets a reader who may not edit open a closed fold of the form', async () => {
+    await setup({
+      me: { ...ADMIN, role: 'change' },
+      form: (draft, set, ctx) => (
+        <Section fold defaultOpen={false} title="Limits" foldNote="2 set"><BudgetForm draft={draft} set={set} ctx={ctx} /></Section>
+      ),
+    });
+    expect(screen.getByText(/needs the admin role/)).toBeTruthy();
+    const toggle = await waitFor(() => {
+      const t = screen.getByRole('button', { name: 'Limits' });
+      expect(t.matches(':disabled')).toBe(false);
+      return t;
+    });
+    expect(screen.getByText('2 set')).toBeTruthy();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    // A browser sends this click: only form controls are disabled by the fieldset.
+    act(() => {
+      fireEvent.click(toggle);
+    });
+    expect(screen.getByRole('button', { name: 'Limits' }).getAttribute('aria-expanded')).toBe('true');
+    // What it holds can be read, and still not changed.
+    expect(limit().value).toBe('100');
+    expect(limit().matches(':disabled')).toBe(true);
+  });
+
+  it('keeps the Name field as it looks while a check runs: it takes no key then, and does not turn into a read-only field', async () => {
+    const h = held();
+    const { user } = await setup({
+      props: { object: undefined, initial: { limit: 50 } },
+      put: async (req, m) => {
+        await h.gate;
+        return echo(req, m);
+      },
+    });
+    const name = screen.getByLabelText('Name') as HTMLInputElement;
+    await user.type(name, 'team-a');
+    await review(user);
+    await within(sheet()).findByRole('button', { name: 'Checking' });
+    // readonly is the look of a field that only shows a value (form.css): not this one, for half a second.
+    expect(name.readOnly).toBe(false);
+    await user.type(name, 'x');
+    expect(name.value).toBe('team-a');
+    h.release();
+    await screen.findByRole('dialog', { name: 'Review the budget' });
+  });
+
+  it('says the stored version beside the title, not on a line across the form', async () => {
+    await setup();
+    const sub = sheet().querySelector('.ph-t > .sht-sub')!;
+    expect(sub.textContent).toMatch(/^Version 3, changed .* by ana@example\.com$/);
+    expect(sheet().querySelector('.oe-form .oe-meta')).toBeNull();
+    // The line is no part of the dialog's name.
+    expect(screen.getByRole('dialog', { name: 'budget support-cap' })).toBe(sheet());
+  });
+
+  it('keeps a form that starts with something other than a section off the bar and off the Name row\'s line', async () => {
+    const css = (await import('node:fs' as string) as { readFileSync(p: string, e: 'utf8'): string })
+      .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/object-editor.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // One rule gives the fields the space a section has above its title, when no section is first to bring it.
+    const rule = /\n(\.oe-sheet \.oe-fields:not\(:has\([^{]*\)\))\{padding-top:22px\}/.exec(css);
+    expect(rule).not.toBeNull();
+    const padded = (form: ReactNode) => {
+      const view = render(<div className="oe-sheet"><fieldset className="oe-fields">{form}</fieldset></div>);
+      const is = view.container.querySelector('fieldset')!.matches(rule![1]);
+      view.unmount();
+      return is;
+    };
+    const section = <section className="fsec"><h3>Limit</h3></section>;
+    // A summary in a well or a lede first, as the alert form and the route form have: padded.
+    expect(padded(<div className="al-form-body"><p className="al-words">error rate above 5%</p>{section}</div>)).toBe(true);
+    expect(padded(<><p>A route is the vendors a model is served by.</p>{section}</>)).toBe(true);
+    expect(padded(<div><div><p>Read this first.</p></div>{section}</div>)).toBe(true);
+    // No section at all, as before: padded.
+    expect(padded(<label>Limit <input /></label>)).toBe(true);
+    // A section first, bare or in the form's own box: it brings its own space.
+    expect(padded(section)).toBe(false);
+    expect(padded(<div className="mf">{section}<p>After it.</p></div>)).toBe(false);
+    expect(padded(<div><div>{section}</div></div>)).toBe(false);
+  });
+
+  it('draws the summary in the fields\' column', async () => {
+    await setup({ props: { summary: (d) => <p>In words: {String(d.limit)}</p> } });
+    expect(screen.getByText('In words: 100').parentElement!.className).toBe('oe-sum');
+  });
+});
+
+describe('the editor\'s preview', () => {
+  it('does not split the sheet for a preview that returns nothing', async () => {
+    for (const nothing of [null, undefined, false, '']) {
+      const view = await setup({ props: { preview: () => nothing } });
+      expect(sheet().classList.contains('split')).toBe(false);
+      expect(screen.queryByRole('complementary', { name: 'Preview' })).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it('splits once the draft gives the preview something to draw', async () => {
+    const { user } = await setup({ props: { preview: (d) => (d.limit === null ? null : <p>Stops at {d.limit}</p>) } });
+    expect(within(screen.getByRole('complementary', { name: 'Preview' })).getByText('Stops at 100')).toBeTruthy();
+    await user.clear(limit());
+    expect(sheet().classList.contains('split')).toBe(false);
+  });
+
+  it('says in a few words that a preview that throws could not be drawn, not the form\'s sentence', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    function Broken(): never {
+      throw new Error('no series');
+    }
+    // Thrown by the function itself, and thrown by what it returns while that draws.
+    for (const preview of [() => { throw new Error('no series'); }, () => <Broken />]) {
+      const view = await setup({ props: { preview } });
+      const aside = screen.getByRole('complementary', { name: 'Preview' });
+      expect(aside.textContent).toBe('The preview could not be drawn.');
+      expect(aside.textContent).not.toMatch(/This form cannot show/);
+      // The form beside it still draws.
+      expect(limit().value).toBe('100');
+      view.unmount();
+    }
+    quiet.mockRestore();
   });
 });

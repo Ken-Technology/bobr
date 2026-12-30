@@ -62,7 +62,8 @@ const bar = () => screen.getByRole('group', { name: 'Selected models' });
 async function open(user: UserEvent, action: string, ...names: string[]) {
   for (const n of names) await user.click(await screen.findByRole('checkbox', { name: `Select ${n}` }));
   await user.click(within(bar()).getByRole('button', { name: action }));
-  return screen.getByRole('dialog', { name: `${action} · ${names.length} model${names.length === 1 ? '' : 's'}` });
+  // One model is titled by its name, several by their count.
+  return screen.getByRole('dialog', { name: `${action} · ${names.length === 1 ? names[0] : `${names.length} models`}` });
 }
 async function review(user: UserEvent, dialog: HTMLElement) {
   await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
@@ -72,7 +73,9 @@ async function review(user: UserEvent, dialog: HTMLElement) {
 // Its vendor is a name, drawn in mono.
 async function banner(start: RegExp) {
   const status = (await screen.findByText(start)).closest('[role="status"]') as HTMLElement;
-  expect(status.querySelector('.mono')?.textContent).toMatch(/^fake-[abc]$/);
+  // The vendor is a name: the text face.
+  expect(status.querySelector('.nm')?.textContent).toMatch(/^fake-[abc]$/);
+  expect(status.querySelector('.mono')).toBeNull();
   return status;
 }
 const choices = (select: HTMLElement) => [...(select as HTMLSelectElement).options].filter((o) => o.value).map((o) => o.value);
@@ -94,8 +97,16 @@ describe('models: change vendors and set limits', () => {
     const vendor = within(dialog).getByRole('combobox', { name: 'Vendor to remove' });
     expect(choices(vendor)).toEqual(['fake-a', 'fake-b', 'fake-c']);
     await user.selectOptions(vendor, 'fake-b');
-    expect(dialog.querySelector('.mb-warn')!.textContent)
+    // The warning is the kit's warning note, an amber box after its icon; the choice is the kit's radio cards.
+    const warn = dialog.querySelector('.note.warn') as HTMLElement;
+    expect(warn.firstElementChild?.tagName.toLowerCase()).toBe('svg');
+    expect(warn.textContent)
       .toBe('With one vendor left, a call to small-2 fails when fake-a is down or at its limit: bobr has no second place to send it.');
+    const what = within(dialog).getByRole('radiogroup', { name: 'What to change' });
+    expect(what.className).toBe('rcards');
+    expect([...what.querySelectorAll('.rcard')].map((c) => [c.querySelector('b')?.textContent, c.classList.contains('on')]))
+      .toEqual([['Add a vendor', false], ['Remove a vendor', true], ['Change the order', false]]);
+    expect(dialog.querySelector('.mb-opt, .mb-warn')).toBeNull();
     await review(user, dialog);
     expect(posts[0].query.get('dry_run')).toBe('true');
     expect(JSON.parse(posts[0].body!)).toEqual({

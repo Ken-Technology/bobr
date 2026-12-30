@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { Change } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { fixtures as evalFixtures, suiteObjects } from '../evals/fixtures';
+import { datasetLines } from './DatasetsBulk';
 import { cases, datasets, fixtures } from './fixtures';
 
 const routes: FixtureRoute[] = [...changeSetFixtures, ...fixtures, ...evalFixtures];
@@ -27,6 +29,13 @@ afterEach(() => {
 const box = (name: string) => screen.findByRole('checkbox', { name: new RegExp(`^Select ${name.replace('.', '\\.')}`) });
 const bar = () => screen.getByRole('group', { name: 'Selected datasets' });
 const button = (name: string) => within(bar()).getByRole('button', { name }) as HTMLButtonElement;
+// said is the toast an apply shows. The list's footer counts its rows in a status of its own, so the toast is
+// found by its class and not by the role alone.
+const said = () => waitFor(() => {
+  const toast = document.querySelector<HTMLElement>('.toast[role="status"]');
+  if (!toast) throw new Error('no toast yet');
+  return toast;
+});
 
 const KEEPS_NAME = 'A labels dataset keeps its name, which is how its rubric finds it';
 const ADMIN_ONLY = 'Only an admin deletes a labels dataset';
@@ -46,15 +55,17 @@ describe('datasets bulk actions', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     expect(list.textContent).toContain('from-prod');
-    expect(list.textContent).toContain('Deleted the dataset.');
+    expect(list.textContent).toContain('Deletes the dataset.');
     expect(dialog.textContent).toContain('Deleting cannot be undone: its cases close for good, and a new dataset of this name starts empty.');
     expect(dialog.textContent).not.toContain('undone in one step');
     const apply = within(dialog).getByRole('button', { name: 'Delete dataset' });
     expect(apply.className).toContain('danger');
     await user.click(apply);
 
-    const status = await screen.findByRole('status');
-    expect(status.textContent).toContain('Deleted dataset from-prod.');
+    const status = await said();
+    expect(status.textContent).toContain('Deleted the dataset from-prod.');
+    // The name is plain, as in "Created the dataset from-prod."
+    expect(status.querySelector('code')).toBeNull();
     expect(status.textContent).not.toContain('One entry in history');
     const deletes = calls.filter((c) => c.method === 'DELETE' && c.path === '/admin/v1/eval/datasets/from-prod');
     expect(deletes.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
@@ -72,7 +83,7 @@ describe('datasets bulk actions', () => {
     await within(dialog).findByRole('list', { name: 'What changes' });
     await user.type(within(dialog).getByLabelText('Note (optional)'), 'replaced by the new searches');
     await user.click(within(dialog).getByRole('button', { name: 'Delete dataset' }));
-    expect((await screen.findByRole('status')).textContent).toContain('Deleted dataset search-gold.');
+    expect((await said()).textContent).toContain('Deleted the dataset search-gold.');
     const sent = calls.filter((c) => c.method === 'DELETE').map((c) => c.headers['X-Bobr-Reason']);
     expect(sent).toEqual([undefined, 'replaced by the new searches']);
   });
@@ -84,6 +95,31 @@ describe('datasets bulk actions', () => {
     const dialog = screen.getByRole('dialog', { name: 'Delete dataset · support-gold' });
     expect(await within(dialog).findByText(/Suites that name it/)).toBeTruthy();
     expect(dialog.textContent).toContain('Suites that name it: support-pairwise, support-quality, support-smoke. Their runs fail until each names another dataset.');
+  });
+
+  it("edits a dataset's description on its own page, where Add from a file stays the one filled button", async () => {
+    const { user, calls } = renderWithApp({ routes, hash: '#/datasets/from-prod' });
+    const edit = await screen.findByRole('button', { name: 'Edit description' });
+    expect(edit.classList.contains('pri')).toBe(false);
+    expect([...document.querySelectorAll('.hdr .btn.pri')].map((b) => b.textContent)).toEqual(['Add from a file']);
+    await user.click(edit);
+    const dialog = screen.getByRole('dialog', { name: 'Edit description · from-prod' });
+    const field = within(dialog).getByLabelText('Description') as HTMLInputElement;
+    expect(field.value).toBe('Replies taken from production calls');
+    await user.clear(field);
+    await user.type(field, 'Hard refund questions');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(list.textContent).toContain('Changes the description to "Hard refund questions" (was "Replies taken from production calls").');
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
+
+    expect((await said()).textContent).toContain('Set the description of 1 dataset.');
+    expect(screen.queryByRole('dialog', { name: 'Edit description · from-prod' })).toBeNull();
+    // The page reads the dataset again and shows the new line.
+    expect(await screen.findByText('Hard refund questions', { selector: 'dd' })).toBeTruthy();
+    const sent = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/eval/datasets/update');
+    expect(sent.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
+    expect(JSON.parse(sent[1].body ?? '{}')).toEqual({ names: ['from-prod'], description: 'Hard refund questions' });
   });
 
   it('takes many datasets for Edit description and Delete, one for Rename', async () => {
@@ -110,12 +146,12 @@ describe('datasets bulk actions', () => {
     expect(dialog.textContent).toContain('Suites that name one of them: support-pairwise, support-quality, support-smoke. Their runs fail until each names another dataset.');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(list.textContent).toContain('Deleted the dataset.');
+    expect(list.textContent).toContain('Deletes the dataset.');
     expect(list.textContent).toContain('Its 40 cases (34 dev, 6 held out) close for good.');
     expect(dialog.textContent).toContain(DELETE_MANY);
     await user.click(within(dialog).getByRole('button', { name: 'Delete 2 datasets' }));
 
-    const status = await screen.findByRole('status');
+    const status = await said();
     expect(status.textContent).toContain('Deleted 2 datasets. One entry in history.');
     expect(within(status).queryByRole('button', { name: /Undo all/ })).toBeNull();
     const posts = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/eval/datasets/delete');
@@ -152,12 +188,12 @@ describe('datasets bulk actions', () => {
     await user.type(within(dialog).getByLabelText('Description'), 'Invented support questions');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(list.textContent).toContain('Changed the description to "Invented support questions" (was "Replies taken from production calls").');
+    expect(list.textContent).toContain('Changes the description to "Invented support questions" (was "Replies taken from production calls").');
     expect(dialog.textContent).toContain('Already as asked, left as is: support-gold.');
     expect(dialog.textContent).toContain(EDIT_NOTE);
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
 
-    const status = await screen.findByRole('status');
+    const status = await said();
     expect(status.textContent).toContain('Set the description of 2 datasets. One entry in history.');
     expect(within(status).queryByRole('button', { name: /Undo all/ })).toBeNull();
     expect(datasets.find((d) => d.name === 'search-gold')!.description).toBe('Invented support questions');
@@ -178,9 +214,9 @@ describe('datasets bulk actions', () => {
     await user.clear(field);
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(list.textContent).toContain('Cleared the description (was "Replies taken from production calls").');
+    expect(list.textContent).toContain('Clears the description (was "Replies taken from production calls").');
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
-    const status = await screen.findByRole('status');
+    const status = await said();
     expect(status.textContent).toContain('Cleared the description of 1 dataset.');
     expect(status.textContent).not.toContain('One entry in history');
     expect(datasets.find((d) => d.name === 'from-prod')!.description).toBeUndefined();
@@ -231,7 +267,7 @@ describe('datasets bulk actions', () => {
     expect(dialog.textContent).toContain('Rename it back to undo it.');
     await user.click(within(dialog).getByRole('button', { name: 'Apply 4 changes' }));
     expect(await screen.findByRole('checkbox', { name: /^Select support-gold-v2/ })).toBeTruthy();
-    expect((await screen.findByRole('status')).textContent).toContain('Renamed dataset support-gold to support-gold-v2.');
+    expect((await said()).textContent).toContain('Renamed dataset support-gold to support-gold-v2.');
     expect(suiteObjects.map((s) => (s.spec as unknown as { dataset: string }).dataset)).toEqual(['support-gold-v2', 'support-gold-v2', 'support-gold-v2']);
   });
 
@@ -243,7 +279,7 @@ describe('datasets bulk actions', () => {
     const dialog = screen.getByRole('dialog', { name: 'Delete dataset · from-prod' });
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Delete dataset' }));
-    expect((await screen.findByRole('status')).textContent).toContain('Deleted dataset from-prod.');
+    expect((await said()).textContent).toContain('Deleted the dataset from-prod.');
     expect(await screen.findByText('No datasets yet')).toBeTruthy();
   });
 
@@ -267,6 +303,11 @@ describe('datasets bulk actions', () => {
     const link = await screen.findByRole('link', { name: 'support-gold' });
     expect(link.getAttribute('href')).toBe('#/datasets/support-gold');
     expect(link.closest('tr')!.querySelector('input[type=checkbox]')).toBeTruthy();
+  });
+
+  it('says of an empty dataset that it has no cases, while it is still there', () => {
+    const before = { description: '', cases: 0, dev: 0, holdout: 0 };
+    expect(datasetLines({ kind: 'dataset', name: 'empty-set', before, after: null } as unknown as Change)?.at(-1)).toBe('It has no cases.');
   });
 
   it('shows no checkboxes to a read person', async () => {

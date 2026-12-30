@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError, setTransport } from '../api/client';
 import type { Change } from '../api/types';
@@ -10,8 +11,9 @@ import { baseFixtures } from '../fixtures/base';
 import { fixtureTransport } from '../fixtures/transport';
 import type { BulkResult, SendOptions } from '../lib/changeSets';
 import { SessionProvider } from '../session/session';
-import { BulkDrawer, ReviewList, reviewItems } from './BulkDrawer';
+import { BulkDrawer, BulkOne, ReviewList, reviewItems } from './BulkDrawer';
 import { SetApplied } from './SetApplied';
+import { ToastHost } from './Toast';
 
 const change = (name: string, before: unknown, after: unknown, more: Partial<Change> = {}): Change => ({
   id: 0, project: 'demo', kind: 'operation', name, version: 5, before, after, reason: '',
@@ -181,6 +183,76 @@ describe('BulkDrawer', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('Group'));
   });
 
+  it('is a sheet: Cancel and the filled button are in its title bar, not at the foot of the form', async () => {
+    const { user } = open();
+    const dialog = screen.getByRole('dialog', { name: 'Move to group · 2 operations' });
+    const panel = dialog.closest('.panel')!;
+    expect(panel.className).toContain('sht');
+    const bar = panel.querySelector('.ph-acts')!;
+    const inBar = () => [...bar.querySelectorAll('button')].map((b) => `${b.textContent}${b.className.includes('pri') ? ' (filled)' : ''}`);
+    expect(inBar()).toEqual(['Cancel', 'Review changes (filled)']);
+    // The body holds the fields and no button row of its own.
+    expect(panel.querySelector('.pbody .bulk-ft')).toBeNull();
+    expect(within(panel.querySelector<HTMLElement>('.pbody')!).queryByRole('button')).toBeNull();
+    // The review: Back and Apply take their places in the bar, and the line about history stays in view at the
+    // sheet's foot.
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    await screen.findByRole('list', { name: 'What changes' });
+    expect(inBar()).toEqual(['Back', 'Apply 2 changes (filled)']);
+    expect(panel.querySelector('.sht-foot')!.textContent).toBe('One entry in history, undone in one step');
+    expect(panel.querySelector('.pbody .bulk-ft')).toBeNull();
+    // Back returns to the fields, and the sheet's foot has nothing to say there.
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(inBar()).toEqual(['Cancel', 'Review changes (filled)']);
+    expect(panel.querySelector('.sht-foot')).toBeNull();
+  });
+
+  it('on a phone keeps Review and Back in the bar, and leaves closing to the corner, which says Cancel', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener: () => undefined, removeEventListener: () => undefined }));
+    try {
+      const { user, onClose } = open();
+      const dialog = screen.getByRole('dialog', { name: 'Move to group · 2 operations' });
+      const inBar = () => [...dialog.querySelectorAll('.ph-acts button')].map((b) => b.textContent);
+      expect(inBar()).toEqual(['Review changes']);
+      await user.click(screen.getByRole('button', { name: 'Review changes' }));
+      await screen.findByRole('list', { name: 'What changes' });
+      // Back does what the chevron does not, so it stays.
+      expect(inBar()).toEqual(['Back', 'Apply 2 changes']);
+      // The corner says the sheet's way out as a wide screen does: Cancel, beside a submit button.
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('titles one row by its name, and several by their count', () => {
+    const send = vi.fn(async () => DRY);
+    const none = () => undefined;
+    const { rerender } = render(<BulkDrawer title="Revoke" noun="1 key" name="support-bot" send={send} onClose={none} onApplied={none}><p>Fields</p></BulkDrawer>);
+    // A verb and the name read as one phrase.
+    expect(screen.getByRole('dialog', { name: 'Revoke support-bot' })).toBeTruthy();
+    // A longer title keeps the dot, with the name where the count was.
+    rerender(<BulkDrawer title="Edit settings" noun="1 alert" name="support-errors" send={send} onClose={none} onApplied={none}><p>Fields</p></BulkDrawer>);
+    expect(screen.getByRole('dialog', { name: 'Edit settings · support-errors' })).toBeTruthy();
+    // Several rows, or no name: the count, as before.
+    rerender(<BulkDrawer title="Revoke" noun="3 keys" send={send} onClose={none} onApplied={none}><p>Fields</p></BulkDrawer>);
+    expect(screen.getByRole('dialog', { name: 'Revoke · 3 keys' })).toBeTruthy();
+    rerender(<BulkDrawer title="Revoke" noun="1 key" send={send} onClose={none} onApplied={none}><p>Fields</p></BulkDrawer>);
+    expect(screen.getByRole('dialog', { name: 'Revoke · 1 key' })).toBeTruthy();
+  });
+
+  it('reads a noun that is the one ticked row\'s name as that name, not as a count', () => {
+    const send = vi.fn(async () => DRY);
+    const none = () => undefined;
+    // A screen that wrote the name where the count goes gets the same phrase as one that counts one row.
+    const { rerender } = render(<BulkOne.Provider value="ci-deploy"><BulkDrawer title="Revoke" noun="ci-deploy" send={send} onClose={none} onApplied={none}><p>Fields</p></BulkDrawer></BulkOne.Provider>);
+    expect(screen.getByRole('dialog', { name: 'Revoke ci-deploy' })).toBeTruthy();
+    // Words that are neither a count of one nor that name are kept as they are.
+    rerender(<BulkOne.Provider value="ci-deploy"><BulkDrawer title="Rename" noun="3 operations" send={send} onClose={none} onApplied={none}><p>Fields</p></BulkDrawer></BulkOne.Provider>);
+    expect(screen.getByRole('dialog', { name: 'Rename · 3 operations' })).toBeTruthy();
+  });
+
   it('closes from Cancel', async () => {
     const { onClose, user } = open();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -194,6 +266,97 @@ describe('BulkDrawer', () => {
   });
 });
 
+describe('BulkDrawer and the focus after Apply', () => {
+  // A list page with a bulk bar: the bar and its button leave the page when the apply clears the selection.
+  // held: the button that opened the drawer stays in the page after the apply, turned off, so it takes no focus back.
+  function Page({ rows = true, held = false }: { rows?: boolean; held?: boolean }) {
+    const [picked, setPicked] = useState(true);
+    const [open, setOpen] = useState(false);
+    return (
+      <main>
+        <h1>Operations</h1>
+        <table><tbody>{rows && <><tr tabIndex={0}><td>support.reply</td></tr><tr tabIndex={0}><td>agents.plan</td></tr></>}</tbody></table>
+        {(picked || held) && <button type="button" disabled={!picked} onClick={() => setOpen(true)}>Move to group</button>}
+        {open && (
+          <BulkDrawer title="Move to group" noun="2 operations" send={async (o) => (o.dryRun ? DRY : APPLIED)} onClose={() => setOpen(false)}
+            onApplied={() => {
+              setOpen(false);
+              setPicked(false);
+            }}>
+            <label>Group <input /></label>
+          </BulkDrawer>
+        )}
+      </main>
+    );
+  }
+  const apply = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'Move to group' }));
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  };
+
+  it('puts the focus on the first row of the table, never on the body, when what opened the drawer is gone', async () => {
+    const user = userEvent.setup();
+    render(<Page />);
+    await apply(user);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole('row')[0]));
+  });
+
+  it('puts it on the page heading where no row takes the focus', async () => {
+    const user = userEvent.setup();
+    render(<Page rows={false} />);
+    await apply(user);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Operations' })));
+  });
+
+  it('lands the focus as the drawer leaves, in an effect and on no timer: a turned-off button that opened it takes none, so the first row does', async () => {
+    const user = userEvent.setup();
+    render(<Page held />);
+    await user.click(screen.getByRole('button', { name: 'Move to group' }));
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    const applies = await screen.findByRole('button', { name: 'Apply 2 changes' });
+    // No timer runs from here: a landing that waited on one could run after React drew something else, or never.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await act(async () => {
+        fireEvent.click(applies);
+      });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect((screen.getByRole('button', { name: 'Move to group' }) as HTMLButtonElement).disabled).toBe(true);
+      expect(document.activeElement).toBe(screen.getAllByRole('row')[0]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves the focus on what opened the drawer when that is still there, and after Cancel', async () => {
+    const user = userEvent.setup();
+    function Stays() {
+      const [open, setOpen] = useState(false);
+      return (
+        <main>
+          <h1>Operations</h1>
+          <button type="button" onClick={() => setOpen(true)}>Move to group</button>
+          {open && (
+            <BulkDrawer title="Move to group" noun="2 operations" send={async (o) => (o.dryRun ? DRY : APPLIED)} onClose={() => setOpen(false)} onApplied={() => setOpen(false)}>
+              <label>Group <input /></label>
+            </BulkDrawer>
+          )}
+        </main>
+      );
+    }
+    render(<Stays />);
+    await apply(user);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move to group' }));
+    await user.click(screen.getByRole('button', { name: 'Move to group' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move to group' }));
+  });
+});
+
 describe('ReviewList', () => {
   it('shows the first 50 objects, then the rest on request', async () => {
     const many: BulkResult = { changes: Array.from({ length: 53 }, (_, i) => change(`op-${i}`, { group: 'support' }, { group: 'search' })) };
@@ -203,9 +366,53 @@ describe('ReviewList', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Show 3 more' }));
     expect(within(list).getByText('op-52')).toBeTruthy();
   });
+
+  it('sets every name in the text face (the object, a former name, a model a line names, one left as it is) and an id or a value in the code font', () => {
+    const result: BulkResult = {
+      changes: [
+        change('support.answer', { model: 'small-1' }, { model: 'large-1' }, { renamed_from: 'support.reply' } as Partial<Change>),
+        change('ci-bot', { role: 'change' }, { role: 'read' }, { kind: 'key' } as Partial<Change>),
+      ],
+      unchanged: ['operation search.embed'],
+    };
+    const { container } = render(<ReviewList result={result} describe={(c) => (c.kind === 'key' ? ['Role `change` → `read`.'] : undefined)} />);
+    const items = within(screen.getByRole('list', { name: 'What changes' })).getAllByRole('listitem').filter((li) => li.parentElement!.className === 'bulk-items');
+    expect(items[0].textContent).toBe('support.answeroperationRenames it from support.reply.Changes the model to large-1 (was small-1).');
+    expect([...items[0].querySelectorAll('.nm')].map((e) => e.textContent)).toEqual(['support.answer', 'support.reply', 'large-1', 'small-1']);
+    // A review is a step of a drawer: a name in it is no link, which would leave the drawer.
+    expect(container.querySelector('a')).toBeNull();
+    // A screen's own words for a key's role are values: the code font.
+    expect([...items[1].querySelectorAll('.nm')].map((e) => e.textContent)).toEqual(['ci-bot']);
+    expect([...items[1].querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['change', 'read']);
+    expect([...container.querySelectorAll('.bulk-same .nm')].map((e) => e.textContent)).toEqual(['search.embed']);
+    expect([...container.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['change', 'read']);
+  });
+});
+
+describe('ReviewList: a name of any kind', () => {
+  it("sets a group's name in the text face, and a key's own name: the kind of the changed object says whose name its spec holds", () => {
+    const result: BulkResult = { changes: [
+      change('support.reply', { group: 'support' }, { group: 'search' }),
+      // A key's spec holds the key's own name: only the kind says that name is one.
+      change('support-bot', { name: 'helper-old', role: 'change' }, { name: 'support-bot', role: 'change' }, { kind: 'key' } as Partial<Change>),
+    ] };
+    const { container } = render(<ReviewList result={result} />);
+    const items = within(screen.getByRole('list', { name: 'What changes' })).getAllByRole('listitem').filter((li) => li.parentElement!.className === 'bulk-items');
+    const lines = items.map((it) => it.querySelector('.bulk-lines')!);
+    expect(lines.map((l) => l.textContent)).toEqual(['Changes the group to search (was support).', 'Changes the name to support-bot (was helper-old).']);
+    expect([...lines[0].querySelectorAll('.nm')].map((e) => e.textContent)).toEqual(['search', 'support']);
+    expect([...lines[1].querySelectorAll('.nm')].map((e) => e.textContent)).toEqual(['support-bot', 'helper-old']);
+    expect(container.querySelector('.mono, a')).toBeNull();
+  });
 });
 
 describe('reviewItems', () => {
+  it('says what the write will do, and of a set the history shows what it did', () => {
+    const set = { changes: [change('support.reply', { group: 'support' }, { group: 'sales' })] };
+    expect(reviewItems(set)[0].lines).toEqual(['Changes the group to `sales` (was `support`).']);
+    expect(reviewItems(set, undefined, true)[0].lines).toEqual(['Changed the group to `sales` (was `support`).']);
+  });
+
   it('lists each object with its sentences', () => {
     const items = reviewItems(DRY);
     expect(items.map((i) => [i.kind, i.name])).toEqual([['operation', 'support.reply'], ['operation', 'agents.plan']]);
@@ -215,13 +422,13 @@ describe('reviewItems', () => {
 
   it('puts a rename first', () => {
     const [item] = reviewItems({ changes: [change('support.answer', { group: 'support' }, { group: 'support' }, { renamed_from: 'support.reply' } as Partial<Change>)] });
-    expect(item.lines[0]).toBe('Renamed from `support.reply`.');
+    expect(item.lines[0]).toBe('Renames it from `support.reply`.');
     expect(item.lines).toHaveLength(1);
   });
 
   it('says deleted and created when there are no fields to compare', () => {
     const items = reviewItems({ changes: [change('old.op', { group: 'support' }, null), change('new.op', null, {})] });
-    expect(items[0].lines).toEqual(['Deleted the operation.']);
+    expect(items[0].lines).toEqual(['Deletes the operation.']);
     expect(items[1].lines.length).toBeGreaterThan(0);
   });
 
@@ -234,7 +441,7 @@ describe('reviewItems', () => {
   it('keeps what describe says of a deleted object', () => {
     const [item] = reviewItems({ changes: [change('ci-bot', { name: 'ci-bot', role: 'change' }, null, { kind: 'key' } as Partial<Change>)] },
       (c) => (c.kind === 'key' && c.after === null ? ['Revoked.'] : undefined));
-    expect(item.lines).toEqual(['Revoked.']);
+    expect(item.lines).toEqual(['Revokes it.']);
   });
 });
 
@@ -270,10 +477,11 @@ describe('BulkDrawer on behalf of', () => {
 });
 
 describe('SetApplied', () => {
-  it('says one entry in history only when the write made a change set', () => {
-    const { rerender } = render(<SetApplied message="Moved `support.reply` to `search`." result={{ change_set: null, changes: [] }} onClose={() => undefined} />);
-    expect(screen.getByRole('status').textContent).toBe('Moved support.reply to search.');
-    rerender(<SetApplied message="Moved 2 operations." result={APPLIED} onClose={() => undefined} />);
-    expect(screen.getByRole('status').querySelector('.set-done-t')!.textContent).toBe('Moved 2 operations. One entry in history.');
+  it('says one entry in history only when the write made a change set', async () => {
+    const none = () => undefined;
+    const { rerender } = render(<><ToastHost /><SetApplied message="Moved `support.reply` to `search`." result={{ change_set: null, changes: [] }} onClose={none} /></>);
+    expect((await screen.findByText(/^Moved/)).textContent).toBe('Moved support.reply to search.');
+    rerender(<><ToastHost /><SetApplied message="Moved 2 operations." result={{ ...APPLIED }} onClose={none} /></>);
+    expect((await screen.findByText(/^Moved 2/)).textContent).toBe('Moved 2 operations. One entry in history.');
   });
 });

@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Field, Panel } from './kit';
 import { Combobox, MultiSelect, type Option } from './Combobox';
@@ -84,6 +84,70 @@ describe('Combobox', () => {
       spy.mockRestore();
       Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height);
     }
+  });
+
+  it('keeps a list wider than its field inside the window: no wider than its room, and slid back by what would leave it at the right', async () => {
+    const user = userEvent.setup();
+    // A 390px window. The field is in the right column, 220 to 376, and its list asks for 260px: 220 to 480.
+    const where = { left: 220, right: 480 };
+    const rect = (left: number, right: number) => ({ top: 100, bottom: 132, left, right, width: right - left, height: 32, x: left, y: 100, toJSON: () => ({}) });
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return (this.classList.contains('combo-pop') ? rect(where.left, where.right) : rect(220, 376)) as DOMRect;
+    });
+    const wide = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(390);
+    try {
+      const { unmount } = render(<One />);
+      await user.click(screen.getByRole('combobox', { name: 'Model' }));
+      const pop = document.querySelector('.combo-pop') as HTMLElement;
+      // 8px are kept to each side of the window.
+      expect(pop.style.maxWidth).toBe('374px');
+      expect(pop.style.translate).toBe('-98px');
+      unmount();
+      // A list that ends inside the window stays under its field's left edge.
+      Object.assign(where, { left: 16, right: 276 });
+      render(<One />);
+      await user.click(screen.getByRole('combobox', { name: 'Model' }));
+      expect((document.querySelector('.combo-pop') as HTMLElement).style.translate).toBe('');
+    } finally {
+      spy.mockRestore();
+      wide.mockRestore();
+    }
+  });
+
+  it('lets the list be wider than its field on a phone, as wide as its longest line, by its stylesheet', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/combobox.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // At every width it is under the field, edge to edge.
+    expect(css).toContain('.combo-pop{position:absolute;top:calc(100% + 4px);left:0;right:0;');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.combo-pop{right:auto;width:max-content;min-width:100%;max-width:calc(100vw - 16px)}');
+  });
+
+  it('with nothing picked is an empty field like the others, not a disabled one: white, the same ring, its placeholder in the placeholder tone', async () => {
+    const { container, rerender } = render(<Field label="Model"><Combobox value={null} options={MODELS} onChange={() => undefined} placeholder="Not set" /></Field>);
+    const input = screen.getByRole('combobox', { name: 'Model' }) as HTMLInputElement;
+    expect([input.value, input.placeholder, input.disabled]).toEqual(['', 'Not set', false]);
+    expect(container.querySelector('.combo-box')!.className).toBe('combo-box');
+    // Only a disabled box is dimmed.
+    rerender(<Field label="Model"><Combobox value={null} options={MODELS} onChange={() => undefined} placeholder="Not set" disabled /></Field>);
+    expect(container.querySelector('.combo-box')!.className).toBe('combo-box off');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const read = (name: string) => fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const css = read('combobox.css');
+    // The fill of a text field and of a select (.input in kit.css), and no fill of its own on the input inside.
+    expect(read('kit.css')).toMatch(/\.input\{[^}]*background:var\(--surface\)/);
+    expect(css).toMatch(/\.combo-box\{[^}]*background:var\(--surface\)/);
+    expect(css).toMatch(/\.combo-in\{[^}]*background:transparent/);
+    // The tone of a select with nothing picked (.sel-ph) and of a search field's placeholder.
+    expect(css).toContain('.combo-in::placeholder,.combo-multi-in::placeholder{color:var(--faint)}');
+    expect(read('form.css')).toContain('.sel-in.sel-ph{color:var(--faint)}');
+    // One ring for every field, drawn in one place.
+    expect(read('form.css')).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line)}');
+    // Nothing but .off dims the box, and nothing tints it.
+    expect(css.match(/[^{}]*\{[^}]*opacity:\.5[^}]*\}/g)!.map((r) => r.trim())).toEqual(['.combo-box.off,.combo-multi.off{opacity:.5;cursor:default}']);
+    expect(css.match(/\.combo-(?:box|multi)(?![-\w])[^{}]*\{[^}]*background:[^;}]*/g)!.every((r) => r.endsWith('background:var(--surface)'))).toBe(true);
   });
 
   it('filters by value, label and hint as you type', async () => {
@@ -196,7 +260,7 @@ describe('Combobox', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next' }));
   });
 
-  it('draws at most 50 of 2,000 options and says how many more', async () => {
+  it('draws 50 of 2,000 options at first and says how many more', async () => {
     const user = userEvent.setup();
     render(<One options={MANY} />);
     const input = screen.getByRole('combobox', { name: 'Model' });
@@ -210,6 +274,72 @@ describe('Combobox', () => {
     await user.type(input, '99');
     expect(names()).toEqual(['opt-1999']);
     expect(screen.queryByText(/more/)).toBeNull();
+  });
+
+  it('reaches every option by scrolling: the next 50 are drawn when the list is at its end', async () => {
+    const user = userEvent.setup();
+    const seen: (string | null)[] = [];
+    render(<One seen={seen} options={MANY.slice(0, 120)} />);
+    await user.click(screen.getByRole('combobox', { name: 'Model' }));
+    const list = screen.getByRole('listbox');
+    expect(names()).toHaveLength(50);
+    expect(screen.getByText('70 more. Type to narrow the list.')).toBeTruthy();
+    // jsdom lays nothing out: the list is told its sizes. Scrolled half way, nothing is added.
+    const sizes = (top: number, height: number) => {
+      Object.defineProperty(list, 'clientHeight', { value: 280, configurable: true });
+      Object.defineProperty(list, 'scrollHeight', { value: height, configurable: true });
+      list.scrollTop = top;
+      fireEvent.scroll(list);
+    };
+    sizes(600, 1750);
+    expect(names()).toHaveLength(50);
+    sizes(1440, 1750);
+    expect(names()).toHaveLength(100);
+    expect(screen.getByText('20 more. Type to narrow the list.')).toBeTruthy();
+    sizes(3200, 3500);
+    expect(names()).toHaveLength(120);
+    expect(screen.queryByText(/more\./)).toBeNull();
+    // the last option of all can be picked
+    await user.click(screen.getByRole('option', { name: 'opt-119' }));
+    expect(seen).toEqual(['opt-119']);
+    // opened again, the list starts over at its first 50, with the picked option before them
+    await user.click(screen.getByRole('combobox', { name: 'Model' }));
+    expect(names()).toHaveLength(51);
+    expect(names()[0]).toBe('opt-119');
+  });
+
+  it('reaches every option by the arrow keys: a row past the last one drawn is drawn', async () => {
+    const user = userEvent.setup();
+    const seen: (string | null)[] = [];
+    render(<One seen={seen} options={MANY.slice(0, 120)} />);
+    const input = screen.getByRole('combobox', { name: 'Model' });
+    input.focus();
+    // the first press opens the list on its first row; 50 more reach the 51st, one past what was drawn
+    await user.keyboard('{ArrowDown}'.repeat(51));
+    expect(names().length).toBeGreaterThan(50);
+    expect(document.getElementById(input.getAttribute('aria-activedescendant')!)!.getAttribute('data-value')).toBe('opt-50');
+    await user.keyboard('{Enter}');
+    expect(seen).toEqual(['opt-50']);
+    // Up from no row (a list a click opened) starts at the bottom of the whole list
+    cleanup();
+    render(<One options={MANY.slice(0, 120)} />);
+    const again = screen.getByRole('combobox', { name: 'Model' });
+    await user.click(again);
+    await user.keyboard('{ArrowUp}');
+    expect(document.getElementById(again.getAttribute('aria-activedescendant')!)!.getAttribute('data-value')).toBe('opt-119');
+    expect(names()).toHaveLength(120);
+  });
+
+  it('lets the multi-select reach every option too', async () => {
+    const user = userEvent.setup();
+    const seen: string[][] = [];
+    render(<Many seen={seen} options={MANY.slice(0, 80)} />);
+    await user.click(screen.getByRole('combobox', { name: 'Models' }));
+    expect(names()).toHaveLength(50);
+    fireEvent.scroll(screen.getByRole('listbox'));
+    expect(names()).toHaveLength(80);
+    await user.click(screen.getByRole('option', { name: 'opt-79' }));
+    expect(seen).toEqual([['opt-79']]);
   });
 
   it('takes typed text only with allowCustom', async () => {

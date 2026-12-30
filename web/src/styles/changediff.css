@@ -1,0 +1,21 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* ChangeDiff (ui/ChangeDiff.tsx): what a change of an object's settings changed. A field's place, then a box of
+   its lines. The box is one grid: the marks in the first column, the keys under the field in the next, so the
+   values of its lines start at one x. A value that changed is one line across the box, the old value quiet and the
+   new one in the text color. Quiet, never struck, and never red or green: a line through a value reads as an
+   error, and those colors say failing and passing. */
+.cdiff{display:flex;flex-direction:column;gap:12px;margin:0}
+.cdiff-f > dt{margin-bottom:4px;font-family:var(--mono);font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.cdiff-f > dd{display:grid;grid-template-columns:auto fit-content(55%) minmax(0,1fr);align-items:baseline;gap:4px 8px;margin:0;padding:7px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;line-height:1.5}
+.cdiff-l{display:contents}
+.cdiff del{color:var(--muted);text-decoration:none}
+.cdiff ins{text-decoration:none}
+.cdiff-m{font-family:var(--mono);color:var(--muted);user-select:none}
+.cdiff-k{min-width:0;font-family:var(--mono);font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.cdiff-v{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.cdiff-both{grid-column:1 / -1}
+.cdiff-wide{grid-column:2 / -1}
+.cdiff-to{color:var(--muted)}
+.cdiff-none{margin:0;color:var(--muted)}

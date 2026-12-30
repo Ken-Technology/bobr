@@ -7,33 +7,45 @@
 // to a section changes that section's file, not this one.
 import { useEffect, useRef } from 'react';
 import { ApiError } from '../../api/client';
+import { utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { EmptyState, ErrorState, Icon, PageHeader } from '../../ui/kit';
+import { usePhone } from '../../lib/usePhone';
+import { href } from '../../shell/route';
+import { Chip } from '../../ui/Chip';
+import { Button, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import type { EvalRunDetail, GateDecision, RunDiff } from './evals';
+import { kindWords } from './runs';
 import { RunActions } from './RunActions';
 import { RunCases } from './RunCases';
 import { RunChecks } from './RunChecks';
 import { RunNumbers } from './RunNumbers';
 import { RunResult } from './RunResult';
-import { RunState } from './RunState';
+import { RunState, RunWhy } from './RunState';
 import { RunTested } from './RunTested';
 import { runTotal } from './tested';
 import { RUN_POLL, useLastData, useWhileRunning } from './useWhileRunning';
 
-const CRUMBS = [{ label: 'Evals', href: '#/evals' }];
+const EVALS = { label: 'Evals', href: '#/evals' };
 
-function Title({ run, id }: { run?: EvalRunDetail; id: string }) {
-  return (
-    <>
-      {run?.suite && (
-        <>
-          <span className="ev-hs mono">{run.suite}</span>
-          <Icon name="chevr" size={12} className="ev-hsep" />
-        </>
-      )}
-      <span className="mono">{id}</span>
-    </>
-  );
+// titleOf is a run's own name, the page's title: the suite it ran and when it started, "support-quality, Dec 27,
+// 17:26 UTC", in UTC as the runs list's Started column is. A run of no suite is named by what it is and when:
+// "Calibration run, Nov 24, 08:58 UTC", "Imported run, Dec 26, 20:26 UTC". "Run" while it is still being read.
+// The run's id is the chip beside it. A phone's bar has no room for the time beside the id: the name there is the
+// first half, and the time is the first fact of the line under the bar (whenOf).
+function titleOf(run: EvalRunDetail | undefined, phone: boolean): string {
+  if (!run) return 'Run';
+  const what = run.suite || (run.kind === 'import' ? 'Imported run' : `${kindWords(run)} run`);
+  return phone ? what : `${what}, ${whenOf(run)}`;
+}
+
+const whenOf = (run: EvalRunDetail) => `${utcStamp(run.created_at)} UTC`;
+
+// kindFact is what kind of run a suite's run is, in the line under the bar, where the title names the suite: a
+// rescore, a pairwise run. A plain eval run says nothing: that is what a suite's run is. A run of no suite has
+// its kind in its title.
+function kindFact(run: EvalRunDetail): string | undefined {
+  const kind = kindWords(run);
+  return run.suite && kind !== 'Eval' ? kind : undefined;
 }
 
 // RefreshFailed says a read again of the run failed while the page shows the run as it read it last.
@@ -103,7 +115,11 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
 
   let body;
   if (gone) {
-    body = <EmptyState title={`No run ${id}`} action={<a className="link" href="#/evals">All evals</a>} />;
+    body = (
+      <EmptyState gone icon="eval" title={`No run ${id}`} action={<Button href="#/evals">All evals</Button>}>
+        No run of this project has this id.
+      </EmptyState>
+    );
   } else if (runAnswer.error && !run) {
     body = <ErrorState error={runAnswer.error} onRetry={runAnswer.reload} />;
   } else if (run) {
@@ -124,13 +140,32 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
     );
   }
 
+  // The title and the crumb line name the same thing, the run: the title is its own name (the suite and when it
+  // started), the chip beside it holds its id (and copies it), and the crumb line ends with that id. The suite it
+  // ran is the crumb before it, a link to the suite's runs; an import and a calibration have none.
+  const kind = run && kindFact(run);
+  const phone = usePhone();
+  const crumbs = run?.suite ? [EVALS, { label: run.suite, href: `${href('evals')}?suite=${encodeURIComponent(run.suite)}` }] : [EVALS];
+
   return (
     <div className="ev-page">
       <PageHeader
         icon="eval"
-        crumbs={CRUMBS}
-        title={<Title run={run} id={id} />}
-        actions={run && <><RunState run={run} progress={progress} /><RunActions run={run} onChanged={runAnswer.reload} /></>}
+        crumbs={crumbs}
+        title={titleOf(run, phone)}
+        label={id}
+        idChip={id}
+        status={run && <RunState run={run} progress={progress} words />}
+        // The line under the bar: when it started on a phone, what kind of run it is when the title does not say,
+        // and why the run stopped, whole: the bar has no room for a sentence.
+        facts={run && (phone || kind || run.stop_reason) ? (
+          <>
+            {phone && <span className="ev-when">{whenOf(run)}</span>}
+            {kind && <Chip className="ev-kind">{kind}</Chip>}
+            {run.stop_reason && <RunWhy run={run} whole />}
+          </>
+        ) : undefined}
+        actions={run && <RunActions run={run} onChanged={runAnswer.reload} />}
       />
       <div className="scroll">{body}</div>
     </div>

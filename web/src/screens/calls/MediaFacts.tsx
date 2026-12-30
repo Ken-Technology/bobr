@@ -5,6 +5,8 @@
 // recorded. Fact values come from vendors and callers: they are only ever React text.
 import type { CallRow } from '../../api/types';
 import { units as unitCount } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
+import { Section } from '../../ui/form';
 import './verdicts.css';
 
 const WORDS: Record<string, [string, string]> = {
@@ -21,7 +23,7 @@ const WORDS: Record<string, [string, string]> = {
 // kind is "units". Units can be fractional (seconds of audio), so they keep up to two decimals.
 export function unitWords(n: number, kind?: string): string {
   const text = unitCount(n);
-  const w = kind ? WORDS[kind] : undefined;
+  const w = lookup(WORDS, kind);
   const word = w ? w[text === '1' ? 0 : 1] : kind || 'units';
   return `${text} ${word}`;
 }
@@ -38,8 +40,7 @@ export function MediaFacts({ a }: { a: CallRow }) {
   const facts = Object.entries(u.facts ?? {}).sort(([x], [y]) => x.localeCompare(y));
   if (units <= 0 && facts.length === 0) return null;
   return (
-    <>
-      <h3 className="ps-h">Units</h3>
+    <Section title="Units">
       <div className="mf">
         {units > 0 && <b className="mf-n">{unitWords(units, u.unit_kind)}</b>}
         {u.units_counted && <p className="mf-est muted">Counted by bobr: the vendor reported no count, so the cost is an estimate.</p>}
@@ -49,6 +50,6 @@ export function MediaFacts({ a }: { a: CallRow }) {
           </dl>
         )}
       </div>
-    </>
+    </Section>
   );
 }

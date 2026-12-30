@@ -4,7 +4,8 @@
 // The spend screen's arithmetic: months in UTC, and the sums over the rows of GET /admin/v1/spend.
 // Everything here is pure, so the screen only renders what these functions return.
 import type { SpendRow } from '../../api/types';
-import { count, delta } from '../../lib/format';
+import { count, delta, percent } from '../../lib/format';
+import { axisTicks, niceMax as niceTop } from '../../ui/charts/scale';
 import { type Filters, filterHref } from '../../ui/filter';
 
 const DAY = 86_400_000;
@@ -133,17 +134,38 @@ export function sameDays(m: Month, day: number): string {
 // deltaText is a change as delta writes it, with a real minus sign for a fall: "−2.6%", "+8.4%", "0.0%".
 export const deltaText = (fraction: number): string => delta(fraction).replace(/^-/, '\u2212');
 
-const STEPS = [1, 2, 2.5, 4, 5, 10];
+// MOST is the largest change the breakdown writes as a number: ten times over, 1,000%.
+const MOST = 10;
+
+// changeText is a key's spend against the month before, for the breakdown's column: "+11.1%", "−4.6%", and
+// nothing when the month before spent nothing. A change over 1,000% (a key that cost cents and now costs dollars)
+// reads "over 1,000%", with the number as exact, for the cell's tooltip: "+27646.4%" beside "+11.1%" is five
+// digits nobody compares.
+export function changeText(cur: number, prev: number): { text: string; exact?: string } {
+  if (!(prev > 0)) return { text: '' };
+  const change = cur / prev - 1;
+  // As delta rounds it: to one decimal of a percent.
+  const shown = Math.round(change * 1000) / 10;
+  if (shown < MOST * 100) return { text: deltaText(change) };
+  const exact = `+${percent(change)}`;
+  return shown > MOST * 100 ? { text: `over ${percent(MOST)}`, exact } : { text: exact };
+}
+
+// LEAST is the smallest share the breakdown writes as a number: 0.1%.
+const LEAST = 0.001;
+
+// shareText is a key's share of the month's spend. A key that spent something and has under 0.1% of the total reads
+// "<0.1%", never the "0.0%" of a key that spent nothing.
+export function shareText(cost: number, total: number): string {
+  const share = total > 0 ? cost / total : 0;
+  return cost > 0 && share < LEAST ? `<${percent(LEAST)}` : percent(share);
+}
 
 // niceMax is the chart's y scale: four gridlines 0, step, 2*step and 3*step = top, with top >= max
-// and step a round number.
+// and step a round number. The kit's scale computes it (web/src/ui/charts/scale.ts).
 export function niceMax(max: number): { top: number; step: number } {
-  if (!(max > 0)) return { top: 3, step: 1 };
-  const raw = max / 3;
-  const power = 10 ** Math.floor(Math.log10(raw));
-  const unit = STEPS.find((s) => s * power >= raw * (1 - 1e-9)) ?? 10;
-  const step = Number((unit * power).toPrecision(12));
-  return { top: Number((3 * step).toPrecision(12)), step };
+  const top = niceTop(max);
+  return { top, step: axisTicks(top)[1] };
 }
 
 // axisFormat writes the chart's y labels in one precision, the one its step needs: whole dollars,

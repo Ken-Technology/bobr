@@ -73,9 +73,10 @@ const PAGE: Partial<Record<string, EntityKind>> = {
 function Holder({ r }: { r: Reference }) {
   const kind = PAGE[r.kind];
   if (kind) return <EntityLink kind={kind} name={r.name} />;
-  if (r.kind === 'settings') return <a className="ent mono" href={href('settings')}>{r.name}</a>;
-  if (r.kind === 'suite') return <a className="ent mono" href={filterHref('evals', { suite: r.name })}>{r.name}</a>;
-  return <span className="mono">{r.name}</span>;
+  // A name is in the text's font, as EntityLink draws one: only an id is in the code font.
+  if (r.kind === 'settings') return <a className="ent" href={href('settings')}>{r.name}</a>;
+  if (r.kind === 'suite') return <a className="ent" href={filterHref('evals', { suite: r.name })}>{r.name}</a>;
+  return <span>{r.name}</span>;
 }
 
 // USE is how a holder uses the object, by the reference's role, as a short phrase after the holder's name.
@@ -95,7 +96,7 @@ const USE: Partial<Record<string, string>> = {
 // keeps the server's field, capitalised.
 export function howUsed(r: Reference): ReactNode {
   const variant = /^variant (\S+) /.exec(r.field)?.[1];
-  const of = (words: string) => (variant ? <>{words} in variant <span className="mono">{variant}</span></> : words);
+  const of = (words: string) => (variant ? <>{words} in variant <span className="nm">{variant}</span></> : words);
   switch (r.role) {
     case 'model':
       if (r.kind === 'group') return 'default for its operations';
@@ -104,7 +105,7 @@ export function howUsed(r: Reference): ReactNode {
     case 'prompt_binding': return of(r.path.endsWith('/prompt/label') ? 'picks its prompt by it' : 'starts its calls from it');
     case 'judge_model': return r.field === 'panel' ? 'has it on its panel' : 'judges with it';
     case 'route': return `routes to it in tier ${r.field.replace(/^route tier /, '')}`;
-    case 'alert_channel': return <>notifies channel <span className="mono">{r.field.replace(/^notify channel /, '')}</span></>;
+    case 'alert_channel': return <>notifies channel <span className="nm">{r.field.replace(/^notify channel /, '')}</span></>;
   }
   const words = USE[r.role];
   return words ? of(words) : cap(r.field);

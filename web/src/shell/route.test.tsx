@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { useState } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { guardNavigation, parseHash, useRoute } from './route';
+import { cameFrom, closeSheet, goBack, guardNavigation, onReplaced, parseHash, replaceHash, useRoute } from './route';
 
 // poke draws Where again, as a list that loads or a timer would.
 let poke = () => {};
@@ -58,7 +58,7 @@ describe('route', () => {
 
   it('reads a path, its rest and its query', () => {
     expect(parseHash('#/calls/abc?status=error')).toMatchObject({ path: 'calls', rest: ['abc'] });
-    expect(parseHash('').path).toBe('inbox');
+    expect(parseHash('').path).toBe('home');
   });
 
   it('holds a change of the address back while a guard says so, and no screen draws it', async () => {
@@ -262,5 +262,177 @@ describe('route and the browser history', () => {
     await waitFor(() => expect(location.hash).toBe('#/budgets'));
     act(() => poke());
     expect(where()).toBe('budgets');
+  });
+
+  it('goBack returns to the entry the page was opened from, and leaves the history as it was', async () => {
+    await start('#/home', '#/quickstart');
+    const entries = history.length;
+    act(() => goBack('#/calls'));
+    await waitFor(() => expect(where()).toBe('home'));
+    expect(location.hash).toBe('#/home');
+    // No new entry: Forward opens what was closed, as after any Back.
+    expect(history.length).toBe(entries);
+  });
+
+  it('goBack goes to its fallback from an address that was opened from outside the app', async () => {
+    // A fresh tab at the address: the entry has no stamp of the app before it.
+    history.replaceState(null, '', '/#/quickstart');
+    render(<Where />);
+    act(() => goBack('#/calls'));
+    await waitFor(() => expect(where()).toBe('calls'));
+  });
+
+  // go moves the app to a new address, as a link or navigate does.
+  const go = async (to: string) => {
+    act(() => {
+      location.hash = to;
+    });
+    await waitFor(() => expect(location.hash).toBe(to));
+    await waitFor(() => expect(where()).toBe(parseHash(to).path));
+  };
+  // back presses the browser's Back once and waits for the entry it lands on.
+  const back = async () => {
+    const at = (history.state as { bobrEntry?: { id: string } } | null)?.bobrEntry?.id;
+    act(() => history.back());
+    await waitFor(() => expect((history.state as { bobrEntry?: { id: string } } | null)?.bobrEntry?.id).not.toBe(at));
+  };
+  const stamp = () => (history.state as { bobrEntry: { id: string; pos: number } }).bobrEntry;
+
+  it('closeSheet goes back when the app opened the sheet from that address: one Back then leaves the list', async () => {
+    await start('#/home', '#/budgets');
+    await go('#/budgets?new');
+    const entries = history.length;
+    act(() => closeSheet('#/budgets'));
+    await waitFor(() => expect(location.hash).toBe('#/budgets'));
+    expect(where()).toBe('budgets');
+    // No entry more, and none of the list twice: the history is as it was before the sheet opened.
+    expect(history.length).toBe(entries);
+    await back();
+    expect(location.hash).toBe('#/home');
+    await waitFor(() => expect(where()).toBe('home'));
+    expect(history.length).toBe(entries);
+  });
+
+  it('closeSheet reads the address it was opened from by its parts: the order of a query does not matter', async () => {
+    await start('#/home', '#/alerts?status=firing&q=a%20b');
+    await go('#/alerts?status=firing&q=a%20b&edit=cost-spike');
+    // The list writes its own address again, in its own order and its own spelling of a space.
+    act(() => closeSheet('#/alerts?q=a+b&status=firing'));
+    await waitFor(() => expect(location.hash).toBe('#/alerts?status=firing&q=a%20b'));
+    await back();
+    expect(location.hash).toBe('#/home');
+  });
+
+  it('closeSheet puts the address in place of a sheet opened from a link: one Back leaves for where the link was', async () => {
+    // The sheet's address is where the app landed from another page: the list was never under it.
+    await start('#/home', '#/budgets?new');
+    const entries = history.length;
+    const at = stamp();
+    act(() => closeSheet('#/budgets'));
+    // In place: at once, in the same entry.
+    expect(location.hash).toBe('#/budgets');
+    expect(where()).toBe('budgets');
+    expect([history.length, stamp()]).toEqual([entries, at]);
+    await back();
+    expect(location.hash).toBe('#/home');
+    await waitFor(() => expect(where()).toBe('home'));
+    expect(history.length).toBe(entries);
+  });
+
+  it('closeSheet puts the address in place of a sheet opened from the address alone, or reached by Back', async () => {
+    // A fresh tab at the address, as after a reload: no entry of the app before it.
+    history.replaceState(null, '', '/#/budgets?new');
+    render(<Where />);
+    const entries = history.length;
+    act(() => closeSheet('#/budgets'));
+    expect([location.hash, history.length]).toEqual(['#/budgets', entries]);
+    // Opened by the app from its list, left for another page, and reached again by Back: the router no longer
+    // says where the entry was opened from, so it is replaced.
+    await go('#/budgets?edit=support-cap');
+    await go('#/calls');
+    await back();
+    expect([location.hash, cameFrom()]).toEqual(['#/budgets?edit=support-cap', undefined]);
+    act(() => closeSheet('#/budgets'));
+    expect(location.hash).toBe('#/budgets');
+  });
+
+  it('closeSheet goes back once however often it is called before the Back lands', async () => {
+    await start('#/home', '#/budgets');
+    await go('#/budgets?new');
+    act(() => {
+      closeSheet('#/budgets');
+      closeSheet('#/budgets');
+    });
+    await waitFor(() => expect(location.hash).toBe('#/budgets'));
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(location.hash).toBe('#/budgets');
+    expect(where()).toBe('budgets');
+  });
+
+  it('closeSheet asks a guard about the Back as about any move, and stays when it holds', async () => {
+    await start('#/home', '#/budgets');
+    await go('#/budgets?new');
+    const asked: string[] = [];
+    lift = editorGuard(asked).lift;
+    act(() => closeSheet('#/budgets'));
+    await waitFor(() => expect(asked).toEqual(['#/budgets']));
+    await waitFor(() => expect(location.hash).toBe('#/budgets?new'));
+    lift();
+    lift = undefined;
+    // The held-back close did not use the sheet up: it still closes by going back.
+    act(() => closeSheet('#/budgets'));
+    await waitFor(() => expect(location.hash).toBe('#/budgets'));
+    await back();
+    expect(location.hash).toBe('#/home');
+  });
+
+  it('knows the entry the tab is on after Back between two entries with one address, which fires no hashchange', async () => {
+    // The list, its sheet opened by the app, another page, Back to the sheet, closed in place: the list is in the
+    // history twice, one entry after the other.
+    await start('#/home', '#/budgets');
+    const list = stamp();
+    await go('#/budgets?new');
+    await go('#/calls');
+    await back();
+    act(() => closeSheet('#/budgets'));
+    expect(location.hash).toBe('#/budgets');
+    const copy = stamp();
+    expect(copy.pos).toBe(list.pos + 1);
+    await back();
+    expect([location.hash, stamp()]).toEqual(['#/budgets', list]);
+    // The next page is counted from the entry the tab is on, and the sheet opened from it closes by going back.
+    await go('#/budgets?new');
+    expect(stamp().pos).toBe(list.pos + 1);
+    expect(cameFrom()).toMatch(/#\/budgets$/);
+    act(() => closeSheet('#/budgets'));
+    await waitFor(() => expect(location.hash).toBe('#/budgets'));
+    expect(stamp()).toEqual(list);
+    await back();
+    expect(location.hash).toBe('#/home');
+  });
+
+  it('tells its listeners each address replaceHash put in place of another, until they stop listening', async () => {
+    await start('#/home', '#/operations/support.reply');
+    const heard: string[] = [];
+    const stop = onReplaced((from, to) => heard.push(`${from} > ${to}`));
+    act(() => replaceHash('#/operations/support.answer'));
+    expect(heard).toEqual(['#/operations/support.reply > #/operations/support.answer']);
+    stop();
+    act(() => replaceHash('#/operations/support.final'));
+    expect(heard).toHaveLength(1);
+    expect(where()).toBe('operations');
+  });
+
+  it('tells them a rename only when the page that replaced the address said so', async () => {
+    await start('#/home', '#/alerts/cost-spike');
+    const heard: [string, boolean][] = [];
+    const stop = onReplaced((_from, to, renamed) => heard.push([to, renamed]));
+    // A peek steps to the next alert: another object, at an address one word away.
+    act(() => replaceHash('#/alerts/support-errors'));
+    // The alert's page was renamed and follows its new name.
+    act(() => replaceHash('#/alerts/support-failures', { renamed: true }));
+    act(() => replaceHash('#/alerts/support-failures?edit', { renamed: false }));
+    stop();
+    expect(heard).toEqual([['#/alerts/support-errors', false], ['#/alerts/support-failures', true], ['#/alerts/support-failures?edit', false]]);
   });
 });

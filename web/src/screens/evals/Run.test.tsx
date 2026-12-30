@@ -1,10 +1,12 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { api, ApiError, setTransport } from '../../api/client';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
+import { utcStamp } from '../../lib/format';
+import { recent } from '../../shell/recent';
 import { renderWithApp } from '../../test/render';
 import type { EvalRunDetail, PairedDiff, RunDiff, RunList, RunTested, RunVerdict } from './evals';
 import { fixtures, runs } from './fixtures';
@@ -13,6 +15,7 @@ import { runVerdicts } from './fixtures.verdicts';
 import { runHref } from './RunState';
 
 const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures] });
+afterEach(() => vi.unstubAllGlobals());
 const diffAnswer = (body: RunDiff): FixtureRoute => ({ method: 'GET', path: '/admin/v1/eval/runs/run-q2/diff', reply: () => ({ body }) });
 
 describe('a run: the code diff', () => {
@@ -31,8 +34,8 @@ describe('a run: the code diff', () => {
     at('#/evals/runs/run-q2', [diffAnswer({ diffs: [d], code_diffs: [code], pairwise: [] })]);
     const lead = (await screen.findByText('code checks, which the result reads')).closest('.ev-dl') as HTMLElement;
     expect(within(lead).getByText('variant:concise vs variant:default')).toBeTruthy();
-    expect(within(lead).getByText('-0.100')).toBeTruthy();
-    expect(within(lead).getByText('[-0.200, 0.000]')).toBeTruthy();
+    expect(within(lead).getByText('\u22120.100')).toBeTruthy();
+    expect(within(lead).getByText('between \u22120.200 and 0.000').getAttribute('title')).toBe('[\u22120.200, 0.000]');
     const card = lead.closest('.card') as HTMLElement;
     const flips = within(card).getByText('Flips').closest('.ev-flips') as HTMLElement;
     for (const c of ['c05', 'c09']) {
@@ -52,7 +55,7 @@ describe('a run: the code diff', () => {
       reply: () => ({ body: { ...runs['run-q2'], tested: runTested['run-q2'], verdicts: runVerdicts['run-q2'].map((v) => ({ ...v, measure: 'score' as const })) } }),
     };
     at('#/evals/runs/run-q2', [onScore, diffAnswer({ diffs: [d], code_diffs: [code], pairwise: [] })]);
-    const line = await screen.findByText('Code score -0.100 [-0.200, 0.000] on 33 cases');
+    const line = await screen.findByText('Code score \u22120.100, between \u22120.200 and 0.000, on 33 cases');
     const card = line.closest('.card') as HTMLElement;
     const codeFlips = within(card).getByText('Code flips').closest('.ev-flips') as HTMLElement;
     for (const c of ['c05', 'c09']) {
@@ -88,6 +91,8 @@ describe('a run: the order of its sections', () => {
     expect(before(cases, numbers)).toBe(true);
     expect(before(numbers, candidates)).toBe(true);
     expect(before(candidates, diff)).toBe(true);
+    // One heading stands over cards, the group's: every section's own title is in its card's header.
+    expect([...document.querySelectorAll('.ev-h2')].map((h) => h.textContent)).toEqual(['The numbers']);
   });
 
   // A run's detail from a server that leaves out its verdicts, and a checks answer with no check: the
@@ -164,13 +169,98 @@ describe('a run: what the split keeps', () => {
   };
   const tested: RunTested = { split: 'dev', cases: 34, repeats: 1, item_pass: 0.5, checks: [], sides: [] };
 
-  // RunState moved out of the runs list; the header still shows a failed run's status, stop reason and all.
+  // The title and the end of the crumb line name the same thing, the run: the title is the run's own name, the
+  // suite it ran and when it started, and the chip beside it holds its id, which the crumb line ends with. The
+  // suite is the crumb before it too, a link to the suite's runs. The shell's list of viewed pages names the run.
+  const named = (id: string, what: string) => `${what}, ${utcStamp(runs[id].created_at)} UTC`;
+
+  it("names the run in the title and at the end of the crumb line, with its suite as the crumb before it", async () => {
+    at('#/evals/runs/run-q3');
+    const title = await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => expect(title.textContent).toBe(named('run-q3', 'support-quality')));
+    expect(title.textContent).not.toMatch(/Eval run/);
+    const header = title.closest('header') as HTMLElement;
+    expect(within(header).getByRole('button', { name: 'Copy the id run-q3' })).toBeTruthy();
+    const line = header.querySelector('.hdr-crumbs') as HTMLElement;
+    const suite = within(line).getByRole('link', { name: 'support-quality' });
+    expect(suite.getAttribute('href')).toBe('#/evals?suite=support-quality');
+    const read = [...line.children].map((c) => c.getAttribute('data-label') ?? c.textContent).join(' ');
+    expect(read).toMatch(/(^| )Evals \/ support-quality \/ run-q3$/);
+  });
+
+  it('leaves the time out of the title on a phone, whose bar has no room for it, and says it first under the bar', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    const heads = async (hash: string, name: string) => {
+      at(hash);
+      const title = await screen.findByRole('heading', { level: 1, name });
+      const when = title.closest('header')!.querySelector('.ev-when');
+      const read = [when?.textContent, when?.nextElementSibling?.textContent];
+      cleanup();
+      return read;
+    };
+    const time = (id: string) => `${utcStamp(runs[id].created_at)} UTC`;
+    expect(await heads('#/evals/runs/run-q2', 'support-quality')).toEqual([time('run-q2'), undefined]);
+    expect(await heads('#/evals/runs/run-pair-1', 'support-pairwise')).toEqual([time('run-pair-1'), 'Pairwise']);
+    expect(await heads('#/evals/runs/run-imp-1', 'Imported run')).toEqual([time('run-imp-1'), undefined]);
+  });
+
+  it("says a suite run's kind under the bar when it is no plain eval, titles a run of no suite by what it is, and heads it under Evals alone", async () => {
+    const kindOf = (title: HTMLElement) => title.closest('header')!.querySelector('.ev-kind')?.textContent;
+    at('#/evals/runs/run-pair-1');
+    expect(kindOf(await screen.findByRole('heading', { level: 1, name: named('run-pair-1', 'support-pairwise') }))).toBe('Pairwise');
+    cleanup();
+    at('#/evals/runs/run-q0');
+    expect(kindOf(await screen.findByRole('heading', { level: 1, name: named('run-q0', 'support-quality') }))).toBe('Rescore');
+    cleanup();
+    // A plain eval run is what a suite's run is: nothing under the bar says so.
+    at('#/evals/runs/run-q2');
+    expect(kindOf(await screen.findByRole('heading', { level: 1, name: named('run-q2', 'support-quality') }))).toBeUndefined();
+    cleanup();
+    at('#/evals/runs/run-cal-h3');
+    const title = await screen.findByRole('heading', { level: 1, name: named('run-cal-h3', 'Calibration run') });
+    expect(kindOf(title)).toBeUndefined();
+    const line = title.closest('header')!.querySelector('.hdr-crumbs') as HTMLElement;
+    const read = [...line.children].map((c) => c.getAttribute('data-label') ?? c.textContent).join(' ');
+    expect(read).toMatch(/(^| )Evals \/ run-cal-h3$/);
+  });
+
+  // The header shows the status as the kit's mark with its word, and the stop reason after it.
   it("shows a failed run's status and stop reason in the header", async () => {
     const failed = { ...runs['run-q1'], status: 'failed', stop_reason: 'spend cap reached' };
     at('#/evals/runs/run-q1', [{ method: 'GET', path: '/admin/v1/eval/runs/run-q1', reply: () => ({ body: failed }) }]);
     const header = (await screen.findByRole('heading', { level: 1 })).closest('header') as HTMLElement;
-    const status = await within(header).findByText('failed: spend cap reached');
-    expect(status.closest('.st')?.className).toContain('fail');
+    const mark = await within(header).findByText('Failed');
+    expect(mark.getAttribute('data-tone')).toBe('fail');
+    // Why it stopped is under the bar, whole, as text: nothing to hover for.
+    // The red is the mark's: the sentence is plain text, not a second red thing.
+    const why = within(header).getByText('Failed: spend cap reached');
+    expect(why.className).toBe('rl-why whole');
+    expect(why.getAttribute('title')).toBeNull();
+  });
+
+  it('heads a run with its own name, its id as a chip that copies, and its status mark', async () => {
+    at('#/evals/runs/run-q2');
+    const title = await screen.findByRole('heading', { level: 1, name: named('run-q2', 'support-quality') });
+    expect(title.querySelector('.mono')).toBeNull();
+    const header = title.closest('header') as HTMLElement;
+    expect(within(header).getByRole('button', { name: 'Copy the id run-q2' })).toBeTruthy();
+    expect(within(header).getByText('Done').getAttribute('data-tone')).toBe('ok');
+    expect(within(header).queryByText('done')).toBeNull();
+    // No filled button here: the page's one is Make it the default, under a passed candidate.
+    expect([...header.querySelectorAll('.acts button')].map((b) => b.textContent)).toEqual(['Rescore', 'Run again']);
+    expect(header.querySelector('.acts .btn.pri')).toBeNull();
+  });
+
+  it('titles an imported run and a run still being read', async () => {
+    at('#/evals/runs/run-imp-1');
+    expect(await screen.findByRole('heading', { level: 1, name: named('run-imp-1', 'Imported run') })).toBeTruthy();
+    cleanup();
+    at('#/evals/runs/missing');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Run' })).toBeTruthy();
+    await screen.findByText('No run missing');
+    expect(screen.getByRole('heading', { level: 1, name: 'Run' })).toBeTruthy();
+    // A run that is not there is no page to come back to: Search does not list it under Recently viewed.
+    await waitFor(() => expect(recent('demo', 'ana@example.com')).toEqual([]));
   });
 
   // A server that answers verdicts and what was tested must not break the page before the sections that

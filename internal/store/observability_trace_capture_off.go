@@ -491,8 +491,8 @@ func captureOffBatch(ctx context.Context, tx pgx.Tx, project, traceID string, fi
 			return 0, 0, false, err
 		}
 		for _, q := range []string{
-			`UPDATE traces SET name = '', names = '{}', tools = '{}', agents = '{}', failed_steps = '{}', tags = '{}',
-				metadata = '{}' WHERE project = $1 AND trace_id = $2`,
+			`UPDATE traces SET name = '', names = '{}', tools = '{}', agents = '{}', failed_steps = '{}', first_failed_step = '',
+				tags = '{}', metadata = '{}' WHERE project = $1 AND trace_id = $2`,
 			`INSERT INTO traces_dirty (project, trace_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
 		} {
 			if _, err := tx.Exec(ctx, q, project, traceID); err != nil {

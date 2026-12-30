@@ -13,10 +13,10 @@ const route = (name: string, reply: { status?: number; body?: unknown }): Fixtur
   method: 'GET', path: `/admin/v1/eval/judges/${name}/disagreements`, reply: () => reply,
 });
 
-// section is the card under the section's heading.
+// section is the section's card, which its heading is the header of.
 async function section(): Promise<HTMLElement> {
   const h = await screen.findByRole('heading', { name: 'Where it disagreed with people' });
-  return h.nextElementSibling as HTMLElement;
+  return h.closest('.card') as HTMLElement;
 }
 
 const rows = (card: HTMLElement) => [...card.querySelectorAll('tbody tr')] as HTMLElement[];
@@ -34,6 +34,13 @@ describe('where a judge disagreed with people', () => {
       expect(first.textContent).toContain(text);
     }
     expect(within(first).getByRole('link', { name: 'x-t02' }).getAttribute('href')).toBe('#/evals/runs/run-cal-t4?case=x-t02');
+    // The case is the kit's tag of a linked record, as the run in the card over it.
+    expect(within(first).getByRole('link', { name: 'x-t02' }).className).toBe('chip ol');
+    // What the judge said is its choice in plain words, as the people's beside it: people said cold, it said neutral.
+    const said = [...first.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === 'Judge said')!;
+    expect(said.querySelector('.jdg-v')!.textContent).toBe('neutral');
+    // Every row here is a disagreement: no failing mark stands beside a choice, which may be a "yes".
+    expect(said.querySelector('[role="img"], .si, .si-w')).toBeNull();
     expect(within(first).queryByText('held out')).toBeNull();
     // The held-out examples carry a pill: rows 2, 3 and 5.
     expect(all.map((r) => within(r).queryByText('held out') !== null)).toEqual([false, true, true, false, true, false]);
@@ -47,6 +54,17 @@ describe('where a judge disagreed with people', () => {
     expect(card.textContent).not.toContain('not listed');
     const read = calls.find((c) => c.path === '/admin/v1/eval/judges/tone/disagreements');
     expect(read?.query.get('limit')).toBe('10');
+  });
+
+  it("has its title in its card's header, where What it judges has its own", async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
+    const h = await screen.findByRole('heading', { name: 'Where it disagreed with people' });
+    const what = screen.getByRole('heading', { name: 'What it judges' });
+    for (const title of [h, what]) {
+      expect(title.parentElement!.className).toBe('card-h');
+      expect(title.parentElement!.parentElement!.classList.contains('card')).toBe(true);
+    }
+    expect(h.closest('.card')!.firstElementChild).toBe(h.parentElement);
   });
 
   it('sits after what it judges and before the numbers', async () => {
@@ -173,8 +191,9 @@ describe('opening at the section', () => {
   it('scrolls to where it disagreed with people when the address asks for it', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/tone?show=disagreements' });
     const h = await screen.findByRole('heading', { name: 'Where it disagreed with people' });
-    expect(h.id).toBe('disagreements');
-    await waitFor(() => expect(seen).toContain(h));
+    const card = h.closest('.card') as HTMLElement;
+    expect(card.id).toBe('disagreements');
+    await waitFor(() => expect(seen).toContain(card));
   });
 
   it('stays at the top otherwise', async () => {

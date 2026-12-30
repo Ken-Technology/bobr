@@ -13,6 +13,7 @@ import { headerProblem, writeObject } from '../../lib/objects';
 import { Dialog, Select } from '../../ui/form';
 import { Button, Field } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { toast } from '../../ui/Toast';
 import { specOf } from '../registry/registry';
 import { noPriceWhy, priceSettingOf, priceSettingOptions, type VendorPriceChoice, withPriceSetting } from '../registry/VendorsBulk';
 import { type Rule, type Rules, RULE_KINDS, RULE_WORDS, RULES, ruleOf, withVendorRules } from './rules';
@@ -47,6 +48,7 @@ export function VendorRulesDialog({ vendor, project, onStale, onClose }: {
       const next = withVendorRules(spec, rules);
       await writeObject('vendor', vendor.name, none ? next : withPriceSetting(next, price || 'project'),
         { expectedVersion: vendor.version, reason: reason || undefined });
+      toast(`Saved the rules of the vendor ${vendor.name}.`);
       onClose();
     } catch (e) {
       // conflict is a version conflict here; a 409 check_failed is a refusal its message explains.
@@ -65,7 +67,7 @@ export function VendorRulesDialog({ vendor, project, onStale, onClose }: {
       aria-busy={busy || undefined}
       actions={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" held={busy} onClick={save}>Save</Button></>}
     >
-      <div className="dlg-text"><p>A rule set here wins over the project's for <span className="mono">{vendor.name}</span>.</p></div>
+      <div className="dlg-text"><p>A rule set here wins over the project's for <span className="nm">{vendor.name}</span>.</p></div>
       {RULE_KINDS.map((k) => {
         if (k.kind === 'price_change') {
           return none ? (

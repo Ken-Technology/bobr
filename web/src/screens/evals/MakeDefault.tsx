@@ -12,10 +12,12 @@ import type { ApiObject, GroupSpec, OperationSpec, SettingsSpec } from '../../ap
 import { sendWrites } from '../../lib/changeSets';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { href } from '../../shell/route';
+import { href, navigate } from '../../shell/route';
 import { BulkDrawer } from '../../ui/BulkDrawer';
 import { ChangeLine } from '../../ui/ChangeLine';
+import type { EntityKind } from '../../ui/EntityLink';
 import { Button } from '../../ui/kit';
+import { toast } from '../../ui/Toast';
 import { type EvalRunDetail, operationOf, type RunVerdict } from './evals';
 import { type Candidate, defaultWrite, promotable } from './makeDefault';
 
@@ -31,7 +33,8 @@ export function canMakeDefault(run: EvalRunDetail, v: RunVerdict): boolean {
 }
 
 // MakeDefaultButton is the button, for the role change: primary with its line under the lead verdict, small on
-// another candidate's line. After the write it says so, with a link to the change.
+// another candidate's line. After the write a toast says so and stays, with the way to the change, and the button is
+// gone until the page is opened again.
 export function MakeDefaultButton({ run, candidate, lead }: { run: EvalRunDetail; candidate: string; lead?: boolean }): ReactElement | null {
   const session = useSession();
   const [open, setOpen] = useState(false);
@@ -39,25 +42,25 @@ export function MakeDefaultButton({ run, candidate, lead }: { run: EvalRunDetail
   const op = operationOf(run);
   const cand = run.candidates.find((c) => c.raw === candidate);
   if (!can(session, 'change') || !op || !cand) return null;
-  if (done) {
-    return (
-      <p className={lead ? 'rr-go rr-done' : 'rr-go sm rr-done'} role="status">
-        <span><ChangeLine text={`Done: every call of \`${op}\` now runs \`${candidate}\`.`} /></span>
-        <a className="link" href={href('operations', op, 'changes')}>See the change</a>
-      </p>
-    );
-  }
+  // Applied: the toast said so, with the way to the change. The button is back when the page is opened again,
+  // and the drawer then says the operation already runs the candidate.
+  if (done) return null;
   return (
     <div className={lead ? 'rr-go' : 'rr-go sm'}>
       <Button size={lead ? 'md' : 'xs'} variant={lead ? 'primary' : 'outline'} onClick={() => setOpen(true)}>Make it the default</Button>
       {lead && (
-        <span className="s"><ChangeLine text={`Every call of \`${op}\` then runs \`${candidate}\`. One entry in history, undone with Revert.`} /></span>
+        <span className="s"><ChangeLine links={false} text={`Every call of \`${op}\` then runs \`${candidate}\`. One entry in history, undone with Revert.`} /></span>
       )}
       {open && (
         <MakeDefaultDrawer op={op} candidate={cand} onClose={() => setOpen(false)}
           onApplied={() => {
             setOpen(false);
             setDone(true);
+            // It stays until dismissed: See the change is the way to undo it.
+            toast({
+              message: `Made ${candidate} the default of ${op}.`,
+              action: { label: 'See the change', run: () => navigate(href('operations', op, 'changes')) },
+            });
           }} />
       )}
     </div>
@@ -92,11 +95,12 @@ function MakeDefaultDrawer({ op, candidate, onClose, onApplied }: { op: string; 
       applyLabel={() => 'Make it the default'}
       footnote="One entry in the operation's history, undone with Revert on its Changes tab"
       onClose={onClose} onApplied={() => onApplied()}>
-      <p className="rr-plan"><ChangeLine text={line} /></p>
+      {/* The operation is a name; a candidate ("variant:concise") is written as the run wrote it, in the code font. */}
+      <p className="rr-plan"><ChangeLine names={new Map<string, EntityKind>([[op, 'operation']])} links={false} text={line} /></p>
       {plan?.kind === 'none' && exps.data && exps.data.experiments.length > 0 && (
         <p className="rr-plan">
           <a className="link" href={href('experiments', exps.data.experiments[0].name)}>
-            Open experiment <span className="mono">{exps.data.experiments[0].name}</span>
+            Open experiment <span className="nm">{exps.data.experiments[0].name}</span>
           </a>
         </p>
       )}

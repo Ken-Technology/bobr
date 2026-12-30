@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { type ApiRequest, setTransport } from '../../api/client';
@@ -11,9 +11,9 @@ import { baseFixtures } from '../../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { SessionProvider } from '../../session/session';
 import { expectFormFirst } from '../../test/formFirst';
-import { renderWithApp } from '../../test/render';
+import { renderSettled } from '../../test/render';
 import { fixtures as registry } from '../registry/fixtures';
-import { ExperimentForm } from './ExperimentForm';
+import { EditExperiment, ExperimentForm } from './ExperimentForm';
 import { formFixtures } from './fixtures.form';
 import { listFixtures } from './fixtures.list';
 import { pageFixtures } from './fixtures.page';
@@ -32,6 +32,41 @@ const footerOf = (drawer: HTMLElement) => drawer.querySelector('.oe-foot') as HT
 const linesOf = (drawer: HTMLElement) => [...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent);
 const button = (in_: HTMLElement, name: string | RegExp) => within(in_).getByRole('button', { name }) as HTMLButtonElement;
 const SLOW = { timeout: 3000 };
+
+// The form asks the planner 500 ms after the last change, on a timer (plan.ts, WAIT). A test that lets that timer
+// run by the clock depends on the machine: on a busy one the half second is over between two keystrokes, so the
+// planner hears 1 before 10, or the answer comes after the test stopped waiting for it. holdPlanner puts that one
+// timer in the test's hands. The form sets and clears it as it does, it never runs by the clock, and due() runs the
+// one that is set, as the clock would once the person stopped typing, and draws the planner's answer. waiting() is
+// how many questions wait. Every other timer is the real one.
+function holdPlanner(): { waiting(): number; due(): Promise<void> } {
+  const set = globalThis.setTimeout;
+  const clear = globalThis.clearTimeout;
+  const held = new Map<unknown, () => void>();
+  let last = 0;
+  const hold = (run: () => void, ms?: number, ...rest: unknown[]): unknown => {
+    // The planner's own wait is told by its length and by who sets it.
+    if (ms !== 500 || !/experiments\/plan\.ts/.test(new Error().stack ?? '')) return (set as (...a: unknown[]) => unknown)(run, ms, ...rest);
+    const id = { planner: ++last };
+    held.set(id, run);
+    return id;
+  };
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(hold as unknown as typeof setTimeout);
+  vi.spyOn(globalThis, 'clearTimeout').mockImplementation(((id?: unknown) => {
+    if (!held.delete(id)) clear(id as Parameters<typeof clearTimeout>[0]);
+  }) as typeof clearTimeout);
+  return {
+    waiting: () => held.size,
+    due: async () => {
+      const runs = [...held.values()];
+      held.clear();
+      // act draws the answer too: the fixtures answer with no timer.
+      await act(async () => {
+        for (const run of runs) run();
+      });
+    },
+  };
+}
 
 async function openNew(user: UserEvent): Promise<HTMLElement> {
   await user.click((await screen.findAllByRole('button', { name: 'New experiment' }))[0]);
@@ -58,8 +93,11 @@ async function newOn(user: UserEvent, op: string, name = `reply-${++seq}`): Prom
   return drawer;
 }
 
+// reviewName is the review button's exact name: a new experiment's form creates, a stored one's reviews its changes.
+const reviewName = (drawer: HTMLElement) => (drawer === screen.queryByRole('dialog', { name: 'New experiment' }) ? 'Review and create' : 'Review changes');
+
 async function review(user: UserEvent, drawer: HTMLElement) {
-  await user.click(button(drawer, 'Review changes'));
+  await user.click(within(drawer).getByRole('button', { name: reviewName(drawer) }));
   await within(drawer).findByText(/dry run/);
 }
 
@@ -97,14 +135,14 @@ async function standalone(object: ApiObject) {
   });
   const onSaved = vi.fn();
   const user = userEvent.setup();
-  render(<SessionProvider><ExperimentForm object={object} onClose={() => undefined} onSaved={onSaved} /></SessionProvider>);
-  const drawer = await screen.findByRole('dialog', { name: `experiment ${object.name}` });
-  // The session has said who is signed in, and the operations are read.
-  await within(drawer).findByRole('button', { name: 'Review changes' });
-  await within(drawer).findByRole('radiogroup', { name: 'Control' });
+  // act draws every answer and sends what it starts, until nothing is left to read: the session has said who is
+  // signed in and the operations are read when it returns, however busy the machine is.
   await act(async () => {
-    await new Promise((r) => setTimeout(r, 0));
+    render(<SessionProvider><ExperimentForm object={object} onClose={() => undefined} onSaved={onSaved} /></SessionProvider>);
   });
+  const drawer = screen.getByRole('dialog', { name: `experiment ${object.name}` });
+  within(drawer).getByRole('button', { name: 'Review changes' });
+  within(drawer).getByRole('radiogroup', { name: 'Control' });
   return { calls, user, onSaved, drawer };
 }
 
@@ -113,8 +151,14 @@ const stored = (name: string, spec: Spec, version = 3): ApiObject => ({
 });
 
 describe('experiment form', () => {
+  let planner: ReturnType<typeof holdPlanner>;
+  beforeEach(() => {
+    planner = holdPlanner();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
   it('opens on the form', async () => {
-    const { user } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await openNew(user);
     expectFormFirst(drawer);
     for (const title of ['What it tests', 'Variants to compare', 'What decides it', 'Who gets which variant', 'The plan', 'Stopping']) {
@@ -128,7 +172,7 @@ describe('experiment form', () => {
   });
 
   it('a new experiment writes operation, primary and mde, and leaves untouched fields absent', async () => {
-    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user, calls } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await newOn(user, 'support.reply', 'reply-cheaper');
     await review(user, drawer);
     const [dry] = puts(calls);
@@ -149,7 +193,7 @@ describe('experiment form', () => {
   });
 
   it("the control radios list the operation's variants with today's share", async () => {
-    const { user } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await newOn(user, 'support.reply');
     const group = within(drawer).getByRole('radiogroup', { name: 'Control' });
     const radios = within(group).getAllByRole('radio') as HTMLInputElement[];
@@ -180,7 +224,7 @@ describe('experiment form', () => {
       method: 'GET', path: '/admin/v1/objects/operation',
       reply: () => ({ body: [{ ...stored('support.pinned', {} as Spec, 1), kind: 'operation', spec: { type: 'chat', variants } as never }] }),
     };
-    const { user } = renderWithApp({ hash: '#/experiments', routes: routes([pinned]) });
+    const { user } = await renderSettled({ hash: '#/experiments', routes: routes([pinned]) });
     const drawer = await newOn(user, 'support.pinned');
     const radios = within(within(drawer).getByRole('radiogroup', { name: 'Control' })).getAllByRole('radio');
     const words = (r: HTMLElement) => document.getElementById(r.getAttribute('aria-describedby')!.split(' ')[0])!.textContent;
@@ -192,7 +236,7 @@ describe('experiment form', () => {
   });
 
   it('picking default as control writes no control', async () => {
-    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user, calls } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await newOn(user, 'support.reply');
     await user.click(within(drawer).getByRole('radio', { name: 'low-thinking' }));
     await review(user, drawer);
@@ -205,7 +249,7 @@ describe('experiment form', () => {
   });
 
   it('a guardrail in percent writes relative and max_worse 0.1 for 10', async () => {
-    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user, calls } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await newOn(user, 'support.reply');
     await addGuard(user, drawer, 1, 'Latency', '10', 'rel');
     expect(within(drawer).getByRole('combobox', { name: 'Guardrail 1 unit' }).querySelector('option[value="abs"]')!.textContent).toBe('ms');
@@ -214,7 +258,7 @@ describe('experiment form', () => {
   });
 
   it('an error_rate guardrail of 0.5 points writes 0.005', async () => {
-    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user, calls } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await newOn(user, 'support.reply');
     await addGuard(user, drawer, 1, 'Error rate', '0.5');
     expect((within(drawer).getByRole('combobox', { name: 'Guardrail 1 unit' }) as HTMLSelectElement).selectedOptions[0].textContent).toBe('points');
@@ -222,15 +266,43 @@ describe('experiment form', () => {
     expect(specOf(calls).guardrails).toEqual([{ metric: 'error_rate', max_worse: 0.005 }]);
   });
 
+  it('says in words what Review and create waits for, and stops once nothing is missing', async () => {
+    const { user } = await renderSettled({ hash: '#/experiments', routes: routes() });
+    const drawer = await openNew(user);
+    const waits = () => drawer.querySelector('.exf > .field-hint[role="status"]')?.textContent;
+    expect(waits()).toBe('Review and create waits for a name and an operation.');
+    expect(button(drawer, 'Review and create').disabled).toBe(true);
+    await user.type(within(drawer).getByLabelText('Name'), 'reply-waits');
+    expect(waits()).toBe('Review and create waits for an operation.');
+    await pick(user, drawer, 'Operation', 'support.reply');
+    await within(drawer).findByRole('radiogroup', { name: 'Control' });
+    expect(waits()).toBeUndefined();
+    expect(button(drawer, 'Review and create').disabled).toBe(false);
+  });
+
+  it('says nothing of the kind in the form of a stored experiment', async () => {
+    const { user } = await renderSettled({ hash: '#/experiments/reply-thinking', routes: routes() });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const drawer = await screen.findByRole('dialog', { name: 'experiment reply-thinking' });
+    await within(drawer).findByRole('radiogroup', { name: 'Control' });
+    expect(drawer.querySelector('.exf > .field-hint[role="status"]')).toBeNull();
+  });
+
   it('says every problem at once and marks each field', async () => {
-    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user, calls } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await openNew(user);
     await user.type(within(drawer).getByLabelText('Name'), 'reply-problems');
     await waitFor(() => expect((within(drawer).getByRole('combobox', { name: 'Primary measure' }) as HTMLInputElement).value).toBe('Cost per call'));
+    // Review and create waits for the operation, so "Pick an operation." is never the first problem said. What
+    // it waits for is said in words in the form, not only on the held button's tooltip.
+    expect(button(drawer, 'Review and create').disabled).toBe(true);
+    expect(drawer.querySelector('.exf > .field-hint[role="status"]')!.textContent).toBe('Review and create waits for an operation.');
+    await pick(user, drawer, 'Operation', 'support.reply');
+    await within(drawer).findByRole('radiogroup', { name: 'Control' });
     await pick(user, drawer, 'Primary measure', 'nope');
     await user.click(within(drawer).getByRole('button', { name: 'Once, at a set size' }));
-    await user.click(button(drawer, 'Review changes'));
-    expect(within(footerOf(drawer)).getByRole('alert').textContent).toMatch(/^Pick an operation\. 2 more problems to fix\./);
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
+    expect(within(footerOf(drawer)).getByRole('alert').textContent).toMatch(/^nope is not a measure: .* 1 more problem to fix\.$/);
     // The primary measure's problem sits under its own field, which carries its full path.
     const primary = drawer.querySelector('[data-field="primary.metric"]') as HTMLElement;
     expect(within(primary).getByText('nope is not a measure: pick one from the list, or type outcome:, outcome_value: or score: and a name.')).toBeTruthy();
@@ -238,17 +310,17 @@ describe('experiment form', () => {
     expect(within(units).getByText('Once at a set size needs the units per variant.')).toBeTruthy();
     expect(drawer.querySelector('[data-field="primary.better"]')).toBeTruthy();
     // The focus goes to the first one.
-    expect(document.activeElement).toBe(within(drawer).getByRole('combobox', { name: 'Operation' }));
+    expect(document.activeElement).toBe(within(drawer).getByRole('combobox', { name: 'Primary measure' }));
     expect(puts(calls)).toHaveLength(0);
   });
 
   it('a guardrail with no limit holds the review and names its row', async () => {
-    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user, calls } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await newOn(user, 'support.reply');
     await user.click(button(drawer, 'Add a guardrail'));
     // A new row's limit starts empty.
     expect((within(drawer).getByRole('spinbutton', { name: 'Guardrail 1: worse by at most' }) as HTMLInputElement).value).toBe('');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toBe('Guardrail 1: pick a measure and how much worse it may get.');
     expect(puts(calls)).toHaveLength(0);
   });
@@ -264,9 +336,10 @@ describe('experiment form', () => {
         } satisfies S['Plan'],
       }),
     };
-    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes([plan]) });
+    const { user, calls } = await renderSettled({ hash: '#/experiments', routes: routes([plan]) });
     const drawer = await newOn(user, 'support.reply');
-    const big = await within(drawer).findByText(/^About/, { selector: '.exf-plan-big' }, SLOW);
+    await planner.due();
+    const big = within(drawer).getByText(/^About/, { selector: '.exf-plan-big' });
     expect(big.textContent).toBe("About 4,200 units per variant, about 9 days at today's traffic.");
     expect(drawer.querySelector('.exf-plan-src')!.textContent).toBe('From 13,300 units since Nov 27, about 950 new a day.');
     expect(Object.fromEntries(plans(calls).at(-1)!.query)).toEqual({ metric: 'cost_per_call', mde: '0.05', alpha: '0.05', unit: 'unit' });
@@ -277,9 +350,10 @@ describe('experiment form', () => {
   });
 
   it('too few calls to plan is a quiet sentence with the date in words, not an error', async () => {
-    const { user } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await newOn(user, 'support.classify');
-    const line = await within(drawer).findByText(/^No calls since /, {}, SLOW);
+    await planner.due();
+    const line = within(drawer).getByText(/^No calls since /);
     expect(line.textContent).toBe('No calls since Nov 28 to plan from. The plan shows once support.classify has calls.');
     expect(line.className).toBe('exf-quiet');
     expect(drawer.querySelector('.exf-plan-no')).toBeNull();
@@ -295,14 +369,17 @@ describe('experiment form', () => {
       method: 'GET', path: '/admin/v1/operations/support.reply/plan',
       reply: (req) => ({ status: 400, body: { error: { code: 'invalid', message: answers[req.query.get('metric')!] } } }),
     };
-    const second = renderWithApp({ hash: '#/experiments', routes: routes([few]) });
+    const second = await renderSettled({ hash: '#/experiments', routes: routes([few]) });
     const d2 = await newOn(second.user, 'support.reply');
     const plan = () => d2.querySelector('.exf-plan')!.textContent;
-    await waitFor(() => expect(plan()).toBe('Not enough calls to plan from yet: 1 unit since Nov 28. The plan needs at least 2.'), SLOW);
+    await planner.due();
+    expect(plan()).toBe('Not enough calls to plan from yet: 1 unit since Nov 28. The plan needs at least 2.');
     await pick(second.user, d2, 'Primary measure', 'Time to first token');
-    await waitFor(() => expect(plan()).toBe("None of support.reply's calls since Nov 28 gives a time to first token yet, so there is nothing to plan from."), SLOW);
+    await planner.due();
+    expect(plan()).toBe("None of support.reply's calls since Nov 28 gives a time to first token yet, so there is nothing to plan from.");
     await pick(second.user, d2, 'Primary measure', 'Error rate');
-    await waitFor(() => expect(plan()).toBe("Error rate is 0 on support.reply's recent calls, so there is no change to plan for."), SLOW);
+    await planner.due();
+    expect(plan()).toBe("Error rate is 0 on support.reply's recent calls, so there is no change to plan for.");
     expect(d2.querySelector('.exf-plan-no')).toBeNull();
   });
 
@@ -311,33 +388,37 @@ describe('experiment form', () => {
       method: 'GET', path: '/admin/v1/operations/support.reply/plan',
       reply: () => ({ status: 503, body: { error: { code: 'unavailable', message: 'the plan query ran past its 60-second limit; try again later' } } }),
     };
-    const { user } = renderWithApp({ hash: '#/experiments', routes: routes([slow]) });
+    const { user } = await renderSettled({ hash: '#/experiments', routes: routes([slow]) });
     const drawer = await newOn(user, 'support.reply');
-    const line = await within(drawer).findByText(/^bobr cannot plan this/, {}, SLOW);
+    await planner.due();
+    const line = within(drawer).getByText(/^bobr cannot plan this/);
     expect(line.textContent).toBe('bobr cannot plan this: the plan query ran past its 60-second limit; try again later');
     expect(line.className).toBe('exf-plan-no');
   });
 
   it('asks the planner only what it takes', async () => {
-    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user, calls } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await newOn(user, 'support.reply');
-    await waitFor(() => expect(plans(calls).length).toBeGreaterThan(0), SLOW);
-    // A smallest change of 150% is a problem of the form, not a question for the planner.
+    await planner.due();
+    expect(plans(calls)).toHaveLength(1);
+    // A smallest change of 150% is a problem of the form, not a question for the planner: none waits to be asked.
     const mde = within(drawer).getByRole('spinbutton', { name: 'Smallest change worth seeing' });
     await user.clear(mde);
     await user.type(mde, '150');
     expect(drawer.querySelector('.exf-plan')!.textContent).toBe('Set the smallest change worth seeing to a percent from 1 to 99, and bobr says how long the test takes.');
+    expect(planner.waiting()).toBe(0);
     await user.clear(mde);
     await user.type(mde, '5');
     // A measure that never decides (a percentile, read from a sample of units) is the form's problem too.
     await pick(user, drawer, 'Primary measure', 'latency_p95');
     expect(drawer.querySelector('.exf-plan')!.textContent).toBe('Pick the measure that decides, and bobr says how long the test takes.');
-    await new Promise((r) => setTimeout(r, 700));
+    expect(planner.waiting()).toBe(0);
+    await planner.due();
     expect(plans(calls).filter((c) => c.query.get('mde') === '1.5' || c.query.get('metric') === 'latency_p95')).toEqual([]);
   });
 
   it('an outcome primary shows that it cannot be planned and the outcome window', async () => {
-    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user, calls } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await newOn(user, 'support.reply');
     expect(within(drawer).queryByLabelText('Count outcomes for')).toBeNull();
     await pick(user, drawer, 'Primary measure', 'outcome:reply');
@@ -354,20 +435,23 @@ describe('experiment form', () => {
     await user.click(within(drawer).getByRole('radio', { name: 'By unit' }));
     await review(user, drawer);
     expect(specOf(calls)).toEqual({ operation: 'support.reply', primary: { metric: 'outcome:reply' }, mde: 0.05, outcome_window_seconds: 86400 });
-    await waitFor(() => expect(plans(calls).some((c) => c.query.get('metric') === 'outcome:reply')).toBe(false));
+    // Nothing waits to be asked, and nothing was: an outcome is no question for the planner.
+    expect(planner.waiting()).toBe(0);
+    expect(plans(calls).some((c) => c.query.get('metric') === 'outcome:reply')).toBe(false);
   });
 
   it('fixed mode needs units per variant', async () => {
-    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user, calls } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await newOn(user, 'support.reply');
     await user.click(within(drawer).getByRole('button', { name: 'Once, at a set size' }));
     const units = within(drawer).getByRole('spinbutton', { name: 'Units per variant' });
     expect(within(drawer).getByText('units', { selector: '.numf-u' })).toBeTruthy();
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toBe('Once at a set size needs the units per variant.');
     expect(document.activeElement).toBe(units);
     expect(puts(calls)).toHaveLength(0);
-    await user.click(await within(drawer).findByRole('button', { name: "Use the plan's 3,100" }, SLOW));
+    await planner.due();
+    await user.click(within(drawer).getByRole('button', { name: "Use the plan's 3,100" }));
     expect((units as HTMLInputElement).value).toBe('3100');
     await review(user, drawer);
     expect(specOf(calls)).toMatchObject({ mode: 'fixed', planned_units: 3100 });
@@ -417,7 +501,7 @@ describe('experiment form', () => {
   });
 
   it('the review of a new experiment says it in words', async () => {
-    const { user } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await newOn(user, 'support.reply', 'reply-words');
     await addGuard(user, drawer, 1, 'Error rate', '0.5');
     await addGuard(user, drawer, 2, 'Latency', '10', 'rel');
@@ -435,7 +519,7 @@ describe('experiment form', () => {
 
   it('the review says what stops it in the words Start uses', async () => {
     // No guardrail: nothing stops it, also with Stop when a guardrail breaks on (the default).
-    const { user } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await newOn(user, 'support.reply', 'reply-unguarded');
     await review(user, drawer);
     expect(linesOf(drawer).at(-1)).toBe('It has no guardrails, so nothing stops it by itself.');
@@ -449,7 +533,7 @@ describe('experiment form', () => {
   });
 
   it('takes a typed score: or outcome_value: name, and higher is better for it', async () => {
-    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user, calls } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await newOn(user, 'support.reply');
     await pick(user, drawer, 'Primary measure', 'score:tone');
     expect(within(drawer).getByRole('button', { name: 'Higher' }).getAttribute('aria-pressed')).toBe('true');
@@ -460,24 +544,28 @@ describe('experiment form', () => {
   });
 
   it('asks the planner once, 500 ms after the last change', async () => {
-    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const { user, calls } = await renderSettled({ hash: '#/experiments', routes: routes() });
     const drawer = await newOn(user, 'support.reply');
-    await waitFor(() => expect(plans(calls).length).toBeGreaterThan(0), SLOW);
+    // The form's first question waits its 500 ms: nothing is asked before them.
+    expect([planner.waiting(), plans(calls).length]).toEqual([1, 0]);
+    await planner.due();
     const before = plans(calls).length;
+    expect(before).toBe(1);
     const mde = within(drawer).getByRole('spinbutton', { name: 'Smallest change worth seeing' });
     await user.clear(mde);
-    // 1 then 10: the planner hears 10 only.
+    // 1 then 10: each keystroke starts the wait again, so one question waits, and the planner hears 10 only.
     await user.type(mde, '10');
-    await waitFor(() => expect(plans(calls).length).toBe(before + 1), SLOW);
-    await new Promise((r) => setTimeout(r, 700));
+    expect([planner.waiting(), plans(calls).length]).toEqual([1, before]);
+    await planner.due();
     expect(plans(calls).slice(before).map((c) => c.query.get('mde'))).toEqual(['0.1']);
+    expect(planner.waiting()).toBe(0);
   });
 
   it('offers the metrics and saves when the outcomes cannot be read', async () => {
     const down: FixtureRoute = {
       method: 'GET', path: '/admin/v1/outcomes', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the outcomes are down.' } } }),
     };
-    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes([down]) });
+    const { user, calls } = await renderSettled({ hash: '#/experiments', routes: routes([down]) });
     const drawer = await newOn(user, 'support.reply');
     await pick(user, drawer, 'Primary measure', 'Latency');
     expect((within(drawer).getByRole('combobox', { name: 'Primary measure' }) as HTMLInputElement).value).toBe('Latency');
@@ -486,7 +574,7 @@ describe('experiment form', () => {
   });
 
   it('Edit changes a guardrail and saves version 2', async () => {
-    const { user, calls } = renderWithApp({ hash: '#/experiments/classify-small', routes: routes() });
+    const { user, calls } = await renderSettled({ hash: '#/experiments/classify-small', routes: routes() });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'experiment classify-small' });
     await within(drawer).findByRole('heading', { name: 'What decides it' });
@@ -525,5 +613,31 @@ describe('experiment form', () => {
     expect(after).toEqual({ ...before, version: stored.version + 1, spec });
     expect(await rowOf('reply-thinking', 'state=running')).toBeTruthy();
     expect(await rowOf('reply-thinking', 'state=draft')).toBeUndefined();
+  });
+});
+
+describe("an experiment's place while it is read", () => {
+  it("is the editor's own sheet: the same title, width and class before and after the experiment is read", async () => {
+    let fail = true;
+    const stored = { kind: 'experiment', name: 'tone-test', version: 3, spec: { operation: 'support.reply', primary: { metric: 'cost_per_call' }, mde: 0.05 } };
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/experiment/tone-test',
+      reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the store is out of reach' } } } : { body: stored }),
+    };
+    setTransport(fixtureTransport([flaky, ...routes(), ...baseFixtures()]));
+    const user = userEvent.setup();
+    render(<SessionProvider><EditExperiment name="tone-test" onClose={() => undefined} onSaved={() => undefined} /></SessionProvider>);
+    // shape is what a person sees of the sheet's frame: its title as drawn (ids aside), and its class.
+    const shape = (d: HTMLElement) => ({ title: d.querySelector('h2.sht-t')?.innerHTML.replace(/ id="[^"]*"/g, ''), className: d.className });
+    const waiting = await screen.findByRole('dialog', { name: 'experiment tone-test' });
+    await within(waiting).findByText(/the store is out of reach/);
+    const before = shape(waiting);
+    expect(waiting.querySelector("h2.sht-t")?.textContent).toBe("experiment tone-test");
+    expect(before.className.split(' ')).toEqual(expect.arrayContaining(['sht', 'wide', 'oe', 'oe-sheet']));
+    fail = false;
+    await user.click(within(waiting).getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('combobox', { name: 'Operation' }, SLOW);
+    expect(shape(await screen.findByRole('dialog', { name: 'experiment tone-test' }))).toEqual(before);
+    cleanup();
   });
 });

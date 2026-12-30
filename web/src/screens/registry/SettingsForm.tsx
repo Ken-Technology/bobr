@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The one settings form every level of the registry uses: the project defaults, a group, an operation, a
-// variant and a tenant override each set the same fields. Under each field a line says where the value in
-// force comes from: set here, inherited from a level above, or not set anywhere. Every change goes through
-// patch, so a field the form does not draw is written back as it was. Styled by settings-form.css.
+// variant and a tenant override each set the same fields. A field reads its label, its control, then what it
+// is, then where the value in force comes from: set here, inherited from a level above, or not set anywhere.
+// Every change goes through patch, so a field the form does not draw is written back as it was. Styled by
+// settings-form.css.
 import './settings-form.css';
 import { Fragment, type HTMLAttributes, type ReactElement, type ReactNode, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -16,14 +17,15 @@ import { levelsOf, useModelThinking } from '../../lib/thinking';
 import { href } from '../../shell/route';
 import { Combobox, type Option } from '../../ui/Combobox';
 import { EntityLink } from '../../ui/EntityLink';
-import { NumberField, RowList, Select } from '../../ui/form';
+import { NOT_SET, NumberField, RowList, Section, Select } from '../../ui/form';
 import { type Problem, useFormProblem } from '../../ui/formContext';
-import { IconButton } from '../../ui/kit';
+import { Flag } from '../../ui/Flag';
+import { Button } from '../../ui/kit';
 import { PromptPicker } from '../../ui/pickers';
 import { LEVEL_WORDS, ThinkingSelect } from '../../ui/ThinkingSelect';
 import { CacheFields } from './CacheFields';
 import { PrivacyFields } from './PrivacyFields';
-import { FromName, unsetWord } from './SettingLine';
+import { FromName, PageRow, SheetSection, notSetWords, usePageForm, useSheetSection } from './SettingLine';
 import {
   byName, effectiveRoute, effectiveSettings, narrow, type PrivacyNeed, type Registry, type SettingKey, served, type Source, specOf,
 } from './registry';
@@ -56,12 +58,17 @@ const WHAT: Record<Drawn, string> = {
   temperature: 'How varied the answers are. 0 gives the same answer to the same request.',
   prompt: 'A stored prompt the call starts from.',
   capture: 'Keep the text of calls, for review and evals.',
-  eval_gate: 'Whether evals must pass before a production move: off, advisory (shows the answer, never refuses) or required '
-    + '(refuses anything but a pass). Lowering it needs the admin role.',
+  eval_gate: 'Whether evals must pass before a production move.',
 };
 
-// NOT_SET is what a call runs with when no level sets the field, as the server resolves it.
-const NOT_SET: Record<Drawn, string> = {
+// MORE is what one line cannot hold, behind a help mark beside the field's label.
+const MORE: Partial<Record<Drawn, string>> = {
+  eval_gate: 'Advisory shows what the evals say and never refuses the move. Required refuses anything but a pass. Off asks nothing. '
+    + 'Lowering the gate needs the admin role.',
+};
+
+// UNSET_RUNS is what a call runs with when no level sets the field, as the server resolves it.
+const UNSET_RUNS: Record<Drawn, string> = {
   model: 'the model the request names',
   vendors: "the model's own route",
   thinking: "the model's default",
@@ -72,29 +79,65 @@ const NOT_SET: Record<Drawn, string> = {
   eval_gate: 'off',
 };
 
-const SECTIONS: Record<SettingsSection, { title: string; hint(gate: boolean): string }> = {
-  model: { title: 'Model and thinking', hint: () => 'What the calls run on, through which vendors, and how hard the model thinks.' },
-  output: { title: 'Answer', hint: () => 'How long and how varied an answer is, and the prompt a call starts from.' },
+// UNSET_NOTE is the line under a control nobody set, in a sheet: what a call then runs with, in a sentence. The
+// control itself reads "Not set", so the line does not say the two words again.
+const UNSET_NOTE: Record<Drawn, string> = {
+  model: 'Uses the model the request names.',
+  vendors: "Uses the model's own route.",
+  thinking: "Uses the model's default.",
+  max_tokens: "Uses the model's default.",
+  temperature: "Uses the model's default.",
+  prompt: "Uses the request's own messages.",
+  capture: 'Capture is on.',
+  eval_gate: 'The gate is off.',
+};
+
+// A block's title, its hint, and inside: what its fold holds, in a line a closed fold says beside its title.
+const SECTIONS: Record<SettingsSection, { title: string; hint(gate: boolean): string; inside(gate: boolean): string }> = {
+  model: { title: 'Model and thinking', hint: () => 'What the calls run on, through which vendors, and how hard the model thinks.',
+    inside: () => 'Model, vendor order and thinking.' },
+  output: { title: 'Answer', hint: () => 'How long and how varied an answer is, and the prompt a call starts from.',
+    inside: () => 'Max tokens, temperature and the stored prompt.' },
   data: {
     title: 'Text and evals',
     hint: (gate) => (gate ? 'Whether bobr keeps the text of calls, and whether evals must pass before a production move.'
       : 'Whether bobr keeps the text of calls.'),
+    inside: (gate) => (gate ? 'Capture and the eval gate.' : 'Capture.'),
   },
   cache: {
     title: 'Cache',
     hint: () => 'bobr can answer a repeated request from its own cache, and plans each vendor\'s prompt cache. These settings go together: if you set any '
       + 'of them here, none of them comes from the level above.',
+    inside: () => 'Saved answers for repeated requests, and prompt-cache plans.',
   },
-  privacy: { title: 'Privacy and picks', hint: () => 'What a vendor must offer to serve these calls, and which models a caller may choose.' },
+  privacy: { title: 'Privacy and picks', hint: () => 'What a vendor must offer to serve these calls, and which models a caller may choose.',
+    inside: () => 'Vendor rules, regions, model picks, tenant keys and the flex lane.' },
 };
 
 const ALL: SettingsSection[] = ['model', 'output', 'cache', 'data', 'privacy'];
+
+// The data-field of each field a block can draw, without the form's path: what a fold watches for a problem. The
+// test "lists in settingsFields every field the form can draw" fails when a new field is missing here.
+const BLOCK_FIELDS: Record<SettingsSection, string[]> = {
+  model: ['model', 'vendors', 'thinking'],
+  output: ['max_tokens', 'temperature', 'prompt'],
+  cache: [
+    'cache', 'cache.response', 'cache.ttl_seconds', 'cache.ttl_custom', 'cache.scope', 'cache.sampling', 'cache.buckets', 'cache.ignore_fields',
+    'cache.plan', 'cache.hold_ms', 'cache.predict',
+  ],
+  data: ['capture', 'eval_gate'],
+  privacy: ['privacy.zdr', 'privacy.no_training', 'privacy.regions', 'picks', 'tenant_keys', 'flex'],
+};
+
+// settingsFields is every data-field a settings form at path can draw, or only those of sections: a fold around
+// a form, or around one of its blocks, opens when a problem names one of them.
+export const settingsFields = (path: string, sections: SettingsSection[] = ALL): string[] =>
+  sections.flatMap((s) => BLOCK_FIELDS[s].map((f) => (path ? `${path}.${f}` : f)));
 const UNSORTED = 'unsorted'; // the group the gateway puts an operation in that it adds on a first call
 const THE_OPERATION = 'the operation'; // where a variant's inherited value comes from when its operation sets it
 const CAPTURE_ADMIN = 'Changing capture needs the admin role.';
 const EMPTY_OP: OperationSpec = { group: '', type: 'chat' };
 
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 const same = (a: unknown, b: unknown) => specKey(a) === specKey(b);
 
 // isSet mirrors the server, as effectiveSettings in registry.ts reads it: an empty string or list, a
@@ -103,6 +146,51 @@ function isSet(key: string, v: unknown): boolean {
   if (v === undefined || v === null || v === '') return false;
   if (Array.isArray(v)) return v.length > 0;
   return !(key === 'max_tokens' && v === 0);
+}
+
+// heldIn is how many fields of a block this level sets: a fold that holds one starts open, and a closed one says
+// the number. The cache block is set whole, so it counts once.
+function heldIn(key: SettingsSection, s: Settings | undefined): number {
+  const own = (s ?? {}) as Record<string, unknown>;
+  if (key === 'cache') return s?.cache ? 1 : 0;
+  if (key !== 'privacy') return BLOCK_FIELDS[key].filter((k) => isSet(k, own[k])).length;
+  const need: PrivacyNeed = s?.privacy ?? {};
+  return [
+    need.zdr === true, need.no_training === true, (need.regions ?? []).length > 0, s?.picks !== undefined && s.picks !== null,
+    isSet('tenant_keys', own.tenant_keys), s?.flex !== undefined && s.flex !== null,
+  ].filter(Boolean).length;
+}
+
+// FoldSection is the kit's folding Section for fields most objects leave alone, in this form's words. It starts
+// closed, unless it holds a value (held, how many of its fields are set) or startOpen says so. A problem that names
+// one of its fields (fields, each a data-field) is the Section's problem: the kit opens the fold on it, so the
+// editor can show that field and put the focus in it, and keeps it open while the problem stands. Closed, its
+// title row says what it holds: "2 set", or with noun "2 variants", and what is inside (inside, else the hint). On
+// the page (PageForm) every fold starts closed, whatever it holds: the page is for finding a setting, and the closed
+// row says how many are set. wrong is a problem in it by itself, for a caller that names no fields. A person can
+// close and open it, in a form nobody can change too.
+export function FoldSection({ title, hint, inside = hint, held, noun, fields = [], errorFor, wrong, startOpen, className, children }: {
+  title: string;
+  hint?: ReactNode;
+  inside?: ReactNode;
+  held: number;
+  noun?: [one: string, many: string];
+  fields?: string[];
+  errorFor?(field: string): string | undefined;
+  wrong?: boolean;
+  startOpen?: boolean;
+  className?: string;
+  children: ReactNode;
+}): ReactElement {
+  const page = usePageForm();
+  const named = !!wrong || !!errorFor && fields.some((f) => errorFor(f) !== undefined);
+  const holds = noun ? `${count(held)} ${held === 1 ? noun[0] : noun[1]}` : `${count(held)} set`;
+  return (
+    <Section fold title={title} hint={hint} className={className} defaultOpen={!!startOpen || (held > 0 && !page)} problem={named}
+      foldNote={held > 0 ? holds : undefined} aside={inside && <span className="sf-in">{inside}</span>}>
+      {children}
+    </Section>
+  );
 }
 
 // GATE_WORDS are the eval gate's choices as its list names them.
@@ -184,36 +272,74 @@ export function inheritedFor(r: Registry, at:
   return out;
 }
 
-// Line is one field of the form: its label, one line of what it is, its control, the form's problem with it,
-// and under it where the value in force comes from, with Clear when this level sets it. field is its
+const SET_HERE = 'Set here';
+
+// Line is one field of the form, in two parts (sf-fl, sf-fc): the label and one line of what the field is, then the
+// control, the form's problem with it, notes, and last where the value in force comes from. In a section of a sheet
+// (SheetSection) it is the kit's field, in the sheet's right column: what the field is stands behind the help mark
+// after its label, with what one line cannot hold (MORE), and still describes the control. A field this level sets
+// says so once, at the end of its label's row: "Set here" and, beside it, the small button that clears it and says
+// so, Clear (sf-set); a level that may not clear it has the words alone. The line under the control then says only
+// what more there is to say (what the value stands over), so a plain "Set here" is there for a screen reader alone.
+// quiet keeps that line for a screen reader too: a note over it already says what a person needs. field is its
 // data-field, the full dot path ("settings.model"). The control gets id and aria-describedby.
-function Line({ k, field, id, group, source, error, onClear, children, notes }: {
+function Line({ k, field, id, group, source, here, error, onClear, children, notes, by, quiet }: {
   k: Drawn;
   field: string;
   id: string;
   group?: boolean; // the control is a group of controls: the label names it by aria-labelledby, not for=
   source: ReactNode;
+  here: boolean; // this level sets the field
   error?: string;
   onClear?(): void;
   children: ReactNode;
   notes?: ReactNode;
+  by?: ReactNode; // who sets the field below this level: under the field in a sheet, beside its label on the page
+  quiet?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  const page = usePageForm();
+  const section = useSheetSection();
   const clear = () => {
     // The button goes once the field is clear, so the focus goes to the field's first control.
     flushSync(() => onClear!());
     root.current?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), button:not(:disabled)')?.focus();
   };
+  if (page) {
+    // The control itself is cleared, and says what an unset value does.
+    return (
+      <PageRow id={id} label={LABEL[k]} group={group} what={WHAT[k]} more={MORE[k]} by={by} data-field={field}>
+        {children}
+        {error && <div className="field-err" id={`${id}-err`}>{error}</div>}
+        {notes}
+        <div className="sf-src sr" id={`${id}-src`}><span>{source}</span></div>
+      </PageRow>
+    );
+  }
+  const name = group ? <span className="sf-l" id={`${id}-l`}>{LABEL[k]}</span> : <label htmlFor={id} id={`${id}-l`}>{LABEL[k]}</label>;
   return (
     <div ref={root} className="field sf-f" data-field={field}>
-      {group ? <span className="sf-l" id={`${id}-l`}>{LABEL[k]}</span> : <label htmlFor={id} id={`${id}-l`}>{LABEL[k]}</label>}
-      <div className="sf-what" id={`${id}-what`}>{WHAT[k]}</div>
-      {children}
-      {error && <div className="field-err" id={`${id}-err`}>{error}</div>}
-      {notes}
-      <div className="sf-src" id={`${id}-src`}>
-        <span>{source}</span>
-        {onClear && <IconButton icon="x" className="sf-x" label={`Clear ${LABEL[k]}`} onClick={clear} />}
+      <div className="sf-fl">
+        <div className="sf-lh">
+          {name}
+          {section
+            ? <Flag compact icon="info" label={`About ${LABEL[k]}`} help={[WHAT[k], MORE[k]].filter(Boolean).join(' ')} />
+            : MORE[k] && <Flag compact icon="info" label={`About ${LABEL[k]}`} help={MORE[k]!} />}
+          {here && (
+            <span className="sf-set">
+              <span aria-hidden="true">Set here</span>
+              {onClear && <Button size="xs" variant="ghost" className="sf-x" aria-label={`Clear ${LABEL[k]}`} onClick={clear}>Clear</Button>}
+            </span>
+          )}
+        </div>
+        <div className={section ? 'sf-what sr' : 'sf-what'} id={`${id}-what`}>{WHAT[k]}</div>
+      </div>
+      <div className="sf-fc">
+        {children}
+        {error && <div className="field-err" id={`${id}-err`}>{error}</div>}
+        {notes}
+        {by && <div className="sf-note sf-below">{by}</div>}
+        <div className={quiet || (here && source === SET_HERE) ? 'sf-src sr' : 'sf-src'} id={`${id}-src`}><span>{source}</span></div>
       </div>
     </div>
   );
@@ -257,13 +383,14 @@ function VendorRows({ value, options, onChange, disabled, field, ...rest }: {
 
 // PromptField is a stored prompt, then how the call picks its version: by a label (empty is production) or one
 // pinned version. It writes { name, label } or { name, version }, never both.
-function PromptField({ value, onChange, disabled, id, describedBy, field }: {
+function PromptField({ value, onChange, disabled, id, describedBy, field, placeholder }: {
   value: PromptRef | undefined;
   onChange(v: PromptRef | undefined): void;
   disabled?: boolean;
   id: string;
   describedBy: string;
   field: string; // the data-field its problem names
+  placeholder?: string;
 }) {
   const labels = useObjects('prompt_labels');
   const [byState, setBy] = useState<'label' | 'version'>(value?.version !== undefined ? 'version' : 'label');
@@ -282,7 +409,7 @@ function PromptField({ value, onChange, disabled, id, describedBy, field }: {
   useFormProblem(problem);
   return (
     <>
-      <PromptPicker id={id} className="sf-name" aria-describedby={describedBy} value={name ?? null} clearable disabled={disabled}
+      <PromptPicker id={id} className="sf-name" aria-describedby={describedBy} value={name ?? null} clearable disabled={disabled} placeholder={placeholder}
         onChange={(n) => onChange(n === null ? undefined : { name: n, ...(by === 'label' && value?.label ? { label: value.label } : {}) })} />
       {name && (
         <div className="sf-pr">
@@ -307,7 +434,8 @@ function PromptField({ value, onChange, disabled, id, describedBy, field }: {
 }
 
 // SettingsForm draws the fields of one Settings object at one level. value undefined: the level sets nothing.
-// Each field shows one line of what it is, its control, and under it where the value in force comes from.
+// With fold the blocks are sections of the sheet, and all but the first fold (FoldSection).
+// Each field shows its control, then what it is, then where the value in force comes from.
 // sections limits the blocks drawn (default: all). A field the form does not draw is kept as it is.
 // onChange gets undefined once no field is left set, so a spec does not gain an empty settings: {}.
 // path is where this Settings object sits in the spec ("settings", "defaults", "variants.0.settings"):
@@ -322,7 +450,7 @@ function PromptField({ value, onChange, disabled, id, describedBy, field }: {
 // operation editor gives it for the operation and each variant, as only it sees the whole operation (a variant's
 // level refused once the operation's model changes). Without it the form compares with stored.
 export function SettingsForm({
-  value, onChange, level, inherited, admin, sections = ALL, disabled, path = 'settings', errorFor, stored, below, group, levelRefused,
+  value, onChange, level, inherited, admin, sections = ALL, disabled, path = 'settings', errorFor, stored, below, group, levelRefused, fold, about,
 }: {
   value: Settings | undefined;
   onChange(next: Settings | undefined): void; // undefined once no field is left set
@@ -338,8 +466,15 @@ export function SettingsForm({
   below?: Partial<Record<Drawn, ReactNode>>;
   group?: string;
   levelRefused?: boolean;
+  // fold: the blocks are sections of the sheet the form sits in (ui Section): "Model and thinking" stays open and
+  // the others fold, each open when this level sets one of its fields and when a problem names one. about is one
+  // more sentence for the first section's hint: what setting a field at this level means. Without fold the blocks
+  // are drawn open under small titles, for a form inside a section or a row.
+  fold?: boolean;
+  about?: string;
 }): ReactElement {
   const uid = useId();
+  const page = usePageForm();
   const [first] = useState(value);
   const own = (value ?? {}) as Record<string, unknown>;
   const models = useObjects('model');
@@ -434,21 +569,29 @@ export function SettingsForm({
       return isSet(k, own[k]) ? `Set here: ${words(k, own[k])}, but this model ignores it` : <>Inherited: {was}, but this model ignores it</>;
     }
     if (isSet(k, own[k])) {
-      if (!from) return 'Set here';
-      return same(from.value, own[k]) ? <>Set here, the same as {fromName(from.from)}</> : <>Set here, over {valueOf(k, from.value)} from {fromName(from.from)}</>;
+      if (!from) return SET_HERE;
+      // The label's row says "Set here": the line under the control starts at what the value stands over, and a
+      // screen reader, whose control is described by this line alone, reads the two words first.
+      const start = <span className="sr">{SET_HERE}, </span>;
+      return same(from.value, own[k])
+        ? <>{start}<span className="sf-more">the same as {fromName(from.from)}</span></>
+        : <>{start}<span className="sf-more">over {valueOf(k, from.value)} from {fromName(from.from)}</span></>;
     }
-    return from ? <>Inherited: {was}</> : `Not set: ${NOT_SET[k]}`;
+    // On the page the control itself says what an unset value does, and this line is for a screen reader.
+    return from ? <>Inherited: {was}</> : page ? `${NOT_SET}: ${UNSET_RUNS[k]}` : UNSET_NOTE[k];
   };
-  const line = (k: Drawn, control: ReactNode, o: { group?: boolean; notes?: ReactNode } = {}) => (
-    <Line k={k} field={fieldOf(k)} id={ids(k).id} group={o.group} source={source(k)} error={errorOf(k)}
-      notes={below?.[k] ? <>{o.notes}<div className="sf-note sf-below">{below[k]}</div></> : o.notes}
+  const line = (k: Drawn, control: ReactNode, o: { group?: boolean; notes?: ReactNode; quiet?: boolean } = {}) => (
+    <Line k={k} field={fieldOf(k)} id={ids(k).id} group={o.group} source={source(k)} here={isSet(k, own[k])} error={errorOf(k)}
+      notes={o.notes} by={below?.[k]} quiet={o.quiet}
       onClear={isSet(k, own[k]) && !locked(k) ? () => write({ [k]: undefined } as Partial<Settings>) : undefined}>
       {control}
     </Line>
   );
 
-  // inForce is what an empty number field runs with, as its placeholder: the value from above, else the model's default.
-  const inForce = (k: 'max_tokens' | 'temperature') => (above[k] ? words(k, above[k]!.value) : cap(NOT_SET[k]));
+  const unset = (k: Drawn) => notSetWords(page, UNSET_RUNS[k]);
+  // inForce is an empty number field's placeholder: the value a level above gives, else NOT_SET. The line under the
+  // field says where that value comes from, or what a call runs with when no level sets one.
+  const inForce = (k: 'max_tokens' | 'temperature') => (above[k] ? words(k, above[k]!.value) : unset(k));
   const num = (k: 'max_tokens' | 'temperature') => (typeof own[k] === 'number' ? (own[k] as number) : null);
   const maxTokens = num('max_tokens');
   const temperature = num('temperature');
@@ -459,6 +602,10 @@ export function SettingsForm({
   // stray is a vendor of the order that the live route of the model in force does not have: the server refuses it.
   const stray = known && run.spec ? vendors.find((v) => !vendorOptions.includes(v)) : undefined;
   const strayText = stray !== undefined && `Vendor ${stray} is not in the live route of ${run.model}. Remove it, or pick another model.`;
+  // vendorNote is what the form says about the order under it: a vendor the route lacks, or why no vendor can be
+  // picked yet.
+  const vendorNote = strayText || (known && !run.spec
+    && (modelName ? `${String(modelName)} is not in the registry, so its vendors are not known.` : 'Pick a model first: the vendors come from its route.'));
   // The review waits for each value the server would refuse, in a block the form draws, all at once.
   const output = sections.includes('output');
   useFormProblem(sections.includes('model') && strayText ? { field: fieldOf('vendors'), message: strayText } : undefined);
@@ -473,24 +620,43 @@ export function SettingsForm({
     onChange: (next: Settings) => onChange(Object.keys(next).length ? next : undefined),
   };
   const gate = level === 'project' || level === 'group' || level === 'operation';
-  const unset = unsetWord(level);
   const note = (text: string | false | undefined) => (text ? <div className="sf-note">{text}</div> : null);
-  const block = (key: SettingsSection, fields: ReactNode) => sections.includes(key) && (
-    <div className="sf-block" role="group" aria-labelledby={`${uid}-${key}-h`}>
-      <h4 id={`${uid}-${key}-h`}>{SECTIONS[key].title}</h4>
-      <p className="sf-bd">{SECTIONS[key].hint(gate)}</p>
-      <div className="sf-fields">{fields}</div>
-    </div>
-  );
+  const block = (key: SettingsSection, fields: ReactNode) => {
+    if (!sections.includes(key)) return null;
+    const { title } = SECTIONS[key];
+    const hint = SECTIONS[key].hint(gate);
+    const inside = SECTIONS[key].inside(gate);
+    // On the page the section around the form has the title: what every project sets is drawn straight in it.
+    if (page && (key === 'model' || key === 'output')) return <div className="stg-rows" role="group" aria-label={title}>{fields}</div>;
+    if (!fold && !page) {
+      return (
+        <div className="sf-block" role="group" aria-labelledby={`${uid}-${key}-h`}>
+          <h4 id={`${uid}-${key}-h`}>{title}</h4>
+          <p className="sf-bd">{hint}</p>
+          <div className="sf-fields">{fields}</div>
+        </div>
+      );
+    }
+    // A section of the sheet is the kit's own: its fields are the kit's fields (SheetSection).
+    const sectioned = <SheetSection.Provider value={!page}>{fields}</SheetSection.Provider>;
+    if (key === 'model') return <Section className="sf-sec" title={title} hint={about ? `${hint} ${about}` : hint}>{sectioned}</Section>;
+    // A form that draws one block alone (the privacy drawer) has nothing to fold away: the block is an open section.
+    if (sections.length === 1) return <Section className="sf-sec" title={title} hint={hint}>{sectioned}</Section>;
+    return (
+      <FoldSection className="sf-sec" title={title} hint={hint} inside={inside} held={heldIn(key, value)} fields={settingsFields(path, [key])} errorFor={errorFor}>
+        {sectioned}
+      </FoldSection>
+    );
+  };
 
   // The fieldset disables every control at once, the buttons of the rows too.
   return (
-    <fieldset className="sf" disabled={disabled}>
+    <fieldset className={fold ? 'sf sf-folds' : 'sf'} disabled={disabled}>
       {block('model', (
         <>
           {line('model', (
             <Combobox id={ids('model').id} className="sf-name" aria-describedby={ids('model').describedBy} value={typeof own.model === 'string' && own.model ? own.model : null}
-              options={modelOptions} clearable placeholder="Pick a model or a family" disabled={disabled}
+              options={modelOptions} clearable placeholder={unset('model')} disabled={disabled}
               loading={models.loading && !models.data} allowCustom={models.error !== undefined}
               emptyText={models.error !== undefined ? 'The models could not be read. Type a name instead.' : 'No model matches.'}
               onChange={(m) => write({ model: m ?? undefined })} />
@@ -501,11 +667,13 @@ export function SettingsForm({
               onChange={(v) => write({ vendors: v.length ? v : undefined })} />
           ), {
             group: true,
-            notes: note(strayText || (known && !run.spec && (modelName ? `${String(modelName)} is not in the registry, so its vendors are not known.` : 'Pick a model first: the vendors come from its route.'))),
+            notes: note(vendorNote),
+            // One line under the order: a note about the model stands in for what an empty order uses.
+            quiet: !!vendorNote && !vendors.length && !above.vendors,
           })}
           {line('thinking', (
             <ThinkingSelect id={ids('thinking').id} model={thinkingModel} value={thinking} disabled={disabled || thinkingOff}
-              thinking={think} vendors={order} mustFix={refused} said={!!errorOf('thinking')}
+              thinking={think} vendors={order} mustFix={refused} said={!!errorOf('thinking')} unsetLabel={unset('thinking')}
               onChange={(t) => write({ thinking: t as ThinkingLevel | undefined })} />
           ), {
             notes: note(noThinking && (thinkingOff
@@ -527,7 +695,7 @@ export function SettingsForm({
               placeholder={inForce('temperature')} disabled={disabled} onChange={(v) => write({ temperature: v ?? undefined })} />
           ), { notes: note(!!caps?.no_temperature && `${run.model} takes no temperature`) })}
           {line('prompt', (
-            <PromptField id={ids('prompt').id} describedBy={ids('prompt').describedBy} disabled={disabled} field={fieldOf('prompt')}
+            <PromptField id={ids('prompt').id} describedBy={ids('prompt').describedBy} disabled={disabled} field={fieldOf('prompt')} placeholder={page ? unset('prompt') : undefined}
               value={typeof own.prompt === 'object' && own.prompt !== null ? (own.prompt as PromptRef) : undefined}
               onChange={(p) => write({ prompt: p })} />
           ))}
@@ -539,13 +707,13 @@ export function SettingsForm({
           {line('capture', (
             <Select<'inherit' | 'on' | 'off'> id={ids('capture').id} aria-describedby={ids('capture').describedBy} disabled={locked('capture')}
               value={own.capture === true ? 'on' : own.capture === false ? 'off' : 'inherit'}
-              options={[{ value: 'inherit', label: unset }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]}
+              options={[{ value: 'inherit', label: unset('capture') }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]}
               onChange={(v) => write({ capture: v === 'inherit' ? undefined : v === 'on' })} />
           ), { notes: note(!admin && CAPTURE_ADMIN) })}
           {gate && line('eval_gate', (
             <Select<'inherit' | Gate> id={ids('eval_gate').id} aria-describedby={ids('eval_gate').describedBy}
               disabled={disabled} value={typeof own.eval_gate === 'string' && own.eval_gate ? (own.eval_gate as Gate) : 'inherit'}
-              options={[{ value: 'inherit', label: unset }, ...(Object.keys(GATE_WORDS) as Gate[]).map((value) => ({ value, label: GATE_WORDS[value] }))]}
+              options={[{ value: 'inherit', label: unset('eval_gate') }, ...(Object.keys(GATE_WORDS) as Gate[]).map((value) => ({ value, label: GATE_WORDS[value] }))]}
               onChange={(v) => write({ eval_gate: v === 'inherit' ? undefined : v })} />
           ))}
         </>

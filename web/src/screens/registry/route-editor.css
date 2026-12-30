@@ -9,15 +9,16 @@
 .re-tier,.re-vendor,.re-more,.re-limits{display:flex;flex-direction:column;gap:12px;min-width:0}
 .re-limits{gap:8px}
 .re-tier-t,.re-vendor-t{display:flex;align-items:center;min-height:30px;margin:0;padding-right:100px}
-.re-tier-t{font-size:13.5px;font-weight:600}
-.re-vendor-t{font-size:12.5px;font-weight:600;color:var(--text-2)}
+/* each title is on the middle line of its row's move and remove icons, which the kit hangs at the row's top right:
+   the box is as high as puts it there, and the margin keeps what follows where it was */
+.re-tier-t{min-height:22px;margin-bottom:8px;font-size:13.5px;font-weight:600}
+.re-vendor-t{min-height:26px;margin-bottom:4px;font-size:12.5px;font-weight:600;color:var(--text-2)}
 .re-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px;align-items:start}
 .re-three{grid-template-columns:repeat(3,minmax(0,1fr))}
 .re-rule{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center}
 .re-then{font-size:12.5px;color:var(--muted)}
 .re-note{margin:0;font-size:12.5px;color:var(--muted)}
 .re-note a{color:inherit;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:3px}
-.re-warn{padding:8px 10px;border-radius:8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
 /* A question an entry asks when its vendor changed: keep or remove what it held for the old vendor. */
 .re-ask{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
 .re-ask .seg{flex-wrap:wrap;max-width:100%}

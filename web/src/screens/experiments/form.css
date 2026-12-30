@@ -3,12 +3,14 @@
 
 /* The experiment form in its drawer. Every rule sits under .exf, the form's root, so nothing reaches another screen. */
 .exf{display:flex;flex-direction:column;min-width:0}
+/* what Review and create waits for, over the form: no rule between it and the first section for it to sit on */
+.exf > [role="status"]:first-child + .fsec{border-top:0}
 .exf .exf-l{display:block;font-size:13px;font-weight:500;color:var(--text-2)}
 .exf .exf-quiet{margin:0;font-size:13px;line-height:1.5;color:var(--muted)}
 .exf .field-hint.exf-above{margin:-2px 0 2px}
 .exf .exf-two{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:start}
-/* a segmented control is as wide as its buttons, not the field */
-.exf .field > .seg{align-self:flex-start;max-width:100%;overflow-x:auto}
+/* a segmented control is as wide as its buttons, not the field (the kit's rule), and scrolls where the field is narrower */
+.exf .field > .seg{overflow-x:auto}
 .exf [data-field="control"]{display:flex;flex-direction:column;gap:6px}
 
 /* another experiment on the picked operation, under its field */

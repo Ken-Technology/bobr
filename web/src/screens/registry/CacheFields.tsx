@@ -11,9 +11,9 @@ import type { Settings } from '../../api/types';
 import { count } from '../../lib/format';
 import { patch, specKey, unlessDefault } from '../../lib/objects';
 import { MultiSelect, type Option } from '../../ui/Combobox';
-import { NumberField, Select, Switch, Term } from '../../ui/form';
+import { NOT_SET, NumberField, Select, Switch, Term } from '../../ui/form';
 import { useFormProblem } from '../../ui/formContext';
-import { describedBy, type FieldsProps, FromName, SettingLine, unsetWord } from './SettingLine';
+import { describedBy, type FieldsProps, FromName, SettingLine, notSetWords, usePageForm } from './SettingLine';
 import './cache-fields.css';
 
 export type CachePolicy = NonNullable<Settings['cache']>;
@@ -32,15 +32,17 @@ const NO_OPTIONS: Option[] = [];
 // IGNORE is a field name the key may leave out, as the server checks it; at most MAX_IGNORE of them.
 const IGNORE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_IGNORE = 32;
-const NOT_SET = 'no response cache, prompt-cache plans on auto';
+// UNSET_RUNS is what calls run with when no level sets a cache block.
+const UNSET_RUNS = 'no response cache, prompt-cache plans on auto';
 const PROMPT_CACHE = 'The vendor keeps the start of recent prompts for a few minutes and bills it at a discount when a new call starts the same way.';
 
 const many = (n: number, one: string, more: string) => `${count(n)} ${n === 1 ? one : more}`;
 const same = (a: unknown, b: unknown) => specKey(a) === specKey(b);
 const copy = (c: CachePolicy): CachePolicy => JSON.parse(JSON.stringify(c)) as CachePolicy;
 
-// cacheText is a block in words, for the Inherit choice and the operation page's Settings card: "response cache
-// on, kept 1 hour, shared by every tenant". The response cache's own fields show only while it is on.
+// cacheText is a block in words, for the line under the Cache settings choice and the operation page's Settings
+// card: "response cache on, kept 1 hour, shared by every tenant". The response cache's own fields show only
+// while it is on.
 export function cacheText(c: CachePolicy | undefined): string {
   const parts = [c?.response ? 'response cache on' : 'no response cache'];
   if (c?.response) {
@@ -192,9 +194,10 @@ export function KeepAnswers({ id, value, onChange, maxTTL, onCustom, field, erro
   );
 }
 
-// CacheFields is the block: Inherit or Set here, then, set here, its fields.
+// CacheFields is the block: Not set or Set here, then, set here, its fields.
 export function CacheFields({ value, onChange, level, inherited, disabled, path, errorFor, saved }: FieldsProps): ReactElement {
   const uid = useId();
+  const page = usePageForm();
   const own = value ?? {};
   const cache = own.cache ?? undefined;
   const c: CachePolicy = cache ?? {};
@@ -213,11 +216,12 @@ export function CacheFields({ value, onChange, level, inherited, disabled, path,
   const put = (changes: Partial<CachePolicy>) => write(patch(c, changes));
   const keep = <K extends Key>(k: K, v: CachePolicy[K], dflt: CachePolicy[K]) => put({ [k]: unlessDefault(start, k, v, dflt) } as Partial<CachePolicy>);
 
-  // Where the block comes from. Set here with nothing above, the select says it all, so no line repeats it.
-  let source: ReactNode = above ? <>Inherited from <FromName from={above.from} /></> : `Not set: ${NOT_SET}`;
+  // Where the block comes from, under the choice: the block above in words and its level, or what calls run with
+  // when no level sets one. Set here with nothing above, the choice says it all, so no line repeats it.
+  let source: ReactNode = above
+    ? <>Inherited: {cacheText(above.value as CachePolicy)}, from <FromName from={above.from} /></>
+    : `${NOT_SET}: ${UNSET_RUNS}`;
   if (cache) source = !above ? undefined : same(above.value, cache) ? <>Set here, the same as <FromName from={above.from} /></> : <>Set here, instead of <FromName from={above.from} />'s</>;
-  const inherit = above ? `Inherit (${cacheText(above.value as CachePolicy)}, from ${above.from})`
-    : level === 'project' ? `${unsetWord(level)} (no response cache)` : 'Inherit (not set above, so no response cache)';
 
   const id = (k: string) => `${uid}-${k}`;
   const err = (k: Key) => errorFor?.(field(k));
@@ -278,7 +282,7 @@ export function CacheFields({ value, onChange, level, inherited, disabled, path,
     <>
       <SettingLine field={field()} id={id('where')} label="Cache settings" source={source}>
         <Select<'inherit' | 'set'> id={id('where')} aria-describedby={describedBy(id('where'), false, source !== undefined)} value={cache ? 'set' : 'inherit'}
-          disabled={disabled} options={[{ value: 'inherit', label: inherit }, { value: 'set', label: 'Set here' }]}
+          disabled={disabled} options={[{ value: 'inherit', label: notSetWords(page, UNSET_RUNS) }, { value: 'set', label: 'Set here' }]}
           onChange={(v) => write(v === 'set' ? copy((above?.value ?? {}) as CachePolicy) : undefined)} />
       </SettingLine>
       {cache && (

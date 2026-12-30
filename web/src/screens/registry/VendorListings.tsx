@@ -14,12 +14,16 @@ import { ago, count, dateShort, tokens } from '../../lib/format';
 import { headerProblem } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { href } from '../../shell/route';
+import { href, replaceHash, useRoute } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
 import { Dialog, Select } from '../../ui/form';
-import { Button, Card, CardHeader, ErrorState, Field, Pill, Segmented } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Field, Pill, Segmented } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { SetApplied } from '../../ui/SetApplied';
+import { statusOf } from '../../ui/status';
+import { StatusMark } from '../../ui/StatusIcon';
+import { paramHref } from '../catalog/listOrder';
 import { priceText } from './price';
 import { type Registry, specOf } from './registry';
 
@@ -29,17 +33,9 @@ type Added = S['AddVendorModelsResult'];
 
 export const vendorModelsPath = (vendor: string) => `/admin/v1/upstream/vendors/${encodeURIComponent(vendor)}/models`;
 
-const STATUS: Record<Listed['status'], { text: string; tone?: 'violet' | 'amber'; faint?: boolean }> = {
-  new: { text: 'New', tone: 'violet' },
-  in_use: { text: 'In use' },
-  available: { text: 'Available' },
-  price_changed: { text: 'Price changed', tone: 'amber' },
-  retiring: { text: 'Retiring', tone: 'amber' },
-  gone: { text: 'Gone', faint: true },
-};
-
-// statusText is a status in words; one this page does not know yet reads as the server wrote it.
-export const statusText = (s: Listed['status']): string => STATUS[s]?.text ?? s;
+// statusText is a listed id's state in the kit's words (ui/status.ts); one the kit does not know yet reads as the
+// server wrote it.
+export const statusText = (s: Listed['status']): string => statusOf(s).word;
 
 // addable is an id a model can be made of: listed now, and no model sends it.
 export const addable = (l: Listed): boolean => !l.model && l.status !== 'gone';
@@ -53,13 +49,14 @@ const SHOWS: Record<Filter, (l: Listed) => boolean> = {
   all: () => true, new: (l) => l.status === 'new', unused: addable, used: (l) => !!l.model, gone: (l) => l.status === 'gone',
 };
 
-// addedText is the line after Add: the models made, that nothing uses them yet, and how many have a price that
-// was copied (or none at all) and so is not confirmed.
+// addedText is the toast after Add, worded as every add in the app is: "Added the model x.", and for several
+// "Added 2 models: a, b.". A second sentence says how many have a price that was copied (or none at all) and so is
+// not confirmed: that one is for the person to act on. That nothing uses a new model yet is what its page shows.
 export function addedText(res: Omit<Added, 'change_set'>): string {
   const names = res.created.map((c) => c.name);
   const unsure = res.created.filter((c) => !c.price_confirmed).length;
-  if (names.length === 1) return `Added ${names[0]}. Nothing uses it yet.${unsure ? ' Its price is not confirmed.' : ''}`;
-  const head = `Added ${count(names.length)} models: ${names.join(', ')}. Nothing uses them yet.`;
+  if (names.length === 1) return `Added the model ${names[0]}.${unsure ? ' Its price is not confirmed.' : ''}`;
+  const head = `Added ${count(names.length)} models: ${names.join(', ')}.`;
   if (!unsure) return head;
   return `${head} ${unsure === 1 ? 'One has a price' : `${count(unsure)} have a price`} that is not confirmed.`;
 }
@@ -72,19 +69,14 @@ function fromChoices(r: Registry | undefined, vendor: string): string[] {
     .sort();
 }
 
-function StatusCell({ s }: { s: Listed['status'] }) {
-  const st = STATUS[s];
-  if (st?.tone) return <Pill tone={st.tone}>{st.text}</Pill>;
-  return <span className={st?.faint ? 'faint' : undefined}>{statusText(s)}</span>;
-}
-
 const columns: Column<Listed>[] = [
   { key: 'id', header: 'Vendor id', mono: true, cell: (l) => l.id },
-  { key: 'model', header: 'In this project', cell: (l) => (l.model ? <a className="ent mono" href={href('models', l.model)}>{l.model}</a> : '-') },
+  // The model that sends the id: the kit's tag for a model, as every list names one.
+  { key: 'model', header: 'In this project', cell: (l) => (l.model ? <EntityLink kind="model" name={l.model} variant="tag" /> : '-') },
   { key: 'price', header: 'Price at the vendor', cell: (l) => (l.price ? priceText([l.price]) : <span className="muted">Not known</span>) },
   { key: 'context', header: 'Context', align: 'right', hidePhone: true, cell: (l) => (l.context_window ? tokens(l.context_window) : '-') },
   { key: 'first', header: 'First seen', hidePhone: true, cell: (l) => dateShort(l.first_seen) },
-  { key: 'state', header: 'State', cell: (l) => <StatusCell s={l.status} /> },
+  { key: 'state', header: 'State', cell: (l) => <span className="rg-st"><StatusMark value={l.status} word /></span> },
 ];
 
 // notListedText says why bobr does not list a vendor's models. Where the server's reason names catalog.list, it
@@ -108,7 +100,11 @@ export function VendorListings({ vendor, r }: { vendor: string; r?: Registry }):
 function Listings({ vendor, r }: { vendor: string; r?: Registry }): ReactElement {
   const canAdd = can(useSession(), 'change');
   const list = useApi<S['VendorListedModelList']>(vendorModelsPath(vendor));
-  const [filter, setFilter] = useState<Filter>('all');
+  // The Show switch is in the address (?show=new), so a reload, Back and a copied link keep it; All is no
+  // parameter. It is a filter of the card, so it takes the place of the address, as a list's filters do.
+  const asked = useRoute().query.get('show');
+  const filter: Filter = FILTERS.find((f) => f.value === asked)?.value ?? 'all';
+  const setFilter = (f: Filter) => replaceHash(paramHref(window.location.hash, 'show', f === 'all' ? undefined : f));
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [adding, setAdding] = useState<Listed[]>();
   const [done, setDone] = useState<Added>();
@@ -122,12 +118,16 @@ function Listings({ vendor, r }: { vendor: string; r?: Registry }): ReactElement
   if (list.error !== undefined) body = <ErrorState error={list.error} onRetry={list.reload} />;
   else if (list.data) {
     const at = list.data.listed_at;
-    body = (
+    const read = at ? `Listed ${ago(at)}, ${fresh ? `${count(fresh)} new` : 'nothing new'} this week.` : 'bobr has not read a model list from this vendor yet.';
+    // A card with no list says so as the page's other empty card does: the kit's state, with why and where bobr looks.
+    body = all.length === 0 ? (
+      <EmptyState className="sm" icon="model" title={at && !list.data.not_listed ? `${vendor} lists no models` : `No model list from ${vendor}`}
+        action={<Button size="sm" href={href('upstream')}>Where bobr looks</Button>}>
+        {list.data.not_listed ? notListedText(list.data.not_listed) : read}
+      </EmptyState>
+    ) : (
       <>
-        <p className="rg-note">
-          {list.data.not_listed ? notListedText(list.data.not_listed)
-            : at ? `Listed ${ago(at)}, ${fresh ? `${count(fresh)} new` : 'nothing new'} this week.` : 'bobr has not read a model list from this vendor yet.'}
-        </p>
+        <p className="rg-note">{list.data.not_listed ? notListedText(list.data.not_listed) : read}</p>
         {done && (
           <div className="rg-said">
             <SetApplied message={addedText(done)} result={done} onClose={() => setDone(undefined)}
@@ -136,7 +136,13 @@ function Listings({ vendor, r }: { vendor: string; r?: Registry }): ReactElement
         )}
         {all.length > 0 && (
           <DataTable label={`Models ${vendor} lists`} rows={rows} rowKey={(l) => l.id} columns={columns}
-            selected={canAdd ? picked : undefined} onSelect={canAdd ? setPicked : undefined} empty="No listed model matches this filter." />
+            selected={canAdd ? picked : undefined} onSelect={canAdd ? setPicked : undefined}
+            empty={(
+              <EmptyState className="sm" icon="search" title="No listed model matches this filter"
+                action={<Button size="sm" onClick={() => setFilter('all')}>Show all</Button>}>
+                The rest of this vendor's list is under All.
+              </EmptyState>
+            )} />
         )}
         {canAdd && left > 0 && (
           <p className="rg-note rg-left">
@@ -148,9 +154,9 @@ function Listings({ vendor, r }: { vendor: string; r?: Registry }): ReactElement
   }
   return (
     <Card className="rg-gap">
-      <CardHeader className="rg-lh" title={<>Models <span className="mono">{vendor}</span> lists</>}>
+      <CardHeader className="rg-lh" title={`Models ${vendor} lists`}>
         {canAdd && toAdd.length > 0 && (
-          <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(toAdd)}>Add {count(toAdd.length)} to project</Button>
+          <Button size="sm" icon="plus" onClick={() => setAdding(toAdd)}>Add {count(toAdd.length)} to project</Button>
         )}
         {all.length > 0 && <Segmented<Filter> label="Show" value={filter} options={FILTERS} onChange={setFilter} />}
       </CardHeader>
@@ -176,7 +182,8 @@ function Listings({ vendor, r }: { vendor: string; r?: Registry }): ReactElement
 interface Entry { id: string; name: string; from: string }
 
 // AddModelsDialog asks for each id's name and the model it copies, reviews the write as a dry run (what it would
-// create, and which prices are not confirmed), then sends it. A refusal shows the server's message.
+// create, and which prices are not confirmed) under Review changes, the step's one label on this page, then sends
+// it. A refusal shows the server's message.
 function AddModelsDialog({ vendor, rows, from, onClose, onAdded }: {
   vendor: string; rows: Listed[]; from: string[]; onClose(): void; onAdded(res: Added): void;
 }) {
@@ -216,13 +223,13 @@ function AddModelsDialog({ vendor, rows, from, onClose, onAdded }: {
   const fromOptions = [{ value: '', label: 'Nothing: build it from the catalog' }, ...from.map((m) => ({ value: m, label: m }))];
   return (
     <Dialog
-      title={many ? <>Add {count(rows.length)} models from <span className="mono">{vendor}</span></> : <>Add <span className="mono">{rows[0].id}</span> from <span className="mono">{vendor}</span></>}
+      title={many ? <>Add {count(rows.length)} models from {vendor}</> : <>Add <span className="mono">{rows[0].id}</span> from {vendor}</>}
       onClose={onClose}
       actions={
         <>
           <Button held={busy} onClick={review ? () => setReview(undefined) : onClose}>{review ? 'Back' : 'Cancel'}</Button>
           <Button variant="primary" held={busy} onClick={() => send(!review)}>
-            {review ? (many ? `Add ${count(rows.length)} models` : 'Add model') : 'Review'}
+            {review ? (many ? `Add ${count(rows.length)} models` : 'Add model') : 'Review changes'}
           </Button>
         </>
       }

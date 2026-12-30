@@ -7,16 +7,13 @@ import { type ReactElement, useEffect } from 'react';
 import type { ApiObject } from '../../api/types';
 import { navigate } from '../../shell/route';
 import type { ActionProps, ListAction } from '../../ui/BulkBar';
-import { Icon } from '../../ui/kit';
+import { Button } from '../../ui/kit';
 import { replaceHref } from './replace';
 
-// ReplaceButton links to the Replace page with from as the models to replace.
+// ReplaceButton links to the Replace page with from as the models to replace: the kit's button as a link, small
+// enough for a card's header. primary is the filled form, for a page whose one filled button it is.
 export function ReplaceButton({ from, primary = false }: { from: string[]; primary?: boolean }): ReactElement {
-  return (
-    <a className={`btn ${primary ? 'pri' : 'out'} sm`} href={replaceHref({ from })}>
-      <Icon name="fallback" size={14} />Replace everywhere
-    </a>
-  );
+  return <Button variant={primary ? 'primary' : 'outline'} size="xs" icon="fallback" href={replaceHref({ from })}>Replace everywhere</Button>;
 }
 
 // GoReplace is the "drawer" of Replace with...: Replace is a page, so the action goes there with the ticked models

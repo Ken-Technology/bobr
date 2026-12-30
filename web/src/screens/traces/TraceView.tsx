@@ -1,145 +1,77 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// TraceView draws one trace: its totals, tabs over its spans and gateway call nodes (the tree, the
-// timeline, the steps table and, with two steps or more, the agent graph), and the panel of the
-// selected row: a span's own, or the calls screen's for a call node. The tab is ?tab= in the hash;
-// switching keeps the selection. ?span=<id> selects the step whose span id, call node id or call id
-// is <id> and shows the tree: the graph's runs open the tree that way.
+// TraceView is one trace's page, #/traces/t/<trace_id>: the header that names the trace, a line of its totals
+// (with what to know about the trace as chips at its end: its summary is not built yet, it was cut, it is
+// sensitive; each says its sentence on hover, on focus and on a press), and under them the split the trace also
+// has beside its list (TraceBody): its steps at the left, as a tree, a timeline, the step totals or the agent
+// graph, and the picked step at the right. The address holds what is on screen, so a link opens the same step:
+// view= is the view (the tree has none), span= the step (a span id, a call node id or a call id) and tab= that
+// step's tab (Input has none). Each of them replaces the address, so
+// Back leaves the trace; a run opened from the graph adds an entry, so Back returns to the graph.
+// Before the split the view was tab= (timeline, steps, graph) and a span= always opened the tree: such an
+// address still opens what it did.
+// A trace the server does not have (404) is a page of its own: "Trace not found" as its name, the id as the
+// chip that copies it, and the kit's empty state with why in the app's words and the way back to the list. Asking again would answer the
+// same, so it has no "Try again"; any other error says what the server said and has one.
 import { useEffect, useMemo, useState } from 'react';
-import type { ApiObject, SettingsSpec } from '../../api/types';
-import { count, duration, money, tokens } from '../../lib/format';
-import { useApi } from '../../lib/useApi';
-import { href, navigate, useRoute } from '../../shell/route';
-import { EmptyState, ErrorState, PageHeader, Pill, Status, Tabs } from '../../ui/kit';
-import { CallPanel } from '../calls/CallPanel';
-import '../calls/calls.css';
-import { EvalActions } from './evalActions';
-import { Graph } from './Graph';
-import { traceTokens } from './list';
-import { SpanPanel } from './SpanPanel';
-import { Steps } from './Steps';
-import { Timeline } from './Timeline';
-import { buildTree, FOLD, getTrace, type TraceDetail, type TreeItem } from './traces';
-import { TreeRow } from './TreeRow';
+import { ApiError } from '../../api/client';
+import { href, navigate, replaceHash, useRoute } from '../../shell/route';
+import { Chip, DurationChip, TokensChip } from '../../ui/Chip';
+import { Button, EmptyState, ErrorState, IconButton, PageHeader } from '../../ui/kit';
+import { countText } from '../../ui/listTools';
+import { StatusMark } from '../../ui/StatusIcon';
+import { CostCell } from '../calls/CallCost';
+import { STEP_TABS, type StepTab, stepTabOf } from '../calls/CallParts';
+import { EvalActions, EvalReason } from './evalActions';
+import { at, tagNote, traceTokens } from './list';
+import { SessionLink, UserLink } from './scopeLinks';
+import { copyLink, NO_STEPS, TraceBody, TraceFlag, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
+import { getTrace, type TraceDetail } from './traces';
 import './traces.css';
 
 const CRUMBS = [{ label: 'Traces', href: '#/traces' }];
-const SETTINGS = '/admin/v1/objects/settings/project';
+// A trace slower than this draws its duration as slow, as the trace list does.
+const SLOW_MS = 5000;
+const VIEWS = ['timeline', 'steps', 'graph'] as const;
+// On its own page a step shows every section open, as its panel did.
+const SECTIONS: StepTab[] = STEP_TABS.map((t) => t.value);
 
-type Selection = { kind: 'span'; spanId: string } | { kind: 'call'; callId: string } | null;
-type Tab = 'tree' | 'timeline' | 'steps' | 'graph';
-
-const tabOf = (q: URLSearchParams): Tab => (['timeline', 'steps', 'graph'] as const).find((t) => t === q.get('tab')) ?? 'tree';
-const tabsOf = (id: string, graph: boolean) => {
-  const base = href('traces', 't', id);
-  return [
-    { value: 'tree' as const, label: 'Tree', href: base },
-    { value: 'timeline' as const, label: 'Timeline', href: `${base}?tab=timeline` },
-    { value: 'steps' as const, label: 'Steps', href: `${base}?tab=steps` },
-    ...(graph ? [{ value: 'graph' as const, label: 'Graph', href: `${base}?tab=graph` }] : []),
-  ];
-};
-
-// selectionOf is what pressing a row selects: a call node, and a span merged with one, open the call.
-function selectionOf(item: TreeItem): Selection {
-  if (item.kind === 'more') return null;
-  if (item.kind === 'call') return { kind: 'call', callId: item.node.call_id };
-  return item.call ? { kind: 'call', callId: item.call.call_id } : { kind: 'span', spanId: item.span.span_id };
-}
-const keyOf = (s: Selection) => s && (s.kind === 'call' ? `c:${s.callId}` : `s:${s.spanId}`);
-
-// stepOf is what ?span=<id> selects, as pressing its row would: the span with that id, else the call
-// node with that node id or call id; null when none matches. Every fold is open, so a folded step is
-// found, and folds names the ones that hide it, for the tree to open: each ancestor ('' for the top
-// level) with FOLD or more children before the step's branch.
-function stepOf(detail: TraceDetail, id: string): { sel: Selection; folds: string[] } | null {
-  const rows = buildTree(detail, new Set(['', ...detail.spans.map((s) => s.span_id)]));
-  const node = (n?: { node_id: string; call_id: string }) => !!n && (n.node_id === id || n.call_id === id);
-  const item = rows.find((i) => i.kind === 'span' && i.span.span_id === id)
-    ?? rows.find((i) => (i.kind === 'call' ? node(i.node) : i.kind === 'span' && node(i.call)));
-  if (!item) return null;
-  // Rows are depth first: a row's parent is the nearest row above it at a smaller depth, and its
-  // siblings before it are the rows on the way there at its own depth.
-  const folds: string[] = [];
-  for (let c = rows.indexOf(item); c >= 0;) {
-    const depth = rows[c].depth;
-    let before = 0;
-    let p = c - 1;
-    for (; p >= 0 && rows[p].depth >= depth; p--) if (rows[p].depth === depth) before++;
-    const parent = p >= 0 ? rows[p] : undefined;
-    if (before >= FOLD) folds.push(parent?.kind === 'span' ? parent.span.span_id : '');
-    c = p;
-  }
-  return { sel: selectionOf(item), folds };
+// viewOf is the view an address names: view=, else what an address from before the split said, where tab= was
+// the view and a step in it always opened the tree.
+function viewOf(q: URLSearchParams): TraceLayout {
+  const named = VIEWS.find((v) => v === q.get('view'));
+  if (named) return named;
+  return q.get('span') ? 'tree' : VIEWS.find((v) => v === q.get('tab')) ?? 'tree';
 }
 
+// addressOf is the page's address for a view, a step and that step's tab. What is the default is left out.
+function addressOf(traceId: string, p: { view?: TraceLayout; span?: string; tab?: StepTab }): string {
+  const q = new URLSearchParams();
+  if (p.view && p.view !== 'tree') q.set('view', p.view);
+  if (p.span) q.set('span', p.span);
+  if (p.tab && p.tab !== 'input') q.set('tab', p.tab);
+  const text = q.toString();
+  return href('traces', 't', traceId) + (text ? `?${text}` : '');
+}
+
+// Meta is the trace's totals as chips, then when it started, its user and its session as the records' chips, and its
+// tags; and at the end of the line what to know about the trace, each a chip that says its sentence when asked: what
+// to know before trusting the numbers (TraceNotes), and that the trace is sensitive, which is why its header offers
+// no dataset and no labels. The line is the only one between the header and the steps.
 function Meta({ t }: { t: TraceDetail['trace'] }) {
   return (
-    <>
-      <div className="tv-meta">
-        <Status tone={t.status === 'error' ? 'fail' : 'ok'}>{t.status}</Status>
-        <span>{duration(t.duration_ms)}</span>
-        <span>{count(t.spans)} {t.spans === 1 ? 'span' : 'spans'}</span>
-        <span>{money(t.cost_usd)}</span>
-        <span>{`${tokens(traceTokens(t))} tokens`}</span>
-        {t.user_id && <span>User <a className="ent" href={href('traces', 'users', t.user_id)}>{t.user_id}</a></span>}
-        {t.session_id && <span>Session <a className="ent" href={href('traces', 'sessions', t.session_id)}>{t.session_id}</a></span>}
-        {t.tags?.map((tag) => <Pill key={tag}>{tag}</Pill>)}
-      </div>
-      {(t.stale || t.truncated) && (
-        <p className="tv-notes">
-          {t.stale && <span>Summary not built yet; numbers may still change</span>}
-          {t.truncated && <span>{`Only the first ${count(t.spans)} spans are kept`}</span>}
-        </p>
-      )}
-    </>
-  );
-}
-
-// Tree holds the open folds and the selection of one trace, which every tab shares, and draws the tab.
-function Tree({ traceId, detail, tab, focus }: { traceId: string; detail: TraceDetail; tab: Tab; focus: string }) {
-  const [open, setOpen] = useState<Set<string>>(() => new Set(focus ? stepOf(detail, focus)?.folds : []));
-  const [sel, setSel] = useState<Selection>(() => (focus ? stepOf(detail, focus)?.sel ?? null : null));
-  useEffect(() => {
-    const step = focus ? stepOf(detail, focus) : null;
-    if (!step) return;
-    setSel(step.sel);
-    if (step.folds.length) setOpen((o) => new Set([...o, ...step.folds]));
-  }, [focus, detail]);
-  const openStep = (id: string) => navigate(`${href('traces', 't', traceId)}?span=${encodeURIComponent(id)}`);
-  const rows = useMemo(() => buildTree(detail, open), [detail, open]);
-  const span = sel?.kind === 'span' ? detail.spans.find((s) => s.span_id === sel.spanId) : undefined;
-  // A trace still running often has no root span stored yet (a root is exported last): the tree's
-  // first root stands in for it, so scores and comments on the trace still show on a step and can be added.
-  const first = rows[0];
-  const trace = detail.trace.root_span_id || first?.kind !== 'span' ? detail.trace : { ...detail.trace, root_span_id: first.span.span_id };
-  // The call panel's trace line reads the project's trace_url, as the calls screen does; a failed
-  // read only leaves the external link out.
-  const settings = useApi<ApiObject>(sel?.kind === 'call' ? SETTINGS : null);
-  const traceUrl = (settings.data?.spec as SettingsSpec | undefined)?.observability?.trace_url;
-  const close = () => setSel(null);
-  const isSel = (item: TreeItem) => !!sel && keyOf(selectionOf(item)) === keyOf(sel);
-  return (
-    <div className="tv-body">
-      {tab === 'timeline' && <Timeline detail={detail} selected={isSel} onSelect={(item) => setSel(selectionOf(item))} />}
-      {tab === 'steps' && <Steps steps={detail.steps} />}
-      {tab === 'tree' && <ul className="tv-tree" aria-label="Spans">
-        {rows.map((item) => (
-          <TreeRow
-            key={item.kind === 'more' ? `more:${item.parent}` : item.kind === 'call' ? item.node.node_id : item.span.span_id}
-            item={item}
-            selected={isSel(item)}
-            onSelect={() => setSel(selectionOf(item))}
-            onMore={(parent) => setOpen((o) => new Set(o).add(parent))}
-          />
-        ))}
-      </ul>}
-      {tab === 'graph' && <Graph traceId={traceId} onOpenStep={openStep} />}
-      {/* The graph tab has a panel of its own; the selection waits for the other tabs. */}
-      {tab !== 'graph' && span && <SpanPanel key={span.span_id} traceId={traceId} trace={trace} span={span} onClose={close} />}
-      {/* The calls screen's styles sit under .calls-page; tv-cp is display: contents. */}
-      {tab !== 'graph' && sel?.kind === 'call' && <div className="calls-page tv-cp"><CallPanel key={sel.callId} id={sel.callId} traceUrl={traceUrl} onClose={close} /></div>}
+    <div className="tv-meta" role="group" aria-label="Trace totals">
+      <DurationChip ms={t.duration_ms} slowMs={SLOW_MS} />
+      <TokensChip n={traceTokens(t)} />
+      <CostCell usd={t.cost_usd} />
+      <Chip icon="stack">{countText(t.spans, t.spans, 'steps')}</Chip>
+      <time className="tv-meta-at" dateTime={t.started_at} title="Started">{at(t.started_at)}</time>
+      {t.user_id && <UserLink id={t.user_id} variant="tag" />}
+      {t.session_id && <SessionLink id={t.session_id} variant="tag" />}
+      {t.tags?.map((tag) => <TraceFlag key={tag} tag label={tag} help={tagNote(tag)} />)}
+      <TraceNotes t={t} />
+      <EvalReason subject="trace" sensitive={t.sensitive} />
     </div>
   );
 }
@@ -159,32 +91,57 @@ export function TraceView({ traceId }: { traceId: string }) {
   }, [traceId, tick]);
   const current = answer?.id === traceId && answer.tick === tick ? answer : undefined;
   const trace = current?.data?.trace;
-  const query = useRoute().query;
-  const graph = !!current?.data && current.data.spans.length + current.data.calls.length >= 2;
-  // ?span= shows the Tree, whatever tab= says.
-  const asked = query.get('span') ? 'tree' : tabOf(query);
-  const tab = asked === 'graph' && !graph ? 'tree' : asked;
+  // The trace's one status, its root step's: the word in the header, and what the root's row says as its tooltip.
+  const status = useMemo(() => current?.data && traceStatus(current.data), [current?.data]);
+  const { query } = useRoute();
+  const steps = current?.data ? current.data.spans.length + current.data.calls.length : 0;
+  // The graph needs two steps.
+  const asked = viewOf(query);
+  const view = asked === 'graph' && steps < 2 ? 'tree' : asked;
+  const span = query.get('span') || undefined;
+  const tab = stepTabOf(query.get('tab'));
+  const again = () => setTick((t) => t + 1);
 
+  // Not stored: it is older than the project keeps traces, or the address has a wrong id.
+  const missing = current?.error instanceof ApiError && current.error.status === 404;
   let body;
-  if (current?.error) {
-    body = <ErrorState error={current.error} onRetry={() => setTick((t) => t + 1)} />;
+  if (missing) {
+    body = (
+      <EmptyState gone icon="trace" title="This trace is not stored" action={<Button variant="primary" href={href('traces')}>Back to Traces</Button>}>
+        It is older than the kept period, or the id is wrong.
+      </EmptyState>
+    );
+  } else if (current?.error) {
+    body = <ErrorState error={current.error} onRetry={again} />;
   } else if (!current?.data) {
     body = <div className="tv-wait" aria-busy="true" aria-label="Loading" />;
-  } else if (!current.data.spans.length && !current.data.calls.length) {
-    body = <EmptyState title="This trace has no spans." />;
+  } else if (!steps) {
+    body = (
+      <EmptyState icon="trace" title={NO_STEPS.title} action={<Button size="sm" icon="sync" onClick={again}>Check again</Button>}>
+        {NO_STEPS.body}
+      </EmptyState>
+    );
   } else {
     body = (
-      <>
-        <Tabs className="tv-tabs" value={tab} tabs={tabsOf(traceId, graph)} />
-        <Tree key={traceId} traceId={traceId} detail={current.data} tab={tab} focus={query.get('span') ?? ''} />
-      </>
+      <TraceBody key={traceId} traceId={traceId} detail={current.data} view={view} totals sections={SECTIONS} focus={span ?? ''} tab={tab}
+        onView={(v) => replaceHash(addressOf(traceId, { view: v, span, tab }))}
+        onStep={(id) => replaceHash(addressOf(traceId, { view, span: id, tab }))}
+        onTab={(t) => replaceHash(addressOf(traceId, { view, span, tab: t }))}
+        // A run of the graph is a step of the tree: a new entry, so Back returns to the graph.
+        onOpenStep={(id) => navigate(addressOf(traceId, { span: id, tab }))} />
     );
   }
   return (
-    <div className="traces-page">
-      <PageHeader icon="hist" title={trace?.name || traceId} crumbs={CRUMBS} actions={trace && (
-        <EvalActions subject="trace" traceIds={[trace.trace_id]} sensitive={trace.sensitive} name={trace.name} />
-      )} />
+    <div className="traces-page tv-page">
+      <PageHeader className="tv-hdr" icon="trace" title={missing ? 'Trace not found' : trace?.name || traceId} crumbs={CRUMBS}
+        idChip={missing ? traceId : trace?.name ? trace.trace_id : undefined}
+        status={status && <StatusMark value={status.value} ended={status.ended} word title={status.label} />}
+        actions={trace && (
+          <>
+            <IconButton icon="link" label="Copy link" onClick={copyLink} />
+            <EvalActions subject="trace" traceIds={[trace.trace_id]} sensitive={trace.sensitive} name={trace.name} />
+          </>
+        )} />
       {trace && <Meta t={trace} />}
       {body}
     </div>

@@ -18,9 +18,10 @@ import { Button, ErrorState, Field, Panel, Segmented } from '../../ui/kit';
 import { type FormContext, ObjectEditor } from '../../ui/ObjectEditor';
 import type { JudgeObject, RubricSpec } from './judges';
 import {
-  type Bar, type Choice, type Code, type Criterion, describeRubric, noText, percentOf, rubricNotice, rubricProblem, rubricWarnings, type Subject,
-  SUBJECTS, usedBy,
+  type Bar, type Choice, type Code, type Criterion, describeRubric, noText, percentOf, rubricMissing, rubricNotice, rubricProblem, rubricWarnings,
+  type Subject, SUBJECTS, usedBy,
 } from './rubric';
+import { Missing } from './Missing';
 import './rubric-form.css';
 
 const NAME_HINT = 'Lowercase letters, digits, dots, dashes and underscores. It cannot change later.';
@@ -32,6 +33,10 @@ const INITIAL: RubricSpec = { criteria: [{ name: 'helpful', question: '', choice
 const path = (name: string) => `/admin/v1/objects/rubric/${encodeURIComponent(name)}`;
 // distinct is the messages that are set, each once, in order.
 const distinct = (messages: (string | undefined)[]) => [...new Set(messages.filter((m): m is string => !!m))];
+
+// rubricReady says a new rubric's required fields are filled: it asks a question, and each question has its name.
+// rubricMissing (rubric.ts) names what is not, which the form says in words while the button is held.
+const rubricReady = (d: RubricSpec) => rubricMissing(d).length === 0;
 
 // RubricEditor edits the rubric called name, or creates one when name is absent. Delete is offered when
 // onDeleted is given.
@@ -47,7 +52,7 @@ export function RubricEditor({ name, onClose, onSaved, onDeleted }: {
   if (name !== undefined && !object.data) {
     return (
       <Panel size="wide" modal initialFocus="title" className="oe" aria-labelledby={titleId} onClose={onClose}
-        title={<span id={titleId} className="oe-title"><span className="oe-kind">rubric</span> <span className="mono">{name}</span></span>}>
+        title={<span id={titleId} className="oe-title"><span className="oe-kind">rubric</span> <span className="oe-name">{name}</span></span>}>
         <div className="oe-scroll">
           {object.error ? <ErrorState error={object.error} onRetry={object.reload} /> : <p className="rb-quiet">Loading the rubric</p>}
         </div>
@@ -56,7 +61,7 @@ export function RubricEditor({ name, onClose, onSaved, onDeleted }: {
   }
   const users = name === undefined ? [] : usedBy(name, (judges.data ?? []) as unknown as JudgeObject[]);
   return (
-    <ObjectEditor<RubricSpec> kind="rubric" noun="rubric" object={object.data} wide initial={INITIAL} nameHint={NAME_HINT}
+    <ObjectEditor<RubricSpec> kind="rubric" noun="rubric" object={object.data} wide initial={INITIAL} nameHint={NAME_HINT} ready={rubricReady}
       problem={rubricProblem} describe={describeRubric} onClose={onClose} onSaved={onSaved} onDeleted={onDeleted}
       notice={(before, after) => {
         const said = [rubricNotice(before, after, users), ...rubricWarnings(after)].filter((t): t is string => !!t);
@@ -85,6 +90,8 @@ function RubricForm({ draft, set, ctx }: FormProps) {
 
   return (
     <div className="rb-form">
+      {/* A new rubric says what Review and create still waits for, where a person reads it. */}
+      {ctx.isNew && <Missing parts={[...(ctx.name.trim() ? [] : ['a name']), ...rubricMissing(draft)]} />}
       <Section title="What it grades">
         <div className="field" data-field="subject">
           <span className="rb-l" aria-hidden="true">It grades</span>

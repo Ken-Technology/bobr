@@ -4,13 +4,14 @@
 // Pure helpers of the catalog screen. Every catalog string is data from outside: the screen shows
 // it as React text, never as HTML.
 import { ApiError } from '../../api/client';
+import { dateShort, dateYear } from '../../lib/format';
 import { priceUsd } from '../../lib/objects';
 import { valueLine } from '../../lib/valueWords';
 import { href } from '../../shell/route';
 import type { CatalogChange } from './types';
 
-// CATALOG_TABS are the parts of Models > Catalog, the row under its header on the catalog, families
-// and review lists.
+// CATALOG_TABS are the three pages that were the catalog's parts, with their addresses. No page draws them as a
+// switch any more: Catalog, Families and Review are tabs of Models (shell/sections.ts), at these same addresses.
 export const CATALOG_TABS: { value: 'catalog' | 'families' | 'review'; label: string; href: string }[] = [
   { value: 'catalog', label: 'Identities', href: '#/catalog' },
   { value: 'families', label: 'Families', href: '#/families' },
@@ -45,6 +46,25 @@ export function changeText(c: Pick<CatalogChange, 'subject' | 'field' | 'before'
   return `${text} ${field.replace(/[._]/g, ' ')}: ${value(c.before)} to ${value(c.after)}`;
 }
 
+// localNoon is noon of a day stored without a time ("2026-11-20"), where the browser is: the time a stored day is
+// read at, so it is written as that day, and in its year, in every zone. Midnight UTC is the evening before west
+// of UTC, and noon UTC the day after twelve hours east of it; noon with no zone is the same day everywhere. Every
+// screen that writes a stored day reads it here: the catalog's, a model's release, the day a model retires.
+export function localNoon(day: string): string {
+  return `${day}T12:00:00`;
+}
+
+// dayText is a day the catalog stores as 2026-11-20, written as the app writes a date with its year (lib/format.ts
+// dateYear): "Nov 20", and "May 13, 2024" when the year is not this one, as a release may be years back.
+// A year and a month alone (a knowledge cutoff, "2026-03") is the month and its year, "Mar 2026"; anything else
+// reads as stored. The stored day goes in the hover of the place that draws it.
+export function dayText(day: string, now: Date = new Date()): string {
+  // A month alone is read mid-month.
+  if (/^\d{4}-\d{2}$/.test(day)) return `${dateShort(localNoon(`${day}-15`)).split(' ')[0]} ${day.slice(0, 4)}`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
+  return dateYear(localNoon(day), now);
+}
+
 // priceCell is a price per million tokens, as priceUsd writes it, or "-" when there is none.
 export function priceCell(n?: number): string {
   return n !== undefined && n > 0 ? priceUsd(n) : '-';
@@ -65,20 +85,6 @@ export function notBuilt(e: unknown): boolean {
 // a rate limit. A 4xx is the request itself, and the same request gets the same answer.
 export function retryable(e: unknown): boolean {
   return !(e instanceof ApiError) || e.status >= 500 || e.status === 429;
-}
-
-// statusTone colors a catalog status: ga is ok, any other status a warning, none nothing.
-export function statusTone(status: string | undefined): 'ok' | 'warn' | 'none' {
-  if (!status) return 'none';
-  return status === 'ga' ? 'ok' : 'warn';
-}
-
-// STATUS_WORDS are the catalog's statuses in words.
-const STATUS_WORDS: Record<string, string> = { ga: 'Available', preview: 'Preview', deprecated: 'Deprecated', retired: 'Retired' };
-
-// statusWord is a catalog status in words, "Available" for ga; a status bobr does not know reads as given.
-export function statusWord(status: string): string {
-  return STATUS_WORDS[status] ?? status;
 }
 
 // FROM_WORDS name what wrote an identity (its source) or linked an offer to one (its linked_by), as the upstream

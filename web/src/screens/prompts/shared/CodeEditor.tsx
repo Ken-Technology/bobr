@@ -12,7 +12,7 @@
 // root of its host element: its look comes from the theme below, its size and border from
 // prompts.css on the host. CodeMirror sets inline styles only through the CSSOM, which the CSP
 // allows too.
-import { useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import type { AnnotationType, Compartment, Extension } from '@codemirror/state';
 import type { DecorationSet, EditorView, ViewUpdate } from '@codemirror/view';
 import { scanTemplate } from './template';
@@ -56,15 +56,21 @@ function parts(state: CodeMirror['state'], v: CodeMirror['view']): Omit<CodeMirr
   );
   // The tokens come from tokens.css and reach into the shadow root as inherited custom properties.
   const editorTheme = v.EditorView.theme({
-    '&': { color: 'var(--text)', backgroundColor: 'transparent', fontSize: '12.5px' },
+    '&': { flex: '1 1 auto', color: 'var(--text)', backgroundColor: 'transparent', fontSize: '12.5px' },
     '&.cm-focused': { outline: 'none' },
-    '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.55' },
-    '.cm-content': { caretColor: 'var(--text)', padding: '8px 0' },
+    '.cm-scroller': { flex: '1 1 auto', fontFamily: 'var(--mono)', lineHeight: '1.55' },
+    '.cm-content': { alignSelf: 'stretch', caretColor: 'var(--text)', padding: '8px 0' },
     '.cm-line': { padding: '0 10px' },
     '.cm-gutters': { backgroundColor: 'var(--well)', color: 'var(--faint)', borderRight: '1px solid var(--line)' },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--sel)' },
-    '.pr-var': { color: 'var(--violet)', backgroundColor: 'var(--violet-tint)', borderRadius: '3px' },
-    '.pr-include': { color: 'var(--green)', backgroundColor: 'var(--green-bg)', borderRadius: '3px' },
+    // A variable and an include are marked as the kit marks a value in a snippet: a grey tint and a heavier
+    // weight, no color (violet is for selection and focus, green for what runs or passes). An include names
+    // another prompt, so it is underlined too.
+    '.pr-var': { color: 'var(--text)', backgroundColor: 'var(--sel)', borderRadius: '4px', fontWeight: '500' },
+    '.pr-include': {
+      color: 'var(--text)', backgroundColor: 'var(--sel)', borderRadius: '4px', fontWeight: '500',
+      textDecoration: 'underline dotted var(--line-strong)', textUnderlineOffset: '3px',
+    },
   });
   const heights = new Map<number, Extension>(); // one theme per count, made once
   const minHeight = (lines: number) => {
@@ -122,6 +128,8 @@ export function CodeEditor({ value, onChange, label, minLines = 3 }: {
     void loadCodeMirror().then((cm) => {
       if (!live || !host.current) return;
       const { root, parent } = shadowParent(host.current);
+      // The editor is as tall as its host: a host a page stretches (the prompt editor's template) is all editor.
+      Object.assign(parent.style, { display: 'flex', flexDirection: 'column', flex: '1 1 auto' });
       const at = latest.current;
       const access = new cm.state.Compartment();
       const v = new cm.view.EditorView({
@@ -168,7 +176,14 @@ export function CodeEditor({ value, onChange, label, minLines = 3 }: {
   }, [value]);
 
   // CodeMirror mounts in a shadow root only once it loaded, so a message in the box shows.
-  return <div ref={host} className={onChange ? 'pr-code' : 'pr-code ro'}>{failed && <p className="pr-err" role="alert">{NOT_LOADED}</p>}</div>;
+  // The host holds the editor's height before the editor is there (prompts.css reads --pr-lines): the least it is
+  // made with, or the lines its text has, so what is under it does not move when CodeMirror arrives.
+  const lines = Math.max(minLines, value.split('\n').length);
+  return (
+    <div ref={host} className={onChange ? 'pr-code' : 'pr-code ro'} style={{ '--pr-lines': lines } as CSSProperties}>
+      {failed && <p className="pr-err" role="alert">{NOT_LOADED}</p>}
+    </div>
+  );
 }
 
 // accessOf is whether an editor takes typing, and its aria-label.

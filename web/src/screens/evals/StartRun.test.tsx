@@ -113,6 +113,10 @@ describe('Start a run', () => {
     await within(dialog).findByText('What will be tested');
     await user.click(button(dialog, 'Start run'));
     await waitFor(() => expect(location.hash).toMatch(/^#\/evals\/runs\/run-new-\d+$/));
+    // The new run's page says so, by the run's id.
+    const said = await screen.findByText(/^Started the run run-new-\d+\.$/);
+    expect(said.closest('.toast')).toBeTruthy();
+    expect(said.textContent).toBe(`Started the run ${location.hash.split('/').pop()}.`);
     const [preview, start] = starts(calls);
     expect(start.query.has('dry_run')).toBe(false);
     expect(start.body).toBe(preview.body);
@@ -220,10 +224,11 @@ describe('Start a run', () => {
 });
 
 describe('Start a run on the Suites tab', () => {
-  it('is drawn on each suite for the role change and opens on that suite', async () => {
+  it("is in each suite's menu for the role change and opens on that suite", async () => {
     const { user } = at('#/suites');
     const row = (await screen.findAllByText('support-smoke'))[0].closest('tr') as HTMLElement;
-    await user.click(within(row).getByRole('button', { name: 'Start a run' }));
+    await user.click(within(row).getByRole('button', { name: 'More for suite support-smoke' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Start a run' }));
     const dialog = await screen.findByRole('dialog', { name: 'Start a run' });
     expect(within(dialog).getByText('support-smoke')).toBeTruthy();
     // support-smoke sets no gate: its result reads the held-out cases, so the form opens on them.
@@ -268,7 +273,7 @@ describe('Start a run: what the form sends', () => {
     await user.type(model, 'large-1');
     await user.keyboard('{Enter}');
     expect(await within(row).findByText('model:large-1')).toBeTruthy();
-    expect(row.querySelector('.sr-sent')!.textContent).toBe('The run names it model:large-1.');
+    expect(row.querySelector('.srun-sent')!.textContent).toBe('The run names it model:large-1.');
     await user.click(button(dialog, 'Preview'));
     await within(dialog).findByText('What will be tested');
     expect(JSON.parse(starts(calls)[0].body!).candidates).toEqual(['model:large-1']);
@@ -300,6 +305,22 @@ describe('Start a run: what the form sends', () => {
     await user.click(button(dialog, 'Preview'));
     await within(dialog).findByText('What will be tested');
     expect(JSON.parse(starts(calls)[0].body!)).toEqual({ kind: 'run', suite: 'support-traces', candidates: ['recorded'] });
+  });
+
+  it('opens in a sheet, the form in sections and the preview under them', async () => {
+    const { user } = at('#/evals');
+    await user.click(await screen.findByRole('button', { name: 'Start a run' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Start a run' });
+    expect(dialog.classList.contains('sht')).toBe(true);
+    // Drawn in the body, so a table cell's styles do not reach it from a suite's row.
+    expect(dialog.closest('.ev-page')).toBeNull();
+    expect(['The suite', 'What to test', 'Compare with', 'Cases and limits'].every((t) => within(dialog).getByRole('region', { name: t }))).toBe(true);
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeTruthy();
+    // The first field has the focus, not a term of a section's hint.
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByLabelText('Suite')));
+    await user.click(button(dialog, 'Preview'));
+    expect(await within(dialog).findByText('Pick a suite.')).toBeTruthy();
+    expect(screen.queryByText(/^Started the run /)).toBeNull();
   });
 
   it('closes on Cancel and sends nothing', async () => {

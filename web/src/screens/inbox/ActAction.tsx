@@ -26,7 +26,7 @@ export function actOn(id: string, action: ActName, note?: string, onBehalfOf?: s
 }
 
 const UNDO = 'bobr puts back what this change replaced, as one change in history. This item will not open again. If something changed the same object since, bobr changes nothing and says what changed.';
-const UNDONE = 'Undone. bobr put back what the change replaced.';
+const UNDONE = 'Undid the change. bobr put back what it replaced.';
 
 const price = (p?: Price) => (p ? priceText([p]) : 'no price');
 const modelOf = (it: InboxItem) => it.model ?? it.subject.name;
@@ -46,12 +46,13 @@ function limitText(c: NonNullable<InboxItem['changes']>[number]): string {
   return `${f.words} ${f.value(c.before)} -> ${f.value(c.after)}${f.unit ?? ''}`;
 }
 
-// A sentence is words and names; a name is drawn in mono in the dialog.
-type Part = string | { name: string };
+// A sentence is words, names among them, and a vendor's own id for a model: the id alone is in the code font, as in
+// the item's sentence (Sentence.tsx).
+type Part = string | { id: string };
 
 function parts(it: InboxItem, action: ActName): Part[] {
-  const model = { name: modelOf(it) };
-  const vendor: Part = it.vendor ? { name: it.vendor } : 'its vendor';
+  const model = modelOf(it);
+  const vendor = it.vendor ?? 'its vendor';
   const bills: Part[] = ['Calls to ', model, ' at ', vendor, ` bill ${price(it.price_after)} from now on, in place of ${price(it.price_before)}`];
   switch (action) {
     case 'apply_price':
@@ -59,7 +60,7 @@ function parts(it: InboxItem, action: ActName): Part[] {
     case 'follow_price':
       return [...bills, ', and the catalog keeps the price current from then on, as your rule for price changes says.'];
     case 'add_model': {
-      const added = { name: addedOf(it) };
+      const added: Part = it.vendor_model ? { id: it.vendor_model } : addedOf(it);
       return [
         'bobr adds ', added,
         ...(it.kind === 'new_version'
@@ -81,12 +82,12 @@ function parts(it: InboxItem, action: ActName): Part[] {
 
 // actSentence is the dialog's sentence as plain text.
 export function actSentence(it: InboxItem, action: ActName): string {
-  return parts(it, action).map((p) => (typeof p === 'string' ? p : p.name)).join('');
+  return parts(it, action).map((p) => (typeof p === 'string' ? p : p.id)).join('');
 }
 
-// ActText is the dialog's sentence, each name in mono.
+// ActText is the dialog's sentence, a vendor's id in the code font.
 export function ActText({ item, action }: { item: InboxItem; action: ActName }) {
-  return <>{parts(item, action).map((p, i) => (typeof p === 'string' ? p : <span key={i} className="mono">{p.name}</span>))}</>;
+  return <>{parts(item, action).map((p, i) => (typeof p === 'string' ? p : <span key={i} className="mono">{p.id}</span>))}</>;
 }
 
 // label is the button's words, and its dialog's confirm: Add model only beside Review switch.
@@ -110,11 +111,12 @@ function title(it: InboxItem, action: ActName): string {
   }
 }
 
-// doneText is the status line once the action applied; after is the item as the server answered it.
+// doneText is the toast once the action applied, a sentence that starts with its verb as every toast does; after is
+// the item as the server answered it.
 function doneText(it: InboxItem, after: InboxItem, action: ActName): string {
   switch (action) {
     case 'apply_price': return `Applied the new price to ${modelOf(it)}.`;
-    case 'follow_price': return `${modelOf(it)} now follows the price at ${it.vendor ?? 'its vendor'}.`;
+    case 'follow_price': return `Set ${modelOf(it)} to follow the price at ${it.vendor ?? 'its vendor'}.`;
     case 'add_model': return `Added ${after.new_model ?? addedOf(it)}. Nothing uses it yet.`;
     case 'apply_limits': return `Applied the new limits to ${modelOf(it)}.`;
     case 'undo': return UNDONE;
@@ -122,7 +124,7 @@ function doneText(it: InboxItem, after: InboxItem, action: ActName): string {
 }
 
 // Act is one action's button and, once clicked, its dialog. A refusal shows in the dialog, which stays open.
-function Act({ action, item, canChange, notify, done }: ActionProps & { action: ActName }) {
+function Act({ action, item, canChange, notify, done, outline }: ActionProps & { action: ActName }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -169,7 +171,7 @@ function Act({ action, item, canChange, notify, done }: ActionProps & { action: 
     setError(undefined);
     setOpen(true);
   };
-  const variant = action === 'undo' ? 'ghost' : item.actions[0] === action ? 'primary' : 'outline';
+  const variant = action === 'undo' ? 'ghost' : item.actions[0] === action && !outline ? 'primary' : 'outline';
   return (
     <>
       <Button size="sm" variant={variant} onClick={show}>{words}</Button>

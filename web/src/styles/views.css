@@ -1,0 +1,28 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* ViewPicker (ui/ViewPicker.tsx): the saved views of a list, in a popover (styles/menus.css). */
+.views{width:300px;max-width:100%}
+/* many views scroll inside the panel; the save row under them stays in reach */
+.views-list{max-height:min(340px,50vh);overflow-y:auto}
+.views-group{margin:0;padding:0;border:0;min-width:0}
+.views-row{display:flex;align-items:center;gap:2px}
+.views-row .menu-row{flex:1;min-width:0}
+.views-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.views-row .ibtn{width:28px;height:28px}
+.views-row .ibtn:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.views-none{margin:0;padding:2px 10px 6px;font-size:13px;color:var(--muted)}
+.views-err{margin:0 0 4px;padding:6px 10px;border-radius:8px;background:var(--red-bg);color:var(--red);font-size:12.5px}
+.views-confirm{display:flex;align-items:center;gap:6px;min-height:34px;padding:0 4px 0 10px;font-size:13px}
+.views-confirm span,.views-foot span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.views-save{display:flex;flex-direction:column;gap:10px;padding:4px 6px 6px}
+.views-save .pop-lbl{padding:2px 0 0}
+.views-save .views-err{margin:0}
+/* a name is one word of up to 128 characters: the hint that quotes it breaks inside it */
+.views-save .field-hint{overflow-wrap:anywhere}
+.views-check{display:flex;align-items:center;gap:8px;font-size:13px}
+.views-check input{width:15px;height:15px;margin:0;accent-color:var(--fill)}
+.views-foot{display:flex;align-items:center;justify-content:flex-end;gap:6px;font-size:13px}
+/* the page was changed since its view was opened: the word on the button, and on the view's row before its tick */
+.pick-dirty{flex:none;font-size:12px;font-weight:400;color:var(--muted)}
+.views-chg{flex:none;font-size:12px;font-weight:400;color:var(--faint)}

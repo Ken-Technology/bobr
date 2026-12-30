@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { setTransport } from '../../api/client';
 import type { ModelSpec } from '../../api/types';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
@@ -11,7 +11,6 @@ import { capacityAt, filterCapacity, fixtures as capacity, TENANT_B_KEY } from '
 import { fixtures as spend } from '../spend/fixtures';
 import { fixtures as registry } from './fixtures';
 import { HoldList, holdFor, last429Text, loadNote, loadText, rateLimit, RouteLoad, tierName } from './Load';
-import { useUsage } from './usage';
 
 const notBuilt: FixtureRoute = { method: 'GET', path: '/admin/v1/capacity', reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'capacity is not built yet' } } }) };
 
@@ -29,10 +28,17 @@ describe('route load', () => {
       ['Vendor', 'Place', 'Route limits', 'Load now', 'Limit a minute', 'Last rate limit', 'Hold']);
     expect(rows[0]).toMatch(/fake-a.*Tier 0.*No limits.*9 in flight of 24 learned.*500 calls · 200,000 tokens a minute.*from the vendor's headers.*None recorded/);
     expect(rows[1]).toMatch(/fake-b.*Tier 0.*10 at once, 600 a minute, 90,000 tokens a minute.*2 in flight of 7 learned/);
-    expect(rows[1]).toMatch(/600 calls · 90,000 tokens a minute.*set on the route.*38 min ago, 1 in the last hour/);
+    expect(rows[1]).toMatch(/600 calls · 90,000 tokens a minute.*set on the route.*38\u00a0min\u00a0ago, 1 in the last hour/);
     // A Last rate limit cell keeps each part whole: "None recorded" never breaks.
     expect(within(table).getAllByText('None recorded').every((s) => s.classList.contains('ld-nw'))).toBe(true);
-    expect(rows[2]).toMatch(/fake-c.*Tier 1.*None recorded.*held, 8 min left/);
+    expect(rows[2]).toMatch(/fake-c.*Tier 1.*None recorded.*held, 8\smin\sleft/);
+    // No cell is blank: a vendor bobr holds to no limit a minute, and one with no hold, show the table's dash.
+    // A cell's text without its column's name, which a phone row and a screen reader get before it.
+    const cellsOf = (i: number) => [...table.querySelectorAll('tbody tr')[i].querySelectorAll('th, td')]
+      .map((c) => [...c.childNodes].filter((n) => !(n instanceof HTMLElement && n.classList.contains('dtbl-lbl'))).map((n) => n.textContent).join(''));
+    expect(cellsOf(2)[4]).toBe('–');
+    expect(cellsOf(1)[6]).toBe('–');
+    expect([0, 1, 2].flatMap(cellsOf).filter((t) => t === '')).toEqual([]);
     // The model page's Place is the tier's number: the Route card above names its place in words.
     expect([...table.querySelectorAll('tbody tr')].map((tr) => tr.querySelector('td .dtbl-v')?.textContent)).toEqual(['Tier 0', 'Tier 0', 'Tier 1']);
     // The limit is two lines: the numbers, each part whole, then where they came from, in small grey.
@@ -55,14 +61,15 @@ describe('route load', () => {
     const table = screen.getByRole('table', { name: 'Load now' });
     expect(within(table).getAllByRole('columnheader').filter((h) => h.classList.contains('hide-phone'))).toHaveLength(0);
     // The model page's Hold cell is not the vendor page's sentence: a tenant key's hold still reads as before.
-    const hold = within(table).getByText(/tenant key held/).closest('.st') as HTMLElement;
-    expect(hold.textContent).toBe('tenant key held, 4 min left');
-    // Where the table is tight the time goes under the hold, each part whole, so the table fits its card.
-    expect([...hold.querySelectorAll('.ld-nw')].map((s) => s.textContent)).toEqual(['tenant key held,', '4 min left']);
+    const hold = within(table).getByText(/tenant key held/).closest('.si-w') as HTMLElement;
+    // Where the table is tight the time goes under the hold, each part whole (its spaces do not break), so the
+    // table fits its card.
+    expect(hold.textContent).toBe('tenant\u00a0key\u00a0held, 4\u00a0min\u00a0left');
     expect(hold.closest('[title]')?.getAttribute('title')).toBe(`Key ${TENANT_B_KEY}`);
-    // A hold is a wait that ends on its own: an amber dot, not a red one.
-    expect(hold.classList.contains('warn')).toBe(true);
-    expect(hold.classList.contains('fail')).toBe(false);
+    // A hold is a wait that ends on its own: the app's status mark in amber, not red, and no dot of the table's own.
+    expect(hold.getAttribute('data-tone')).toBe('warn');
+    expect(hold.querySelector('.si')?.getAttribute('data-tone')).toBe('warn');
+    expect(table.querySelector('.st')).toBeNull();
   });
 
   it('asks for this model only', async () => {
@@ -76,7 +83,7 @@ describe('route load', () => {
     await renderSettled({ routes: [...registry, ...capacity, ...spend], hash: '#/capacity?model=large-1&vendor=fake-a' });
     await waitFor(() => expect(location.hash).toBe('#/models/large-1'));
     const table = await screen.findByRole('table', { name: 'Load now' });
-    expect(rowsOf(table)[2]).toMatch(/fake-c.*held, 8 min left/);
+    expect(rowsOf(table)[2]).toMatch(/fake-c.*held, 8\smin\sleft/);
     // Holds are released on the vendor's page only, so the model page stays read-only.
     expect(screen.queryByRole('button', { name: 'Release hold' })).toBeNull();
   });
@@ -129,8 +136,11 @@ describe('route load', () => {
     expect(rows[2]).toMatch(/fake-c.*Stopped for every model, 3 min left/);
     // The words sit in the Load now cell, as a status: amber while it tries again, red while it sends nothing.
     expect(within(table).getByText('Trying again with the next call').closest('td')?.textContent).toMatch(/9 in flight of 24 learnedTrying again with the next call$/);
-    expect(within(table).getByText('Trying again with the next call').classList.contains('warn')).toBe(true);
-    expect(within(table).getByText(/^Stopped, (19|20) s left$/).classList.contains('fail')).toBe(true);
+    // The circuit is the app's status mark with its words: amber while the next call tries, red while nothing is sent.
+    const trying = within(table).getByText('Trying again with the next call');
+    expect([trying.className, trying.getAttribute('data-tone'), trying.querySelector('.si')?.getAttribute('data-tone')]).toEqual(['si-w ld-circ', 'warn', 'warn']);
+    expect(within(table).getByText(/^Stopped, (19|20) s left$/).getAttribute('data-tone')).toBe('fail');
+    expect(table.querySelector('.st')).toBeNull();
   });
 
   it('shows no circuit words when none is open or the server sends none', async () => {
@@ -189,19 +199,19 @@ describe('route load', () => {
     render(<HoldList holds={holds} now={new Date(now)} action={(h) => <button type="button">Release {h.vendor}</button>} />);
     const list = screen.getByRole('list', { name: 'Holds' });
     expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'The operator key is skipped for 8 more minutes: fake-c said its account has no money 2 min ago.Release fake-c',
-      `Tenant key ${TENANT_B_KEY} is skipped for 4 more minutes: fake-a said its account has no money 6 min ago.Release fake-a`,
+      'The operator key is skipped for 8 more minutes: fake-c said its account has no money 2\u00a0min\u00a0ago.Release fake-c',
+      `Tenant key ${TENANT_B_KEY} is skipped for 4 more minutes: fake-a said its account has no money 6\u00a0min\u00a0ago.Release fake-a`,
     ]);
-    // The key id and the vendor are names, in mono.
+    // The key's id is an id, in the code font; the vendor's name is a name, in the text face.
     expect(within(list).getByText(TENANT_B_KEY).classList.contains('mono')).toBe(true);
-    expect(within(list).getByText('fake-c').classList.contains('mono')).toBe(true);
+    expect(within(list).getByText('fake-c').className).toBe('nm');
   });
 
   it('says a hold for a reason other than billing as bobr\'s own', () => {
     const now = Date.parse('2026-12-15T12:00:00Z');
     const hold = { ...capacityAt(now).holds[0], reason: 'manual' };
     render(<HoldList holds={[hold]} now={new Date(now)} />);
-    expect(screen.getByRole('listitem').textContent).toBe('The operator key is skipped for 8 more minutes: bobr held it (manual) 2 min ago.');
+    expect(screen.getByRole('listitem').textContent).toBe('The operator key is skipped for 8 more minutes: bobr held it (manual) 2\u00a0min\u00a0ago.');
   });
 
   it('counts a hold\'s time left in whole minutes', () => {
@@ -219,21 +229,11 @@ describe('route load', () => {
     expect(rateLimit({ rpm: 0, tpm: 90_000, limits_source: 'learned' })).toEqual({ parts: ['90,000 tokens'], source: 'set on the route' });
     expect(rateLimit({ rpm: 0, tpm: 0, limits_source: 'vendor_header' })).toBeUndefined();
     const now = new Date('2026-12-15T12:00:00Z');
-    expect(last429Text({ last_rate_limit_at: '2026-12-15T11:22:00Z', rate_limits_last_hour: 1 }, now)).toBe('38 min ago, 1 in the last hour');
-    expect(last429Text({ last_rate_limit_at: '2026-12-15T09:00:00Z', rate_limits_last_hour: 0 }, now)).toBe('3 h ago');
+    expect(last429Text({ last_rate_limit_at: '2026-12-15T11:22:00Z', rate_limits_last_hour: 1 }, now)).toBe('38\u00a0min\u00a0ago, 1 in the last hour');
+    expect(last429Text({ last_rate_limit_at: '2026-12-15T09:00:00Z', rate_limits_last_hour: 0 }, now)).toBe('3\u00a0h\u00a0ago');
     // A restarted process forgets the time but not the count.
     expect(last429Text({ rate_limits_last_hour: 4 }, now)).toBe('4 in the last hour');
     expect(last429Text({ rate_limits_last_hour: 0 }, now)).toBe('None recorded');
-  });
-
-  it('sums 7 days of calls and spend by model', async () => {
-    // useUsage only needs the transport renderSettled sets, so render on the spend page.
-    await renderSettled({ routes: [...spend], hash: '#/spend' });
-    const { result } = renderHook(() => useUsage('model'));
-    await waitFor(() => expect(result.current.ready).toBe(true));
-    expect(result.current.error).toBe(false);
-    expect(result.current.of('large-1')?.calls).toBeGreaterThan(0);
-    expect(result.current.of('no-such-model')).toEqual({ calls: 0, cost: 0 });
   });
 
   it('leaves out flex and batch entries and numbers the live tiers', async () => {

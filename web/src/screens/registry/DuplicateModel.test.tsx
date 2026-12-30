@@ -7,6 +7,7 @@ import type { UserEvent } from '@testing-library/user-event';
 import { api, ApiError, setTransport } from '../../api/client';
 import type { ModelSpec, WriteResult } from '../../api/types';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
+import { recent } from '../../shell/recent';
 import { renderSettled } from '../../test/render';
 import { fixtures as capacity } from '../capacity/fixtures';
 import { fixtures as catalog } from '../catalog/fixtures';
@@ -73,7 +74,11 @@ describe('Duplicate on the model page', () => {
     await waitFor(() => expect(location.hash).toBe('#/models/large-2'));
     expect(await screen.findByRole('heading', { level: 1, name: 'large-2' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByText('No model named large-2.')).toBeNull();
+    expect(screen.queryByText(/^No model named large-2/)).toBeNull();
+    // A page that said its object is not there is dropped from Recently viewed; this one never said it.
+    await waitFor(() => expect(recent('demo', 'ana@example.com')[0]).toMatchObject({ href: '#/models/large-2', label: 'large-2' }));
+    // The write ends with a toast, as every write does: one sentence, verb first, with the article.
+    expect(document.querySelector('.toasts')?.textContent).toContain('Duplicated the model large-1 as large-2.');
     const sent = calls.find((c) => c.method === 'POST' && c.path === DUP)!;
     expect(JSON.parse(sent.body!)).toEqual({ to: 'large-2' });
     expect(sent.headers['X-Bobr-Reason']).toBeUndefined();
@@ -159,7 +164,7 @@ describe('Duplicate on the model page', () => {
     failing = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'large-5' })).toBeTruthy();
-    expect(screen.queryByText('No model named large-5.')).toBeNull();
+    expect(screen.queryByText(/^No model named large-5/)).toBeNull();
   });
 
   it('refuses a note that cannot travel with the write, and sends nothing', async () => {
@@ -206,7 +211,10 @@ describe('the duplicate dialog on a model whose vendor ids are its own name', ()
       'vendor calls it something else. Aliases are not copied.');
     await user.type(within(box()).getByLabelText('New name'), 'small-70');
     expect(box().querySelector('.dlg-text')!.textContent).toContain('fake-a and fake-b are asked for small-70, its new name, in place of small-7');
-    expect([...box().querySelectorAll('.dlg-text .mono')].map((e) => e.textContent)).toEqual(['small-7', 'fake-a', 'fake-b', 'small-70', 'small-7']);
+    // The models and the vendors are names: the text face, and nothing of the sentence or the title in the code font.
+    expect([...box().querySelectorAll('.dlg-text .nm')].map((e) => e.textContent)).toEqual(['small-7', 'fake-a', 'fake-b', 'small-70', 'small-7']);
+    expect(box().querySelector('.dlg-text .mono, h2 .mono, h3 .mono')).toBeNull();
+    expect(within(box()).getByRole('heading', { name: 'Duplicate small-7' }).querySelector('.mono, code')).toBeNull();
     await user.click(within(box()).getByRole('button', { name: 'Duplicate' }));
     await waitFor(() => expect(location.hash).toBe('#/models/small-70'));
     const sent = calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/models/small-7/duplicate');

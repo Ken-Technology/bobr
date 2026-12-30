@@ -1,10 +1,13 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* ValueRows (ui/ValueRows.tsx): a value as rows of keys and values. Keys line up in one column; a nested object or
-   list goes under its key, one step in, with a rule at its left. */
+/* ValueRows (ui/ValueRows.tsx): a value as rows of keys and values. Keys line up in one column, as wide as the
+   longest key, at most 220px and never more than two fifths of the rows' own box; a longer key wraps, and so does a
+   value, so neither pushes the other out of view. A nested object or list goes under its key, one step in, with a
+   rule at its left. The two fifths are of the box, not of the window (a percentage in a grid's columns is of the
+   grid): a narrow card on a wide screen keeps most of itself for the value, as a phone's does. */
 .vrows{min-width:0;font-size:13px;line-height:1.5}
-.vr{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:4px 14px;margin:0}
+.vr{display:grid;grid-template-columns:fit-content(min(220px,40%)) minmax(0,1fr);gap:4px 14px;margin:0}
 .vr-row{display:contents}
 .vr dt{min-width:0;color:var(--muted);overflow-wrap:anywhere}
 .vr dd{min-width:0;margin:0;color:var(--text)}
@@ -12,3 +15,13 @@
 .vr-nest > dt,.vr-nest > dd{grid-column:1 / -1}
 .vr-nest > dd{padding-left:12px;border-left:1px solid var(--line)}
 .vr-text{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* KeyValues: a flat table of keys and values, ruled between rows. The key column is two fifths of the table's own
+   box and 220px at most, whatever the window is: 220px on a page, 143px in a phone's card, 67px in a step's 168px
+   box, where a least width of 120px left the value 48px. Both sides wrap. */
+.kv{display:grid;grid-template-columns:minmax(0,min(220px,40%)) minmax(0,1fr);margin:0;font-size:13px;line-height:1.5}
+.kv > *{min-width:0;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.kv > :nth-last-child(-n+2){border-bottom:0}
+.kv > dt{padding-right:12px;color:var(--muted);font-family:var(--mono);font-size:12.5px;letter-spacing:-.01em;font-variant-numeric:normal}
+.kv.plain > dt{font-family:inherit;font-size:13px;letter-spacing:0}
+.kv > dd{margin:0;color:var(--text);white-space:pre-wrap}

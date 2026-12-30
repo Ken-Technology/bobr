@@ -82,7 +82,9 @@ func TestSummarize(t *testing.T) {
 		Tools:       []string{"lookup_order", "refund"},
 		Agents:      []string{"support-bot"},
 		FailedSteps: []string{"execute_tool refund", "refund"},
-		UpdatedAt:   now.UTC(),
+		// The refund failed under the root, which went on: the trace recovered.
+		RootStatus: "ok", FirstFailedStep: "execute_tool refund",
+		UpdatedAt: now.UTC(),
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("summary\n got %+v\nwant %+v", s, want)
@@ -160,6 +162,119 @@ func TestSummarizeErrorsOnce(t *testing.T) {
 	if s, _ := Summarize("demo", sumTrace, nil, rows, 0, sumT0); s.Errors != 1 {
 		t.Fatalf("errors %d, want 1", s.Errors)
 	}
+}
+
+// stepSpan is a span of sumTrace for the root status and first failed step tests: ok unless failed.
+func stepSpan(spanID, parent, name string, start int, failed bool) core.SpanRecord {
+	s := core.SpanRecord{Project: "demo", TraceID: sumTrace, SpanID: spanID, ParentSpanID: parent, Name: name, Type: core.SpanTypeSpan,
+		StartedAt: at(start), EndedAt: at(start + 100), LatencyMS: 100, Status: core.SpanStatusOK}
+	if failed {
+		s.Status = core.SpanStatusError
+	}
+	return s
+}
+
+// stepCall is a one-attempt gateway call of sumTrace under parent, n its number.
+func stepCall(n int, parent, operation string, start int, status string) core.CallRow {
+	id := fmt.Sprintf("0190a000-0000-7000-8000-0000000000c%d", n)
+	return core.CallRow{ID: id, CallID: id, Attempt: 1, Project: "demo", StartedAt: at(start), Operation: operation, Status: status,
+		LatencyMS: 50, TraceID: sumTrace, ParentSpanID: parent, Lane: core.LaneSync}
+}
+
+// root_status is a fact about the steps at the top of the tree, never read from names: a trace named apart from
+// its root span fails with that span, and a step that shares the root's name does not fail the root.
+func TestSummarizeRootStatus(t *testing.T) {
+	const a, b, c, gone = "00000000000000a1", "00000000000000b1", "00000000000000c1", "00000000000000f1"
+	named := stepSpan(a, "", "invoke_agent root", 0, true)
+	named.TraceName = "checkout"
+	gateway := stepSpan(a, "", "chat", 0, false)
+	gateway.ViaGateway = true
+	for name, tc := range map[string]struct {
+		spans      []core.SpanRecord
+		rows       []core.CallRow
+		status     string
+		rootStatus string
+	}{
+		"a named trace whose root failed": {[]core.SpanRecord{named, stepSpan(b, a, "lookup", 10, false)}, nil, "error", "error"},
+		"a step under the root failed, with the root's name": {
+			[]core.SpanRecord{stepSpan(a, "", "agent", 0, false), stepSpan(b, a, "agent", 10, true)}, nil, "error", "ok"},
+		"nothing failed": {[]core.SpanRecord{stepSpan(a, "", "agent", 0, false), stepSpan(b, a, "lookup", 10, false)}, nil, "ok", "ok"},
+		"the second span with no parent failed": {
+			[]core.SpanRecord{stepSpan(a, "", "agent", 0, false), stepSpan(b, "", "cleanup", 10, true)}, nil, "error", "error"},
+		"no span without a parent: the root that stands in failed": {
+			[]core.SpanRecord{stepSpan(a, gone, "worker", 0, true), stepSpan(b, gone, "other", 10, false)}, nil, "error", "error"},
+		"no span without a parent: a later one failed": {
+			[]core.SpanRecord{stepSpan(a, gone, "worker", 0, false), stepSpan(b, gone, "other", 10, true)}, nil, "error", "ok"},
+		"a call under the root failed": {
+			[]core.SpanRecord{stepSpan(a, "", "agent", 0, false), stepSpan(b, a, "lookup", 10, false)},
+			[]core.CallRow{stepCall(1, a, "support.reply", 20, "error")}, "error", "ok"},
+		"no span: a call failed": {nil, []core.CallRow{stepCall(1, a, "support.reply", 0, "ok"), stepCall(2, a, "support.reply", 10, "error")},
+			"error", "error"},
+		"no span: no call failed": {nil, []core.CallRow{stepCall(1, a, "support.reply", 0, "ok")}, "ok", "ok"},
+		"the root is the client span around its one call, which failed": {
+			[]core.SpanRecord{gateway}, []core.CallRow{stepCall(1, a, "support.reply", 5, "error")}, "error", "error"},
+		"the root around a call has another step: the call is a step under it": {
+			[]core.SpanRecord{gateway, stepSpan(c, a, "lookup", 10, false)}, []core.CallRow{stepCall(1, a, "support.reply", 5, "error")},
+			"error", "ok"},
+		"a call whose parent is not stored sits under the root": {
+			[]core.SpanRecord{gateway}, []core.CallRow{stepCall(1, gone, "support.reply", 5, "error")}, "error", "error"},
+	} {
+		s, _ := Summarize("demo", sumTrace, tc.spans, tc.rows, 0, sumT0)
+		if s.Status != tc.status || s.RootStatus != tc.rootStatus {
+			t.Errorf("%s: status %q root status %q, want %q %q", name, s.Status, s.RootStatus, tc.status, tc.rootStatus)
+		}
+	}
+}
+
+// first_failed_step is the step Failing puts first: the deepest failed step, then the one that started first,
+// whatever its name sorts as. With capture off for the trace a span stored before that gives only its type.
+func TestSummarizeFirstFailedStep(t *testing.T) {
+	const a, b, c, d = "00000000000000a1", "00000000000000b1", "00000000000000c1", "00000000000000d1"
+	root := func(failed bool) core.SpanRecord { return stepSpan(a, "", "agent", 0, failed) }
+	for name, tc := range map[string]struct {
+		spans []core.SpanRecord
+		rows  []core.CallRow
+		want  string
+	}{
+		"nothing failed": {[]core.SpanRecord{root(false), stepSpan(b, a, "lookup", 10, false)}, nil, ""},
+		"the earlier of two, not the first by name": {
+			[]core.SpanRecord{root(false), stepSpan(c, a, "alpha", 200, true), stepSpan(b, a, "zeta", 10, true)}, nil, "zeta"},
+		"the step under a failed step, not the root that failed with it": {
+			[]core.SpanRecord{root(true), stepSpan(b, a, "plan", 10, true), stepSpan(c, b, "refund", 20, true)}, nil, "refund"},
+		"a call under a step is deeper than the step": {
+			[]core.SpanRecord{root(false), stepSpan(b, a, "plan", 10, true)}, []core.CallRow{stepCall(1, b, "support.reply", 500, "error")},
+			"support.reply"},
+		"a call under the root and a step beside it: the earlier": {
+			[]core.SpanRecord{root(false), stepSpan(b, a, "plan", 300, true)}, []core.CallRow{stepCall(1, a, "support.reply", 20, "error")},
+			"support.reply"},
+		"no span: the earlier failed call": {nil,
+			[]core.CallRow{stepCall(2, d, "support.reply", 40, "error"), stepCall(1, d, "support.summarize", 10, "error")}, "support.summarize"},
+	} {
+		s, _ := Summarize("demo", sumTrace, tc.spans, tc.rows, 0, sumT0)
+		if s.FirstFailedStep != tc.want {
+			t.Errorf("%s: first failed step %q, want %q", name, s.FirstFailedStep, tc.want)
+		}
+		if f := Failing(firstOrdered(tc.spans, tc.rows)); tc.want != "" && (len(f) == 0 || f[0].Name != tc.want) {
+			t.Errorf("%s: Failing puts %+v first, want %q", name, f, tc.want)
+		}
+	}
+	// Capture off: the failed span stored before capture turned off gives its type, as failed_steps does.
+	spans := []core.SpanRecord{root(false), stepSpan(b, a, "my card was charged twice", 10, true)}
+	spans[0].CaptureOff = true
+	if s, _ := Summarize("demo", sumTrace, spans, nil, 0, sumT0); s.FirstFailedStep != core.SpanTypeSpan || !slices.Equal(s.FailedSteps, []string{core.SpanTypeSpan}) {
+		t.Errorf("capture off: first failed step %q, failed steps %v", s.FirstFailedStep, s.FailedSteps)
+	}
+}
+
+// firstOrdered is Failing's input for spans and rows, as the trace route builds it.
+func firstOrdered(spans []core.SpanRecord, rows []core.CallRow) ([]core.SpanRecord, []int, []CallNode) {
+	ordered, depth := Ordered(spans)
+	root := ""
+	if len(ordered) > 0 {
+		root = ordered[0].SpanID
+	}
+	nodes, _ := CallNodes(ordered, rows, root)
+	return ordered, depth, nodes
 }
 
 // Cost is summed in nano-dollars, so the sum is the rows' to the nano-dollar (money rule).
@@ -291,12 +406,25 @@ func TestSampleKeeps(t *testing.T) {
 	}
 }
 
-// refreshStore answers RefreshTraces from answers, then forever with the last one.
+// refreshStore answers RefreshTraces from answers, then forever with the last one, and with err beside it: no
+// answers is 0. ScanTraceSummaries, the read of the summaries stored before root_status, answers scanErr, and done
+// once it was called more than batches times.
 type refreshStore struct {
 	core.Store
 	answers []int
 	err     error
 	calls   int
+	batches int
+	scans   int
+	scanErr error
+}
+
+func (f *refreshStore) ScanTraceSummaries(_ context.Context, limit int) (bool, error) {
+	f.scans++
+	if limit != 200 {
+		panic(fmt.Sprint("scan limit ", limit))
+	}
+	return f.scans > f.batches, f.scanErr
 }
 
 func (f *refreshStore) RefreshTraces(_ context.Context, limit int) (int, error) {
@@ -304,11 +432,10 @@ func (f *refreshStore) RefreshTraces(_ context.Context, limit int) (int, error) 
 	if limit != 1000 {
 		panic(fmt.Sprint("limit ", limit))
 	}
-	if f.err != nil {
+	if len(f.answers) == 0 {
 		return 0, f.err
 	}
-	n := f.answers[min(f.calls, len(f.answers))-1]
-	return n, nil
+	return f.answers[min(f.calls, len(f.answers))-1], f.err
 }
 
 func TestRefreshRound(t *testing.T) {
@@ -316,6 +443,21 @@ func TestRefreshRound(t *testing.T) {
 	st := &refreshStore{answers: []int{1000, 1000, 3}}
 	if err := RefreshRound(ctx, st); err != nil || st.calls != 3 {
 		t.Fatalf("calls %d, err %v; want 3 and nil", st.calls, err)
+	}
+	// The marks were all taken, so the round asks for the summaries stored before root_status: none is left.
+	if st.scans != 1 {
+		t.Fatalf("a round that took every mark read the earlier summaries %d times, want once", st.scans)
+	}
+	// Two batches of them are left: the round rebuilds each before it reads the next, and ends when none is left.
+	st = &refreshStore{answers: []int{0, 200, 200, 0}, batches: 2}
+	if err := RefreshRound(ctx, st); err != nil || st.calls != 3 || st.scans != 3 {
+		t.Fatalf("calls %d, scans %d, err %v; want 3, 3 and nil", st.calls, st.scans, err)
+	}
+	// A read that fails is the round's error.
+	scanBoom := errors.New("scan boom")
+	st = &refreshStore{answers: []int{0}, batches: 5, scanErr: scanBoom}
+	if err := RefreshRound(ctx, st); !errors.Is(err, scanBoom) || st.scans != 1 {
+		t.Fatalf("scans %d, err %v; want 1 and scan boom", st.scans, err)
 	}
 
 	old := refreshBudget
@@ -329,13 +471,95 @@ func TestRefreshRound(t *testing.T) {
 		if err != nil || st.calls < 2 {
 			t.Fatalf("calls %d, err %v", st.calls, err)
 		}
+		// Marks were waiting until the round ran out of time: it added none of the earlier summaries to them.
+		if st.scans != 0 {
+			t.Fatalf("a round that ran out of time read the earlier summaries %d times, want never", st.scans)
+		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the round did not end at its budget")
 	}
 
+	// With batches of the earlier summaries left and no mark waiting, the round goes on until its time is up.
+	st = &refreshStore{answers: []int{0}, batches: 1 << 30}
+	go func() { done <- RefreshRound(ctx, st) }()
+	select {
+	case err := <-done:
+		if err != nil || st.scans < 2 || st.calls < st.scans {
+			t.Fatalf("calls %d, scans %d, err %v", st.calls, st.scans, err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the round did not end at its budget while earlier summaries were left")
+	}
+
+	refreshBudget = old
+	// A trace that cannot be rebuilt is the round's error, and does not keep the round from the earlier summaries:
+	// its mark comes back every time, so a round that stopped at it would never read past the batch that marked it.
 	boom := errors.New("boom")
-	st = &refreshStore{err: boom}
-	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 {
-		t.Fatalf("calls %d, err %v; want 1 and boom", st.calls, err)
+	st = &refreshStore{answers: []int{1}, err: boom, batches: 2}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 3 || st.scans != 3 {
+		t.Fatalf("a round with a trace that fails: calls %d, scans %d, err %v; want 3, 3 and boom", st.calls, st.scans, err)
+	}
+	// With none left to read the round ends after one read, with the error.
+	st = &refreshStore{answers: []int{1}, err: boom}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != 1 {
+		t.Fatalf("calls %d, scans %d, err %v; want 1, 1 and boom", st.calls, st.scans, err)
+	}
+	// The refresh's error is the one returned when the read fails too: it came first.
+	st = &refreshStore{answers: []int{1}, err: boom, batches: 5, scanErr: scanBoom}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != 1 {
+		t.Fatalf("calls %d, scans %d, err %v; want 1, 1 and boom", st.calls, st.scans, err)
+	}
+	// A refresh that failed before it took a mark was not failed by a trace: the round ends there, as before, and
+	// adds no marks nothing would take.
+	st = &refreshStore{err: boom, batches: 5}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != 0 {
+		t.Fatalf("a refresh that took no mark: calls %d, scans %d, err %v; want 1, 0 and boom", st.calls, st.scans, err)
+	}
+	// A failure while marks are waiting ends the round only when the call rebuilt nothing: the database failed, or
+	// every trace of the call did, and another call would do no better. When it was the traces that failed, 1000 of
+	// them, the round reads one batch of the earlier summaries before it ends: marks that fail on every round are
+	// always waiting, so a round that read the earlier summaries only once no mark waits would never read them. When
+	// the database failed the round reads none: no trace failed, and the read would only add marks.
+	for _, nothing := range []struct {
+		err   error
+		scans int
+	}{{boom, 0}, {&core.TraceRefreshError{Failed: 1000, Err: boom}, 1}} {
+		st = &refreshStore{answers: []int{1000}, err: nothing.err, batches: 5}
+		if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != nothing.scans {
+			t.Fatalf("a call of 1000 marks that rebuilt nothing (%T): calls %d, scans %d, err %v; want 1, %d and boom",
+				nothing.err, st.calls, st.scans, err, nothing.scans)
+		}
+	}
+	// That read failing, or finding none left, changes nothing: the round ends with the refresh's error.
+	st = &refreshStore{answers: []int{1000}, err: &core.TraceRefreshError{Failed: 1000, Err: boom}, batches: 5, scanErr: scanBoom}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != 1 {
+		t.Fatalf("1000 traces that fail and a read that fails: calls %d, scans %d, err %v; want 1, 1 and boom", st.calls, st.scans, err)
+	}
+	// The same when a trace or two of each call is rebuilt, so the round goes on until its time is up: it reads one
+	// batch when the traces that failed in it reach 1000, and no second one, however many fail after that.
+	refreshBudget = 50 * time.Millisecond
+	st = &refreshStore{answers: []int{1000}, err: &core.TraceRefreshError{Failed: 600, Err: boom}, batches: 1 << 30}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls < 3 || st.scans != 1 {
+		t.Fatalf("calls of 1000 marks where 600 traces fail, until the time is up: calls %d, scans %d, err %v; want 3 or more, 1 and boom",
+			st.calls, st.scans, err)
+	}
+	refreshBudget = old
+	// Fewer than 1000 traces that failed in the round leave the earlier summaries to the time no mark waits.
+	st = &refreshStore{answers: []int{1000, 1000, 3}, err: &core.TraceRefreshError{Failed: 300, Err: boom}}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 3 || st.scans != 1 {
+		t.Fatalf("three calls where 300 traces fail: calls %d, scans %d, err %v; want 3, 1 and boom", st.calls, st.scans, err)
+	}
+	// A call that rebuilt the others goes on: one trace that fails on every round must not hold a busy project to
+	// 1000 traces a round. The round takes the marks that wait, then reads the earlier summaries, and answers the error.
+	st = &refreshStore{answers: []int{1000, 1000, 3}, err: &core.TraceRefreshError{Failed: 1, Err: boom}, batches: 1}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 4 || st.scans != 2 {
+		t.Fatalf("a call of 1000 marks with one trace that fails: calls %d, scans %d, err %v; want 4, 2 and boom", st.calls, st.scans, err)
+	}
+	// A round whose context has ended reads nothing more.
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	st = &refreshStore{answers: []int{1}, err: boom, batches: 5}
+	if err := RefreshRound(ended, st); !errors.Is(err, boom) || st.scans != 0 {
+		t.Fatalf("a round whose context ended: scans %d, err %v; want 0 and boom", st.scans, err)
 	}
 }

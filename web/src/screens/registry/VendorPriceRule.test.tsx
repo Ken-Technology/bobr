@@ -39,7 +39,7 @@ function routes(writes: ApiRequest[]): FixtureRoute[] {
     ...inboxRoutes(),
   ];
 }
-// block is the vendor's price setting; its first line names the vendor in mono.
+// block is the vendor's price setting; its first line names the vendor, in the text face.
 const block = () => screen.getByText(/changes a price:/).closest('.rg-rule') as HTMLElement;
 
 describe('a vendor price setting', () => {
@@ -68,6 +68,8 @@ describe('a vendor price setting', () => {
     expect(block().textContent).toMatch(/^When fake-a changes a price:/);
     await user.click(within(block()).getByRole('button', { name: 'Change' }));
     const dialog = screen.getByRole('dialog', { name: 'Price changes at fake-a' });
+    // The vendor's name in the title is a name: the text face.
+    expect(within(dialog).getByText('Price changes at fake-a').querySelector('.mono, code')).toBeNull();
     await user.selectOptions(within(dialog).getByLabelText('When fake-a changes a price'), 'ignore');
     expect(within(dialog).getByText(ruleSentence('price_change', 'ignore'))).toBeTruthy();
     await user.type(within(dialog).getByLabelText('Note (optional)'), 'fake-a reprices daily');
@@ -78,6 +80,9 @@ describe('a vendor price setting', () => {
       spec: { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', catalog: { provider: 'fake-a' }, upstream: { new_model: 'ignore', price_change: 'ignore' } },
     });
     expect(writes[0].headers['X-Bobr-Reason']).toBe('fake-a reprices daily');
+    // The write ends with a toast: a sentence, verb first, with the article and a period.
+    await waitFor(() => expect([...document.querySelectorAll('.toasts [role="status"]')].map((t) => t.textContent)).toEqual(['Saved the price rule of fake-a.']));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it("goes back to the project's rule", async () => {
@@ -105,6 +110,8 @@ describe('a vendor price setting', () => {
     await user.selectOptions(within(dialog).getByLabelText('When fake-a changes a price'), 'auto');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect((await within(dialog).findByRole('alert')).textContent).toMatch(/^Someone else changed this vendor/);
+    // Nothing was saved, so no toast says so.
+    expect(document.querySelectorAll('.toasts [role="status"]')).toHaveLength(0);
   });
 
   it('after a conflict, a second Save writes on the latest version and keeps the other change', async () => {
@@ -186,7 +193,8 @@ describe('a vendor price setting', () => {
     await user.selectOptions(within(dialog).getByLabelText('When fake-a changes a price'), 'ignore');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(writes).toHaveLength(1));
-    expect(calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`)).toEqual(['PUT /admin/v1/objects/vendor/fake-a']);
+    // The header's question about the last 24 hours is a POST that reads (the analytics query): it writes nothing.
+    expect(calls.filter((c) => c.method !== 'GET' && c.path !== '/admin/v1/query').map((c) => `${c.method} ${c.path}`)).toEqual(['PUT /admin/v1/objects/vendor/fake-a']);
     expect(JSON.parse(writes[0].body!).spec).toEqual({ ...rich, upstream: { new_model: 'ignore', limits_change: 'auto', price_change: 'ignore' } });
   });
 

@@ -1,0 +1,166 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The charts of the kit: LineChart, BarChart and BarList. A series has its color in --c, from its place (ch-s1 to
+   ch-s8) or its tone (ch-other, ch-compare, ch-ok, ch-fail). */
+.ch-s1{--c:var(--series-1)}
+.ch-s2{--c:var(--series-2)}
+.ch-s3{--c:var(--series-3)}
+.ch-s4{--c:var(--series-4)}
+.ch-s5{--c:var(--series-5)}
+.ch-s6{--c:var(--series-6)}
+.ch-s7{--c:var(--series-7)}
+.ch-s8{--c:var(--series-8)}
+.ch-other,.ch-compare{--c:var(--series-other)}
+.ch-ok{--c:var(--series-ok)}
+.ch-fail{--c:var(--series-fail)}
+
+/* the plot, measured and drawn at its true size; one stop for the keyboard */
+.ch{position:relative;min-width:0}
+.ch-plot svg{display:block;width:100%;overflow:visible;touch-action:pan-y;border-radius:4px}
+.ch-plot svg:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ch-plot text{font-family:var(--sans);font-size:11px;fill:var(--muted)}
+.ch-grid{stroke:var(--line);stroke-width:1;shape-rendering:crispEdges}
+/* the zero line of a plot that reaches under it */
+.ch-grid.ch-zero{stroke:var(--line-strong)}
+/* the bucket read: a dashed hairline, and a dot on each series there, ringed in the color under the chart */
+.ch-hair{stroke:var(--line-strong);stroke-width:1;stroke-dasharray:3 3;pointer-events:none}
+.ch-mark{fill:var(--c);stroke:var(--ch-ground,transparent);stroke-width:2;pointer-events:none}
+.ch-line{fill:none;stroke:var(--c);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;transition:opacity 150ms var(--ease)}
+/* the folded rest is thin; a comparison is thin and dashed; a color used a second time (the ninth series on) is dashed */
+.ch-line.ch-other,.ch-line.ch-compare{stroke-width:1.5}
+.ch-line.ch-compare{stroke-dasharray:4 4}
+.ch-line.ch-rep{stroke-dasharray:7 4}
+.ch-line.ch-open{stroke-dasharray:4 5}
+.ch-line.ch-faded{opacity:.18}
+.ch-line.ch-selected{stroke-width:2.5}
+.ch-area{fill:var(--c);stroke:none;opacity:.06}
+.ch-area.ch-faded{opacity:.02}
+/* a value with a gap on both sides: a dot, as a line has nothing to join it to */
+.ch-dot{fill:var(--c);transition:opacity 150ms var(--ease)}
+.ch-dot.ch-faded{opacity:.18}
+/* BarChart: the series of a bucket stacked; the bars not read step back, and a bucket still open is lighter */
+.ch-bars{fill:var(--c)}
+.ch-bars.ch-faded{opacity:.18}
+.ch-bar{transition:opacity 150ms var(--ease)}
+.ch-bar.ch-open{opacity:.6}
+.ch-bar.ch-dim{opacity:.35}
+.ch-thr line{stroke:var(--series-fail);stroke-width:1.5;stroke-dasharray:5 4}
+/* the threshold's label ends where its line does; ringed in the color under the chart, so a series that crosses
+   it does not strike it through */
+.ch-plot .ch-thr text{fill:var(--series-fail);font-weight:500;paint-order:stroke;stroke:var(--ch-ground,var(--surface));stroke-width:3px;stroke-linejoin:round}
+/* a baseline band: the room between two values, in the neutral gray behind the lines, with its label over its
+   top edge at the right */
+.ch-band{fill:var(--series-other);opacity:.14}
+.ch-plot .ch-band-t{fill:var(--muted);font-weight:500}
+/* a series' own band: the room between its low and its high at each point, in its color behind the lines, and
+   fainter still when its line steps back; the legend's line for the bands has a gray block for a swatch */
+.ch-rib{fill:var(--c);stroke:none;opacity:.14;transition:opacity 150ms var(--ease)}
+.ch-rib.ch-faded{opacity:.04}
+/* a threshold named in the legend (threshold.legend): its line's dashes and color, red or amber with tone warn */
+.ch-legend i.ch-thr-k{width:14px;height:2px;margin-top:8px;border-radius:0;background:repeating-linear-gradient(90deg,var(--series-fail) 0 5px,transparent 5px 9px)}
+.ch-legend i.ch-thr-k.warn{background:repeating-linear-gradient(90deg,var(--amber-dot) 0 5px,transparent 5px 9px)}
+/* the dashed step of a chart told by its colors: the swatch is no series' color, as every line has the step */
+.ch-legend i.ch-any{--c:var(--muted)}
+/* the bar of a bucket that still runs, named in a bar chart's legend: a bar as light as that one, in the one series'
+   color or in no series' color */
+.ch-legend li > i.ch-open-k{width:6px;height:10px;margin-top:4px;border-radius:1px;opacity:.6}
+.ch-legend i.ch-rib-k{width:12px;height:8px;border-radius:2px;background:var(--series-other);opacity:.4}
+/* a flagged point: an amber ring around it, over the color under the chart, so the line shows through no ring */
+.ch-flag{fill:var(--ch-ground,var(--surface));stroke:var(--amber-dot);stroke-width:2;pointer-events:none}
+.ch-hit{cursor:crosshair}
+.ch-hit.ch-click{cursor:pointer}
+
+/* the tooltip: one for every series at that time, 180px to 280px wide (the chart narrows it to its room). The day
+   and the way to its calls share the first line. It is as long as its lines: in a short plot it lies over the
+   legend and the card's edge, and the chart moves it up by what would leave the window. Only one with links
+   takes the pointer. */
+.ch-tip{position:absolute;z-index:3;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;min-width:180px;max-width:280px;padding:8px 10px;border-radius:10px;background:var(--raised);box-shadow:var(--sh-menu);font-size:12.5px;color:var(--text-2);pointer-events:none;opacity:0;transition:opacity 150ms var(--ease)}
+.dark .ch-tip{box-shadow:var(--sh-main)}
+.ch-tip.on{opacity:1}
+.ch-tip.act{pointer-events:auto}
+.ch-tip .d{grid-column:1;grid-row:1;margin:0 0 3px;font-size:12px;font-weight:500;line-height:20px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch-tip-a{grid-column:2;grid-row:1;display:flex;align-items:center;gap:5px;height:20px;margin:0 0 3px;font-size:12px;color:var(--muted);white-space:nowrap}
+.ch-tip-a:hover{color:var(--text)}
+.ch-tip .r{grid-column:1 / -1;display:flex;align-items:center;gap:14px;justify-content:space-between;height:21px;min-width:0;color:inherit}
+/* a row that leads to its series' calls: the hover fill alone says so, and the numbers stay in one column */
+.ch-tip a.r{margin:0 -6px;padding:0 6px;border-radius:6px}
+.ch-tip a.r:hover,.ch-tip a.r:focus-visible{background:var(--hover)}
+/* a long name is cut, never its value: the name is a block, as a flex box draws no ellipsis */
+.ch-tip .r span,.ch-pin .r span{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch-tip .r span i,.ch-pin .r span i{margin-right:7px;vertical-align:middle}
+.ch-tip .r b,.ch-pin .r b{flex:none;font-weight:500;color:var(--text);white-space:nowrap}
+.ch-more{grid-column:1 / -1;height:21px;font-size:12px;line-height:21px;color:var(--muted)}
+/* what is flagged at the bucket read: a line under the series, with the ring of its mark */
+.ch-flagged{grid-column:1 / -1;display:flex;align-items:center;gap:7px;height:21px;min-width:0;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch-tip .ch-flagged i,.ch-pin .ch-flagged i{background:none;box-shadow:inset 0 0 0 2px var(--amber-dot)}
+
+/* a touch screen has no pointer to hold over the line: the reading is pinned under the plot, each line a finger
+   high, with the way to the calls last */
+.ch-pin{display:flex;flex-direction:column;margin-top:10px;padding:8px 10px;border-radius:10px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;color:var(--text-2)}
+.ch-pin .d{margin:0 0 4px;font-size:12px;font-weight:500;color:var(--muted)}
+.ch-pin .r{display:flex;align-items:center;gap:12px;justify-content:space-between;min-height:28px;min-width:0;color:inherit}
+/* a row that leads somewhere is a link under a finger */
+.ch-pin a.r{min-height:36px}
+.ch-pin .ch-tip-a{order:1;justify-content:space-between;height:44px;margin:6px -10px -8px;padding:0 10px;border-top:1px solid var(--line);font-size:12.5px;font-weight:500;color:var(--text)}
+
+/* swatches: a round dot; a line for a chart told by its stroke (one series, or one beside its comparison, dashed);
+   a ring for a color used a second time */
+.ch-tip i,.ch-pin i,.ch-legend i{display:inline-block;flex:none;width:8px;height:8px;border-radius:99px;background:var(--c,transparent)}
+.ch i.ch-ln{width:12px;height:2px;border-radius:2px}
+.ch i.ch-compare.ch-ln{width:14px;border-radius:0;background:repeating-linear-gradient(90deg,var(--c) 0 4px,transparent 4px 7px)}
+.ch i.ch-rep{background:none;box-shadow:inset 0 0 0 2px var(--c)}
+/* a series' swatch outside the chart (a row of a series table beside it): ch-sw with the series' class, which
+   seriesClass gives by its place or its tone; the same dot, line and ring as in the legend */
+.ch-sw{display:inline-block;flex:none;width:8px;height:8px;border-radius:99px;background:var(--c,transparent)}
+.ch-sw.ch-ln{width:12px;height:2px;border-radius:2px}
+.ch-sw.ch-compare.ch-ln{width:14px;border-radius:0;background:repeating-linear-gradient(90deg,var(--c) 0 4px,transparent 4px 7px)}
+.ch-sw.ch-rep{background:none;box-shadow:inset 0 0 0 2px var(--c)}
+
+/* the legend, flush left under the plot: a swatch, the name and, when the series has one, its value */
+.ch-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:12px 0 0;padding:0;list-style:none;font-size:12px;color:var(--text-2)}
+.ch-legend li{display:inline-flex;align-items:flex-start;gap:6px;min-width:0;max-width:100%;transition:opacity 150ms var(--ease)}
+.ch-legend li > i{margin-top:5px}
+.ch-legend li > i.ch-ln{margin-top:8px}
+.ch-legend li > span{min-width:0;overflow-wrap:anywhere}
+.ch-legend a{color:inherit}
+.ch-legend a:hover{text-decoration:underline;text-underline-offset:3px}
+.ch-legend li.ch-faded{opacity:.45}
+/* the series with no line to see, folded into one count */
+.ch-legend li.ch-fold{color:var(--muted);white-space:nowrap}
+
+/* dark: a filled bar is not the brightest thing on the page, and its legend dot is the same tone */
+.dark .ch-b .ch-bars:not(.ch-fail):not(.ch-other),.dark .ch-b .ch-legend i:not(.ch-fail):not(.ch-other),.dark .hb-t:not(.fail){opacity:.85}
+.dark .ch-b .ch-legend i.ch-open-k:not(.ch-fail):not(.ch-other){opacity:.5}
+.dark .ch-b .ch-bars.ch-other{fill:color-mix(in srgb,var(--text) 35%,transparent)}
+.dark .ch-b .ch-legend i.ch-other,.dark .ch-b .ch-tip i.ch-other,.dark .ch-b .ch-pin i.ch-other{background:color-mix(in srgb,var(--text) 35%,transparent)}
+
+/* numbers that line up or tick over are tabular; a name keeps its own hyphen */
+.ch-plot text,.ch-tip b,.ch-pin b,.ch-tip-a,.ch-more,.ch-lv,.hb-v{font-variant-numeric:tabular-nums}
+
+/* what only a screen reader gets: the table of the values, and the reading a key press moved */
+.ch-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* BarList: ranked keys, each a name, a bar and its value. A row with an address is one link, with a hover fill and
+   a chevron in the last column; the values end 20px in, under a chart card's total. */
+.hbars{display:grid;grid-template-columns:auto minmax(0,1fr) auto 20px;gap:0 10px;align-items:center;margin:0;padding:0;list-style:none;font-size:12.5px}
+.hbars.tall{padding:2px 0}
+.hbars li{display:contents}
+.hb-row{display:grid;grid-column:1 / -1;grid-template-columns:subgrid;align-items:center;min-height:28px;margin:0 -8px;padding:0 8px;border-radius:6px;color:inherit}
+.hbars.tall .hb-row{min-height:32px}
+a.hb-row{transition:background-color 150ms var(--ease)}
+a.hb-row:hover{background:var(--hover)}
+.hb-row .go{justify-self:end;color:var(--faint);opacity:0;transition:opacity 150ms var(--ease)}
+a.hb-row:hover .go,a.hb-row:focus-visible .go{opacity:1}
+.hb-l{max-width:150px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* a row with a value has a bar, 2px at least: a share under 1% is still a row of the list, not a gap in it */
+.hb-t{height:8px;min-width:2px;border-radius:2px 99px 99px 2px;background:var(--series-1)}
+.hb-t.fail{background:var(--series-fail)}
+.hb-v{text-align:right;color:var(--text)}
+/* a key with no value: the faint dash of an empty cell, so it does not read as a minus sign */
+.hb-none{color:var(--faint)}
+
+@media (max-width:767px){
+  /* a long name leaves the bars their room */
+  .hb-l{max-width:110px}
+}

@@ -38,10 +38,14 @@ const KEY_LIST = {
   next_cursor: '',
 };
 
-const STALE_NOTE = 'means the model picked for the call is not the one that ran.';
+// fact is a row of the open call's attributes: the value beside its label, null when the call has no such row.
+const fact = (label: string) => {
+  const rows = document.querySelector<HTMLElement>('.cpanel .pfacts')!;
+  return (within(rows).queryByText(label, { selector: 'dt' })?.nextElementSibling ?? null) as HTMLElement | null;
+};
 
-// meta is the panel's line of facts under its title.
-const meta = () => document.querySelector('.pmeta') as HTMLElement;
+// why is the sentence a flag says on hover, focus and a press: the description of the mark its word sits in.
+const why = (word: HTMLElement) => document.getElementById(word.closest('.term')!.getAttribute('aria-describedby')!)!.textContent;
 
 describe('calls: tenancy', () => {
   beforeEach(() => {
@@ -57,10 +61,11 @@ describe('calls: tenancy', () => {
     await screen.findByRole('link', { name: /support\.reply/ });
     expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('q')).toBe('payer:tenant');
 
-    const filter = screen.getByLabelText('Filter or call id');
-    expect((filter as HTMLInputElement).value).toBe('payer:tenant');
-    await user.clear(filter);
-    await user.type(filter, 'payer:operator{Enter}');
+    expect(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: 'Remove filter: Payer is tenant' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Payer is tenant' }));
+    await user.click(screen.getByRole('textbox', { name: 'Search calls' }));
+    await user.paste('payer:operator');
+    await user.keyboard('{Enter}');
     await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('q')).toBe('payer:operator'));
     expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('payer')).toBeNull();
     expect(window.location.hash).toBe('#/calls?q=payer%3Aoperator');
@@ -72,33 +77,27 @@ describe('calls: tenancy', () => {
     const fresh = row({ id: C, call_id: C, operation: 'support.fresh', picked: 'alt-1', model: 'alt-1', payer: 'operator', started_at: '2026-11-23T11:56:00Z' });
     renderWithApp({ routes: [list([paid, stale, fresh])], hash: '#/calls' });
 
-    const p = await screen.findByRole('link', { name: /support\.paid/ });
-    expect(within(p.querySelector<HTMLElement>('.c-vendor')!).getByText('tenant key').getAttribute('title')).toBe("Paid by the tenant's own key");
-    expect(within(p.querySelector<HTMLElement>('.c-meta')!).getByText('tenant key')).toBeTruthy(); // the phone's line keeps it too
-    expect(within(p).queryByText('stale')).toBeNull();
-    const s = screen.getByRole('link', { name: /support\.stale/ });
-    expect(within(s.querySelector<HTMLElement>('.c-model')!).getByText('stale').getAttribute('title')).toBe('Picked alt-1; small-1 ran');
-    // the phone's line keeps it too, with its title
-    expect(within(s.querySelector<HTMLElement>('.c-meta')!).getByText('stale').getAttribute('title')).toBe('Picked alt-1; small-1 ran');
-    expect(within(s).queryByText('tenant key')).toBeNull();
-    const f = screen.getByRole('link', { name: /support\.fresh/ });
-    expect(within(f).queryByText('stale')).toBeNull();
-    expect(within(f).queryByText('tenant key')).toBeNull();
+    const p = (await screen.findByRole('link', { name: /support\.paid/ })).closest('tr')!;
+    expect(within(p).getByText('Tenant key').getAttribute('title')).toBe("Paid by the tenant's own key");
+    expect(within(p).queryByText('Stale pick')).toBeNull();
+    const s = screen.getByRole('link', { name: /support\.stale/ }).closest('tr')!;
+    // The mark is the kit's flag, amber: its word is text in the row, and its sentence says which model ran.
+    const mark = within(s).getByText('Stale pick');
+    expect(mark.className).toBe('flag-w');
+    expect(mark.closest('.flag')!.className).toBe('term-w flag warn');
+    expect(why(mark)).toBe('Picked alt-1; small-1 ran');
+    expect(within(s).queryByText('Tenant key')).toBeNull();
+    const f = screen.getByRole('link', { name: /support\.fresh/ }).closest('tr')!;
+    expect(within(f).queryByText('Stale pick')).toBeNull();
+    expect(within(f).queryByText('Tenant key')).toBeNull();
   });
 
-  it('says what stale means above the list when a row is stale', async () => {
+  it('says what a stale pick is on the chip itself, with no line above the list', async () => {
     const stale = row({ id: B, call_id: B, operation: 'support.stale', picked: 'alt-1', model: 'small-1' });
     renderWithApp({ routes: [list([stale])], hash: '#/calls' });
-    await screen.findByRole('link', { name: /support\.stale/ });
-    const note = screen.getByText(STALE_NOTE).closest('.calls-note') as HTMLElement;
-    expect(within(note).getByText('stale')).toBeTruthy();
-  });
-
-  it('says nothing about stale when no row is', async () => {
-    const fresh = row({ id: C, call_id: C, operation: 'support.fresh', picked: 'alt-1', model: 'alt-1' });
-    renderWithApp({ routes: [list([fresh])], hash: '#/calls' });
-    await screen.findByRole('link', { name: /support\.fresh/ });
-    expect(screen.queryByText(STALE_NOTE)).toBeNull();
+    const s = (await screen.findByRole('link', { name: /support\.stale/ })).closest('tr')!;
+    expect(why(within(s).getByText('Stale pick'))).toBe('Picked alt-1; small-1 ran');
+    expect(document.querySelector('.calls-note')).toBeNull();
   });
 
   it('shows payer, key hint, privacy and pick in the detail', async () => {
@@ -107,12 +106,14 @@ describe('calls: tenancy', () => {
     });
     const { calls } = renderWithApp({ routes: [list([r]), detail(r), keys(KEY_LIST)], hash: `#/calls/${A}` });
     expect(await screen.findByText(`key ${KEY}, hint ...me-1`)).toBeTruthy();
-    const m = meta();
-    expect(m.textContent).toContain('Paid by tenant');
-    expect(within(m).getByText('zdr').parentElement?.textContent).toBe('Privacy zdr met');
-    expect(within(m).getByText('met')).toBeTruthy();
-    expect(within(m).getByText('alt-1').parentElement?.textContent).toBe('Picked alt-1');
-    expect(within(m).queryByText('stale')).toBeNull();
+    expect(fact('Tenant')!.querySelector('a')!.getAttribute('href')).toBe('#/tenants/acme');
+    expect(fact('Paid by')!.textContent).toBe(`Tenant key ${KEY}, hint ...me-1`);
+    expect(fact('Privacy')!.textContent).toBe('zdr met');
+    expect(within(fact('Privacy')!).getByText('met')).toBeTruthy();
+    // The model a pick chose is a model like any other: its tag, which is its link.
+    expect(fact('Picked')!.textContent).toBe('alt-1');
+    expect(fact('Picked')!.querySelector('a.chip')!.getAttribute('href')).toBe('#/models/alt-1');
+    expect(within(fact('Picked')!).queryByText('Stale pick')).toBeNull();
     const asked = calls.find((c) => c.path === '/admin/v1/tenants/acme/keys')!;
     expect(asked.query.get('limit')).toBe('500');
   });
@@ -120,11 +121,17 @@ describe('calls: tenancy', () => {
   it('shows a stale pick in the detail', async () => {
     const r = row({ id: A, call_id: A, picked: 'alt-1', model: 'small-1' });
     renderWithApp({ routes: [list([r]), detail(r)], hash: `#/calls/${A}` });
-    const pill = await screen.findByText('stale', { selector: '.pmeta .pill' });
-    expect(pill.getAttribute('title')).toBe('small-1 ran: the pick is no longer allowed');
-    expect(within(meta()).getByText('alt-1').parentElement?.textContent).toBe('Picked alt-1 stale');
-    expect(meta().textContent).toContain('Paid by operator'); // the store writes operator for a row with no payer
-    expect(meta().textContent).not.toContain('Privacy');
+    // The same flag as the list's row, with the list's sentence, and what it means in words beside it: no
+    // tooltip alone says it.
+    const flag = await screen.findByText('Stale pick', { selector: '.pfacts .flag-w' });
+    expect(flag.closest('.flag')!.className).toBe('term-w flag warn');
+    expect(why(flag)).toBe('Picked alt-1; small-1 ran');
+    // The row as read: the model, the flag's word, then the sentence (the flag's own tip is not part of it).
+    const line = fact('Picked')!.cloneNode(true) as HTMLElement;
+    line.querySelector('[role="tooltip"]')!.remove();
+    expect(line.textContent).toBe('alt-1 Stale pick small-1 ran: the pick is no longer allowed');
+    expect(fact('Paid by')!.textContent).toBe('Operator'); // the store writes operator for a row with no payer
+    expect(fact('Privacy')).toBeNull();
   });
 
   it('step 2\'s call', async () => {
@@ -132,12 +139,13 @@ describe('calls: tenancy', () => {
       id: A, call_id: A, operation: 'support.private', tenant: 't1', payer: 'operator', privacy: 'zdr', privacy_met: true, sensitive: true, vendor: 'fake-z',
     });
     const { calls } = renderWithApp({ routes: [list([r]), detail(r)], hash: `#/calls/${A}` });
-    expect(await screen.findByText('Not stored')).toBeTruthy();
-    const m = meta();
-    expect(m.textContent).toContain('Paid by operator');
-    expect(within(m).getByText('zdr').parentElement?.textContent).toBe('Privacy zdr met');
-    expect(within(m).getByText('met')).toBeTruthy();
-    expect(screen.getByText(/^This call required zero retention\./).textContent).toBe(
+    // The list's row says "Not stored" too, on its lock flag: this is the note in the place of the open call's text.
+    const input = await screen.findByRole('tabpanel');
+    expect(within(input).getByText('Not stored', { selector: '.note b' })).toBeTruthy();
+    expect(why(within(screen.getByRole('table', { name: 'Calls' })).getByText('Not stored'))).toBe('Not stored: the call required zero retention, so bobr keeps no text of it');
+    expect(fact('Paid by')!.textContent).toBe('Operator');
+    expect(fact('Privacy')!.textContent).toBe('zdr met');
+    expect(within(input).getByText(/^This call required zero retention\./).textContent).toBe(
       'This call required zero retention. bobr keeps tokens, cost and timing for it, but never the request or response text.',
     );
     expect(screen.queryByText(/is marked sensitive/)).toBeNull();
@@ -152,9 +160,11 @@ describe('calls: tenancy', () => {
     await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/tenants/acme/keys')).toBe(true));
     expect(await screen.findByText(`key ${KEY}`)).toBeTruthy();
     expect(screen.queryByText(/hint/)).toBeNull();
-    expect(meta().textContent).toContain('Paid by tenant');
-    expect(screen.getByText('Attempts')).toBeTruthy();
-    expect(screen.getByText('Tokens')).toBeTruthy();
+    expect(fact('Paid by')!.textContent).toBe(`Tenant key ${KEY}`);
+    // In the panel: the list behind it has a Tokens column too.
+    const panel = within(document.querySelector<HTMLElement>('.cpanel')!);
+    expect(panel.getByText('Attempts')).toBeTruthy();
+    expect(panel.getByText('Tokens')).toBeTruthy();
   });
 
   it('shows the key id alone when the list no longer has it', async () => {
@@ -173,7 +183,7 @@ describe('calls: tenancy', () => {
       const r = row({ id: A, call_id: A, tenant, payer: 'tenant', tenant_key_id: KEY });
       const { calls } = renderWithApp({ routes: [browser, list([r]), detail(r)], hash: `#/calls/${A}` });
       expect(await screen.findByText(`key ${KEY}`)).toBeTruthy();
-      expect(meta().textContent).toContain('Paid by tenant');
+      expect(fact('Paid by')!.textContent).toBe(`Tenant key ${KEY}`);
       expect(calls.filter((c) => /\/keys(\/|$)/.test(new URL(c.path, 'http://h').pathname))).toEqual([]);
       expect(screen.queryByText(/hint/)).toBeNull();
     });
@@ -185,13 +195,13 @@ describe('calls: tenancy', () => {
     });
     renderWithApp({ routes: [list([r]), detail(r)], hash: '#/calls' });
     const link = await screen.findByRole('link', { name: /support\.reply/ });
-    expect(link.querySelector('.c-st .st')?.textContent).toBe('Refused');
+    expect(within(link.closest('tr')!).getByRole('img', { name: 'Refused' })).toBeTruthy();
 
     window.location.hash = `#/calls/${A}`;
-    expect(await screen.findByText('Refused: No vendor meets the privacy need')).toBeTruthy();
-    const m = meta();
-    expect(within(m).getByText('region=eu').parentElement?.textContent).toBe('Privacy region=eu not met');
-    const notMet = within(m).getByText('not met');
+    const ledger = await screen.findByRole('region', { name: 'Attempts' });
+    expect(within(ledger).getByText('No vendor meets the privacy need').classList.contains('warn')).toBe(true);
+    expect(fact('Privacy')!.textContent).toBe('region=eu not met');
+    const notMet = within(fact('Privacy')!).getByText('not met');
     expect(notMet.classList.contains('fail')).toBe(true);
   });
 });

@@ -5,7 +5,9 @@
 // support-bot that called a model, looked up an order, searched the knowledge base, failed a
 // refund, and called a model through the gateway, which fell back from fake-a to fake-b: call 23 of
 // the calls fixtures, whose trace this is, so the step, its call panel and the panel's trace link
-// agree. Each span's text answers GET .../spans/<span_id>. Every other trace of the list opens as
+// agree. The model call the run made itself names its vendor as an app's instrumentation does
+// (gen_ai.provider.name), the vendor of its ledger row. Each span's text answers GET
+// .../spans/<span_id>. Every other trace of the list opens as
 // these spans fitted to its row (runOf), every other trace id of a call opens as bobr builds a trace
 // from its ledger rows (callTrace), and every trace answers its agent graph (graphOf). Only fixtures
 // mode and tests load this file.
@@ -14,7 +16,7 @@ import type { CallRow } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { callRowsOf } from '../calls/fixtures';
 import type { TraceScore } from './Feedback';
-import { AGENT_START, AGENT_TRACE, listFixtures, summary, TRACES } from './fixtures_list';
+import { AGENT_START, AGENT_TRACE, listFixtures, RUN_MS, runCallsOf, summary, TRACES } from './fixtures_list';
 import type { TraceSummary } from './list';
 import type { CallNode, SpanDetail, TraceDetail, TraceSpan } from './traces';
 
@@ -24,7 +26,6 @@ type GraphNode = components['schemas']['GraphNode'];
 type GraphEdge = components['schemas']['GraphEdge'];
 
 const ROOT = 'b7ad6b7169203331';
-const RUN_MS = 3700;
 // at is the time ms into the agent run.
 export const at = (ms: number) => new Date(AGENT_START + ms).toISOString();
 
@@ -51,7 +52,8 @@ export const AGENT_SPANS: TraceSpan[] = [
     cost_usd: 0.026967, input_tokens: 2739, cache_read_tokens: 1920, reasoning_tokens: 743, output_tokens: 271, calls: 2,
   }),
   span(2, '00f067aa0ba90201', 'chat', 'generation', 100, 900,
-    { kind: 'client', operation: 'support-bot.chat', model: 'small-1', call_id: '019b7680-0064-7000-8000-000000000002', has_text: true, ...S2_COST }),
+    { kind: 'client', operation: 'support-bot.chat', model: 'small-1', call_id: '019b7680-0064-7000-8000-000000000002', has_text: true,
+      attributes: { 'gen_ai.provider.name': 'fake-a' }, ...S2_COST }),
   span(3, '00f067aa0ba90202', 'execute_tool lookup_order', 'tool', 950, 1100, { tool: 'lookup_order', has_text: true }),
   span(4, '00f067aa0ba90203', 'retrieval', 'retriever', 1100, 1300, { has_text: true }),
   span(5, '00f067aa0ba90204', 'execute_tool refund', 'tool', 1300, 1400, {
@@ -107,35 +109,50 @@ export const AGENT_DETAIL: TraceDetail = {
 };
 
 // runOf is a list row's trace: the agent run's spans under the row's id, root span and agent, moved to
-// its start and stretched to its duration, its cost and tokens split between the two model calls (a
-// third on the first). A failed row keeps the failed refund; any other leaves the refund out. Its
-// gateway call is not in the calls fixtures, so it has no call node and its spans name no call.
+// its start and stretched to its duration. Its two model-call steps are the run's two rows of the ledger
+// (runCallsOf), which bobr ingested from these spans: each names its row, has the row's cost and tokens, and names
+// the row's vendor as its instrumentation wrote it. A
+// failed row keeps the failed refund; any other leaves the refund out. The run called no model through the
+// gateway, so it has no call node.
+// The root span is named by its agent. A row named otherwise is a trace its app named, and the root says
+// so (trace_name). A row whose root failed (root_status) has a failed root span, after the refund in the
+// steps that failed.
 function runOf(t: TraceSummary): TraceDetail {
-  const agent = t.name.replace(/^invoke_agent /, '');
+  const agent = t.agents[0] ?? t.name.replace(/^invoke_agent /, '');
+  const rootName = `invoke_agent ${agent}`;
+  const rootFailed = t.root_status === 'error';
   const start = Date.parse(t.started_at);
   const time = (iso: string) => new Date(start + Math.round(((Date.parse(iso) - AGENT_START) * t.duration_ms) / RUN_MS)).toISOString();
   const failed = t.status === 'error';
   const root = t.root_span_id ?? '';
-  const first = { cost_usd: Math.round((t.cost_usd / 3) * 1e6) / 1e6, input_tokens: Math.round(t.input_tokens / 3), output_tokens: Math.round(t.output_tokens / 3) };
+  const [first, second] = runCallsOf(t.trace_id).map((r) => ({
+    call_id: r.id, operation: r.operation, cost_usd: r.cost_usd ?? 0, input_tokens: r.usage?.input_tokens ?? 0,
+    cache_read_tokens: r.usage?.cache_read_tokens ?? 0, output_tokens: r.usage?.output_tokens ?? 0,
+    ...(r.vendor && { attributes: { 'gen_ai.provider.name': r.vendor } }),
+  }));
   const [s1, s2, s3, s4, s5, s6] = AGENT_SPANS;
   const spans = [
     {
-      ...s1, span_id: root, name: t.name, agent, user_id: t.user_id, session_id: t.session_id, tags: t.tags,
+      ...s1, span_id: root, name: rootName, ...(t.name !== rootName && { trace_name: t.name }), agent, user_id: t.user_id,
+      session_id: t.session_id, tags: t.tags,
       attributes: { 'gen_ai.operation.name': 'invoke_agent', 'gen_ai.agent.name': agent }, cost_usd: t.cost_usd, input_tokens: t.input_tokens,
       cache_read_tokens: t.cache_read_tokens, reasoning_tokens: t.reasoning_tokens, output_tokens: t.output_tokens,
+      ...(rootFailed && { status: 'error' as const, level: 'error' as const, error_type: 'ToolError' }),
     },
-    { ...s2, call_id: undefined, ...first },
+    { ...s2, ...first },
     s3, s4, ...(failed ? [s5] : []),
-    {
-      ...s6, via_gateway: false, cost_usd: Math.round((t.cost_usd - first.cost_usd) * 1e9) / 1e9, input_tokens: t.input_tokens - first.input_tokens,
-      cache_read_tokens: t.cache_read_tokens, reasoning_tokens: t.reasoning_tokens, output_tokens: t.output_tokens - first.output_tokens,
-    },
+    { ...s6, via_gateway: false, reasoning_tokens: t.reasoning_tokens, ...second },
   ].map((s, i): TraceSpan => ({
     ...s, trace_id: t.trace_id, parent_span_id: i ? root : '', service: agent, caller: agent,
     started_at: time(s.started_at), ended_at: time(s.ended_at), latency_ms: Date.parse(time(s.ended_at)) - Date.parse(time(s.started_at)),
     received_at: new Date(start + 600_000).toISOString(), events: s.events?.map((e) => ({ ...e, at: time(e.at) })),
   }));
-  return { trace: t, spans, calls: [], steps: stepsOf(spans), failing: failed ? AGENT_DETAIL.failing : [] };
+  // The steps that failed, the deepest first: the refund, then the root when it failed too.
+  const failing: TraceDetail['failing'] = failed ? [
+    ...AGENT_DETAIL.failing,
+    ...(rootFailed ? [{ id: root, kind: 'span' as const, type: 'agent', name: rootName, error_type: 'ToolError', depth: 0 }] : []),
+  ] : [];
+  return { trace: t, spans, calls: [], steps: stepsOf(spans), failing };
 }
 
 const hex16 = (uuid: string) => uuid.replace(/-/g, '').slice(-16);

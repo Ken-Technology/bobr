@@ -18,6 +18,7 @@ import {
 } from 'react';
 import { count } from '../lib/format';
 import { Icon, IconButton } from './kit';
+import { roomOf } from './Popover';
 import '../styles/combobox.css';
 
 export interface Option { value: string; label?: string; hint?: string; group?: string; disabled?: boolean }
@@ -33,8 +34,11 @@ function named<P extends Named>(p: P) {
   return [{ id, describedBy, invalid: invalid === true || invalid === 'true', label, labelledBy }, rest] as const;
 }
 
-// The list draws at most LIMIT matches, so a list of thousands stays fast.
+// The list draws LIMIT matches at first, and LIMIT more each time it is scrolled to its end or the arrow keys
+// pass the last one drawn: a list of thousands opens fast, and every option can be reached.
 const LIMIT = 50;
+// How near its end, in px, a scrolled list draws its next rows: a row and a half.
+const NEAR_END = 48;
 // AUTO makes the default row active (firstRow): until the arrow keys move, it is the row Enter and Tab take.
 const AUTO = -1;
 
@@ -149,9 +153,10 @@ function typedOver(shown: string, next: string): string {
   return next.slice(start, next.length - end);
 }
 
-// drawn is the matches the list draws: the first LIMIT, and the picked option and the one the typed text
-// names wherever they are, first.
-function drawn(matches: Option[], keep: (string | null | undefined)[]): Option[] {
+// ordered is the matches in the order the list draws them, and lead, how many of them it moved to the front:
+// the picked option and the one the typed text names, when they are past the first LIMIT, so the list opens
+// with them in it. Every other match keeps its place.
+function ordered(matches: Option[], keep: (string | null | undefined)[]): { all: Option[]; lead: number } {
   const first = matches.slice(0, LIMIT);
   const extra: Option[] = [];
   for (const v of keep) {
@@ -159,7 +164,8 @@ function drawn(matches: Option[], keep: (string | null | undefined)[]): Option[]
     const o = matches.find((x) => x.value === v);
     if (o) extra.push(o);
   }
-  return [...extra, ...first];
+  if (!extra.length) return { all: matches, lead: 0 };
+  return { all: [...extra, ...matches.filter((o) => !extra.includes(o))], lead: extra.length };
 }
 
 // disabledBox says the box cannot be used: its own disabled prop, or a disabled fieldset around it.
@@ -169,8 +175,10 @@ function toRow(o: Option, on: boolean, off: boolean): Row {
   return { value: o.value, label: o.label ?? o.value, hint: o.hint, group: o.group ?? '', on, off };
 }
 
-// GAP is the space between the field and its open list (.combo-pop's top in combobox.css).
+// GAP is the space between the field and its open list (.combo-pop's top in combobox.css), EDGE what a list
+// wider than its field keeps to a side of its room.
 const GAP = 4;
+const EDGE = 8;
 
 // viewOf is the part of the window el can be seen in: the window, cut by every box around el that clips
 // what overflows it (a drawer's scroll area ends above its footer).
@@ -196,14 +204,17 @@ function scrollerOf(el: Element): HTMLElement | null {
   return null;
 }
 
-// OptionList is the open list: rows under their group's name, then a line for what is not drawn. It
+// OptionList is the open list: rows under their group's name, then a line for what is not drawn yet. It
 // opens in view: the box it scrolls in scrolls down as far as it needs and can, and a list still cut
-// off below, with more room above the field than below it, opens upward.
-function OptionList({ id, rows, at, more, loading, emptyText, note, multi, onPick }: {
+// off below, with more room above the field than below it, opens upward. It draws the first rows of all
+// (first of them), and the next LIMIT when it is scrolled to its end, or all up to the row the arrow keys
+// are on; other text typed (query) starts it over.
+function OptionList({ id, rows: all, at, first, query, loading, emptyText, note, multi, onPick }: {
   id: string;
   rows: Row[];
   at: number;
-  more: number;
+  first: number;
+  query: string;
   loading?: boolean;
   emptyText: string;
   note?: string;
@@ -212,6 +223,13 @@ function OptionList({ id, rows, at, more, loading, emptyText, note, multi, onPic
 }) {
   const pop = useRef<HTMLDivElement>(null);
   const [up, setUp] = useState(false);
+  // grown is how many rows past the first ones a scroll has added, for the text it was added under.
+  const [grown, setGrown] = useState({ query, by: 0 });
+  const by = grown.query === query ? grown.by : 0;
+  // The row the arrow keys are on is always drawn, with the rest of its LIMIT.
+  const limit = at < first + by ? first + by : first + Math.ceil((at + 1 - first) / LIMIT) * LIMIT;
+  const rows = all.length > limit ? all.slice(0, limit) : all;
+  const more = all.length - rows.length;
   useLayoutEffect(() => {
     const el = pop.current;
     const box = el?.parentElement;
@@ -225,6 +243,20 @@ function OptionList({ id, rows, at, more, loading, emptyText, note, multi, onPic
     const field = box.getBoundingClientRect();
     if (end() > view.bottom && field.top - view.top > view.bottom - field.bottom) setUp(true);
   }, []);
+  // On a phone the list is as wide as its longest option asks (combobox.css), so it may be wider than its field.
+  // It is never wider than its room, the window or the box that clips around it, and slides back by what would
+  // leave the room at the right, as a popover does. Measured after every draw: other rows ask another width.
+  useLayoutEffect(() => {
+    const el = pop.current;
+    const box = el?.parentElement;
+    if (!el || !box) return;
+    const room = roomOf(el);
+    el.style.maxWidth = `${Math.max(box.getBoundingClientRect().width, room.right - room.left - 2 * EDGE)}px`;
+    el.style.removeProperty('translate');
+    const r = el.getBoundingClientRect();
+    const over = Math.min(r.right - (room.right - EDGE), r.left - (room.left + EDGE));
+    if (r.width > 0 && over > 0) el.style.setProperty('translate', `${-Math.round(over)}px`);
+  });
   const parts: { group: string; rows: [Row, number][] }[] = [];
   rows.forEach((r, i) => {
     const last = parts[parts.length - 1];
@@ -248,7 +280,10 @@ function OptionList({ id, rows, at, more, loading, emptyText, note, multi, onPic
     // Pressing in the list keeps the focus in the input.
     <div ref={pop} className={cx('combo-pop', up && 'up')} onMouseDown={(e) => e.preventDefault()}>
       <div role="listbox" id={id} aria-label="Options" aria-multiselectable={multi || undefined} aria-busy={loading || undefined}
-        className="combo-list">
+        className="combo-list" onScroll={(e) => {
+          const el = e.currentTarget;
+          if (more > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_END) setGrown({ query, by: limit - first + LIMIT });
+        }}>
         {parts.map((p, n) => p.group ? (
           <div key={n} role="group" aria-labelledby={`${id}-g${n}`}>
             <div id={`${id}-g${n}`} className="combo-group">{p.group}</div>
@@ -268,7 +303,8 @@ function OptionList({ id, rows, at, more, loading, emptyText, note, multi, onPic
 // that hold it, then the rows only a hint matches; the arrow keys move in it, Enter and Tab pick, Escape
 // closes it and keeps the value. With text typed and the arrow keys not used, Enter and Tab take the
 // option the text names (its value or label), else with allowCustom the text, else the first match.
-// It draws at most 50 matches and says how many more there are.
+// It draws 50 matches at first and says how many more there are; scrolling the list to its end, or moving
+// past its last row with the arrow keys, draws the next ones, so every option can be reached.
 // allowCustom lets the typed text be the value when no option is it; clearable shows a clear button.
 // Typing into a field that shows a value starts a new search with what is typed. The open list always
 // draws the picked option. Leaving the input takes the option the text names (or, with allowCustom,
@@ -297,9 +333,10 @@ export function Combobox({ value, options, onChange, placeholder, allowCustom, c
   const matches = useMatches(index, query ?? '');
   const text = query?.trim() ?? '';
   const exact = text ? findNamed(matches, text) : undefined;
-  const shownMatches = drawn(matches, [value, exact?.value]);
-  const rows: Row[] = shownMatches.map((o) => toRow(o, o.value === value, !!o.disabled));
-  if (allowCustom && text && !index.byValue.has(text)) rows.unshift({ value: text, label: `Use "${text}"`, group: '', on: false, off: false, custom: true });
+  const { all, lead } = ordered(matches, [value, exact?.value]);
+  const rows: Row[] = all.map((o) => toRow(o, o.value === value, !!o.disabled));
+  const custom = !!allowCustom && text !== '' && !index.byValue.has(text);
+  if (custom) rows.unshift({ value: text, label: `Use "${text}"`, group: '', on: false, off: false, custom: true });
   const list = useList(rows, query === null ? value : (exact?.value ?? null), text !== '');
   const shown = value === null ? '' : (index.byValue.get(value)?.label ?? value);
 
@@ -383,7 +420,7 @@ export function Combobox({ value, options, onChange, placeholder, allowCustom, c
         <Icon name="chev" size={14} className="combo-chev" />
       </div>
       {list.open && (
-        <OptionList id={list.id} rows={rows} at={list.at} more={matches.length - shownMatches.length} loading={loading}
+        <OptionList id={list.id} rows={rows} at={list.at} first={LIMIT + lead + (custom ? 1 : 0)} query={text} loading={loading}
           emptyText={emptyText} onPick={pick} />
       )}
     </div>
@@ -419,11 +456,10 @@ export function MultiSelect({ value, options, onChange, placeholder, allowCustom
   const matches = useMatches(index, query);
   const text = query.trim();
   const exact = text ? findNamed(matches, text) : undefined;
-  const shownMatches = drawn(matches, [exact?.value]);
-  const rows: Row[] = shownMatches.map((o) => toRow(o, picked.has(o.value), !!o.disabled || (full && !picked.has(o.value))));
-  if (allowCustom && text && !index.byValue.has(text) && !picked.has(text)) {
-    rows.unshift({ value: text, label: `Add "${text}"`, group: '', on: false, off: full, custom: true });
-  }
+  const { all, lead } = ordered(matches, [exact?.value]);
+  const rows: Row[] = all.map((o) => toRow(o, picked.has(o.value), !!o.disabled || (full && !picked.has(o.value))));
+  const custom = !!allowCustom && text !== '' && !index.byValue.has(text) && !picked.has(text);
+  if (custom) rows.unshift({ value: text, label: `Add "${text}"`, group: '', on: false, off: full, custom: true });
   const list = useList(rows, exact?.value ?? null, text !== '', true);
   const labelOf = (v: string) => index.byValue.get(v)?.label ?? v;
   const lineId = useId();
@@ -541,7 +577,7 @@ export function MultiSelect({ value, options, onChange, placeholder, allowCustom
         <Icon name="chev" size={14} className="combo-chev" />
       </div>
       {list.open && (
-        <OptionList id={list.id} rows={rows} at={list.at} more={matches.length - shownMatches.length} loading={loading}
+        <OptionList id={list.id} rows={rows} at={list.at} first={LIMIT + lead + (custom ? 1 : 0)} query={text} loading={loading}
           emptyText={emptyText} note={full ? `You can pick at most ${max}. Remove one to pick another.` : undefined} multi
           onPick={toggle} />
       )}

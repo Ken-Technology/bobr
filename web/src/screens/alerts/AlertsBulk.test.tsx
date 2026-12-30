@@ -84,8 +84,8 @@ describe('alerts bulk', () => {
     // The review says the day picked in the person's time, as the panel does, not the UTC time stored.
     const picked = `${new Date(`${day}T00:00:00`).toLocaleString('en-US', { month: 'short', day: 'numeric' })}, 00:00`;
     const item = (name: string) => within(review).getByText(name).closest('li')!.textContent!;
-    expect(item('shop-latency')).toContain(`Muted until ${picked}.`);
-    expect(item('cost-spike')).toMatch(new RegExp(`Muted until ${picked} \\(was until \\w{3} \\d{1,2}, \\d\\d:\\d\\d\\)\\.`));
+    expect(item('shop-latency')).toContain(`Mutes it until ${picked}.`);
+    expect(item('cost-spike')).toMatch(new RegExp(`Mutes it until ${picked} \\(was until \\w{3} \\d{1,2}, \\d\\d:\\d\\d\\)\\.`));
     expect(review.textContent).not.toMatch(/\d{4}-\d\d-\d\dT/);
   });
 
@@ -104,7 +104,7 @@ describe('alerts bulk', () => {
       ['shop-latency', {}], // not muted and not sending to team-slack: left as is
     ]);
     expect(within(drawer).getByText(/Already as asked, left as is/).textContent).toContain('shop-latency');
-    expect(within(drawer).getByText('Unmuted.')).toBeTruthy();
+    expect(within(drawer).getByText('Unmutes it.')).toBeTruthy();
     expect(within(drawer).getByRole('button', { name: 'Apply 1 change' })).toBeTruthy();
   });
 
@@ -114,7 +114,7 @@ describe('alerts bulk', () => {
     expect(window.location.hash).toBe('#/alerts');
     expect(within(bar()).getByText('1 selected')).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: 'shop-latency' })).toBeNull();
-    await user.click(screen.getByText('latency p95 above 4.0 s over 10 minutes'));
+    await user.click(screen.getByText('Latency p95 is over 4.0 s in the last 10 minutes'));
     expect(window.location.hash).toBe('#/alerts/shop-latency');
     expect(await screen.findByRole('complementary', { name: 'shop-latency' })).toBeTruthy();
   });
@@ -139,7 +139,7 @@ describe('alerts bulk', () => {
     const drawerOf = async (user: ReturnType<typeof answer>) => {
       await tick(user, 'shop-latency');
       await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
-      return screen.getByRole('dialog', { name: 'Edit settings · 1 alert' });
+      return screen.getByRole('dialog', { name: 'Edit settings · shop-latency' });
     };
 
     // Still reading: no hint yet.

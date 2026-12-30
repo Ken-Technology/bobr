@@ -2,14 +2,22 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Invented analytics for `pnpm demo`: POST /admin/v1/query over the whole catalog of measures and
-// dimensions, and the saved views of GET, PUT and DELETE /admin/v1/views. Each operation's hour is a
-// few slices of calls (first tries that hit or miss the cache, cut at the length limit, errors, and
-// fallbacks to another vendor), each with every dimension and the sums the measures are made from.
-// The numbers come from the hour and the operation alone, so every range and dimension add up to the
-// same totals. Fixtures are for the demo only: the parser here is a small copy of the grammar, and
-// the server's (internal/analytics/where.go) is the one the app trusts.
+// dimensions, and the saved views of GET, PUT and DELETE /admin/v1/views. The query adds up the rows of the
+// demo's ledger (src/fixtures/ledger.ts), the same rows the call list lists and the spend report sums, so a
+// chart, its total and the calls it opens are one count. Each row is an attempt with every dimension, and gives
+// the sums the measures are made from. Under ?fixture=empty the query is answered over no calls: the transport
+// empties GET lists, and this read is a POST. Fixtures are for the demo only: the parser here is a small copy of
+// the grammar, and the server's (internal/analytics/where.go) is the one the app trusts.
+// A trace or span measure is answered over the demo's own traces (../traces/fixtures_list.ts), each with the
+// steps its page shows, so a chart of traces counts what the Traces list lists.
 import type { components } from '../../api/schema';
+import { emptyDemo } from '../../fixtures/empty';
+import { type Entry, fieldOf, ledgerNow, scan } from '../../fixtures/ledger';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { AGENT_SPANS } from '../traces/fixtures';
+import { matcher, TRACES } from '../traces/fixtures_list';
+import { TRACE_BYS, TRACE_MEASURES, type TraceSummary } from '../traces/list';
+import type { TraceSpan } from '../traces/traces';
 import { BYS, MEASURES } from './analytics';
 
 type QuerySpec = components['schemas']['QuerySpec'];
@@ -17,52 +25,10 @@ type QueryResult = components['schemas']['QueryResult'];
 type QueryRow = components['schemas']['QueryRow'];
 type Filter = components['schemas']['Filter'];
 type SavedView = components['schemas']['View'];
+type DashboardChart = components['schemas']['DashboardChart'];
 
-interface Op {
-  operation: string;
-  group: string;
-  model: string;
-  vendor: string;
-  base: number; // dollars a day on a weekday
-  latency: number; // mean ms of an ok attempt
-  input: number; // tokens an attempt sends
-  output: number;
-  reasoning?: number;
-  stream?: boolean;
-  cacheable?: boolean;
-  unpriced?: boolean;
-  prompt?: string;
-}
-
-const SMALL = ['lookup', 'translate', 'summarize', 'extract', 'tag', 'detect-lang', 'spellcheck', 'title', 'redact', 'score',
-  'route', 'format'];
-const MODELS = ['small-1', 'small-2', 'embed-1'];
-const VENDORS = ['fake-a', 'fake-b', 'fake-c'];
-const OPS: Op[] = [
-  { operation: 'support.reply', group: 'support', model: 'large-1', vendor: 'fake-a', base: 310, latency: 1900, input: 1800, output: 320,
-    stream: true, cacheable: true, prompt: 'support.reply@3' },
-  { operation: 'support.classify', group: 'support', model: 'small-1', vendor: 'fake-b', base: 64, latency: 420, input: 600, output: 8,
-    cacheable: true, prompt: 'support.classify@5' },
-  { operation: 'search.embed', group: 'search', model: 'embed-1', vendor: 'fake-c', base: 41, latency: 130, input: 400, output: 0 },
-  { operation: 'search.rerank', group: 'search', model: 'small-2', vendor: 'fake-b', base: 92, latency: 310, input: 900, output: 20 },
-  { operation: 'agents.plan', group: 'agents', model: 'large-1', vendor: 'fake-c', base: 175, latency: 4600, input: 3200, output: 600,
-    reasoning: 900, stream: true, cacheable: true },
-  ...SMALL.map((name, i): Op => ({
-    operation: `tools.${name}`,
-    group: 'tools',
-    model: MODELS[i % 3],
-    vendor: VENDORS[(i + 1) % 3],
-    base: 1.5 + ((i * 7) % 12) * 0.5,
-    latency: 220 + 30 * (i % 4),
-    input: 500,
-    output: 80,
-    unpriced: name === 'extract' || name === 'tag',
-  })),
-];
-const ERROR_RATE: Record<string, number> = { 'fake-a': 0.004, 'fake-b': 0.018, 'fake-c': 0.008 };
-const FALLBACK: Record<string, string> = { 'fake-a': 'fake-b', 'fake-b': 'fake-c', 'fake-c': 'fake-a' };
+// What a vendor bills against what its price list says, as a share: the demo's price drift.
 const DRIFT: Record<string, number> = { 'fake-a': 0.002, 'fake-b': 0.031, 'fake-c': -0.012 };
-const TENANTS = ['blue fox', 'red-owl', 'green-elk'];
 const NUMERIC = ['cost', 'latency', 'ttft', 'tokens', 'attempt', 'tier'];
 const KEYS = [...BYS.map((b) => b.name), 'trace_id', 'call_id', 'model_version', 'tagged', ...NUMERIC.filter((k) => k !== 'attempt' && k !== 'tier')];
 const ALIASES: Record<string, string> = { op: 'operation', error: 'error_kind', cache: 'cache_status' };
@@ -78,7 +44,9 @@ type Sums = Record<(typeof SUMS)[number], number>;
 const zero = (): Sums => Object.fromEntries(SUMS.map((k) => [k, 0])) as Sums;
 const div = (a: number, b: number) => (b ? a / b : 0);
 
-const VALUE: Record<string, (s: Sums) => number> = {
+// A measure of the sums. Time to first token is null over attempts that streamed nothing, as the server answers
+// a percentile of no rows: such a model or operation has no value, not a value of 0.
+const VALUE: Record<string, (s: Sums) => number | null> = {
   calls: (s) => s.calls,
   attempts: (s) => s.attempts,
   errors: (s) => s.errors,
@@ -102,123 +70,53 @@ const VALUE: Record<string, (s: Sums) => number> = {
   latency_p95_ms: (s) => div(s.lat, s.ok) * 1.9,
   latency_p99_ms: (s) => div(s.lat, s.ok) * 2.8,
   call_latency_p95_ms: (s) => div(s.callLat, s.calls) * 1.9,
-  ttft_p50_ms: (s) => div(s.ttft, s.streamOk) * 0.8,
-  ttft_p95_ms: (s) => div(s.ttft, s.streamOk) * 1.7,
+  ttft_p50_ms: (s) => (s.streamOk ? (s.ttft / s.streamOk) * 0.8 : null),
+  ttft_p95_ms: (s) => (s.streamOk ? (s.ttft / s.streamOk) * 1.7 : null),
   truncated_share: (s) => div(s.truncated, s.ok),
   unpriced_calls: (s) => s.unpriced,
   price_drift: (s) => div(s.driftNum, s.driftDen),
 };
 
-// Slice is a group of attempts of one operation in one hour that share every dimension.
-interface Slice { dims: Record<string, string>; num: Record<string, number>; sums: Sums }
-
-type Kind = 'miss' | 'hit' | 'length' | 'error' | 'fallback';
-
-// slicesOf is one operation's hour that starts at t, as slices.
-function slicesOf(op: Op, index: number, t: number): Slice[] {
-  const n = Math.floor(t / HOUR);
-  const d = new Date(t);
-  const weekend = d.getUTCDay() === 0 || d.getUTCDay() === 6;
-  const shape = 1 + 0.6 * Math.sin((2 * Math.PI * (d.getUTCHours() - 9)) / 24);
-  const cost = (op.base / 24) * shape * (weekend ? 0.62 : 1) * (1 + 0.1 * Math.sin(n * 1.3 + index));
-  const calls = Math.round(cost * 12);
-  if (!calls) return [];
-  const spike = op.vendor === 'fake-b' && n % 17 === 0 ? 6 : 1;
-  const errors = Math.round(calls * ERROR_RATE[op.vendor] * spike * (1 + 0.5 * Math.sin(n * 0.7 + index)));
-  const retried = Math.round(errors * 0.7);
-  const failed = errors - retried;
-  const first = Math.max(0, calls - failed - retried);
-  const truncated = op.output ? Math.round(first * 0.02) : 0;
-  const hits = op.cacheable ? Math.round((first - truncated) * 0.35) : 0;
-  const per = cost / calls;
-  const latency = op.latency * (1 + 0.15 * Math.sin(n * 0.9 + index));
-  const drift = DRIFT[op.vendor] + 0.004 * Math.sin(n * 0.4 + index);
-  const counts: Record<Kind, number> = { miss: first - truncated - hits, hit: hits, length: truncated, error: errors, fallback: retried };
-
-  const out: Slice[] = [];
-  for (const kind of Object.keys(counts) as Kind[]) {
-    const a = counts[kind];
-    if (a <= 0) continue;
-    const vendor = kind === 'fallback' ? FALLBACK[op.vendor] : op.vendor;
-    const ok = kind !== 'error';
-    const priced = !(op.unpriced && ok);
-    const c = priced ? per * a * { miss: 1, hit: 0.55, length: 1.1, error: 0.15, fallback: 1.05 }[kind] : 0;
-    const input = kind === 'hit' ? op.input * 0.25 : op.input;
-    const cacheRead = kind === 'hit' ? op.input * 0.75 : 0;
-    const cacheWrite = op.cacheable && kind === 'miss' ? op.input * 0.05 : 0;
-    const cacheLong = op.reasoning && kind === 'miss' ? op.input * 0.02 : 0;
-    const output = ok ? (kind === 'length' ? op.output * 2.5 : op.output) : 0;
-    const lat = latency * { miss: 1, hit: 0.7, length: 1.4, error: 0, fallback: 1.2 }[kind];
-    const ttft = op.stream ? lat * (kind === 'hit' ? 0.13 : 0.22) : 0;
-    const calls = kind === 'error' ? failed : a;
-    const run = op.operation === 'tools.score' ? 'eval-7' : '';
-    const source = op.group === 'search' ? 'ingest' : 'gateway';
-    const dims: Record<string, string> = {
-      operation: op.operation,
-      group: op.group,
-      variant: op.group === 'support' ? (n % 3 === 0 ? 'b' : 'a') : '',
-      model: op.model,
-      vendor,
-      vendor_model: `${vendor}/${op.model}`,
-      tier: kind === 'fallback' ? '1' : '0',
-      attempt: kind === 'fallback' ? '2' : '1',
-      status: ok ? 'ok' : 'error',
-      error_kind: ok ? '' : vendor === 'fake-b' ? 'rate_limit' : 'timeout',
-      cache_status: kind === 'hit' ? 'hit' : op.cacheable ? 'miss' : 'none',
-      thinking_sent: op.reasoning ? 'true' : 'false',
-      prompt: op.prompt ?? '',
-      finish_reason: ok ? (kind === 'length' ? 'length' : 'stop') : '',
-      stream: op.stream ? 'true' : 'false',
-      tenant: TENANTS[(n + index) % 3],
-      entity: op.group === 'support' ? `account-${((n + index) % 5) + 1}` : '',
-      // The key or person that made the call: the demo's checkout app key, its support agent, and a person.
-      caller: op.group === 'support' ? 'checkout-web' : op.group === 'agents' || op.group === 'tools' ? 'support-bot' : 'ana@example.com',
-      source,
-      trusted: source === 'gateway' ? 'true' : 'false',
-      session_id: op.group === 'support' ? `s-${n % 6}` : '',
-      run,
-      experiment: op.operation === 'support.reply' ? 'reply-tone' : '',
-      lane: op.group === 'agents' || op.group === 'tools' ? 'batch' : 'fast',
-      payer: op.group === 'support' ? 'customer' : 'platform',
-      family: op.model.split('-')[0],
-      trace_id: '',
-      call_id: '',
-      model_version: `${op.model}-2026-10`,
-      tagged: run ? 'true' : 'false',
-    };
-    const sums: Sums = {
-      ...zero(),
-      attempts: a,
-      calls,
-      errors: ok ? 0 : a,
-      failed: ok ? 0 : failed,
-      fallback: kind === 'fallback' ? a : 0,
-      cost: c,
-      wasted: ok ? 0 : c,
-      input: input * a,
-      cache_read: cacheRead * a,
-      cache_write: cacheWrite * a,
-      cache_write_long: cacheLong * a,
-      reasoning: ok ? (op.reasoning ?? 0) * a : 0,
-      output: output * a,
-      units: op.operation === 'search.embed' ? 4 * a : 0,
-      savings: cacheRead * a * 0.000002,
-      premium: cacheWrite * a * 0.0000008 + cacheLong * a * 0.0000015,
-      ok: ok ? a : 0,
-      lat: lat * (ok ? a : 0),
-      callLat: (kind === 'fallback' ? lat + 600 : lat || latency) * calls,
-      streamOk: op.stream && ok ? a : 0,
-      ttft: ok ? ttft * a : 0,
-      truncated: kind === 'length' ? a : 0,
-      unpriced: priced ? 0 : calls,
-      driftNum: priced ? c : 0,
-      driftDen: priced ? c / (1 + drift) : 0,
-    };
-    const num = { cost: c / a, latency: lat, ttft, tokens: input + cacheRead + cacheWrite + cacheLong + output, attempt: Number(dims.attempt),
-      tier: Number(dims.tier) };
-    out.push({ dims, num, sums });
-  }
-  return out;
+// sumsOf is what one row of the ledger adds: an attempt, and for the last attempt of its call the call. A call
+// counts with its last attempt, so a call that fell back is its second vendor's. An answer cut at the token limit
+// is truncated; a row with tokens and no price is unpriced; what a cache read saved, and what a cache write cost
+// over plain input, are counted at a flat rate per token.
+function sumsOf(e: Entry): Sums {
+  const r = e.row;
+  const u = r.usage ?? {};
+  const ok = r.status === 'ok';
+  const cost = r.cost_usd ?? 0;
+  const tokens = (u.input_tokens ?? 0) + (u.cache_read_tokens ?? 0) + (u.cache_write_tokens ?? 0) + (u.cache_write_long_tokens ?? 0)
+    + (u.reasoning_tokens ?? 0) + (u.output_tokens ?? 0);
+  const streamed = ok && r.ttft_ms !== undefined;
+  const drift = DRIFT[r.vendor ?? ''] ?? 0;
+  return {
+    attempts: 1,
+    calls: e.last ? 1 : 0,
+    errors: ok ? 0 : 1,
+    failed: e.last && !ok ? 1 : 0,
+    fallback: e.last && e.attempts > 1 ? 1 : 0,
+    cost,
+    wasted: ok ? 0 : cost,
+    input: u.input_tokens ?? 0,
+    cache_read: u.cache_read_tokens ?? 0,
+    cache_write: u.cache_write_tokens ?? 0,
+    cache_write_long: u.cache_write_long_tokens ?? 0,
+    reasoning: u.reasoning_tokens ?? 0,
+    output: u.output_tokens ?? 0,
+    units: ok && r.type === 'embedding' && tokens > 0 ? 4 : 0,
+    savings: (u.cache_read_tokens ?? 0) * 0.000002,
+    premium: (u.cache_write_tokens ?? 0) * 0.0000008 + (u.cache_write_long_tokens ?? 0) * 0.0000015,
+    ok: ok ? 1 : 0,
+    lat: ok ? r.latency_ms ?? 0 : 0,
+    callLat: e.last ? e.callMs : 0,
+    streamOk: streamed ? 1 : 0,
+    ttft: streamed ? r.ttft_ms! : 0,
+    truncated: r.finish_reason === 'length' ? 1 : 0,
+    unpriced: e.last && ok && tokens > 0 && r.cost_source === 'none' ? 1 : 0,
+    driftNum: cost,
+    driftDen: cost / (1 + drift),
+  };
 }
 
 function add(into: Sums, from: Sums): void {
@@ -233,8 +131,8 @@ function iso(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-function round(v: number): number {
-  return Math.round(v * 1e6) / 1e6;
+function round(v: number | null): number | null {
+  return v === null ? null : Math.round(v * 1e6) / 1e6;
 }
 
 // splitItems splits a value on the commas outside quotes, taking the quotes and \" and \\ off.
@@ -326,10 +224,10 @@ export function parseWhere(s: string): Filter[] | string {
   return out;
 }
 
-function matches(filters: Filter[], s: Slice): boolean {
+function matches(filters: Filter[], r: Entry['row']): boolean {
   return filters.every((f) => {
-    const text = s.dims[f.key] ?? '';
-    const n = s.num[f.key] ?? Number(text);
+    const text = fieldOf(r, f.key);
+    const n = Number(text);
     const at = Number(f.values[0]);
     let ok: boolean;
     switch (f.op) {
@@ -351,87 +249,233 @@ function bucketOf(t: number, interval: string): number {
   return interval === 'day' ? day : day - ((new Date(day).getUTCDay() + 6) % 7) * DAY;
 }
 
-interface Group { keys: string[]; total: Sums; buckets: Map<number, Sums> }
+// A Group is the sums of one key: over the window, and per bucket when the query has an interval. S is what a
+// grain adds up: the ledger's Sums, or the list of traces or steps a trace measure is made from.
+interface Group<S> { keys: string[]; total: S; buckets: Map<number, S> }
+interface Summed<S> { groups: Map<string, Group<S>>; total: S }
+// Tally is how a grain adds up: nothing, one group's sums put into another, and a measure of the sums, null when
+// there is nothing to make it from.
+interface Tally<S> { zero(): S; add(into: S, from: S): void; value(measure: string, s: S): number | null }
 
-// sumUp adds every slice of every hour of [since, until) that has started by now and passes the
-// filters into one group per key.
-function sumUp(since: number, until: number, now: number, by: string[], filters: Filter[], interval?: string) {
-  const groups = new Map<string, Group>();
-  const total = zero();
-  for (let t = Math.ceil(since / HOUR) * HOUR; t < Math.min(until, now); t += HOUR) {
-    OPS.forEach((op, i) => {
-      for (const s of slicesOf(op, i, t)) {
-        if (!matches(filters, s)) continue;
-        const keys = by.map((b) => s.dims[b]);
-        const id = keys.join('\u0000');
-        let g = groups.get(id);
-        if (!g) groups.set(id, (g = { keys, total: zero(), buckets: new Map() }));
-        add(g.total, s.sums);
-        add(total, s.sums);
-        if (interval) {
-          const b = bucketOf(t, interval);
-          let cell = g.buckets.get(b);
-          if (!cell) g.buckets.set(b, (cell = zero()));
-          add(cell, s.sums);
-        }
-      }
+const LEDGER: Tally<Sums> = { zero, add, value: (m, s) => VALUE[m](s) };
+
+// put adds sums to the group of keys, and to its bucket of the hour at t when the query has an interval.
+function put<S>(into: Summed<S>, tally: Tally<S>, keys: string[], sums: S, t: number, interval?: string): void {
+  const id = keys.join('\u0000');
+  let g = into.groups.get(id);
+  if (!g) into.groups.set(id, (g = { keys, total: tally.zero(), buckets: new Map() }));
+  tally.add(g.total, sums);
+  tally.add(into.total, sums);
+  if (!interval) return;
+  const b = bucketOf(t, interval);
+  let cell = g.buckets.get(b);
+  if (!cell) g.buckets.set(b, (cell = tally.zero()));
+  tally.add(cell, sums);
+}
+
+// The keys every attempt of a call shares (callLevelKeys in internal/analytics/planner.go).
+const CALL_LEVEL = ['operation', 'group', 'variant', 'caller', 'source', 'trusted', 'tagged', 'payer'];
+
+// sumUp adds every row of the ledger that started in [since, until) and by now and passes the filters into one
+// group per key. At the attempts grain the server counts the distinct call ids of the rows that pass, so a call
+// counts once when any of its attempts passes. A filter on what the attempts of a call do not share (the status,
+// the vendor) can leave out its last one: with split the call then counts under its last attempt that passes, so
+// -status:ok counts every call with a failed attempt, as the call list lists them.
+function sumUp(since: number, until: number, now: number, by: string[], filters: Filter[], interval?: string, split = false): Summed<Sums> {
+  const out: Summed<Sums> = { groups: new Map(), total: zero() };
+  const lastPass = new Map<string, number>();
+  if (split) {
+    scan(since, until, now, (e) => {
+      if (matches(filters, e.row)) lastPass.set(e.row.call_id!, Math.max(lastPass.get(e.row.call_id!) ?? 0, e.row.attempt ?? 0));
     });
   }
-  return { groups, total };
+  scan(since, until, now, (e) => {
+    if (!matches(filters, e.row)) return;
+    const sums = sumsOf(e);
+    if (split) sums.calls = lastPass.get(e.row.call_id!) === (e.row.attempt ?? 0) ? 1 : 0;
+    put(out, LEDGER, by.map((b) => fieldOf(e.row, b)), sums, e.t, interval);
+  });
+  return out;
 }
 
 // merge folds groups into one, keyed keys.
-function merge(keys: string[], parts: (Group | undefined)[]): Group {
-  const g: Group = { keys, total: zero(), buckets: new Map() };
+function merge<S>(tally: Tally<S>, keys: string[], parts: (Group<S> | undefined)[]): Group<S> {
+  const g: Group<S> = { keys, total: tally.zero(), buckets: new Map() };
   for (const p of parts) {
     if (!p) continue;
-    add(g.total, p.total);
+    tally.add(g.total, p.total);
     for (const [b, s] of p.buckets) {
       let cell = g.buckets.get(b);
-      if (!cell) g.buckets.set(b, (cell = zero()));
-      add(cell, s);
+      if (!cell) g.buckets.set(b, (cell = tally.zero()));
+      tally.add(cell, s);
     }
   }
   return g;
 }
 
-const isMeasure = (m: string) => m in VALUE;
-const WINDOW = /^([1-9]\d{0,5})([mhd])$/;
+// The demo's traces as a trace or span measure reads them. A Step is one step of a trace: the agent run's spans
+// (../traces/fixtures.ts) under the trace's agent, moved to its start and stretched to its duration, the failed
+// refund only in a trace that failed, as the trace's own page shows them.
+type TraceGrain = 'traces' | 'spans';
+interface Step { trace: TraceSummary; span: TraceSpan; at: number; ms: number }
 
+function stepsOf(t: TraceSummary): Step[] {
+  const [root, ...rest] = AGENT_SPANS;
+  const agent = t.agents[0] ?? '';
+  const scale = t.duration_ms / root.latency_ms;
+  const spans: TraceSpan[] = [
+    { ...root, name: `invoke_agent ${agent}`, agent, ...(t.root_status === 'error' && { status: 'error' as const, level: 'error' as const }) },
+    ...rest.filter((s) => s.status !== 'error' || t.status === 'error'),
+  ];
+  return spans.map((span) => ({
+    trace: t, span, ms: Math.round(span.latency_ms * scale),
+    at: Date.parse(t.started_at) + Math.round((Date.parse(span.started_at) - Date.parse(root.started_at)) * scale),
+  }));
+}
+
+const TRACE_DIM: Record<string, (t: TraceSummary) => string> = {
+  trace_name: (t) => t.name, user: (t) => t.user_id ?? '', session: (t) => t.session_id ?? '', tenant: (t) => t.tenant ?? '',
+  environment: (t) => t.environment || 'default', release: (t) => t.release ?? '',
+};
+const SPAN_DIM: Record<string, (x: Step) => string> = {
+  span_name: (x) => x.span.name, span_type: (x) => x.span.type, tool: (x) => x.span.tool ?? '', agent: (x) => x.span.agent ?? '',
+  service: (x) => x.trace.agents[0] ?? '', environment: (x) => x.trace.environment || 'default', status: (x) => x.span.status,
+  level: (x) => x.span.level, operation: (x) => x.span.operation ?? '', model: (x) => x.span.model ?? '',
+};
+
+const total = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+const distinct = (xs: (string | undefined)[]) => new Set(xs.filter(Boolean)).size;
+// percentile is the value at p of xs, between its two nearest when p falls between them; null of nothing.
+function percentile(xs: number[], p: number): number | null {
+  if (!xs.length) return null;
+  const sorted = [...xs].sort((a, b) => a - b);
+  const i = (sorted.length - 1) * p;
+  const lo = Math.floor(i);
+  return sorted[lo] + (sorted[Math.min(lo + 1, sorted.length - 1)] - sorted[lo]) * (i - lo);
+}
+const failedOf = (ts: TraceSummary[]) => ts.filter((t) => t.status === 'error').length;
+const costOf = (ts: TraceSummary[]) => total(ts.map((t) => t.cost_usd));
+const TRACE_VALUE: Record<string, (ts: TraceSummary[]) => number | null> = {
+  traces: (ts) => ts.length,
+  failed_traces: failedOf,
+  trace_error_rate: (ts) => div(failedOf(ts), ts.length),
+  trace_cost_usd: costOf,
+  cost_per_trace_usd: (ts) => div(costOf(ts), ts.length),
+  sessions: (ts) => distinct(ts.map((t) => t.session_id)),
+  users: (ts) => distinct(ts.map((t) => t.user_id)),
+  cost_per_session_usd: (ts) => div(costOf(ts), distinct(ts.map((t) => t.session_id))),
+  cost_per_user_usd: (ts) => div(costOf(ts), distinct(ts.map((t) => t.user_id))),
+  trace_duration_p50_ms: (ts) => percentile(ts.map((t) => t.duration_ms), 0.5),
+  trace_duration_p95_ms: (ts) => percentile(ts.map((t) => t.duration_ms), 0.95),
+  steps_per_trace: (ts) => div(total(ts.map((t) => t.spans)), ts.length),
+  trace_input_tokens: (ts) => total(ts.map((t) => t.input_tokens)),
+  trace_output_tokens: (ts) => total(ts.map((t) => t.output_tokens)),
+};
+const bad = (xs: Step[]) => xs.filter((x) => x.span.status === 'error');
+const tools = (xs: Step[]) => xs.filter((x) => x.span.type === 'tool');
+const SPAN_VALUE: Record<string, (xs: Step[]) => number | null> = {
+  spans: (xs) => xs.length,
+  failed_spans: (xs) => bad(xs).length,
+  span_error_rate: (xs) => div(bad(xs).length, xs.length),
+  tool_calls: (xs) => tools(xs).length,
+  failed_tool_calls: (xs) => bad(tools(xs)).length,
+  tool_error_rate: (xs) => div(bad(tools(xs)).length, tools(xs).length),
+  retrievals: (xs) => xs.filter((x) => x.span.type === 'retriever').length,
+  step_latency_p50_ms: (xs) => percentile(xs.map((x) => x.ms), 0.5),
+  step_latency_p95_ms: (xs) => percentile(xs.map((x) => x.ms), 0.95),
+  step_latency_p99_ms: (xs) => percentile(xs.map((x) => x.ms), 0.99),
+};
+// The trace and span measures whose values add up across keys and buckets: the counts and the sums.
+const TRACE_ADDITIVE = ['traces', 'failed_traces', 'trace_cost_usd', 'trace_input_tokens', 'trace_output_tokens', 'spans', 'failed_spans',
+  'tool_calls', 'failed_tool_calls', 'retrievals'];
+
+// listed is a Tally over the rows themselves: a trace measure is made from the traces, a span measure from the steps.
+const listed = <I>(values: Record<string, (rows: I[]) => number | null>): Tally<I[]> => ({
+  zero: () => [],
+  add: (into, from) => void into.push(...from),
+  value: (m, rows) => values[m](rows),
+});
+const TRACE_TALLY = listed(TRACE_VALUE);
+const SPAN_TALLY = listed(SPAN_VALUE);
+
+// rowsUp groups the rows that started in [since, until) and by now, each under its keys at its own start.
+function rowsUp<I>(tally: Tally<I[]>, rows: I[], at: (row: I) => number, keys: (row: I) => string[],
+  since: number, until: number, now: number, interval?: string): Summed<I[]> {
+  const out: Summed<I[]> = { groups: new Map(), total: [] };
+  for (const row of rows) {
+    const t = at(row);
+    if (t >= since && t < Math.min(until, now)) put(out, tally, keys(row), [row], t, interval);
+  }
+  return out;
+}
+
+// The grain a query reads, as the server's measureGrain and traceGrainOf decide it: a trace or span measure
+// reads its own, a ledger measure calls when only calls has it and attempts otherwise.
+const traceDef = (m: string) => TRACE_MEASURES.find((x) => x.name === m);
+const grainOf = (m: string): string => traceDef(m)?.grain ?? (MEASURES.find((x) => x.name === m)!.grain === 'calls' ? 'calls' : 'attempts');
+const isTraceGrain = (g: string | undefined): g is TraceGrain => g === 'traces' || g === 'spans';
+const grainClass = (g: string) => (isTraceGrain(g) ? g : 'ledger');
+
+const isMeasure = (m: string) => m in VALUE;
+const WINDOW = /^(\d+)([mhd])$/;
+const MAX_WINDOW_MS = 9_223_372_036_854; // the longest time the server's clock type holds: 2^63 ns
+
+// windowMs is a view's window in ms, as the server's windowDuration reads it (internal/api/views.go): a whole
+// number followed by m, h or d, a day being 24 hours. NaN for anything else, and for one too long to hold.
 function windowMs(w: string): number {
-  const m = WINDOW.exec(w)!;
-  return Number(m[1]) * { m: 60_000, h: HOUR, d: DAY }[m[2] as 'm' | 'h' | 'd'];
+  const m = WINDOW.exec(w);
+  const ms = m ? Number(m[1]) * { m: 60_000, h: HOUR, d: DAY }[m[2] as 'm' | 'h' | 'd'] : NaN;
+  return ms <= MAX_WINDOW_MS ? ms : NaN;
 }
 
 // answer is the fixture's POST /admin/v1/query, the server's rules in small: the catalog, at most two
-// by, the grammar, limit and the window limits, compare, order and saved.
-export function answer(body: QuerySpec, now: number, views: SavedView[] = []): { status?: number; body: unknown } {
+// by, the grammar, limit and the window limits, compare, order and saved. With empty the project has
+// no calls: the same checks, columns and filters, no row, and every total 0.
+export function answer(body: QuerySpec, now: number, views: SavedView[] = [], empty = false): { status?: number; body: unknown } {
   if (body.window !== undefined) return invalid('window is only for saved views: send since and until');
   let spec = body;
   if (body.saved) {
     const v = views.find((x) => x.name === body.saved && x.owner === ME) ?? views.find((x) => x.name === body.saved && x.owner === '');
     if (!v) return { status: 404, body: { error: { code: 'not_found', message: `no view ${body.saved}` } } };
+    if (v.page === 'dashboard') return invalid(`view ${v.name} is a dashboard: it holds charts, not one query`);
     const sent = Object.fromEntries(Object.entries(body).filter(([k, x]) => k !== 'saved' && x !== undefined)) as QuerySpec;
     spec = { ...v.query, ...sent };
     if (spec.window && !sent.since) {
-      spec.since = iso(now - windowMs(spec.window));
+      const ms = windowMs(spec.window);
+      if (Number.isNaN(ms)) return invalid(`view ${v.name}: query.window takes a duration like 1h or 7d`);
+      spec.since = iso(now - ms);
       spec.until ??= iso(now);
     }
     delete spec.window;
   }
 
   const measures = spec.measures?.length ? spec.measures : ['calls'];
-  for (const m of measures) if (!isMeasure(m)) return invalid(`unknown measure "${m}"`);
-  const grains = measures.map((m) => MEASURES.find((x) => x.name === m)!.grain);
-  if (spec.grain && spec.grain !== 'attempts' && spec.grain !== 'calls') return invalid(`grain must be attempts, calls, traces or spans, got "${spec.grain}"`);
-  const grain = spec.grain || (grains.includes('calls') ? 'calls' : 'attempts');
-  const wrong = measures.find((_, i) => grains[i] !== 'both' && grains[i] !== grain);
+  for (const m of measures) if (!isMeasure(m) && !traceDef(m)) return invalid(`unknown measure "${m}"`);
+  // A query reads one grain. One that names a trace grain, or a trace or span measure, reads the traces.
+  const traced = isTraceGrain(spec.grain) || measures.some((m) => traceDef(m));
+  if (traced) {
+    const first = grainOf(measures[0]);
+    const other = measures.find((m) => grainClass(grainOf(m)) !== grainClass(first));
+    if (other) return invalid(`${measures[0]} reads ${first} and ${other} reads ${grainOf(other)}; one query reads one grain`);
+    if (spec.grain && spec.grain !== first) return invalid(`${measures[0]} reads ${first}, not ${spec.grain}`);
+  }
+  const grains = measures.map((m) => MEASURES.find((x) => x.name === m)?.grain);
+  if (!traced && spec.grain && spec.grain !== 'attempts' && spec.grain !== 'calls') return invalid(`grain must be attempts, calls, traces or spans, got "${spec.grain}"`);
+  const grain = traced ? grainOf(measures[0]) : spec.grain || (grains.includes('calls') ? 'calls' : 'attempts');
+  const wrong = traced ? undefined : measures.find((_, i) => grains[i] !== 'both' && grains[i] !== grain);
   if (wrong) return invalid(`${wrong} reads ${grain === 'calls' ? 'attempts' : 'calls'}: use grain ${grain === 'calls' ? 'attempts' : 'calls'}`);
   const by = spec.by ?? [];
   if (by.length > 2) return invalid('by takes at most two dimensions');
-  for (const b of by) if (!BYS.some((x) => x.name === b)) return invalid(`unknown dimension "${b}"`);
-  const filters = parseWhere(spec.where ?? '');
+  for (const b of by) {
+    if (!traced && !BYS.some((x) => x.name === b)) return invalid(`unknown dimension "${b}"`);
+    const own = TRACE_BYS.filter((x) => x.grain === grain).map((x) => x.name);
+    if (traced && !own.includes(b)) return invalid(`dimension ${b} is not in the ${grain} grain; its dimensions are: ${own.sort().join(', ')}`);
+  }
+  // A trace or span query filters traces, with the trace list's keys; any other filters the ledger.
+  const filters = traced ? [] : parseWhere(spec.where ?? '');
   if (typeof filters === 'string') return invalid(filters);
+  const match = traced ? matcher(spec.where ?? '') : undefined;
+  if (typeof match === 'string') return invalid(match);
   const interval = spec.interval;
   if (interval && !['hour', 'day', 'week'].includes(interval)) return invalid('interval is hour, day or week');
   const limit = spec.limit || 10;
@@ -445,69 +489,96 @@ export function answer(body: QuerySpec, now: number, views: SavedView[] = []): {
   const compare = spec.compare || '';
   const order = spec.order ?? '';
   const om = /^(-|delta:)?(.+)$/.exec(order || `-${measures[0]}`)!;
-  const by1 = measures.indexOf(om[2]);
-  if (by1 < 0) return invalid(`order ${order} names no measure of the query`);
+  if (!measures.includes(om[2])) return invalid(`order ${order} names no measure of the query`);
   if (om[1] === 'delta:' && !compare) return invalid('order delta: needs compare');
 
   const shift = compare === 'week' ? 7 * DAY : until - since;
-  const cur = sumUp(since, until, now, by, filters, interval);
-  const prev = compare ? sumUp(since - shift, until - shift, now, by, filters, interval) : undefined;
-  const valuesOf = (s: Sums) => measures.map((m) => round(VALUE[m](s)));
+  const frame: Frame = { measures, by, interval, limit, by1: om[2], dir: om[1] ?? '', shift, filters };
+  const windows: [number, number][] = [[since, until], ...(compare ? [[since - shift, until - shift] as [number, number]] : [])];
+  if (!traced) {
+    const split = grain === 'attempts' && filters.some((f) => !CALL_LEVEL.includes(f.key));
+    const [cur, prev] = windows.map(([from, to]) => (empty ? { groups: new Map<string, Group<Sums>>(), total: zero() } : sumUp(from, to, now, by, filters, interval, split)));
+    return { body: tabulate(frame, LEDGER, cur, prev) };
+  }
+  const shown = empty ? [] : TRACES.filter(match!);
+  if (grain === 'spans') {
+    const steps = shown.flatMap(stepsOf);
+    const [cur, prev] = windows.map(([from, to]) => rowsUp(SPAN_TALLY, steps, (x) => x.at, (x) => by.map((b) => SPAN_DIM[b](x)), from, to, now, interval));
+    return { body: tabulate(frame, SPAN_TALLY, cur, prev) };
+  }
+  const [cur, prev] = windows.map(([from, to]) => rowsUp(TRACE_TALLY, shown, (t) => Date.parse(t.started_at), (t) => by.map((b) => TRACE_DIM[b](t)), from, to, now, interval));
+  return { body: tabulate(frame, TRACE_TALLY, cur, prev) };
+}
 
-  // Rank the keys by the order over the window, keep limit and fold the rest into _other.
+// Frame is a query checked and filled: what the table of its answer is built from. by1 is the measure the keys
+// are ranked by and dir how: "-" the highest first, "delta:" the largest change first, "" the lowest first.
+interface Frame { measures: string[]; by: string[]; interval?: string; limit: number; by1: string; dir: string; shift: number; filters: Filter[] }
+
+// tabulate is the answer of a query over the sums of its window, and of the window before with compare: the keys
+// ranked, the first limit kept and the rest folded into _other, a row per key or per key and bucket, the totals.
+// A key with no value ranks as Postgres ranks a NULL: first when the highest comes first, last otherwise.
+function tabulate<S>(q: Frame, tally: Tally<S>, cur: Summed<S>, prev: Summed<S> | undefined): QueryResult {
+  const valuesOf = (s: S) => q.measures.map((m) => round(tally.value(m, s)));
   const id = (keys: string[]) => keys.join('\u0000');
-  const score = (g: Group) => {
-    const v = VALUE[om[2]](g.total);
-    if (om[1] === 'delta:') return v - VALUE[om[2]](prev!.groups.get(id(g.keys))?.total ?? zero());
-    return om[1] === '-' ? v : -v;
+  const score = (g: Group<S>) => {
+    const v = tally.value(q.by1, g.total);
+    if (q.dir === 'delta:') {
+      const before = tally.value(q.by1, prev!.groups.get(id(g.keys))?.total ?? tally.zero());
+      return v === null || before === null ? Infinity : v - before;
+    }
+    return q.dir === '-' ? (v ?? Infinity) : -(v ?? Infinity);
   };
-  const ranked = [...cur.groups.values()].sort((a, b) => score(b) - score(a) || (id(a.keys) < id(b.keys) ? -1 : 1));
-  const keep = by.length ? ranked.slice(0, limit) : ranked;
+  const ranked = [...cur.groups.values()].sort((a, b) => {
+    const [x, y] = [score(a), score(b)];
+    return (x === y ? 0 : y - x) || (id(a.keys) < id(b.keys) ? -1 : 1);
+  });
+  const keep = q.by.length ? ranked.slice(0, q.limit) : ranked;
   const kept = new Set(keep.map((g) => id(g.keys)));
-  const parts: { cur: Group; prev?: Group }[] = keep.map((g) => ({ cur: g, prev: prev?.groups.get(id(g.keys)) }));
-  if (by.length && ranked.length > limit) {
-    const other = by.map(() => '_other');
+  const parts: { cur: Group<S>; prev?: Group<S> }[] = keep.map((g) => ({ cur: g, prev: prev?.groups.get(id(g.keys)) }));
+  if (q.by.length && ranked.length > q.limit) {
+    const other = q.by.map(() => '_other');
     parts.push({
-      cur: merge(other, ranked.slice(limit)),
-      prev: prev && merge(other, [...prev.groups.values()].filter((g) => !kept.has(id(g.keys)))),
+      cur: merge(tally, other, ranked.slice(q.limit)),
+      prev: prev && merge(tally, other, [...prev.groups.values()].filter((g) => !kept.has(id(g.keys)))),
     });
   }
 
   const rows: QueryRow[] = [];
-  const row = (keys: string[], s: Sums, p?: Sums): QueryRow => {
+  const row = (keys: string[], s: S, p?: S): QueryRow => {
     const r: QueryRow = { keys, values: valuesOf(s) };
     if (prev) {
-      r.previous = valuesOf(p ?? zero());
-      r.delta = r.values.map((v, i) => round((v ?? 0) - (r.previous![i] ?? 0)));
+      r.previous = valuesOf(p ?? tally.zero());
+      // A change needs both values: with either missing there is none to say.
+      r.delta = r.values.map((v, i) => (v === null || r.previous![i] === null ? null : round(v - r.previous![i]!)));
     }
     return r;
   };
   for (const { cur: g, prev: p } of parts) {
-    if (!interval) {
+    if (!q.interval) {
       rows.push(row(g.keys, g.total, p?.total));
       continue;
     }
     for (const [b, s] of [...g.buckets.entries()].sort((x, y) => x[0] - y[0])) {
-      rows.push(row([...g.keys, iso(b)], s, p?.buckets.get(bucketOf(b - shift, interval))));
+      rows.push(row([...g.keys, iso(b)], s, p?.buckets.get(bucketOf(b - q.shift, q.interval))));
     }
   }
 
-  const result: QueryResult = {
+  return {
     columns: [
-      ...by.map((b) => ({ name: b, kind: 'key' as const })),
-      ...(interval ? [{ name: interval, kind: 'time' as const }] : []),
-      ...measures.map((m) => {
-        const def = MEASURES.find((x) => x.name === m)!;
-        return { name: m, kind: 'measure' as const, unit: def.unit, additive: def.additive };
+      ...q.by.map((b) => ({ name: b, kind: 'key' as const })),
+      ...(q.interval ? [{ name: q.interval, kind: 'time' as const }] : []),
+      ...q.measures.map((m) => {
+        const trace = traceDef(m);
+        const def = MEASURES.find((x) => x.name === m);
+        return { name: m, kind: 'measure' as const, unit: trace?.unit ?? def!.unit, additive: trace ? TRACE_ADDITIVE.includes(m) : def!.additive };
       }),
     ],
     rows,
     totals: row([], cur.total, prev?.total),
-    filters,
+    filters: q.filters,
     source: 'raw',
     approximate: false,
   };
-  return { body: result };
 }
 
 const ME = 'ana@example.com'; // the base fixtures' person
@@ -527,27 +598,177 @@ const PRESETS: [string, string, string][] = [
 ];
 
 // startViews is the demo's list: the eleven presets, which have no updated_at, as bobr answers them, and two views of
-// the signed-in person.
+// the signed-in person and one dashboard of theirs.
 function startViews(): SavedView[] {
   const at = '2026-11-20T09:00:00Z';
   const view = (name: string, owner: string, query: QuerySpec): SavedView =>
     ({ project: 'demo', name, owner, page: 'analytics', query, updated_at: at, updated_by: owner });
   const preset = (name: string, query: QuerySpec): SavedView =>
     ({ project: 'demo', name, owner: '', page: 'analytics', query, updated_by: 'bobr' });
+  const dashboard = (name: string, owner: string, charts: DashboardChart[]): SavedView =>
+    ({ project: 'demo', name, owner, page: 'dashboard', query: {}, charts, updated_at: at, updated_by: owner });
+  const support = 'operation:support.*';
   return [
     ...PRESETS.map(([name, m, b]) => preset(name, { measures: [m], by: [b] })),
     view('support-spend-week', ME, { measures: ['cost_usd'], by: ['model'], where: 'operation:support.*', window: '7d' }),
     view('slow-agents', ME, { measures: ['latency_p95_ms'], by: ['vendor'], where: 'group:agents', compare: 'previous' }),
+    dashboard('support-costs', ME, [
+      // A ranking over the range: one model holds nearly all of support's cost, so a line per model would be one
+      // line over another on zero.
+      { title: 'Cost by model', type: 'bar', query: { measures: ['cost_usd'], by: ['model'], where: support }, span: 1 },
+      { title: 'Error rate', type: 'number', query: { measures: ['error_rate'], where: support }, span: 1 },
+      { title: 'Calls by vendor', type: 'bar', query: { measures: ['calls'], by: ['vendor'], where: support }, span: 1 },
+      // support.classify streams nothing, so it has no time to first token: the one card of the demo that draws a
+      // key with no value.
+      { title: 'TTFT p95 by operation', type: 'bar', query: { measures: ['ttft_p95_ms'], by: ['operation'], where: support }, span: 1 },
+    ]),
   ];
 }
 
 const isPreset = (name: string) => PRESETS.some(([p]) => p === name);
 const VIEW_PATH = /^\/admin\/v1\/views\/([^/?]+)(\?shared=true)?$/;
 
+const PAGES = ['analytics', 'calls', 'traces', 'dashboard'];
+const CHART_TYPES = ['line', 'bar', 'number', 'table'];
+const MAX_CHARTS = 24;
+const BODY_LIMIT = 64 << 10; // the server's viewBodyLimit
+
+// A Shape is a Go type the server reads a PUT's body into: a string, an int, a bool, a time, a list of one
+// shape, or a struct, named as Go's messages name it. omit marks the struct whose empty fields the server
+// leaves out of its JSON (core.QuerySpec), so the demo stores and answers a query as the server does.
+type Shape = 'string' | 'int' | 'bool' | 'time.Time' | readonly [Shape] | Struct;
+interface Struct { go: string; fields: Record<string, Shape>; omit?: boolean }
+const QUERY: Struct = {
+  go: 'core.QuerySpec',
+  omit: true,
+  fields: {
+    grain: 'string', measures: ['string'], by: ['string'], where: 'string', since: 'time.Time', until: 'time.Time', window: 'string',
+    interval: 'string', compare: 'string', order: 'string', limit: 'int', raw: 'bool', saved: 'string',
+  },
+};
+const CHART: Struct = { go: 'core.DashboardChart', fields: { title: 'string', type: 'string', query: QUERY, span: 'int' } };
+const INPUT: Struct = {
+  go: 'api.viewInput', fields: { page: 'string', query: QUERY, charts: [CHART], expected_updated_at: 'time.Time', expected_absent: 'bool' },
+};
+// expected_updated_at is '' when the body names none, or null; expected_absent is false then.
+interface ViewInput { page: string; query: QuerySpec; charts: DashboardChart[]; expected_updated_at: string; expected_absent: boolean }
+
+const isStruct = (s: Shape): s is Struct => typeof s === 'object' && 'fields' in s;
+const isList = (s: Shape): s is readonly [Shape] => Array.isArray(s);
+const goType = (s: Shape): string => (isList(s) ? `[]${goType(s[0])}` : isStruct(s) ? s.go : s);
+const jsonKind = (v: unknown) => (Array.isArray(v) ? 'array' : typeof v === 'boolean' ? 'bool' : typeof v);
+const RFC3339 = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
+
+// zeroOf is Go's zero value of a shape: what a field left out, or sent as null, holds.
+function zeroOf(s: Shape): unknown {
+  if (isList(s)) return [];
+  if (isStruct(s)) return s.omit ? {} : Object.fromEntries(Object.entries(s.fields).map(([k, f]) => [k, zeroOf(f)]));
+  return s === 'int' ? 0 : s === 'bool' ? false : '';
+}
+const isZero = (v: unknown) => v === '' || v === 0 || v === false || (Array.isArray(v) && !v.length);
+
+// readInput reads the body of a PUT as the server's readJSON does (internal/api/errors.go), into the shape of its
+// viewInput: a field the shape lacks is refused, null is the zero value, and a value of another type is refused
+// in the words of Go's encoding/json. The first thing wrong in the body is the one named. It answers the
+// input, or the message of the 400. Not copied: Go also takes a field's name in any case, and says which part
+// of a time it could not read.
+function readInput(text: string | undefined): ViewInput | string {
+  if (!text?.trim()) return 'the body is empty; send a JSON object';
+  if (new TextEncoder().encode(text).length > BODY_LIMIT) return `the body is larger than ${BODY_LIMIT} bytes`;
+  let problem = '';
+  const refuse = (message: string) => {
+    problem ||= `the body is not the JSON this route takes: ${message}`;
+  };
+  const read = (shape: Shape, v: unknown, at: string, into: string): unknown => {
+    const wrong = (kind = jsonKind(v)) => {
+      refuse(`json: cannot unmarshal ${kind} into ${into} of type ${goType(shape)}`);
+      return zeroOf(shape);
+    };
+    if (v === null) return zeroOf(shape);
+    if (isList(shape)) return Array.isArray(v) ? v.map((x, i) => read(shape[0], x, `${at}.${i}`, `${at}.${i}`)) : wrong();
+    if (isStruct(shape)) {
+      if (typeof v !== 'object' || Array.isArray(v)) return wrong();
+      const out = zeroOf(shape) as Record<string, unknown>;
+      for (const [k, x] of Object.entries(v)) {
+        if (!Object.hasOwn(shape.fields, k)) refuse(`json: unknown field "${k}"`);
+        else out[k] = read(shape.fields[k], x, `${at}.${k}`, `Go struct field ${at}.${k}`);
+      }
+      // The fields in the struct's order, as the server writes them.
+      return Object.fromEntries(Object.keys(shape.fields).filter((k) => k in out && !(shape.omit && isZero(out[k]))).map((k) => [k, out[k]]));
+    }
+    if (shape === 'int') return typeof v !== 'number' ? wrong() : Number.isInteger(v) ? v : wrong(`number ${v}`);
+    if (shape === 'bool') return typeof v === 'boolean' ? v : wrong();
+    if (typeof v !== 'string') return wrong();
+    if (shape === 'time.Time' && !(RFC3339.test(v) && !Number.isNaN(Date.parse(v)))) refuse(`parsing time "${v}" as "2006-01-02T15:04:05Z07:00"`);
+    return v;
+  };
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch (e) {
+    return `the body is not the JSON this route takes: ${(e as Error).message}`;
+  }
+  const input = read(INPUT, body, 'viewInput', 'Go value') as ViewInput;
+  return problem || input;
+}
+
+// queryProblem is why a view or a chart cannot hold query, or '' when it can: the checks of the server's
+// checkViewQuery (internal/api/views.go), in its order and its words. A by is a dimension of the first measure's
+// grain, and never a key that only filters.
+function queryProblem(query: QuerySpec): string {
+  if (query.saved) return 'a view cannot name another view (query.saved)';
+  const measures = query.measures ?? [];
+  if (!measures.length) return 'query.measures needs at least one measure';
+  const trace = (m: string) => TRACE_MEASURES.find((x) => x.name === m);
+  for (const m of measures) if (!MEASURES.some((x) => x.name === m) && !trace(m)) return `unknown measure ${m}`;
+  const by = query.by ?? [];
+  if (by.length > 2) return 'query.by takes at most two dimensions';
+  const grain = trace(measures[0])?.grain;
+  const dimensions = grain ? TRACE_BYS.filter((b) => b.grain === grain) : BYS;
+  for (const b of by) if (!dimensions.some((d) => d.name === b)) return `unknown dimension ${b}`;
+  if (query.window && Number.isNaN(windowMs(query.window))) return 'query.window takes a duration like 1h or 7d';
+  if (query.window && query.since) return 'a view takes window or since, not both';
+  if (query.window && query.until) return 'a view takes window or until, not both';
+  return '';
+}
+
+// viewProblem is why the body of a PUT cannot be stored, or '' when it can: the checks of the server's
+// checkViewInput, in its order and its words. A dashboard holds charts and no query; any other page holds a query
+// and no chart. A query whose every field is empty is no query: readInput has left those fields out.
+function viewProblem(input: ViewInput): string {
+  if (!PAGES.includes(input.page)) return 'page must be analytics, calls, traces or dashboard';
+  if (input.page !== 'dashboard') return input.charts.length ? 'only a dashboard holds charts (page dashboard)' : queryProblem(input.query);
+  if (Object.keys(input.query).length) return 'a dashboard holds charts, not a query';
+  if (input.charts.length > MAX_CHARTS) return `a dashboard holds at most ${MAX_CHARTS} charts`;
+  for (const [i, c] of input.charts.entries()) {
+    if (!c.title.trim()) return `charts[${i}].title is empty`;
+    if (!CHART_TYPES.includes(c.type)) return `charts[${i}].type must be line, bar, number or table`;
+    if (c.span !== 1 && c.span !== 2) return `charts[${i}].span must be 1 or 2`;
+    const problem = queryProblem(c.query);
+    if (problem) return `charts[${i}]: ${problem}`;
+  }
+  return '';
+}
+
 // viewFixtures answers GET /admin/v1/views and PUT and DELETE /admin/v1/views/{name} from views,
-// which PUT and DELETE change. A preset is never changed or deleted.
+// which PUT and DELETE change. A preset is never changed or deleted. A view of page dashboard keeps its charts.
+// A PUT answers what the server's putView answers: the same checks in the same order, with its messages. So it
+// refuses, 409, a dashboard over a view of one query of the same owner and name and the reverse, with
+// expected_updated_at a view that is no longer the one that was read, and with expected_absent a view that is
+// stored. Each write stores a later updated_at. A DELETE takes shared and expected_updated_at in its query, as the
+// app sends them, refuses, 409, a view that is no longer the one that was read and one of the project's that the
+// person has none of, answers the server's 404 for a name neither has and for a view of the person's own that was
+// deleted since it was read while the project has none of the name, and answers the view it deleted.
 export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] {
   const forbidden = (message: string) => ({ status: 403, body: { error: { code: 'forbidden', message } } });
+  const conflict = (message: string) => ({ status: 409, body: { error: { code: 'conflict', message } } });
+  const isBoard = (page: string) => page === 'dashboard';
+  const moved = (name: string) => conflict(`view ${name} was changed by another write since it was read`);
+  // The person has no view of the name, the project has one, and the updated_at that was read is not that one's:
+  // their own was deleted since, or the project's was written since. The server cannot tell which, and says both.
+  const either = (name: string) => conflict(`Your own view ${name} was deleted, or the project's view ${name} changed since it was read. Read it again.`);
+  // sameTime says the updated_at a write names is the one v is stored with.
+  const sameTime = (readAt: string, v: SavedView) => Date.parse(readAt) === Date.parse(v.updated_at ?? '');
   return [
     {
       method: 'GET',
@@ -563,22 +784,42 @@ export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] 
       reply: (req, m) => {
         const name = decodeURIComponent(m![1]);
         const owner = m![2] ? '' : ME;
-        if (!NAME.test(name)) return invalid('a name is 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit');
+        if (!NAME.test(name)) return invalid("a view name is 1 to 128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit");
         if (owner === '' && isPreset(name)) return forbidden('presets cannot be changed');
-        let input: { page?: string; query?: QuerySpec };
-        try {
-          input = JSON.parse(req.body ?? '{}') as typeof input;
-        } catch {
-          return invalid('the body is not JSON');
-        }
-        const query = input.query ?? {};
-        if (!['analytics', 'calls', 'traces'].includes(input.page ?? '')) return invalid('page is analytics, calls or traces');
-        if (query.saved) return invalid('a view cannot run another view');
-        if (query.window && query.since) return invalid('a view takes window or since, not both');
-        if (query.window && !WINDOW.test(query.window)) return invalid('window is a whole number followed by m, h or d');
-        const view: SavedView = { project: 'demo', name, owner, page: input.page as SavedView['page'], query, updated_at: new Date().toISOString(),
-          updated_by: ME };
+        const input = readInput(req.body);
+        if (typeof input === 'string') return invalid(input);
+        const problem = viewProblem(input);
+        if (problem) return invalid(problem);
+        if (input.expected_absent && input.expected_updated_at) return invalid('send expected_updated_at or expected_absent, not both');
         const i = views.findIndex((v) => v.name === name && v.owner === owner);
+        const was = i < 0 ? undefined : views[i];
+        // The store's refusals (internal/store's putView and viewRefusal), in its order and its words.
+        if (was && input.expected_absent) {
+          return conflict(`view ${name} exists already: a write with expected_absent only creates; read the view, or pick another name`);
+        }
+        // The person's own view is not there. Read at their address with the updated_at of the project's shared one
+        // of the name, it was that one. With any other, beside a shared one, it was their own, deleted since, or the
+        // shared one, written since. With no shared one it was a view of their own, deleted since. A preset is not
+        // stored, so it is no such shared view.
+        const projects = views.filter((v) => v.name === name && v.owner === '' && !isPreset(name));
+        if (!was && input.expected_updated_at && owner !== '' && projects.some((v) => sameTime(input.expected_updated_at, v))) {
+          return conflict(`view ${name} is the project's shared view, not your own: send the write with shared=true`);
+        }
+        if (!was && input.expected_updated_at && owner !== '' && projects.length) return either(name);
+        if (!was && input.expected_updated_at) return conflict(`view ${name} was deleted since it was read`);
+        if (was && isBoard(was.page) && !isBoard(input.page)) {
+          return conflict(`view ${name} is a dashboard: a view of one query does not replace it; pick another name, or delete the dashboard first`);
+        }
+        if (was && !isBoard(was.page) && isBoard(input.page)) {
+          return conflict(`view ${name} is a view of the ${was.page} page, not a dashboard: a dashboard does not replace it; pick another name, or delete the view first`);
+        }
+        if (was && input.expected_updated_at && !sameTime(input.expected_updated_at, was)) return moved(name);
+        // Never the updated_at it replaces, also under a test's stopped clock: the next writer's check needs it to move.
+        const at = Math.max(Date.now(), was?.updated_at ? Date.parse(was.updated_at) + 1 : 0);
+        const view: SavedView = {
+          project: 'demo', name, owner, page: input.page as SavedView['page'], query: input.query,
+          ...(input.charts.length ? { charts: input.charts } : {}), updated_at: new Date(at).toISOString(), updated_by: ME,
+        };
         if (i < 0) views.push(view);
         else views[i] = view;
         return { body: view };
@@ -587,14 +828,32 @@ export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] 
     {
       method: 'DELETE',
       path: VIEW_PATH,
-      reply: (_req, m) => {
+      reply: (req, m) => {
         const name = decodeURIComponent(m![1]);
-        const owner = m![2] ? '' : ME;
+        const owner = m![2] || req.query.get('shared') === 'true' ? '' : ME;
+        // null when the address names none. One that is empty is no time, as any other text that is none.
+        const readAt = req.query.get('expected_updated_at');
+        if (readAt !== null && !(RFC3339.test(readAt) && !Number.isNaN(Date.parse(readAt)))) {
+          return invalid('expected_updated_at must be an RFC 3339 time, like 2026-11-24T10:20:00Z');
+        }
         if (owner === '' && isPreset(name)) return forbidden('presets cannot be deleted');
         const i = views.findIndex((v) => v.name === name && v.owner === owner);
-        if (i < 0) return { status: 404, body: { error: { code: 'not_found', message: `no view ${name}` } } };
-        views.splice(i, 1);
-        return { body: { name, deleted: true } };
+        // The store's TakeView, in its order and its words. The person's own view is not there while the project
+        // stores one of the name: with no updated_at, or with that shared view's, the view meant is the project's,
+        // 409 with a sentence that names shared=true. With any other updated_at it was the person's own, deleted
+        // since, or the project's, written since: the 409 a write there gets. A preset is not stored, so it is no
+        // such shared view: its name is 403 for a delete that read nothing, and with an updated_at the view read
+        // was the person's own, deleted since, the server's 404, as for a name neither has.
+        const projects = views.filter((v) => v.name === name && v.owner === '' && !isPreset(name));
+        if (i < 0 && owner !== '' && projects.some((v) => readAt === null || sameTime(readAt, v))) {
+          return conflict(`view ${name} is the project's shared view, not your own: send the delete with shared=true`);
+        }
+        if (i < 0 && owner !== '' && projects.length) return either(name);
+        if (i < 0 && isPreset(name) && readAt === null) return forbidden('presets cannot be deleted');
+        if (i < 0) return { status: 404, body: { error: { code: 'not_found', message: `view ${name} not found` } } };
+        if (readAt !== null && !sameTime(readAt, views[i])) return moved(name);
+        const [view] = views.splice(i, 1);
+        return { body: { name, deleted: true, view } };
       },
     },
   ];
@@ -614,7 +873,7 @@ export function analyticsFixtures(): FixtureRoute[] {
         } catch {
           return invalid('the body is not JSON');
         }
-        return answer(spec, Date.now(), views);
+        return answer(spec, ledgerNow(), views, emptyDemo());
       },
     },
     ...viewFixtures(views),
@@ -622,3 +881,7 @@ export function analyticsFixtures(): FixtureRoute[] {
 }
 
 export const fixtures: FixtureRoute[] = analyticsFixtures();
+
+// The demo's routes of this screen. The alerts fixture owns POST /admin/v1/query there: it answers an alert's
+// chart and calls this file's route for every other query.
+export const demo: FixtureRoute[] = fixtures.filter((r) => r.path !== '/admin/v1/query');

@@ -7,10 +7,11 @@ import type { UserEvent } from '@testing-library/user-event';
 import { api, type ApiRequest, ApiError } from '../../api/client';
 import { thinkingFixtures } from '../../fixtures/thinking';
 import type { FixtureReply, FixtureRoute } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { LADDER } from '../../lib/thinking';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderSettled, renderWithApp } from '../../test/render';
+import { unfold } from '../../test/unfold';
 import { fixtures } from './fixtures';
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
@@ -127,10 +128,11 @@ const nameOf = (drawer: HTMLElement, n: number) => within(drawer).getByLabelText
 const weightOf = (drawer: HTMLElement, n: number) => within(drawer).getByLabelText(`Weight of variant ${n}`) as HTMLInputElement;
 const rowOf = (drawer: HTMLElement, n: number) => nameOf(drawer, n).closest('tr') as HTMLElement;
 
-// said is what the review and the history say for a change, as describeChange words it, with the backticks
+// said is what the review says for a change, as describeChange words it, with the backticks
 // ChangeLine draws as mono taken out.
-const said = (kind: Parameters<typeof describeChange>[0], before: unknown, after: unknown) =>
-  describeChange(kind, before, after).map((l) => l.replace(/`/g, ''));
+const said = (...change: Parameters<typeof describeChange>) => asReview(savedAs(...change));
+// savedAs is what the history says for it once it is stored.
+const savedAs = (...change: Parameters<typeof describeChange>) => describeChange(...change).map((l) => l.replace(/`/g, ''));
 
 // noJson: what a person reads holds no JSON, no braces and no quoted keys.
 const noJson = (el: HTMLElement) => expect(el.textContent).not.toMatch(/[{}]|"\w+":/);
@@ -143,7 +145,11 @@ async function fromMore(user: UserEvent, drawer: HTMLElement, label: RegExp) {
 
 async function openEdit(user: UserEvent, name: string, button = 'Edit'): Promise<HTMLElement> {
   await user.click(await screen.findByRole('button', { name: button }));
-  return screen.findByRole('dialog', { name: `operation ${name}` });
+  const drawer = await screen.findByRole('dialog', { name: `operation ${name}` });
+  // The tests through this helper reach fields in every section. "what is open and what is folded" below tests
+  // the folds as the form draws them.
+  unfold(drawer);
+  return drawer;
 }
 
 async function review(user: UserEvent, drawer: HTMLElement) {
@@ -186,11 +192,11 @@ describe('operation form', () => {
     expect(lines).toEqual(said('operation', REPLY, { ...REPLY, no_batch: true }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(bodyOf(puts(calls).at(-1)!)).toEqual({ spec: { ...REPLY, no_batch: true }, expected_version: 3 });
-    expect(screen.getByRole('status').textContent).toBe('Saved operation support.reply.');
+    // The save is said once, by the toast: the page has no status line of its own.
+    expect(screen.getAllByRole('status').map((el) => el.textContent).filter(Boolean)).toEqual(['Saved the operation support.reply.']);
+    expect(screen.getByText('support.reply', { selector: '.toast .nm' })).toBeTruthy();
+    expect(document.querySelector('.rg-done')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' }));
-    // Opening a drawer again clears the line.
-    await openEdit(user, 'support.reply');
-    expect(document.querySelector('.rg-done')?.textContent).toBe('');
   });
 
   it('offers only the levels of the model the operation and its variants run, in the vendors\' words', async () => {
@@ -207,12 +213,15 @@ describe('operation form', () => {
     await waitFor(() => expect(levels(own)).toEqual(['Not set', 'Low', 'Medium', 'High']));
   });
 
-  it('marks the pickers whose values are names, so they draw them in mono', async () => {
+  it('marks the pickers whose values are model names, so they draw them in mono, and leaves the group in the text face', async () => {
     const { user } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.reply' });
     const drawer = await openEdit(user, 'support.reply');
-    for (const f of ['group', 'budget_model', 'settings.model']) {
+    for (const f of ['budget_model', 'settings.model']) {
       expect(drawer.querySelector(`[data-field="${f}"] .combo`)?.classList.contains('sf-name')).toBe(true);
     }
+    // A group's name is a name, as the page's header writes it: no code font.
+    expect((within(drawer).getByRole('combobox', { name: 'Group' }) as HTMLInputElement).value).toBe('support');
+    expect(drawer.querySelector('[data-field="group"] .combo')?.classList.contains('sf-name')).toBe(false);
   });
 
   it('picks a thinking level and a max tokens, and says both in the review', async () => {
@@ -465,7 +474,7 @@ describe('operation form', () => {
     await waitFor(() => expect(field()).toBe('settings.model'));
     await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
     await closed();
-    drawer = await openEdit(user, 'support.reply', 'Edit settings of support.reply');
+    drawer = await openEdit(user, 'support.reply', 'Change settings');
     await waitFor(() => expect(field()).toBe('settings.model'));
     await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
     await closed();
@@ -521,18 +530,23 @@ describe('operation form', () => {
     delete before.settings.model;
     expect(lines).toEqual(said('operation', before, after));
     expect(lines.join(' ')).toContain('large-1');
+    // The model is a name: the text face, and no link, which would leave the form. Nothing of the review is in the code font.
+    expect([...drawer.querySelectorAll('.oe-lines .nm')].map((n) => n.textContent)).toEqual(['large-1']);
+    expect(drawer.querySelector('.oe-lines .mono, .oe-lines a')).toBeNull();
     expect((within(drawer).getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('');
     await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const saved = puts(calls).at(-1)!;
     expect(saved.query.has('dry_run')).toBe(false);
     expect(saved.headers['X-Bobr-Reason'] ?? '').toBe('');
-    expect(screen.getByRole('status').textContent).toBe('Saved operation support.classify.');
+    expect(screen.getAllByRole('status').map((el) => el.textContent).filter(Boolean)).toEqual(['Saved the operation support.classify.']);
+    // A toast names what it saved in the text face too.
+    expect(screen.getAllByRole('status').flatMap((el) => [...el.querySelectorAll('.nm, .mono')].map((n) => [n.className, n.textContent]))).toEqual([['nm', 'support.classify']]);
 
     await user.click(screen.getAllByRole('link', { name: 'Changes' })[0]);
     await waitFor(() => expect(document.querySelector('.chg')?.textContent).toContain('v5'));
     const entry = document.querySelector('.chg') as HTMLElement;
-    for (const l of lines) expect(entry.textContent).toContain(l);
+    for (const l of savedAs('operation', before, after)) expect(entry.textContent).toContain(l);
     expect(entry.textContent).not.toContain('Note:');
     noJson(entry);
   });
@@ -605,6 +619,8 @@ async function thinkingCard(model: string, level: string, levels = levelsRoute()
 }
 
 const steps = (card: HTMLElement) => [...card.querySelectorAll('.lad-l span')].map((s) => s.textContent);
+// filled is which segments of the card's scale are filled, by place: the picked level's alone, never the ones under it.
+const filled = (card: HTMLElement) => [...card.querySelectorAll('.ladder i')].flatMap((s, i) => (s.classList.contains('f') ? [i] : []));
 
 describe('operation page in words', () => {
   it("links the names in a drawer's source line: the inherited model and the group it comes from", async () => {
@@ -616,14 +632,15 @@ describe('operation page in words', () => {
     expect(src.textContent).toBe('Inherited: small-1, from group support');
     expect(within(src).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
     expect(within(src).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
-    expect([...src.querySelectorAll('a')].every((a) => a.classList.contains('ent') && a.classList.contains('mono'))).toBe(true);
+    // The model and the group are names, both plain.
+    expect([...src.querySelectorAll('a')].map((a) => a.className)).toEqual(['ent', 'ent']);
   });
 
   it("links the model the Thinking card's warning names, and keeps the line of what each vendor is sent plain", async () => {
     const { card } = await thinkingCard('small-1', 'medium');
     const warn = await within(card).findByText((_, el) => el?.textContent === 'small-1 does not have Medium. Calls send High.');
     const link = within(warn).getByRole('link', { name: 'small-1' });
-    expect([link.getAttribute('href'), link.className]).toEqual(['#/models/small-1', 'ent mono']);
+    expect([link.getAttribute('href'), link.className]).toEqual(['#/models/small-1', 'ent']);
     cleanup();
     const other = (await thinkingCard('large-1', 'max')).card;
     expect((await within(other).findByText('fake-a gets Xhigh, fake-b gets Max')).querySelector('a')).toBeNull();
@@ -631,8 +648,10 @@ describe('operation page in words', () => {
 
   it("links each vendor of an operation's settings", async () => {
     renderWithApp({ routes: fixtures, hash: '#/operations/lead.fit' });
-    await waitFor(() => expect(document.querySelector('.rg-set a[href="#/vendors/fake-b"]')).not.toBeNull());
-    expect(document.querySelector('.rg-set a[href="#/vendors/fake-b"]')?.className).toBe('ent mono');
+    // In the Settings card a vendor order is names in a line; the Model card over it draws the route's vendors as tags.
+    await waitFor(() => expect(document.querySelector('.rg-set:not(.op-model) a[href="#/vendors/fake-b"]')).not.toBeNull());
+    expect(document.querySelector('.rg-set:not(.op-model) a[href="#/vendors/fake-b"]')?.className).toBe('ent');
+    expect(document.querySelector('.op-model a[href="#/vendors/fake-b"]')?.className).toBe('chip ol');
   });
 
   it("draws the model's levels in its vendor's words on the Thinking card, and what each vendor is sent", async () => {
@@ -642,7 +661,7 @@ describe('operation page in words', () => {
     expect(card.querySelector('.rg-level')?.textContent).toBe('Xhigh');
     expect(within(card).getByText('fake-a gets Xhigh, fake-b gets Max')).toBeTruthy();
     expect(card.querySelectorAll('.ladder i')).toHaveLength(4);
-    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(4);
+    expect(filled(card)).toEqual([3]);
     expect((card.querySelector('.ladder') as HTMLElement).style.getPropertyValue('--n')).toBe('4');
     expect(card.querySelector('.rg-warn')).toBeNull();
   });
@@ -650,11 +669,11 @@ describe('operation page in words', () => {
   it('says on the Thinking card when the level set is not one the model has, and what calls send', async () => {
     const { card } = await thinkingCard('small-1', 'medium');
     const warn = await within(card).findByText((_, el) => el?.textContent === 'small-1 does not have Medium. Calls send High.');
-    expect(warn.querySelector('.mono')?.textContent).toBe('small-1');
+    expect(warn.querySelector('a.ent')?.textContent).toBe('small-1');
     expect(steps(card)).toEqual(['Low', 'High']);
     expect(card.querySelector('.rg-level')?.textContent).toBe('High');
     expect(within(card).getByText('Sent as High')).toBeTruthy();
-    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(2);
+    expect(filled(card)).toEqual([1]);
   });
 
   it('says on the Thinking card that a level set on a model with no thinking control is not sent', async () => {
@@ -725,7 +744,7 @@ describe('operation page in words', () => {
     expect(asked).toContain('large-1');
     expect(card.querySelector('.rg-level')?.textContent).toBe('High');
     expect(steps(card)).toEqual(['None', 'Minimal', 'Low', 'Medium', 'High', 'Max']);
-    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(5);
+    expect(filled(card)).toEqual([4]);
     expect(within(card).queryByText(/Sent as|gets/)).toBeNull();
   });
 
@@ -770,7 +789,7 @@ describe('operation page in words', () => {
     const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
     expect(steps(card)).toEqual(['None', 'Minimal', 'Low', 'Medium', 'High', 'Max']);
     expect(card.querySelector('.rg-level')?.textContent).toBe('Max');
-    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(6);
+    expect(filled(card)).toEqual([5]);
     expect(calls.filter((c) => c.path === '/admin/v1/thinking/levels')).toEqual([]);
   });
 
@@ -778,7 +797,7 @@ describe('operation page in words', () => {
     const { card } = await thinkingCard('off-1', 'high');
     await within(card).findByText((_, el) => el?.textContent === 'off-1 does not have High. No level is sent.');
     expect(steps(card)).toEqual(['None']);
-    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(0);
+    expect(filled(card)).toEqual([]);
     expect(within(card).queryByText(/Sent as|gets/)).toBeNull();
   });
 
@@ -804,22 +823,24 @@ describe('operation page in words', () => {
     // The model and the thinking level are the cards above; every other row is said in words.
     expect([...settings.querySelectorAll('.rg-kvr')].map((row) => row.textContent)).toEqual([
       'Vendorsfake-a, fake-b', 'Max tokens2,048', 'Temperature0.7', 'PromptNot set',
-      'CacheResponse cache on, kept 1 hour, shared by every tenant', 'CaptureOff', 'Eval gateNot set (off)',
+      'CacheResponse cache on, kept 1 hour, shared by every tenant', 'CaptureOff', 'Eval gateNot set: off',
     ]);
-    // Each vendor is its name in mono, a link to its page.
-    expect([...settings.querySelector('.rg-kvr dd')!.querySelectorAll('a.ent.mono')].map((a) => a.textContent)).toEqual(['fake-a', 'fake-b']);
+    // Each vendor is its name, plain, a link to its page.
+    expect([...settings.querySelector('.rg-kvr dd')!.querySelectorAll('a')].map((a) => [a.className, a.textContent])).toEqual([['ent', 'fake-a'], ['ent', 'fake-b']]);
     noJson(settings);
     const ab = screen.getByText('A/B test').closest('.card') as HTMLElement;
     expect([...ab.querySelectorAll('.var .spec')].map((s) => s.textContent)).toEqual([
       "Runs the operation's settings.", 'Model small-1, Capture off', 'Cache set',
     ]);
     noJson(ab);
-    const type = () => [...document.querySelectorAll('.props > div')].find((d) => d.querySelector('dt')?.textContent === 'Type')?.querySelector('dd')?.textContent;
+    const type = () => [...document.querySelectorAll('header.hdr .hdr-facts .op-fl')].find((l) => l.textContent === 'Type')?.nextElementSibling?.textContent;
     expect(type()).toBe('Transcription (speech to text)');
     cleanup();
 
     renderWithApp({ routes: serve(store), hash: '#/operations/support.live' });
-    const vendors = (await screen.findByText('Vendors', { selector: 'dt' })).parentElement as HTMLElement;
+    // The Settings card's Vendors row: the Model card has one too, the route's vendors as tags.
+    const live = (await screen.findByRole('heading', { name: 'Settings' })).closest('.card') as HTMLElement;
+    const vendors = within(live).getByText('Vendors', { selector: 'dt' }).parentElement as HTMLElement;
     expect(vendors.textContent).toBe("VendorsNot set: the model's route");
     expect(type()).toBe('Realtime');
   });
@@ -827,8 +848,8 @@ describe('operation page in words', () => {
   it("shows a reader none of the operation's edit buttons", async () => {
     renderWithApp({ routes: [signedInAs('read'), ...serve(objects())], hash: '#/operations/support.reply' });
     expect(await screen.findByText('A/B test')).toBeTruthy();
-    for (const name of ['Edit', 'Change model', 'Change thinking', 'Edit variants', 'Edit settings of support.reply',
-      'Edit privacy and picks of support.reply']) {
+    for (const name of ['Edit', 'Change model', 'Change thinking', 'Edit variants', 'Change settings',
+      'Change privacy and picks']) {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }
   });
@@ -931,5 +952,78 @@ describe('operation form: a thinking level the server would refuse', () => {
     expect(all.message).toBe('operation support.reply asks for thinking medium, but model small-2 has only none and low');
     const some = await put([{ name: 'default', weight: 60 }, { name: 'low-thinking', weight: 20, settings: { thinking: 'low' } }, { name: 'b', weight: 20 }]);
     expect(some.message).toBe('operation support.reply (variants default and b) asks for thinking medium, but model small-2 has only none and low');
+  });
+});
+
+describe('operation form: what is open and what is folded', () => {
+  const FOLDS = ['Answer', 'Cache', 'Text and evals', 'Privacy and picks', 'Variants', 'Storage, batch and budget'];
+  // asIs opens the editor and leaves its folds as the form drew them.
+  async function asIs(user: UserEvent, name: string, button = 'Edit'): Promise<HTMLElement> {
+    await user.click(await screen.findByRole('button', { name: button }));
+    return screen.findByRole('dialog', { name: `operation ${name}` });
+  }
+  const toggle = (drawer: HTMLElement, title: string) => within(drawer).getByRole('button', { name: title });
+  const open = (drawer: HTMLElement) => FOLDS.filter((t) => toggle(drawer, t).getAttribute('aria-expanded') === 'true');
+  const chip = (drawer: HTMLElement, title: string) => toggle(drawer, title).closest('.fsec')!.querySelector('.fsec-h .chip')?.textContent;
+
+  it('opens on the group, the type and the model, with everything nobody set folded', async () => {
+    const { user } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.classify' });
+    const drawer = await asIs(user, 'support.classify');
+    expect([...drawer.querySelectorAll('.of h3')].map((h) => h.textContent)).toEqual(['Operation', 'Model and thinking', ...FOLDS]);
+    expect(open(drawer)).toEqual([]);
+    for (const name of ['Group', 'Type', 'Model', 'Thinking']) expect(within(drawer).getByRole('combobox', { name })).toBeTruthy();
+    expect(within(drawer).queryByRole('switch', { name: 'Sensitive' })).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: 'Add variant' })).toBeNull();
+    // The settings blocks are the sheet's own sections: no Settings section wraps them, and its sentence is kept.
+    expect(within(drawer).queryByRole('heading', { name: 'Settings' })).toBeNull();
+    expect(within(drawer).getByText(/Each field set here wins over the group and the project defaults\./)).toBeTruthy();
+  });
+
+  it('opens the folds that hold what the operation sets, and a closed one says what it holds', async () => {
+    // support.reply sets max tokens, a cache block, a privacy requirement and two variants.
+    const { user } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.reply' });
+    const drawer = await asIs(user, 'support.reply');
+    expect(open(drawer)).toEqual(['Answer', 'Cache', 'Privacy and picks', 'Variants']);
+    await user.click(toggle(drawer, 'Variants'));
+    await user.click(toggle(drawer, 'Answer'));
+    expect([chip(drawer, 'Variants'), chip(drawer, 'Answer'), chip(drawer, 'Text and evals')]).toEqual(['2 variants', '1 set', undefined]);
+    // Closed, the table stays drawn: the names typed are still there.
+    expect(nameOf(drawer, 2).value).toBe('low-thinking');
+  });
+
+  it('opens Variants when the page asks for the variants, with the focus in the table', async () => {
+    // The page offers Edit variants only for an operation that has variants, so the fold holds them and is open
+    // either way; FoldSection's own test (SettingsForm.test.tsx) covers startOpen on a fold that holds nothing.
+    const { user } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.reply' });
+    const drawer = await asIs(user, 'support.reply', 'Edit variants');
+    expect(open(drawer)).toContain('Variants');
+    await waitFor(() => expect(document.activeElement).toBe(nameOf(drawer, 1)));
+  });
+
+  it('opens a closed fold when the review finds a problem in it, with the focus in the field', async () => {
+    const { user, calls } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.reply' });
+    const drawer = await asIs(user, 'support.reply');
+    await setNumber(user, weightOf(drawer, 1), '0');
+    await setNumber(user, weightOf(drawer, 2), '0');
+    await user.click(toggle(drawer, 'Variants'));
+    expect(open(drawer)).not.toContain('Variants');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    expect(open(drawer)).toContain('Variants');
+    expect(within(footOf(drawer)).getByRole('alert').textContent).toContain('The weights must add up to more than 0');
+    expect(document.activeElement).toBe(weightOf(drawer, 1));
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('keeps the three rarely set fields together, open when one of them is set', async () => {
+    const store = objects();
+    store.operation[1] = obj('operation', 'support.classify', { group: 'support', type: 'chat', no_batch: true, budget_model: 'small-1' });
+    const { user } = renderWithApp({ routes: serve(store), hash: '#/operations/support.classify' });
+    const drawer = await asIs(user, 'support.classify');
+    expect(open(drawer)).toEqual(['Storage, batch and budget']);
+    const fold = toggle(drawer, 'Storage, batch and budget').closest('.fsec') as HTMLElement;
+    expect([...fold.querySelectorAll<HTMLElement>('[data-field]')].map((el) => el.dataset.field)).toEqual(['sensitive', 'no_batch', 'budget_model']);
+    expect(within(fold).getByRole('switch', { name: 'Refuse batch jobs' }).getAttribute('aria-checked')).toBe('true');
+    await user.click(toggle(drawer, 'Storage, batch and budget'));
+    expect(chip(drawer, 'Storage, batch and budget')).toBe('2 set');
   });
 });

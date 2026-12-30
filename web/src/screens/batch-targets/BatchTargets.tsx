@@ -1,167 +1,164 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The Batch targets screen: what bobr has measured about each route entry a batch job can go to,
-// or the priors it plans with until it has 10 samples. It reads GET /admin/v1/batch/targets, with
-// the model and vendor filters from the hash query. A phone shows each target as a card row in place
-// of the table.
-import { type ReactNode, useState } from 'react';
+// The Batch targets screen: what bobr has measured about each route entry a batch job can go to, or the priors it
+// plans with until it has 10 samples. It reads GET /admin/v1/batch/targets once, whole, and the browser filters
+// it: one toolbar (Jobs or Targets, the search, the filters, the columns and the row height, each handed to the
+// kit, which places them; on a phone the search and Filters, with the switch in the Filters sheet) over ListBody
+// and the kit's table, as the Traces list is built. A target opens beside the list (?peek=, its key), with every number
+// it has: a phone's row keeps two lines and leaves five columns to it.
+import { type ReactNode, useMemo } from 'react';
 import { ApiError } from '../../api/client';
-import { count, percent } from '../../lib/format';
+import { count, NONE, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { usePhone } from '../../lib/usePhone';
-import { navigate } from '../../shell/route';
+import { href, navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { FilterBar } from '../../ui/FilterBar';
-import { type Filters, filterHref, filtersFrom } from '../../ui/filter';
-import { Card, EmptyState, ErrorState, Pill, Status } from '../../ui/kit';
-import { BatchTabs } from '../batch-jobs/BatchJobs';
+import { useColumns, useDensity } from '../../ui/columns';
+import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
+import { FilterBuilder } from '../../ui/FilterBuilder';
+import { Button, EmptyState } from '../../ui/kit';
+import { ListBody, type ListEmpty } from '../../ui/ListBody';
+import { useListTools } from '../../ui/listTools';
+import { PeekLayout } from '../../ui/Peek';
+import { SearchField } from '../../ui/SearchField';
+import { Toolbar } from '../../ui/Toolbar';
+import { BatchScope, Lane } from '../batch-jobs/BatchJobs';
+import { footOf } from '../../ui/ListKeys';
+import { SendCall } from '../calls/SendCall';
+import { InFlight, PRIORS, Source, SpanChip, TargetPeek } from './TargetPeek';
 import {
-  busyRate, cancelMs, facts, failRate, inFlight, num, sortTargets, span, TARGET_FACETS, type Target, type TargetList, TARGETS_PATH,
-  targetName, times,
+  busyRate, cancelMs, failRate, inFlight, num, sortTargets, TARGET_FIELDS, type Target, targetKey as key, type TargetList, TARGETS_PATH,
+  targetName, targetText, times,
 } from './targets';
 
 const TURNAROUND = 'Batch: from submit to end. Sync and flex: call latency.';
-const FOOT = 'p50 and p95 are the turnaround from submit to end on the batch lane and the call latency on sync and flex. '
-  + 'A target plans with its priors until it has 10 samples.';
+const FOOT = `p50 and p95 are the turnaround from submit to end on the batch lane and the call latency on sync and flex. ${PRIORS}`;
+const NOUN = ['target', 'targets'] as const;
+// The open target is no part of the filter: it stays in the address through a change of it.
+const PEEK = 'peek';
+const KEEP = [PEEK];
+
+const EMPTY: ListEmpty = {
+  icon: 'gauge',
+  title: 'No targets yet',
+  body: 'Targets come from models whose route has flex or batch entries.',
+  action: <Button variant="primary" href={href('models')}>Open Models</Button>,
+};
 
 // notBuilt reports the answer of a server whose target stats are not built yet.
 function notBuilt(e: unknown): boolean {
   return e instanceof ApiError && e.status === 404 && e.message.endsWith('is not built yet');
 }
 
-const dash = <span className="muted">-</span>;
-const key = (t: Target) => `${t.model} ${t.target.vendor} ${t.target.lane} ${t.target.vendor_model} ${t.tier}`;
-const source = (t: Target) => <Status tone={t.stats.source === 'measured' ? 'ok' : 'none'}>{t.stats.source || 'prior'}</Status>;
-const or = (v: number | undefined, f: (n: number) => string): ReactNode => (v === undefined ? dash : f(v));
-
-function InFlight({ t }: { t: Target }) {
-  const f = inFlight(t);
-  if (!f) return dash;
-  return (
-    <span className="bt-fl">
-      {f.text}
-      <span className="bt-bar" aria-hidden="true"><i style={{ width: `${Math.round(f.fraction * 100)}%` }} /></span>
-    </span>
-  );
-}
+// or is a number in words, or nothing, which the table draws as its dash.
+const or = (v: number | undefined, f: (n: number) => string): ReactNode => (v === undefined ? null : f(v));
+// timed is a time as the kit's measure chip, or nothing.
+const timed = (v: number | undefined): ReactNode => (v === undefined ? null : <SpanChip ms={v} />);
 
 // A column shows when some target in the answer carries its number (carries unset: always).
-interface Column { head: string; title?: string; r?: boolean; carries?: (t: Target) => unknown; cell: (t: Target) => ReactNode }
+type Col = Column<Target> & { carries?: (t: Target) => unknown };
 
-const COLUMNS: Column[] = [
+// What a short header means is the kit's help mark after it (Column.help), as on Calls and Batch jobs. A time
+// (p50, p95, how long a cancel takes) is the kit's measure chip at the right of its column, neutral: no target's
+// state is about it. A rate and a count are plain numbers.
+// A phone row is the name and the source, then Model, p50, p95 and Row failures. It holds six columns, counted
+// as the table lists them, so each of its columns says where it goes; what it leaves out is in the target's peek.
+// Beside an open peek the table keeps the name, the model, the two times and the source.
+const COLUMNS: Col[] = ([
+  // "fake-a@batch" is the handle the CLI takes, so it is in the code font; it opens the target beside the list.
+  { key: 'target', header: 'Target', mono: true, keep: true, cell: (t) => targetName(t) },
+  { key: 'model', header: 'Model', phone: 'line', phoneLabel: false, keep: true, cell: (t) => <EntityLink kind="model" name={t.model} variant="tag" /> },
+  { key: 'vendor_model', header: 'Vendor model', mono: true, maxWidth: '180px', phone: 'hide', cell: (t) => t.target.vendor_model },
+  // The name holds the lane, so a phone leaves this out. A lane is its word, as on the jobs.
+  { key: 'lane', header: 'Lane', phone: 'hide', phoneLabel: false, cell: (t) => <Lane lane={t.target.lane} /> },
+  { key: 'p50', header: 'p50', help: `Turnaround p50. ${TURNAROUND}`, align: 'right', phone: 'line', keep: true, carries: (t) => times(t).p50, cell: (t) => timed(times(t).p50) },
+  { key: 'p95', header: 'p95', help: `Turnaround p95. ${TURNAROUND}`, align: 'right', phone: 'line', keep: true, carries: (t) => times(t).p95, cell: (t) => timed(times(t).p95) },
+  { key: 'cancel', header: 'Cancel', help: 'How long a cancel takes. Batch only.', align: 'right', phone: 'hide', carries: (t) => t.stats.cancel_s, cell: (t) => timed(cancelMs(t)) },
   {
-    head: 'Target',
-    cell: (t) => <><b className="mono">{targetName(t)}</b><small className="mono bt-sub">{t.target.vendor_model}</small></>,
-  },
-  { head: 'Model', cell: (t) => <span className="mono">{t.model}</span> },
-  { head: 'Lane', cell: (t) => <Pill className={`lane-${t.target.lane}`}>{t.target.lane}</Pill> },
-  { head: 'p50', title: `Turnaround p50. ${TURNAROUND}`, r: true, carries: (t) => times(t).p50, cell: (t) => or(times(t).p50, span) },
-  { head: 'p95', title: `Turnaround p95. ${TURNAROUND}`, r: true, carries: (t) => times(t).p95, cell: (t) => or(times(t).p95, span) },
-  { head: 'Cancel', title: 'How long a cancel takes. Batch only.', r: true, carries: (t) => t.stats.cancel_s, cell: (t) => or(cancelMs(t), span) },
-  {
-    head: 'Row failures',
-    title: 'Rows expired or errored over rows submitted. Flex also shows how often the vendor was busy.',
-    r: true,
-    // The column shows when the answer carries the rate, measured or not: before a first sample it reads "-".
+    key: 'fail',
+    header: 'Row failures',
+    help: 'Rows expired or errored over rows submitted. Flex also shows how often the vendor was busy.',
+    align: 'right',
+    phone: 'line',
+    // The column shows when the answer carries the rate, measured or not: before a first sample it reads as nothing.
     carries: (t) => t.stats.row_fail_rate,
     cell: (t) => {
+      const fail = failRate(t);
       const busy = busyRate(t);
-      return <>{or(failRate(t), percent)}{busy !== undefined && <small className="bt-sub">busy {percent(busy)}</small>}</>;
+      if (fail === undefined && busy === undefined) return null;
+      // How often the vendor was busy is a quiet suffix on the rate's own line, never a line under it.
+      return <>{fail === undefined ? NONE : percent(fail)}{busy !== undefined && <small className="bt-sub"> · busy {percent(busy)}</small>}</>;
     },
   },
-  { head: 'In flight', title: 'Vendor batches in flight against max_active. Batch only.', carries: (t) => t.max_active, cell: (t) => <InFlight t={t} /> },
-  { head: 'Samples', title: 'Ended batches or calls the numbers come from.', r: true, carries: (t) => t.stats.samples, cell: (t) => or(num(t.stats.samples), count) },
-  { head: 'Source', cell: source },
-];
+  {
+    key: 'flight',
+    header: 'In flight',
+    help: 'Vendor batches in flight against max_active. Batch only.',
+    phone: 'hide',
+    carries: (t) => t.max_active,
+    cell: (t) => (inFlight(t) ? <InFlight t={t} /> : null),
+  },
+  { key: 'samples', header: 'Samples', help: 'Ended batches or calls the numbers come from.', align: 'right', phone: 'hide', carries: (t) => t.stats.samples, cell: (t) => or(num(t.stats.samples), count) },
+  { key: 'source', header: 'Source', phone: 'end', phoneLabel: false, keep: true, cell: (t) => <Source t={t} /> },
+  // Above a phone's width a target stays on one line: every column says so (the kit's nowrap).
+] as Col[]).map((c) => ({ ...c, nowrap: true }));
 
-// Item is a target on a phone: its name and source, its model and the vendor's id for it, then the
-// numbers the answer carries. A line breaks between two numbers, after the dot, never inside one.
-function Item({ t }: { t: Target }) {
-  const f = facts(t);
-  return (
-    <li className="bt-item">
-      <span className="bt-l1"><b className="mono">{targetName(t)}</b>{source(t)}</span>
-      <span className="bt-l2 mono">{t.model} · {t.target.vendor_model}</span>
-      {f.length > 0 && (
-        <span className="bt-l3">
-          {f.map((x, i) => <span key={x}>{i ? ' ' : ''}<span className="bt-f">{x}{i < f.length - 1 ? '\u00a0·' : ''}</span></span>)}
-        </span>
-      )}
-    </li>
-  );
-}
-
-function Table({ targets }: { targets: Target[] }) {
-  const phone = usePhone();
-  const cols = COLUMNS.filter((c) => !c.carries || targets.some((t) => num(c.carries!(t)) !== undefined));
-  if (phone) {
-    return (
-      <Card>
-        <ul className="bt-list" aria-label="Targets">
-          {targets.map((t) => <Item key={key(t)} t={t} />)}
-        </ul>
-        <p className="bt-foot">{FOOT}</p>
-      </Card>
-    );
-  }
-  return (
-    <Card>
-      <div className="bt-wrap">
-        <table className="bt-table" aria-label="Targets">
-          <thead>
-            <tr>{cols.map((c) => <th key={c.head} className={c.r ? 'r' : undefined} title={c.title}>{c.head}</th>)}</tr>
-          </thead>
-          <tbody>
-            {targets.map((t) => (
-              <tr key={key(t)}>
-                {cols.map((c) => <td key={c.head} className={c.r ? 'r' : undefined}>{c.cell(t)}</td>)}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="bt-foot">{FOOT}</p>
-    </Card>
-  );
-}
-
+// The filter's address is read by useListTools; the route's query gives the open target.
 export function BatchTargets({ query }: { query: URLSearchParams }) {
-  const filters = filtersFrom(query, TARGET_FACETS);
-  const [free, setFree] = useState('');
-  const res = useApi<TargetList>(TARGETS_PATH, filters);
+  // The whole list, once: the browser filters it, so the route is asked with no parameter.
+  const res = useApi<TargetList>(TARGETS_PATH);
+  const all = useMemo(() => (res.data ? sortTargets(res.data.targets ?? []) : undefined), [res.data]);
+  const tools = useListTools({ path: 'batch-targets', rows: all, fields: TARGET_FIELDS, text: targetText, noun: NOUN, keep: KEEP });
+  const [density, setDensity] = useDensity('batch-targets');
+  const shown = useMemo(() => COLUMNS.filter((c) => !c.carries || (all ?? []).some((t) => num(c.carries!(t)) !== undefined)), [all]);
+  const cols = useColumns('batch-targets', shown);
 
-  const onFilter = (next: Filters, text: string) => {
-    setFree(text);
-    navigate(filterHref('batch-targets', next));
+  // The target open beside the list, by its key in the address. Opening one is a step of the history; Previous and
+  // Next replace the address, so one Back closes the peek. They walk the targets the filter shows; a target the
+  // filter hides stays open, with no place among them.
+  const open = query.get(PEEK) ?? '';
+  const to = (k?: string) => {
+    const q = new URLSearchParams(query);
+    if (k) q.set(PEEK, k);
+    else q.delete(PEEK);
+    const text = q.toString();
+    return text ? `${href('batch-targets')}?${text}` : href('batch-targets');
   };
+  const at = open ? tools.rows.findIndex((t) => key(t) === open) : -1;
+  const step = (i: number) => (at >= 0 && tools.rows[i] ? () => replaceHash(to(key(tools.rows[i]))) : undefined);
+  const peek = open && all ? (
+    <TargetPeek target={all.find((t) => key(t) === open)} listHref={to()}
+      position={at >= 0 ? `${count(at + 1)} of ${count(tools.rows.length)}` : undefined}
+      onPrev={step(at - 1)} onNext={step(at + 1)} onClose={() => navigate(to())} />
+  ) : undefined;
 
-  let body: ReactNode = null;
-  if (res.error) {
-    body = notBuilt(res.error)
-      ? <EmptyState title="This server does not measure batch targets yet." />
-      : <ErrorState error={res.error} onRetry={res.reload} />;
-  } else if (res.data && !res.data.targets?.length) {
-    body = <EmptyState title="No targets yet">Targets come from models whose route has flex or batch entries.</EmptyState>;
-  } else if (res.data) {
-    body = <Table targets={sortTargets(res.data.targets)} />;
-  } else if (res.loading) {
-    body = <p className="bt-wait" aria-busy="true">Loading targets</p>;
-  }
+  const toolbar = (
+    <Toolbar label="Batch targets" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+      <BatchScope on="targets" />
+      <SearchField {...tools.search} placeholder="Search targets" help />
+      <FilterBuilder {...tools.builder} />
+    </Toolbar>
+  );
 
   return (
     <div className="bt">
-      <SectionHeader tab="batch" />
-      <BatchTabs on="targets" />
-      <div className="scroll">
-        <div className="content">
-          <div className="bt-filter">
-            <FilterBar facets={TARGET_FACETS} value={filters} free={free} onChange={onFilter} placeholder="Filter targets" />
-            {free.trim() !== '' && <p className="bt-hint">Filter with model: or vendor:.</p>}
-          </div>
-          {body}
-        </div>
-      </div>
+      {/* The header's "Send a call", as on Calls: not beside an empty state, which has a filled button of its own. */}
+      <SectionHeader tab="batch" actions={all?.length ? <SendCall header /> : undefined} />
+      <PeekLayout toolbar={toolbar} peek={peek}>
+        {notBuilt(res.error) ? (
+          <EmptyState icon="gauge" title="Batch targets are not on this server yet" action={<Button variant="primary" href={href('batch')}>Open Batch jobs</Button>}>
+            This server does not measure its batch targets yet. The page fills in once it does.
+          </EmptyState>
+        ) : (
+          <ListBody label="Targets" density={density} loading={res.loading && !res.data} error={res.error} onRetry={res.reload}
+            {...tools.body} empty={EMPTY} footer={footOf(undefined, at >= 0)}>
+            <DataTable label="Targets" rows={tools.rows} columns={cols.columns} rowKey={key} stickyHeader density={density} footer={FOOT}
+              onRowClick={(t) => navigate(to(key(t)))} rowHref={(t) => to(key(t))} activeKey={at >= 0 ? open : undefined} />
+          </ListBody>
+        )}
+      </PeekLayout>
     </div>
   );
 }

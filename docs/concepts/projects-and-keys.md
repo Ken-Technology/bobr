@@ -42,7 +42,7 @@ The server checks the role on every request, so the CLI, the MCP server and the 
 
 ## Keys
 
-Create a key for an agent that may change operations but not vendors or keys. The answer holds the key this once: bobr stores only its SHA-256. In the app, an admin makes a key of any role with New key on Spend > Keys and agents, or an agent's `change` key with Connect an agent there; the app also shows the key only once.
+Create a key for an agent that may change operations but not vendors or keys. The answer holds the key this once: bobr stores only its SHA-256. In the app, an admin makes a key of any role with New key on Agents, or an agent's key with Connect an agent there, which starts a coding agent on the `change` role; the app also shows the key only once.
 
 ```sh test
 out=$(bobr key create agent-1 --role change --note "docs: a key for an agent" --json)
@@ -69,7 +69,9 @@ agent-1 (key) in project demo, role change
 
 `bobr key list` shows every key of the project, revoked ones included, with its prefix: the first 12 characters, enough to tell keys apart and never enough to use one.
 
-LAST USED is the last request the key authenticated, to about a minute: each bobr process writes the keys it saw once a minute, so a restart can lose the last minute. A key not used since the server started recording this shows `-`. People signed in to the app are not keys and have no last use. `GET /admin/v1/keys` answers the same time as `last_used_at`, absent when there is none.
+A key can hold the client it was made for, such as `claude-code`: send `client` with `POST /admin/v1/keys`, 1 to 64 characters of a-z, 0-9, `.`, `_` and `-`, starting with a letter or digit. bobr keeps it on the key and in the key's change rows, never changes it, and checks nothing against it. The app lists a key with a client as an agent whatever its role, so an agent that only makes calls can run on a `call` key and still show under agents.
+
+LAST USED is the last request the key authenticated, to about a minute: each bobr process writes the keys it saw once a minute, so a restart can lose the last minute. The first request a process sees from a key is written at once, so a new key shows as used within seconds of its first call. A key not used since the server started recording this shows `-`. People signed in to the app are not keys and have no last use. `GET /admin/v1/keys` answers the same time as `last_used_at`, absent when there is none.
 
 ```sh test
 bobr key list
@@ -95,7 +97,7 @@ bobr key create agent-1 --role read --note "docs: the same name again" --json
 
 Two names are bobr's own and never a key's: `evals` and `catalog`, the callers of its eval runs and catalog probes.
 
-`bobr key revoke <id>` stops a key at once, as does ticking the key in the app's [Keys and agents](../surfaces/app.md) table, under Spend, and choosing Revoke; that table lists the same keys for an admin, each with its spend this month. Revoke the agent's key, with the id the create printed:
+`bobr key revoke <id>` stops a key at once, as does ticking the key on the Agents or API keys tab of the app's [Agents](../surfaces/app.md) section and choosing Revoke; between them those tabs list the same keys for an admin, each with its spend this month. Revoke the agent's key, with the id the create printed:
 
 ```sh test
 bobr key revoke "$agent_id" --note "docs: the agent is done"
@@ -175,7 +177,7 @@ A revoked key keeps its name. Calls keep the caller name they were made with, an
 
 ## People
 
-People sign in to the web app with the admin key or, once OpenID Connect is set up, as members. A member is an email or a whole email domain with a role in the project, `read`, `change` or `admin`; an email's own entry wins over its domain's. Members live in the project settings, so only an admin sets them:
+People sign in to the web app with a key of the role `read` or higher, such as the admin key. Once OpenID Connect is set up they sign in as members, and the app takes no key. A member is an email or a whole email domain with a role in the project, `read`, `change` or `admin`; an email's own entry wins over its domain's. Members live in the project settings, so only an admin sets them:
 
 ```sh
 bobr member set ana@example.com --role change --note "joins the support team"

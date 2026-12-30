@@ -1,0 +1,114 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* ListBody (ui/ListBody.tsx): the box a list scrolls in, with what stands in the list's place while it loads, when
+   it failed and when it holds nothing, and the footer that counts the rows and loads more. */
+/* --row-icon and --row-name are where a list's row starts, from the table's left edge: its status icon and its name.
+   They are read by what stands under a row (a call's attempts). The first pair is a list with a status and no
+   checkbox, where the table's own edge puts the two; then the lists with a checkbox, and with neither; then a phone. */
+.lbody{--row-icon:20px;--row-name:46px;display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;overflow:auto;position:relative}
+/* the list keeps its own height; the footer takes the foot of the box when the list is shorter than it */
+.lbody > *{flex:none}
+.lbody > .empty{flex:1 0 auto}
+
+/* the footer: the count at the left, Load more at the right. Its top line is drawn over the last row's own, so a
+   list that ends at the footer has one line there, and a shorter one keeps the line under its last row. It wraps:
+   what does not fit beside the count goes under it, so a narrow footer never squeezes its words into a column. */
+.lbody-foot{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:48px;margin-top:auto;padding:10px 16px 10px 20px;box-shadow:0 -1px 0 var(--line);background:var(--surface);font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+/* in a card the footer starts where the card's cells and its toolbar start, 16px in */
+.card .lbody-foot{padding-left:16px}
+.lbody-foot > .btn{flex:none;margin-left:auto}
+/* the count is one line: in a narrow footer the reason beside it wraps, never "30" over "loaded" */
+.lbody-foot > [role="status"]{flex:none;white-space:nowrap}
+/* the page's own part of the footer (ListBody footer), after the count: totals, a count per state. It takes the
+   room the count and the button leave and wraps inside itself; with under 180px left it takes the next line. */
+.lbody-more{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+/* The count and those words read as one line, "5 alerts · 1 firing, 1 muted", joined by a middle dot and not by
+   the footer's gap. The dot is the count's, so it stays on the count's line when the words go under it, and is
+   drawn only when words follow. It stands between two spaces of the footer's own text (written as \20, since a space after \b7 would only end that escape; kept: pre), and its right
+   margin takes back the footer's gap: so it is spaced as a dot the page wrote inside those words is ("8 rows ·
+   5 operations · In the last 7 days"), where 6px a side stood wider than the next dot. It is for the eye: the
+   empty alternative text keeps it from a screen reader, and no text of the page holds it. */
+.lbody-foot > [role="status"]:has(+ .lbody-more)::after{content:"\20\b7\20";content:"\20\b7\20" / "";margin-right:-12px;white-space:pre;color:var(--faint)}
+/* a later page that failed: the reason beside the count, in the text's color, then Try again */
+.lbody-bad{flex:1 1 180px;min-width:0;overflow-wrap:anywhere;color:var(--text-2)}
+/* a list that did not load: the icon's square is red, as the failing mark is everywhere */
+.lbody-err .empty-i{background:var(--red-bg);box-shadow:none;color:var(--red)}
+
+/* loading: a tinted band where the table's header will be, then rows shaped like its rows: the status mark, the
+   name, three measures and the time at the right */
+.lbody-sk{display:block}
+.lbody-skh{height:36px;background:var(--well);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.lbody-skr{display:flex;align-items:center;gap:10px;height:44px;padding:0 16px 0 20px;border-bottom:1px solid var(--line)}
+.lbody-skr:last-child{border-bottom:0}
+.lbody-sk.compact .lbody-skr{height:36px}
+.lbody-sk1,.lbody-sk2{display:contents}
+.lbody-b{display:block;flex:none;width:48px;height:10px;border-radius:5px;background:var(--track);animation:lbody-pulse 1.2s ease-in-out infinite alternate}
+.lbody-b.dot{width:16px;height:16px;border-radius:99px}
+.lbody-b.end{order:3;width:40px;margin-left:auto}
+.lbody-sk1 > .lbody-b:first-child{margin-right:60px}
+@keyframes lbody-pulse{to{opacity:.45}}
+@media (prefers-reduced-motion:reduce){
+  .lbody-b{animation:none}
+}
+/* dark: the band is the table header's tint there */
+.dark .lbody-skh{background:color-mix(in srgb,var(--text) 4%,var(--surface))}
+
+@media (min-width:768px){
+  /* the footer stays at the foot of the box while the rows scroll under it */
+  .lbody-foot{position:sticky;bottom:0;left:0}
+  .lbody:has(> .lbody-foot){scroll-padding-bottom:48px}
+  .lbody > .dtbl-wrap > .dtbl > tbody > tr:last-child > *{border-bottom:1px solid var(--line)}
+  /* The table of a list on the page (not one in a card or a panel) puts what leads a row at one x on every list
+     that has it: the checkbox 20px in, in a column of 36px, the status icon right after it, 44px in, in one of
+     30px, and the name 10px after that, 76px in. A list keeps no room for a column it does not have: with no
+     checkbox the status stands at the list's edge (the table's own 20px, datatable.css) and the name 10px after
+     it; with no status the name follows the box by the same 10px; with neither the name starts at the edge. An
+     empty gutter before a status or a name read as a column that lost its content. The widths are the list's
+     own: !important outranks the tighter gutters a screen sets between its columns, which would move the name by
+     their difference. --row-icon and --row-name say where the two are, for what stands under a row: 20px and 46px
+     for a status with no checkbox (the list's own, above), and the three other lists here. */
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl.can-sel:not(.brief){--row-icon:44px;--row-name:76px}
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl.can-sel:not(.brief):not(:has(> colgroup > .dtbl-iccol)){--row-name:46px}
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief,.can-sel):not(:has(> colgroup > .dtbl-iccol)){--row-name:20px}
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ck{width:36px;min-width:36px;padding-left:20px !important;padding-right:0 !important}
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ck + .dtbl-ic{width:30px;min-width:30px;padding-left:8px !important;padding-right:6px !important}
+  /* A status that stands first keeps the list's edge and nothing after its icon, as the box and the status after a
+     box keep theirs: 20px, the icon's 16px, then the name's 10px, 46px in. Without this a screen's gutter added
+     its own padding after the icon (the name was 52px in on one list), and a screen's own width for the column
+     kept the room of a box that is not there (66px on another, the name 76px in). The column's width is said
+     twice: on the cell, and on the col for a table laid out by its columns' widths. */
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic:first-child{width:36px;min-width:36px;padding-left:20px !important;padding-right:0 !important}
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief,.can-sel) > colgroup > .dtbl-iccol{width:36px !important}
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic + *{padding-left:10px !important}
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ck + :not(.dtbl-ic){padding-left:10px !important}
+  /* a loading list on the page has the mark where a row's status icon is and the name where a row's name is in a
+     list with a checkbox and a status (above: 44px and 76px in), which most lists have. ListBody marks the
+     skeleton of a list that leads its rows another way (data-lead, read from the list's table): with a status
+     and no checkbox the mark is at the edge and the name 46px in, with a checkbox alone there is no mark and
+     the name is 46px in, with neither the name is at the edge. So the rows do not shift when they load. */
+  .lbody:not(.panel *,.card *) > .lbody-sk > .lbody-skr{padding-left:44px}
+  .lbody:not(.panel *,.card *) > .lbody-sk .lbody-b.dot{margin-right:6px}
+  .lbody:not(.panel *,.card *) > .lbody-sk[data-lead="icon"] > .lbody-skr,.lbody:not(.panel *,.card *) > .lbody-sk[data-lead="none"] > .lbody-skr{padding-left:20px}
+  .lbody:not(.panel *,.card *) > .lbody-sk[data-lead="icon"] .lbody-b.dot{margin-right:0}
+  .lbody:not(.panel *,.card *) > .lbody-sk[data-lead="box"] > .lbody-skr{padding-left:46px}
+}
+
+/* a phone: the footer ends the list, and a skeleton row is a table row's two lines, as tall as a row with chips
+   on its second line (21px, 12px between, 22.5px), so the list does not shift when it loads */
+@media (max-width:767px){
+  .lbody{--row-icon:16px;--row-name:44px}
+  .lbody-foot{padding-left:16px}
+  .lbody > .dtbl-wrap > .dtbl > tbody > tr:last-child{border-bottom:1px solid var(--line)}
+  .lbody-skh{height:45px;background:transparent;border-top:0}
+  .lbody-skr{display:block;position:relative;height:auto;padding:11px 16px 12px 44px}
+  .lbody-b.dot{position:absolute;top:13px;left:16px}
+  .lbody-sk1{display:flex;align-items:center;height:21px}
+  .lbody-sk1 > .lbody-b:first-child{margin-right:0}
+  .lbody-sk2{display:flex;align-items:center;gap:8px;height:22.5px;margin-top:12px}
+  .lbody-sk.compact .lbody-skr{height:auto;padding-top:8px;padding-bottom:8px}
+  .lbody-sk.compact .lbody-b.dot{top:10px}
+  .lbody-sk.compact .lbody-sk2{margin-top:8px}
+  /* a list with neither a checkbox nor a status starts its card at the edge, and so does its skeleton */
+  .lbody-sk[data-lead="none"] > .lbody-skr{padding-left:16px}
+}

@@ -6,9 +6,11 @@
 // draws in mono. A value it cannot say in a few words is never written as JSON: its line says only what changed
 // ("Changed the mapping for `chat` calls."). Tiers count from 0 everywhere in bobr, so a sentence names a tier by
 // its place instead of its number: tier 0 is "the first tier".
-import { type AlertSpec, valueText, windowWords } from '../screens/alerts/alerts';
+import { type AlertSpec, OVER, valueText, windowWords } from '../screens/alerts/alerts';
 import { RULE_KINDS, RULE_WORDS } from '../screens/upstream/rules';
+import type { EntityKind } from '../ui/EntityLink';
 import { count, dateShort, duration, money, percent, timeOfDay } from './format';
+import { lookup } from './lookup';
 import { priceUsd, specKey } from './objects';
 
 type Obj = Record<string, unknown>;
@@ -20,34 +22,60 @@ const unset = (v: unknown) => v === undefined || v === null || v === '';
 // code is s as a name in a sentence: in backticks, with any backtick in it made a quote so ChangeLine can split it.
 export const code = (s: string): string => '`' + s.replace(/`/g, "'") + '`';
 
-// NAME_KEYS are the spec keys whose string value names a vendor or a model of the project.
-const NAME_KEYS: Record<string, 'vendor' | 'model'> = { vendor: 'vendor', model: 'model', budget_model: 'model', switch_to: 'model' };
+// NAME_KEYS are the spec keys whose value names objects of the project, and of what kind: a string, or a list of
+// them (what a budget counts, the channels an alert notifies). A prompt is named by a string or by its settings
+// block ({ name, label, version }), whose label and version are no name.
+const NAME_KEYS: Record<string, EntityKind> = {
+  vendor: 'vendor', vendors: 'vendor',
+  model: 'model', models: 'model', budget_model: 'model', switch_to: 'model', current: 'model', panel: 'model',
+  group: 'group', groups: 'group', operation: 'operation', operations: 'operation', tenant: 'tenant', caller: 'caller',
+  prompt: 'prompt', dataset: 'dataset', judge: 'judge', rubric: 'label', suite: 'suite', family: 'family',
+  notify: 'channel', cache_notify: 'channel',
+};
+
+// OWN_NAME are the kinds of change whose spec may hold the object's own name (a key's), which is then a name of
+// that kind: every kind of change that is an object with a page of its own.
+const OWN_NAME: Record<string, EntityKind> = {
+  operation: 'operation', group: 'group', model: 'model', vendor: 'vendor', prompt: 'prompt', budget: 'budget', dataset: 'dataset',
+  judge: 'judge', alert: 'alert', suite: 'suite', family: 'family', key: 'key', channel: 'channel', experiment: 'experiment',
+};
 
 // FREE_MAPS are the spec keys whose own keys a person or a vendor picks (a vendor's query parameters and headers, its
 // id map, mappings and samples, a project's members, a prompt's labels, a budget's buckets and former names): a key
 // in them named model or vendor is no name of the project.
 const FREE_MAPS = new Set(['query', 'headers', 'map', 'mapping', 'samples', 'members', 'labels', 'bucket_limits', 'former_names']);
 
-// namesIn is each vendor and model a change's specs name, by the keys that hold them: a route entry's vendor, an
-// operation's model, the models a caller may pick, a vendor order. The history links the ones its sentences write in
-// backticks. A catalog identity (acme/swift-4) and a vendor's own id (vendor_model) are no object of the project.
-export function namesIn(before: unknown, after: unknown): Map<string, 'vendor' | 'model'> {
-  const names = new Map<string, 'vendor' | 'model'>();
-  const put = (v: unknown, kind: 'vendor' | 'model') => {
-    if (typeof v === 'string' && v && !v.includes('/') && !names.has(v)) names.set(v, kind);
+// namesIn is each object of the project a change's specs name, by the keys that hold them: a route entry's vendor,
+// an operation's group, model and prompt, the models a caller may pick, a vendor order, an override's tenant, a
+// suite's dataset, a judge's rubric, what a budget counts and the channels it notifies. kind is the kind of the
+// changed object, when the caller knows it: its own name in the spec (a key's) is then a name too. A sentence of
+// the change writes such a name in backticks, and ChangeLine sets the ones this holds in the text face, as links
+// where the line links. A catalog identity (acme/swift-4), a pattern (support.*), a vendor's own id
+// (vendor_model), an address and a secret's reference are no object of the project: they stay in the code font.
+export function namesIn(before: unknown, after: unknown, kind?: string): Map<string, EntityKind> {
+  const names = new Map<string, EntityKind>();
+  const put = (v: unknown, as: EntityKind) => {
+    if (typeof v === 'string' && v && !/[/*]/.test(v) && !names.has(v)) names.set(v, as);
   };
   const walk = (v: unknown): void => {
     if (Array.isArray(v)) return v.forEach(walk);
     if (!isObj(v)) return;
     for (const [k, x] of Object.entries(v)) {
       if (FREE_MAPS.has(k)) continue;
-      if (NAME_KEYS[k]) put(x, NAME_KEYS[k]);
-      else if (k === 'vendors' && Array.isArray(x) && x.every((e) => typeof e === 'string')) x.forEach((e) => put(e, 'vendor'));
-      else walk(x);
+      const as = lookup(NAME_KEYS, k);
+      if (!as) walk(x);
+      else if (as === 'prompt' && isObj(x)) put(x.name, as);
+      // A list under such a key is the names themselves, or objects that hold them (the models a caller may pick).
+      else if (Array.isArray(x)) x.forEach((e) => (typeof e === 'string' ? put(e, as) : walk(e)));
+      else if (isObj(x)) walk(x);
+      else put(x, as);
     }
   };
-  walk(before);
-  walk(after);
+  const own = kind === undefined ? undefined : lookup(OWN_NAME, kind);
+  for (const side of [before, after]) {
+    if (own && isObj(side)) put(side.name, own);
+    walk(side);
+  }
   return names;
 }
 
@@ -120,12 +148,16 @@ const words = (table: Record<string, string>): Say => (v, s) => {
   return typeof v === 'string' && Object.hasOwn(table, v) ? table[v] : plain(v, s);
 };
 const num = (f: (n: number) => string): Say => (v) => (typeof v === 'number' ? f(v) : undefined);
-// timeSpan is a time in its largest whole unit: "1.5 s", "30 s", "2 min", "1 h", "7 days".
+// NB is the no-break space lib/format.ts writes between a number and its unit, so the two never part at the end
+// of a line.
+const NB = '\u00a0';
+// timeSpan is a time in its largest whole unit: "1.5 s", "30 s", "2 min", "1 h", "7 days". A number and its unit
+// have that space between them, as duration's have.
 export function timeSpan(ms: number): string {
   const day = 86_400_000;
   if (ms >= day && ms % day === 0) return `${count(ms / day)} ${ms === day ? 'day' : 'days'}`;
-  if (ms >= 3_600_000 && ms % 3_600_000 === 0) return `${count(ms / 3_600_000)} h`;
-  if (ms >= 60_000 && ms % 60_000 === 0) return `${count(ms / 60_000)} min`;
+  if (ms >= 3_600_000 && ms % 3_600_000 === 0) return `${count(ms / 3_600_000)}${NB}h`;
+  if (ms >= 60_000 && ms % 60_000 === 0) return `${count(ms / 60_000)}${NB}min`;
   return duration(ms);
 }
 const ms = num(timeSpan);
@@ -237,7 +269,7 @@ const ENTRY: Table = [
   ['limits.concurrency', { label: 'the concurrency limit of {who}', zero: true, say: num((n) => `${count(n)} at once`) }],
   ['limits.rpm', { label: 'the request limit of {who}', zero: true, say: num((n) => `${count(n)} a minute`) }],
   ['limits.tpm', { label: 'the token limit of {who}', zero: true, say: num((n) => `${count(n)} tokens a minute`) }],
-  ['on.*', { label: 'the rule for {*} at {who}', key: (k) => FAILURE_WORDS[k] ?? code(k), say: words(ACTION_WORDS) }],
+  ['on.*', { label: 'the rule for {*} at {who}', key: (k) => lookup(FAILURE_WORDS, k) ?? code(k), say: words(ACTION_WORDS) }],
   ['timeout_ms', { label: 'the timeout of {who}', zero: true, say: ms }],
   ['first_token_ms', { label: 'the wait for the first output at {who}', zero: true, say: ms }],
   ['first_answer_ms', { label: 'the wait for the first answer text at {who}', zero: true, say: ms }],
@@ -380,11 +412,11 @@ const BUDGET: Table = [
   ['note', { label: 'the note', say: text }],
 ];
 
-const OPS: Record<string, string> = { '>': 'above', '>=': 'at or above', '<': 'below', '<=': 'at or below' };
+// An alert's comparison reads as its form and its list write it (OVER): over and under.
 const ALERT: Table = [
   ['measure', { label: 'the measure' }], ['where', { label: 'the filter' }], ['by', { label: 'what it splits by' }],
   ['window', { label: 'the window', say: alertTime }],
-  ['condition', { label: 'the condition', whole: true, say: (v, s) => (isObj(v) ? `${OPS[String(v.op)] ?? plain(v.op, {})} ${threshold(v.value, s)}` : undefined) }],
+  ['condition', { label: 'the condition', whole: true, say: (v, s) => (isObj(v) ? `${OVER[String(v.op)] ?? plain(v.op, {})} ${threshold(v.value, s)}` : undefined) }],
   ['compare', { label: 'what it compares with', say: words({ previous: 'the window before', week: 'the same window a week earlier' }) }],
   ['min_calls', { label: 'the fewest calls it decides on' }],
   ['for', { label: 'how long the condition must hold', say: alertTime }], ['repeat', { label: 'how often it notifies again', say: alertTime }],
@@ -456,7 +488,7 @@ function leaves(table: Table, b: unknown, a: unknown, path: string[], out: Leaf[
   if (!whole && (isObj(bv) || isObj(av)) && (isObj(bv) || bv === undefined) && (isObj(av) || av === undefined)) {
     const bo = bv ?? {};
     const ao = av ?? {};
-    for (const k of new Set([...Object.keys(bo), ...Object.keys(ao)])) leaves(table, bo[k], ao[k], [...path, k], out);
+    for (const k of new Set([...Object.keys(bo), ...Object.keys(ao)])) leaves(table, lookup(bo, k), lookup(ao, k), [...path, k], out);
     return;
   }
   if (!same(bv, av)) out.push({ path, before: bv, after: av });
@@ -627,4 +659,23 @@ export function describeChange(kind: string, before: unknown, after: unknown): s
   // Nothing to say but not the same: a value moved to or from what its absence means, so the save changed nothing
   // in effect.
   return lines.length || same(b, a) ? lines : [`Saved the ${noun} with no change in effect.`];
+}
+
+// PRESENT is each verb a sentence of a change starts with, as a review writes it while nothing is saved.
+const PRESENT: Record<string, string> = {
+  Added: 'Adds', Changed: 'Changes', Cleared: 'Clears', Created: 'Creates', Deleted: 'Deletes', Locked: 'Locks', Lowered: 'Lowers', Made: 'Makes',
+  Marked: 'Marks', Moved: 'Moves', Muted: 'Mutes', Put: 'Puts', Raised: 'Raises', Removed: 'Removes', Renamed: 'Renames', Reordered: 'Reorders', Revoked: 'Revokes',
+  Saved: 'Saves', Set: 'Sets', Took: 'Takes', Turned: 'Turns', Unlocked: 'Unlocks', Unmuted: 'Unmutes',
+};
+
+// asReview is a change's sentences for a review, where the change is checked and not made: "Creates the alert.",
+// "Sets the measure to Cost." The history keeps the past tense of the same sentences. A verb with nothing after it
+// to act on gets "it": "Deletes it.", "Mutes it until Dec 19, 00:00.", "Renames it from `a`.". A sentence that
+// starts with no such verb says what is so after the change, and stays as it is.
+export function asReview(lines: string[]): string[] {
+  return lines.map((l) => {
+    const [, verb, rest] = /^([A-Z][a-z]+)\b(.*)$/s.exec(l) ?? [];
+    const now = verb && lookup(PRESENT, verb);
+    return now ? `${now}${/^(\.| until | from )/.test(rest) ? ' it' : ''}${rest}` : l;
+  });
 }

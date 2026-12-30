@@ -3,60 +3,42 @@
 
 /* The verdict drift screen. Every rule sits under .dr, the screen's root, so nothing reaches another screen. */
 .dr{display:flex;flex-direction:column;flex:1;min-height:0}
-.dr .dr-filters{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 110px 110px 110px;gap:12px;align-items:end}
-.dr .dr-note{margin:8px 0 20px;font-size:12.5px;color:var(--muted)}
+/* the page column fills the scroll area: the kit's empty state grows (flex:1) into the room the fields leave,
+   so what stands in for the cards is centred, as on every other page */
+.dr .dr-page{display:flex;flex-direction:column;min-height:100%;box-sizing:border-box}
+.dr .dr-page > :not(.empty){flex:none}
+/* the fields: what is shown on the first line, the two numbers a flag is decided by on the second, each over the
+   rule it sets. A number keeps a number's width; its hint has the half of the line. */
+.dr .dr-filters{flex:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px 12px;align-items:start;margin-bottom:20px}
+.dr .dr-f-op{grid-column:span 3}
+.dr .dr-f-q{grid-column:span 2}
+.dr .dr-f-num{grid-column:span 3}
+.dr .dr-f-num .input{max-width:110px}
+.dr .dr-f-num .field-hint{max-width:64ch}
 .dr .dr-wait{height:236px;border-radius:10px;background:var(--well)}
 .dr .dr-card + .dr-card{margin-top:16px}
 
-/* vendor colors, by the vendor's place among every vendor of the answer */
-.dr .dr-c0{--dr-c:var(--violet)}
-.dr .dr-c1{--dr-c:var(--amber-dot)}
-.dr .dr-c2{--dr-c:var(--green-dot)}
-.dr .dr-c3{--dr-c:var(--red-dot)}
-.dr .dr-c4{--dr-c:var(--faint)}
-
-/* chart and flags */
+/* chart and flags: the kit's line chart beside the days each flag fell on */
 .dr .dr-body{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:8px}
-.dr .dr-chart-wrap{padding:4px 4px 8px;min-width:0}
-.dr .dr-chart svg{display:block;width:100%;overflow:visible}
-.dr .dr-chart text{font-family:var(--sans);font-size:11px;fill:var(--faint)}
-.dr .dr-grid{stroke:var(--line);stroke-width:1;shape-rendering:crispEdges}
-.dr .dr-band{fill:var(--dr-c);opacity:.12}
-.dr .dr-line{fill:none;stroke:var(--dr-c);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.dr .dr-dot{fill:var(--dr-c)}
-.dr .dr-shift{fill:var(--surface);stroke:var(--dr-c);stroke-width:2.5}
-.dr .dr-legend{display:flex;flex-wrap:wrap;gap:6px 16px;padding:0 8px 0 36px;font-size:12px;color:var(--muted)}
-.dr .dr-legend span{display:inline-flex;align-items:center;gap:6px}
-.dr .dr-legend i{display:inline-block;width:14px;height:2px;border-radius:2px;background:var(--dr-c,var(--faint))}
-/* the band key holds each vendor's tint, as its band in the chart */
-.dr .dr-legend i.dr-key-band{display:inline-flex;height:10px;background:none;overflow:hidden}
-.dr .dr-legend i.dr-key-band b{flex:1;background:var(--dr-c);opacity:.3}
-.dr .dr-legend i.dr-key-shift{width:10px;height:10px;border-radius:50%;background:none;box-shadow:inset 0 0 0 2px var(--text-2)}
-.dr .dr-flags{list-style:none;margin:0;padding:8px 16px 8px 0;display:flex;flex-direction:column;gap:12px;font-size:12.5px}
+.dr .dr-chart{min-width:0}
+.dr .dr-flags{list-style:none;margin:0;padding:8px 0;display:flex;flex-direction:column;gap:12px;font-size:12.5px}
 .dr .dr-flags li{display:flex;flex-direction:column;gap:4px}
 .dr .dr-v{font-weight:500}
 .dr .dr-flag{display:flex;align-items:baseline;gap:6px}
 .dr .dr-days{color:var(--muted)}
 
-/* table, closed under a summary */
-.dr .dr-daily{border-top:1px solid var(--line)}
-.dr .dr-daily > summary{padding:10px 16px;font-size:12.5px;color:var(--muted);cursor:pointer}
-.dr .dr-daily > summary:hover{color:var(--text)}
-.dr .dr-tbl-wrap{max-height:320px;overflow:auto;border-top:1px solid var(--line)}
-.dr .dr-tbl{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
-.dr .dr-tbl th:nth-child(1){width:24%}
-.dr .dr-tbl th:nth-child(2){width:14%}
-.dr .dr-tbl th:nth-child(3),.dr .dr-tbl th:nth-child(4){width:12%}
-.dr .dr-tbl th{position:sticky;top:0;background:var(--surface);font-size:12px;font-weight:400;color:var(--muted);text-align:left;padding:8px 16px}
-.dr .dr-tbl td{padding:7px 16px;border-top:1px solid var(--line)}
-.dr .dr-tbl td:nth-child(-n+4){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dr .dr-tbl :is(th,td):nth-child(3),.dr .dr-tbl :is(th,td):nth-child(4){text-align:right}
+/* the daily numbers, closed under the chart: the kit's fold and its short table. The chart card pads its body, so
+   the fold's rule runs from edge to edge of that, and the table's first and last cells stand on the card's own line. */
+.dr .dr-daily{margin-top:12px}
+.dr .dr-daily.fsec:first-child{padding-top:8px;border-top:1px solid var(--line)}
+.dr .dr-daily.fsec.fold{padding-bottom:0}
+.dr .dr-daily .dtbl :is(th,td):first-child{padding-left:0}
+.dr .dr-daily .dtbl :is(th,td):last-child{padding-right:0}
 
 @media (max-width:767px){
   .dr .dr-filters{grid-template-columns:1fr 1fr}
+  .dr .dr-f-op,.dr .dr-f-num{grid-column:span 2}
+  .dr .dr-f-q{grid-column:auto}
   .dr .dr-body{grid-template-columns:minmax(0,1fr)}
-  .dr .dr-flags{padding:0 14px 12px}
-  .dr .dr-tbl{table-layout:auto}
-  .dr .dr-tbl th:nth-child(n){width:auto}
-  .dr .dr-tbl :is(th,td){padding-left:10px;padding-right:10px}
+  .dr .dr-flags{padding:0 0 4px}
 }

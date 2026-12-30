@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/client';
-import { pcBreakpoint, pcChips, pcDayShares, pcDays, pcFits, pcGroups, pcLever, pcMisses, pcNotBuilt, pcPts, pcWindow } from './data';
+import { NONE } from '../../lib/format';
+import { pcBreakpoint, pcChips, pcDayLabel, pcDayShares, pcDays, pcFits, pcGroups, pcLever, pcMisses, pcNotBuilt, pcPts, pcRangeOf, pcWindow } from './data';
 import type { CacheCalibration, CacheReportRow, CacheTier, CallRow } from './types';
 
 function row(operation: string, tier: CacheTier, calls: number, more: Partial<CacheReportRow> = {}): CacheReportRow {
@@ -188,10 +189,30 @@ describe('pcNotBuilt', () => {
   });
 });
 
+describe('pcDayLabel', () => {
+  it('names a UTC day, from a date or from a time, whatever the time zone', () => {
+    expect(pcDayLabel('2026-11-21')).toBe('Nov 21');
+    expect(pcDayLabel('2026-11-22T00:00:00Z')).toBe('Nov 22');
+    expect(pcDayLabel('2026-01-01T23:59:59Z')).toBe('Jan 1');
+  });
+});
+
+describe('pcRangeOf', () => {
+  it('reads ?range=, the ?window= of an older link, and 7 days for anything else', () => {
+    const q = (text: string) => new URLSearchParams(text);
+    expect(pcRangeOf(q('range=30d'))).toBe('30d');
+    expect(pcRangeOf(q('window=30d'))).toBe('30d');
+    expect(pcRangeOf(q('window=30d&range=7d'))).toBe('7d');   // the newer name wins
+    expect(pcRangeOf(q(''))).toBe('7d');
+    expect(pcRangeOf(q('range=24h'))).toBe('7d');
+  });
+});
+
 describe('pcPts', () => {
   it('writes a share difference in points', () => {
-    expect(pcPts(0.031)).toBe('± 3.1 pts');
-    expect(pcPts(0)).toBe('± 0.0 pts');
-    expect(pcPts(null)).toBe('-');
+    expect(pcPts(0.031)).toBe('± 3.1\u00a0pts');
+    expect(pcPts(0)).toBe('± 0.0\u00a0pts');
+    expect(pcPts(-0.031)).toBe('± 3.1\u00a0pts');   // either way
+    expect(pcPts(null)).toBe(NONE);            // the dash every empty cell shows
   });
 });

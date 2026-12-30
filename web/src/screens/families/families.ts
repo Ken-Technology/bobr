@@ -6,9 +6,10 @@
 import { money } from '../../lib/format';
 import { valueLine } from '../../lib/valueWords';
 import { href } from '../../shell/route';
-import type { ApiObject, FamilySpec, Follow, Move, Notice } from './types';
+import type { ApiObject, FamilySpec, FamilyStatus, Follow, Move, Notice } from './types';
 
-// CATALOG_TABS are the parts of Models > Catalog, kept with the catalog screen.
+// CATALOG_TABS were the catalog screen's scope switch. No page draws it now: Catalog, Families and Review are tabs
+// of Models. The name stays for what imports it from here.
 export { CATALOG_TABS } from '../catalog/catalog';
 
 // newestFirst orders by created_at, newest first, and by id between rows of the same time.
@@ -81,6 +82,17 @@ export function editRole(spec: FamilySpec): 'change' | 'admin' {
 // followOf is what the switch shows: latest only when follow is latest.
 export function followOf(spec: FamilySpec): Follow {
   return spec.follow === 'latest' ? 'latest' : 'off';
+}
+
+// familyState is a family's state as its status mark says it: the grey slash while following is off, amber while
+// a newer member waits, green while it follows the latest release. A family that follows nothing waits for
+// nothing: the server still names the newer member its checks hold, and the page shows it, but the mark does not
+// warn about a move nobody asked for. No status string of the API says this (the kit's statusOf reads those), so
+// the tone and the words are worked out here, for the list and the family page.
+export function familyState(spec: FamilySpec, status?: FamilyStatus): { tone: 'ok' | 'warn' | 'off'; label: string } {
+  if (followOf(spec) !== 'latest') return { tone: 'off', label: 'Not following' };
+  if (status?.waiting) return { tone: 'warn', label: `Waiting for ${status.waiting.model}` };
+  return { tone: 'ok', label: 'Following the latest release' };
 }
 
 // evalText is one line for an eval run a move started: "support.reply: done" from its operation

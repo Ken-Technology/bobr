@@ -128,7 +128,8 @@ describe('Set limits from the vendor list', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Apply 6 changes' }));
     const banner = (await screen.findByText(/^Set limits at/)).closest('[role="status"]') as HTMLElement;
     expect(banner.textContent).toContain('Set limits at fake-b and fake-c on 6 models. One entry in history.');
-    expect([...banner.querySelectorAll('.mono')].map((n) => n.textContent)).toEqual(['fake-b', 'fake-c']);
+    expect([...banner.querySelectorAll('.nm')].map((n) => n.textContent)).toEqual(['fake-b', 'fake-c']);
+    expect(banner.querySelector('.mono')).toBeNull();
     const sets = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/change-sets');
     expect(sets.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
     const body = JSON.parse(sets[1].body!) as ChangeSetWrite;
@@ -148,7 +149,7 @@ describe('Set limits from the vendor list', () => {
     const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
     await tick(user, 'fake-c');
     await user.click(within(bar()).getByRole('button', { name: 'Set limits' }));
-    const dialog = screen.getByRole('dialog', { name: 'Set limits · 1 vendor' });
+    const dialog = screen.getByRole('dialog', { name: 'Set limits · fake-c' });
     await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Calls at once' }), 'No limit');
     expect(within(dialog).getByText('Each entry at fake-c already has these limits.')).toBeTruthy();
     expect((within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
@@ -176,7 +177,7 @@ describe('Set limits from the vendor list', () => {
     const { user, calls } = await renderSettled({ routes: [signedInAsChange, ...all], hash: '#/vendors' });
     await tick(user, 'fake-c');
     await user.click(within(bar()).getByRole('button', { name: 'Set limits' }));
-    const dialog = screen.getByRole('dialog', { name: 'Set limits · 1 vendor' });
+    const dialog = screen.getByRole('dialog', { name: 'Set limits · fake-c' });
     await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Calls at once' }), 'Set to');
     await user.type(within(dialog).getByRole('spinbutton', { name: 'Calls at once, the limit' }), '4');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));

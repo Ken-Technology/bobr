@@ -1,0 +1,56 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* What ui/kit.tsx draws beyond styles/kit.css: the small switch, a switch's height on a phone, a header's line
+   of facts, a phone header's status without its word and a note line. ui/kit.tsx imports this sheet, so it is in
+   the page wherever the kit is. Each rule names a class of this sheet's own (seg-md, seg-sm, hdr-facts, note) or
+   a status icon of chip.css's inside a header's bar, never a part of kit.css alone. */
+
+/* Segmented size sm: 22px segments inside the switch's 2px ring, 26px in all (the default is 28px). The element name
+   makes it heavier than a place's own height (.tb .seg button, .field .seg button), whichever sheet loads last. */
+div.seg.seg-sm button{height:22px;padding:0 8px;font-size:12px}
+div.seg.seg-sm.ic button{width:24px;padding:0}
+
+/* PageHeader facts: one line of chips under the bar, inside the header's gutters; it wraps before it runs off */
+.hdr-facts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;padding:0 14px 10px 20px}
+/* under tabs the line starts 8px lower: the tab that is on draws its underline at the bar's bottom edge, and the
+   chips touched it. The rule outweighs the line's own padding, on a phone too. */
+.hdr:has(> .hdr-bar > .tabs) > .hdr-facts{padding-top:8px}
+
+/* A note line: one sentence a step or a section says beside its fields, after an icon that stays on the first
+   line when the sentence wraps: <p class="note"><Icon name="info" size={14} />...</p>. warn is a warning (a key
+   shown once, numbers that may still change): the amber tint and an amber icon. Its words are in the text's own
+   color: the icon says what kind of line it is, and a sentence in amber on amber is harder to read. */
+.note{display:flex;align-items:flex-start;gap:8px;margin:0;padding:9px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;line-height:1.45;color:var(--text-2);overflow-wrap:anywhere}
+.note > svg{flex:none;margin-top:2px;color:var(--muted)}
+/* a name in a note's sentence is one piece with the mark that ends it, as in a paragraph (kit.css, nm-whole) */
+.note .nm-whole{display:inline-block;max-width:100%;overflow-wrap:break-word}
+.note.warn{background:var(--amber-bg);box-shadow:none;color:var(--text)}
+.note.warn > svg{color:var(--amber)}
+/* fail is what did not happen (a purge, a download): the red tint, the failing icon in red, and the note's word
+   in red before its sentence, <b>Purge failed:</b>, so the color is not the one thing that says it. The reason
+   after the word reads in the text's color, as a warning's does. */
+.note.fail{background:var(--red-bg);box-shadow:none;color:var(--text)}
+.note.fail > svg{color:var(--red)}
+.note.fail b{font-weight:600;color:var(--red)}
+/* Progress (ui/Progress.tsx): how far something has come, a 6px track with its fill. Neutral: the bar says how
+   much, and a status beside it says how it goes. It takes the room its row leaves, never under 60px. */
+.prog{display:block;flex:1 1 60px;min-width:60px;height:6px;border-radius:6px;background:var(--track);overflow:hidden}
+.prog > i{display:block;height:100%;border-radius:6px;background:var(--text-2)}
+
+@media (max-width:767px){
+  /* A switch is as high as a button under a thumb: 32px segments inside the 2px ring, 36px in all, whatever its
+     size. The element name makes the rule heavier than a place's own desktop height (.tb .seg button is 26px,
+     .field .seg button 28px), which kit.css's phone rule did not outweigh. */
+  div.seg.seg-md button,div.seg.seg-sm button{height:32px;padding:0 12px;font-size:12.5px}
+  div.seg.seg-md.ic button,div.seg.seg-sm.ic button{width:32px;padding:0}
+  .hdr-facts{padding:0 8px 10px 16px}
+  /* A header's status keeps its word while it fits on the title's line; PageHeader marks the bar when it does
+     not (data-word="off"). A StatusMark with its word and a Status hold the word as text: with no font size it
+     is not drawn, and the icon or the dot, sized in pixels, is. A StatusIcon that carries the name has its word
+     in a span after it: not drawn in a marked bar, and drawn in any other, whatever a screen's own sheet says of
+     that span on a phone (the element name and the attributes outweigh it). */
+  .hdr-bar[data-word="off"] > :is(.si-w,.st),.hdr-bar[data-word="off"] > :not(.title,.tabs,.acts) :is(.si-w,.st){gap:0;font-size:0}
+  header.hdr .hdr-bar[data-word="off"] .si[role="img"] + span[aria-hidden="true"]{display:none}
+  header.hdr .hdr-bar:not([data-word="off"]) .si[role="img"] + span[aria-hidden="true"]{display:inline}
+}

@@ -5,7 +5,7 @@
 // The server counts every case; the page only words the counts.
 import type { components } from '../../api/schema';
 import { count } from '../../lib/format';
-import { plural, type RunCheck } from './evals';
+import { MINUS, plural, type RunCheck } from './evals';
 
 type S = components['schemas'];
 export type RunCheckResults = S['RunCheckResults'];
@@ -33,12 +33,12 @@ export function passedText(s: RunCheckSide): string | undefined {
 }
 
 // differenceWords is how many more or fewer cases the other side passed than the baseline: "+1 case",
-// "-2 cases", "Same". Undefined when either side scored no case.
+// "\u22122 cases" with a real minus sign, "Same". Undefined when either side scored no case.
 export function differenceWords(base: RunCheckSide | undefined, other: RunCheckSide | undefined): string | undefined {
   if (!base || !other || base.cases === 0 || other.cases === 0) return undefined;
   const d = other.passed - base.passed;
   if (d === 0) return 'Same';
-  return `${d > 0 ? '+' : '-'}${plural(Math.abs(d), 'case')}`;
+  return `${d > 0 ? '+' : MINUS}${plural(Math.abs(d), 'case')}`;
 }
 
 // saysOf is a suite check's one sentence from what the run tested. Only a code or judge row is a suite

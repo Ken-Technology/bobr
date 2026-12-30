@@ -7,12 +7,14 @@ import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
+import { ICONS } from '../../ui/icons';
 import type { RegistryObject, SuiteSpec } from './evals';
 import { calibrationRoute, fixtures, suiteObjects } from './fixtures';
 import { suiteFixtures } from './fixtures.suites';
+import { SUITE_TEMPLATES } from './suiteTemplates';
 
 type Dataset = components['schemas']['Dataset'];
 
@@ -69,15 +71,24 @@ function at(hash: string, extra: FixtureRoute[] = []) {
 // openSuite opens Edit on a suite's row of the Suites tab.
 async function openSuite(name: string, extra: FixtureRoute[] = []) {
   const app = at('#/suites', extra);
-  await app.user.click(await screen.findByRole('button', { name: `Edit ${name}` }));
+  await app.user.click(await screen.findByRole('button', { name: `More for suite ${name}` }));
+  await app.user.click(screen.getByRole('menuitem', { name: 'Edit' }));
   return { ...app, drawer: await screen.findByRole('dialog', { name: `suite ${name}` }) };
 }
 
-// openNew opens New suite from the Suites tab's header.
+// newForm is the New suite dialog once it holds the editor's form. New suite opens on its templates: this presses
+// the scratch card when it is there.
+async function newForm(user: UserEvent): Promise<HTMLElement> {
+  const scratch = within(await screen.findByRole('dialog', { name: 'New suite' })).queryByRole('button', { name: 'Empty suite' });
+  if (scratch) await user.click(scratch);
+  return screen.findByRole('dialog', { name: 'New suite' });
+}
+
+// openNew opens New suite from the Suites tab's header, on the empty form.
 async function openNew(extra: FixtureRoute[] = []) {
   const app = at('#/suites', extra);
   await app.user.click(await screen.findByRole('button', { name: 'New suite' }));
-  return { ...app, drawer: await screen.findByRole('dialog', { name: 'New suite' }) };
+  return { ...app, drawer: await newForm(app.user) };
 }
 
 const button = (in_: HTMLElement, name: string | RegExp) => within(in_).getByRole('button', { name }) as HTMLButtonElement;
@@ -112,7 +123,7 @@ async function typeNumber(user: UserEvent, in_: HTMLElement, label: string, text
 }
 
 async function review(user: UserEvent, drawer: HTMLElement) {
-  await user.click(button(drawer, 'Review changes'));
+  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
   await within(drawer).findByText(/dry run/);
 }
 
@@ -126,12 +137,14 @@ describe('suite editor', () => {
     at('#/suites', [asPerson('read')]);
     expect(await screen.findByRole('link', { name: 'support-quality' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New suite' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit support-quality' })).toBeNull();
+    // A row with no action the person may take has no menu.
+    expect(screen.queryByRole('button', { name: 'More for suite support-quality' })).toBeNull();
   });
 
   it('draws New suite and Edit for the change role', async () => {
-    at('#/suites', [asPerson('change')]);
-    expect(await screen.findByRole('button', { name: 'Edit support-quality' })).toBeTruthy();
+    const { user } = at('#/suites', [asPerson('change')]);
+    await user.click(await screen.findByRole('button', { name: 'More for suite support-quality' }));
+    expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'New suite' })).toBeTruthy();
   });
 
@@ -296,13 +309,13 @@ describe('suite editor', () => {
     expect(names(drawer)).toEqual(['format', 'helpful']);
     await user.click(button(cards(drawer)[1], 'Run earlier'));
     await review(user, drawer);
-    expect(reviewLines(drawer)).toEqual(describeChange('suite', stored, bodyOf(puts(calls).at(-1)!).spec).map(plain));
+    expect(reviewLines(drawer)).toEqual(asReview(describeChange('suite', stored, bodyOf(puts(calls).at(-1)!).spec)).map(plain));
     expect(within(drawer).getByText('The next run uses these checks. Past runs keep their scores.')).toBeTruthy();
     await user.click(button(drawer, 'Back'));
     await user.click(button(cards(drawer)[0], 'Remove'));
     expect(names(drawer)).toEqual(['format']);
     await review(user, drawer);
-    expect(reviewLines(drawer)).toEqual(describeChange('suite', stored, bodyOf(puts(calls).at(-1)!).spec).map(plain));
+    expect(reviewLines(drawer)).toEqual(asReview(describeChange('suite', stored, bodyOf(puts(calls).at(-1)!).spec)).map(plain));
     expect(bodyOf(puts(calls).at(-1)!).spec.scorers).toEqual([{ name: 'format', type: 'regex', pattern: '^GOOD' }]);
   });
 
@@ -314,7 +327,7 @@ describe('suite editor', () => {
     const card = await addCheck(user, drawer, 'Matches a pattern');
     await user.type(within(card).getByLabelText('Pattern'), '\\S');
     await review(user, drawer);
-    expect(reviewLines(drawer)).toEqual(describeChange('suite', null, bodyOf(puts(calls).at(-1)!).spec).map(plain));
+    expect(reviewLines(drawer)).toEqual(asReview(describeChange('suite', null, bodyOf(puts(calls).at(-1)!).spec)).map(plain));
     await save(user, drawer, 'Create suite');
     await waitFor(() => expect(saved(calls)).toHaveLength(1));
     const put = saved(calls)[0];
@@ -328,7 +341,8 @@ describe('suite editor', () => {
     expect(location.hash).toBe('#/suites');
     expect(await screen.findByRole('link', { name: 'demo-suite' })).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'Edit demo-suite' }));
+    await user.click(screen.getByRole('button', { name: 'More for suite demo-suite' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
     const again = await screen.findByRole('dialog', { name: 'suite demo-suite' });
     await waitFor(() => expect(names(again)).toEqual(['pattern']));
     expect((within(cards(again)[0]).getByLabelText('Pattern') as HTMLInputElement).value).toBe('\\S');
@@ -355,23 +369,30 @@ describe('suite editor', () => {
     expect(within(card).getByRole('link', { name: 'Make one on the Judges page' }).getAttribute('href')).toBe('#/judges');
   });
 
-  it('shows every problem of a new suite at once, the missing check among them', async () => {
+  it('waits for what a new suite tests, then says the missing check, then the problem of the check it adds', async () => {
     const { user, drawer, calls } = await openNew();
+    const go = () => button(drawer, 'Review and create');
+    // What the held button waits for is a sentence on the form, read without hovering: every required field
+    // still empty, by its name, shorter with each one filled.
+    const waits = () => drawer.querySelector('.se-waits')?.textContent;
+    expect(waits()).toBe('Review and create waits for a name, the operation it tests and a dataset.');
+    expect(within(drawer).getByRole('status').textContent).toBe(waits());
     await user.type(within(drawer).getByLabelText('Name'), 'demo-suite');
-    await user.click(button(drawer, 'Review changes'));
-    const alert = await within(drawer).findByRole('alert');
-    expect(alert.textContent).toContain('Pick the operation this suite tests.');
-    expect(alert.textContent).toContain('2 more problems to fix.');
-    expect(within(drawer).getByRole('combobox', { name: 'Operation' }).getAttribute('aria-invalid')).toBe('true');
-    expect(within(drawer).getByRole('combobox', { name: /^Dataset/ }).getAttribute('aria-invalid')).toBe('true');
-    expect(within(drawer).getAllByText('Add at least one check.').length).toBeGreaterThan(0);
-    expect(document.activeElement).toBe(within(drawer).getByRole('combobox', { name: 'Operation' }));
+    // The operation and the dataset are required: the button waits for both and says so.
+    expect(go().disabled).toBe(true);
+    expect(go().title).toBe('Fill in the required fields first.');
+    expect(waits()).toBe('Review and create waits for the operation it tests and a dataset.');
     await pick(user, drawer, 'Operation', 'agents.plan');
+    expect(go().disabled).toBe(true);
+    expect(waits()).toBe('Review and create waits for a dataset.');
     await pick(user, drawer, /^Dataset/, 'plan-cases');
-    await user.click(button(drawer, 'Review changes'));
+    expect(go().disabled).toBe(false);
+    expect(waits()).toBeUndefined();
+    // A suite with no check is said by the press, not by the button: its checks are a list, not a field.
+    await user.click(go());
     expect((await within(drawer).findByRole('alert')).textContent).toBe('Add at least one check.');
     await addCheck(user, drawer, 'Matches a pattern');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(go());
     expect((await within(drawer).findByRole('alert')).textContent).toBe('pattern: write a pattern.');
     expect(document.activeElement).toBe(within(cards(drawer)[0]).getByLabelText('Pattern'));
     expect(puts(calls)).toHaveLength(0);
@@ -383,7 +404,7 @@ describe('suite editor', () => {
     await typeNumber(user, card, 'Weight', '0');
     const weight = within(card).getByRole('spinbutton', { name: 'Weight' });
     expect(weight.closest('.numf')!.classList.contains('bad')).toBe(true);
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect((await within(drawer).findByRole('alert')).textContent).toBe('format: a weight is more than 0. Empty counts as 1.');
     expect(document.activeElement).toBe(weight);
     expect(puts(calls)).toHaveLength(0);
@@ -416,7 +437,7 @@ describe('suite editor', () => {
     const card = await waitFor(() => cards(drawer)[0]);
     expect(await within(card).findByText(message)).toBeTruthy();
     expect((within(card).getByRole('combobox', { name: 'Judge' }) as HTMLInputElement).value).toBe('helpful');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     await waitFor(() => expect(within(drawer).getAllByText(message).length).toBeGreaterThan(1));
     expect(puts(calls)).toHaveLength(0);
   });
@@ -514,7 +535,7 @@ describe('suite editor', () => {
     // Turning to traces and back to calls empties the operation and the dataset.
     await user.click(button(scores(drawer), 'Agent traces'));
     await user.click(button(scores(drawer), 'Calls'));
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     const alert = await within(drawer).findByRole('alert');
     expect(alert.textContent).toContain('Pick the operation this suite tests.');
     expect(alert.textContent).toContain('1 more problem to fix.');
@@ -545,7 +566,7 @@ describe('suite editor', () => {
     const asked = calls.filter((c) => c.path === '/admin/v1/traces');
     expect(asked.at(-1)!.query.get('q')).toBe('agent = "refunds"');
     expect(asked.at(-1)!.query.get('limit')).toBe('1');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     await waitFor(() => expect(within(drawer).getAllByText(message).length).toBeGreaterThan(1));
     expect(puts(calls)).toHaveLength(0);
 
@@ -611,7 +632,7 @@ describe('suite editor', () => {
     await typeNumber(user, drawer, 'Runs each case', '3');
     await review(user, drawer);
     const after = { ...GUARDED.spec, repeats: 3 };
-    expect(reviewLines(drawer)).toEqual(describeChange('suite', GUARDED.spec, after).map(plain));
+    expect(reviewLines(drawer)).toEqual(asReview(describeChange('suite', GUARDED.spec, after)).map(plain));
     await save(user, drawer, 'Save suite');
     await waitFor(() => expect(saved(calls)).toHaveLength(1));
     expect(saved(calls)[0].headers['X-Bobr-Reason']).toBeUndefined();
@@ -646,7 +667,7 @@ describe('suite editor', () => {
     await user.keyboard('{Escape}');
     await user.click(button(scores(drawer), 'Calls'));
     expect(ds().value).toBe('classify-gold');
-    expect(within(drawer).getByText('No changes yet')).toBeTruthy();
+    expect(button(drawer, 'Review changes').disabled).toBe(true);
   });
 
   it('drops what a suite guards when it turns to traces', async () => {
@@ -718,7 +739,7 @@ describe('suite editor', () => {
     const i = suiteObjects.findIndex((o) => o.name === 'support-smoke');
     suiteObjects[i] = { ...suiteObjects[i], version: suiteObjects[i].version + 1 };
     await typeNumber(user, drawer, 'Runs each case', '2');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(await within(drawer).findByRole('button', { name: 'Load the latest version' })).toBeTruthy();
     expect(saved(calls)).toHaveLength(0);
   });
@@ -769,17 +790,17 @@ describe('a schema check', () => {
 
     fireEvent.change(field(), { target: { value: '{"type": ' } });
     expect(within(card).getByText(/^This is not valid JSON/)).toBeTruthy();
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect((await within(drawer).findByRole('alert')).textContent).toMatch(/^JSON Schema: This is not valid JSON/);
     expect(puts(calls)).toHaveLength(0);
 
     fireEvent.change(field(), { target: { value: '[1, 2]' } });
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect((await within(drawer).findByRole('alert')).textContent).toBe('schema: A JSON Schema is a JSON object, such as {"type": "object"}.');
     expect(puts(calls)).toHaveLength(0);
 
     fireEvent.change(field(), { target: { value: '' } });
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect((await within(drawer).findByRole('alert')).textContent).toBe('schema: write a JSON Schema.');
     expect(puts(calls)).toHaveLength(0);
 
@@ -814,7 +835,7 @@ describe('New suite and the checks a person leaves alone', () => {
     expect(puts(calls)).toHaveLength(0);
 
     await user.click(screen.getByRole('button', { name: 'New suite' }));
-    const again = await screen.findByRole('dialog', { name: 'New suite' });
+    const again = await newForm(user);
     expect((within(again).getByLabelText('Name') as HTMLInputElement).value).toBe('');
     expect(cards(again)).toHaveLength(0);
   });
@@ -866,5 +887,78 @@ describe('the suite fixture routes', () => {
     expect(gone.status).toBe(200);
     expect(suiteObjects.some((o) => o.name === 'support-smoke')).toBe(false);
     expect((await send(req('GET', '/admin/v1/objects/suite/support-smoke'))).status).toBe(404);
+  });
+});
+
+describe('new suite: start from a template', () => {
+  // openGrid opens New suite and returns the sheet it opens on.
+  async function openGrid() {
+    const app = at('#/suites');
+    await app.user.click(await screen.findByRole('button', { name: 'New suite' }));
+    return { ...app, grid: await screen.findByRole('dialog', { name: 'New suite' }) };
+  }
+  // form is the New suite dialog once it holds the editor's form: the step has the same name and no form.
+  const form = () => waitFor(() => {
+    const drawer = screen.getByRole('dialog', { name: 'New suite' });
+    if (!drawer.querySelector('fieldset.oe-fields')) throw new Error('New suite has not drawn its form yet.');
+    return drawer;
+  });
+
+  it('opens on the template step: the question, four templates and the scratch card, and no form yet', async () => {
+    const { grid } = await openGrid();
+    expect(grid.querySelector('fieldset.oe-fields')).toBeNull();
+    expect(within(grid).getByRole('heading', { level: 3, name: 'What should it check?' })).toBeTruthy();
+    // The question stands beside the icon of a suite, in the square a card's icon has, as New operation's does.
+    expect(grid.querySelector('.stf-intro > .tcard-kind svg')!.innerHTML.replace(/><\/\w+>/g, '/>')).toBe(ICONS.suite);
+    expect(within(grid).getByText(/^A template fills the checks and the gate\. You pick what it tests/)).toBeTruthy();
+    const templates = within(grid).getByRole('group', { name: 'Start from a template' });
+    expect(within(templates).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(SUITE_TEMPLATES.map((t) => t.title));
+    const own = within(grid).getByRole('group', { name: 'Start from scratch' });
+    expect(within(own).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(['Empty suite']);
+    expect(grid.querySelector('.btn.pri')).toBeNull();
+  });
+
+  it('fills a suite of agent traces that is complete as it stands: it can be reviewed at once, under the suggested name', async () => {
+    const { user, calls, grid } = await openGrid();
+    await user.click(within(grid).getByRole('button', { name: 'Agent trace limits' }));
+    const drawer = await form();
+    expectFormFirst(drawer);
+    expect((within(drawer).getByLabelText('Name') as HTMLInputElement).value).toBe('agent-limits');
+    expect(drawer.querySelector('.oe-sub')?.textContent).toBe('From the template Agent trace limits');
+    expect(names(drawer)).toEqual(['no-loops', 'limits']);
+    // A suite of traces needs no operation and no dataset, so the filled button is live before anything is typed,
+    // and the form has nothing to say it waits for.
+    expect(button(drawer, 'Review and create').disabled).toBe(false);
+    expect(drawer.querySelector('.se-waits')).toBeNull();
+    await user.click(button(drawer, 'Review and create'));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0].path).toBe('/admin/v1/objects/suite/agent-limits');
+    expect(puts(calls)[0].query.get('dry_run')).toBe('true');
+    expect(bodyOf(puts(calls)[0])).toEqual({ spec: SUITE_TEMPLATES.find((t) => t.key === 'trace')!.initial, expected_version: 0 });
+  });
+
+  it('fills the checks of Exact answers and waits for what it tests', async () => {
+    const { user, calls, grid } = await openGrid();
+    await user.click(within(grid).getByRole('button', { name: 'Exact answers' }));
+    const drawer = await form();
+    expect((within(drawer).getByLabelText('Name') as HTMLInputElement).value).toBe('classify-exact');
+    expect(names(drawer)).toEqual(['equals']);
+    // The operation and the dataset are the person's to pick: the button waits for them and nothing is sent.
+    expect(button(drawer, 'Review and create').disabled).toBe(true);
+    expect(button(drawer, 'Review and create').title).toBe('Fill in the required fields first.');
+    await pick(user, drawer, 'Operation', 'support.reply');
+    await pick(user, drawer, /^Dataset/, 'support-gold');
+    expect(button(drawer, 'Review and create').disabled).toBe(false);
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('closes an untouched template on Cancel without asking', async () => {
+    const { user, calls, grid } = await openGrid();
+    await user.click(within(grid).getByRole('button', { name: 'Judged quality with a gate' }));
+    const drawer = await form();
+    await user.click(button(drawer, 'Cancel'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New suite' })).toBeNull());
+    expect(screen.queryByText('Discard your changes?')).toBeNull();
+    expect(puts(calls)).toHaveLength(0);
   });
 });

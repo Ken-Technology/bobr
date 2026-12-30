@@ -2,32 +2,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The datasets screen. Every rule sits under .ds, the screen's root, or under .ds-ev, the call viewer's
-   scores and "Add to dataset", so nothing reaches the other screens. */
+   scores and "Add to dataset", so nothing reaches the other screens. The list runs edge to edge and has no
+   .content; a dataset's page keeps the kit's detail column. */
 .ds{display:flex;flex:1;min-height:0;flex-direction:column}
-.ds .content{max-width:1240px}
 
-/* the list's name cell (a DataTable), and the names on a dataset's page */
-.ds .ds-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ds .ds-first{display:flex;flex-direction:column}
-.ds .ds-sub{display:none}
-.ds .ds-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ds .ds-r{text-align:right;justify-self:end}
+/* the list's Suites cell: the first suite's tag and the count of the rest, on one line */
+.ds .ds-suites{display:inline-flex;align-items:center;gap:4px;min-width:0;white-space:nowrap}
 
-/* narrower, beside the sidebar: six columns wrap the counts onto two or three lines, so the list drops Kind (the
-   Operation column already says operation or rubric) and Cases (dev plus held out). Counted from the row's end,
-   so it holds with the checkbox column and without it. */
-@media (min-width:768px) and (max-width:959px){
-  .ds .ds-list .dtbl tr > :nth-last-child(5),.ds .ds-list .dtbl tr > :nth-last-child(3){display:none}
-}
-
-/* a phone: the counts by side go to a muted second line under the name, and the cases beside it already say
-   "cases", so the table's label for them is left out */
-@media (max-width:767px){
-  .ds .ds-sub{display:block;margin-top:2px;font-size:12.5px;font-variant-numeric:tabular-nums}
-  .ds .ds-list .dtbl-aside .dtbl-lbl{display:none}
-}
-
-/* a dataset's page: its facts and counts, the add form, and the cases */
+/* a dataset's page: its facts and counts, and the card of its cases (the toolbar, the table, the footer) */
 .ds .ds-facts{display:flex;flex-direction:column;gap:10px;padding:16px;margin-bottom:16px}
 .ds .ds-dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:0;font-size:13px}
 .ds .ds-dl > div{display:contents}
@@ -35,34 +17,37 @@
 .ds .ds-dl dd{margin:0;color:var(--text-2);overflow-wrap:anywhere}
 .ds .ds-counts{margin:0;font-size:15px;font-weight:500;font-variant-numeric:tabular-nums}
 .ds .ds-hidden{margin:0;font-size:12.5px}
-.ds .ds-bar{display:flex;align-items:center;gap:12px;margin-bottom:12px}
-.ds .ds-cr{display:grid;grid-template-columns:minmax(0,.7fr) 80px minmax(0,2.4fr) minmax(0,1.3fr) 72px minmax(0,1fr) 64px;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
-.ds .ds-cr:not(.th){cursor:pointer}
-.ds .ds-cr:not(.th):hover{background:var(--hover)}
-.ds .ds-cr.th{min-height:34px;font-size:12px;color:var(--muted);border-top:0}
-.ds .ds-cr.th > :first-child{padding-left:18px}
-.ds .ds-cr > *{min-width:0}
 .ds .ds-id{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}
 .ds .ds-id svg{flex:none;color:var(--muted)}
-.ds .ds-id .ds-name{min-width:0}
+/* a long id (a call's) is one line on a wide screen, cut with an ellipsis and whole in the button's tooltip; a
+   phone row has the width to wrap it */
+.ds .ds-id .mono{min-width:0;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* the cases' list is the foot of its card: its footer takes the card's round corners */
+.ds .ds-cases{border-radius:0 0 10px 10px}
+/* a case's call: its id cut short, whole in the tooltip */
+.ds .ds-call{display:inline-block;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 
-/* an open case, whole, under its row */
-.ds .ds-detail{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:12px 16px;margin:2px 16px 14px;padding:12px 14px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
+/* a case's input in its row: one line, cut with an ellipsis; its tooltip holds all of it */
+.ds .ds-ask{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* an open case, whole, under its row: the table's cell there has no padding of its own */
+.ds .ds-detail{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:12px 16px;margin:10px 16px 14px;padding:12px 14px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
 .ds .ds-detail > div{display:contents}
 .ds .ds-detail > div > dt{font-size:12px;font-weight:500;color:var(--muted);line-height:1.6}
 .ds .ds-detail > div > dd{margin:0;min-width:0}
 .ds .ds-pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
 .ds .ds-turns{display:flex;flex-direction:column;gap:8px}
-.ds .ds-role{font-size:11.5px;font-weight:500;color:var(--muted)}
-.ds .ds-more{display:flex;align-items:center;justify-content:center;gap:12px;padding:12px;border-top:1px solid var(--line)}
-.ds .ds-add{padding:16px;margin-bottom:16px}
 
-/* the add forms, on the page and in the call viewer */
-.ds .ds-fields,.ds-ev .ds-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+/* what a sheet says in its footer: a check's answer, or why a write was refused */
+.ds .ds-say{margin:0;font-size:13px;color:var(--text-2)}
+.ds .ds-say.ds-bad{color:var(--red)}
+
+/* the add form in the call viewer, and the file field of the page's sheet */
+.ds-ev .ds-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
 .ds .ds-file{padding-top:5px}
-.ds .ds-acts,.ds-ev .ds-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px}
-.ds .ds-ans,.ds-ev .ds-ans{font-size:13px;color:var(--text-2)}
-.ds .ds-err,.ds-ev .ds-err{margin:8px 0 0;font-size:12.5px;color:var(--red)}
+.ds-ev .ds-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px}
+.ds-ev .ds-ans{font-size:13px;color:var(--text-2)}
+.ds-ev .ds-err{margin:8px 0 0;font-size:12.5px;color:var(--red)}
 
 /* the call viewer: scores, then "Add to dataset" */
 .ds-ev{margin-top:22px}
@@ -79,13 +64,9 @@
 .ds-ev .ds-ev-form a{color:var(--text)}
 
 @media (max-width:767px){
-  .ds .ds-cr{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:8px 16px}
-  .ds .ds-cr > .ds-in,.ds .ds-cr > .ds-ex{grid-column:1 / -1}
-  .ds .ds-cr > .ds-opt{display:none}
-  .ds .ds-cr.th{display:none}
+  .ds .ds-id .mono{max-width:none;white-space:normal;overflow-wrap:anywhere}
+  /* two lines of the input before it is cut: one line told too little to tell two cases apart */
+  .ds .ds-ask{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
   .ds .ds-detail{grid-template-columns:minmax(0,1fr);gap:4px;margin:0 12px 12px;padding:10px 12px}
   .ds .ds-detail > div + div > dt{margin-top:8px}
 }
-
-/* the list's filter, above its card */
-.ds .ds-filter{margin-bottom:16px}

@@ -1,8 +1,9 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* --line draws cards and dividers; --line-strong, 3:1 on the page, only input outlines. --faint is the
-   lightest text, 4.5:1 on the page. */
+/* --line draws cards, dividers and the ring of a control at rest (a button, a picker, a field); --line-strong,
+   3:1 on the page, a mark that is only its outline (a checkbox, a switch) and a card under the pointer. --faint
+   is the lightest text, 4.5:1 on the page. */
 :root{
   color-scheme:light;
   --canvas:#f5f5f5;--surface:#ffffff;--raised:#ffffff;--well:#f7f7f7;
@@ -18,6 +19,9 @@
   --green:#007f35;--green-dot:#22c55e;--green-bg:#dcfce7;
   --amber:#8f5600;--amber-dot:#e09a12;--amber-bg:#fdf1d8;
   --red:#c42b1c;--red-dot:#dc2626;--red-bg:#fde8e4;
+  /* the failing chip and the red pill: the theme's red here, raised in the dark theme, where --red-bg is as dark as
+     the surface */
+  --red-chip:var(--red);--red-chip-bg:var(--red-bg);
   --sh-main:0 0 0 1px var(--line),0 1px 3px rgba(0,0,0,.04);
   --sh-card:0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.03);
   --sh-nav:0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.04);
@@ -26,6 +30,20 @@
   --ease:cubic-bezier(.2,.8,.2,1);
   --sans:'Inter',ui-sans-serif,system-ui,sans-serif;
   --mono:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  /* chart series, data colors only: ink first, then blue, teal, magenta and slate, then moss, deep blue and plum.
+     None is mixed from violet, amber, red or green: those say selection, warning, failing and passing. Each is 3:1
+     on the well, a card, a sheet and the tooltip in both themes; 7 and 8 are 2 and 4 a clear step darker. */
+  --series-1:var(--text-2);
+  --series-2:#3b6fd4;
+  --series-3:#1f9d8b;
+  --series-4:#b8479a;
+  --series-5:#6b7a8f;
+  --series-6:#6b8e23;
+  --series-7:#144d7c;
+  --series-8:#7b2565;
+  --series-other:var(--faint);--series-ok:color-mix(in srgb,var(--green-dot) 40%,var(--green));--series-fail:var(--red-dot);
+  /* what dims the page under a sheet or the palette, and the surface of a sheet */
+  --scrim:rgba(20,18,16,.24);--sheet:var(--surface);
 }
 .dark{
   color-scheme:dark;
@@ -42,16 +60,48 @@
   --green:#4dd88a;--green-dot:#4dd88a;--green-bg:#14281c;
   --amber:#e8bf55;--amber-dot:#e8bf55;--amber-bg:#2c2412;
   --red:#f07171;--red-dot:#f07171;--red-bg:#2c1812;
+  --red-chip:#ff8f85;--red-chip-bg:color-mix(in srgb,#ff5a50 16%,transparent);
   --sh-main:0 0 0 1px var(--line),0 1px 3px rgba(0,0,0,.35);
   --sh-card:0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.25);
   --sh-nav:0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.35);
   --sh-panel:0 0 0 1px var(--line),0 16px 40px rgba(0,0,0,.5);
   --sh-menu:0 0 0 1px var(--line),0 16px 40px rgba(0,0,0,.5);
+  --series-1:var(--text-2);
+  --series-2:#7ea2ee;
+  --series-3:#5fc4b6;
+  --series-4:#d58cc6;
+  --series-5:#9aa8ba;
+  --series-6:#a9c25a;
+  --series-7:#3c79b8;
+  --series-8:#a85a97;
+  --series-other:var(--faint);--series-ok:var(--green-dot);--series-fail:var(--red-dot);
+  --scrim:rgba(0,0,0,.45);--sheet:#221d19;
 }
+/* The dark theme's --red-bg is as dark as the surface, so red text on it is dim. A red pill is raised as the
+   failing chip is: inside a pill the reds are the chip's pair, whichever class of a screen makes the pill red. */
+.dark .pill{--red:var(--red-chip);--red-bg:var(--red-chip-bg)}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{font-family:var(--sans);font-size:14px;line-height:1.5;background:var(--canvas);color:var(--text);
-  -webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1,"cv11" 1;overflow:hidden}
+  -webkit-font-smoothing:antialiased;font-feature-settings:"cv11" 1;overflow:hidden}
+/* Numerals are proportional by default: tabular figures also make Inter's hyphen a fixed, wide cell (support-bot,
+   sign-on). Tabular where numbers line up in a column or tick over: a number cell (a DataTable's right-aligned
+   column, .r, also where it is drawn as a card on a phone, and the end cell of a phone row), a count, a number
+   field, a time. Not a table's every cell: a cell that names something keeps the narrow hyphen ("needs 11 more
+   held-out labels" read "held - out"). Not a chip, not a name (the rule after this one), and not the value
+   beside a key (.kv dd), which is often a URL or a name. A table of a screen's own names its number cells with
+   .num or a class of its own. A newer part
+   says so in its own sheet (a stat tile and a chart card's total in cards.css, a chart's axes and values in
+   charts.css). */
+.num,[class*="-num"],.dtbl .r,.dtbl-aside,.nv .count,.bulk-n,.numf,time{font-variant-numeric:tabular-nums}
+/* Numbers, not names: a row's name in a table (a DataTable's title cell) and a pill in a cell keep the
+   proportional figures and the narrow hyphen (support-bot, v2-beta), in a number column too. */
+table .dtbl-title,table .pill{font-variant-numeric:normal}
+/* A few older screens draw a table as a grid of boxes, and their figures as boxes of their own, so no rule above
+   reaches them: the number cells of the Spend breakdown and a tenant's tables, their figures, and the axis of a
+   plot that is not a kit chart. A row's first cell, its name, keeps its own hyphen. Each selector goes when its
+   screen moves to the DataTable and the stat tile: the Calls list's and the Cache list's have gone. */
+.pstats,.spend-bd .tr > :nth-child(n+2),.stat,.tn-tr > .tn-r,svg text{font-variant-numeric:tabular-nums}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 a{color:inherit;text-decoration:none}

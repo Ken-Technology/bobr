@@ -704,13 +704,13 @@ export interface paths {
         /**
          * Create an API key
          * @description Writes a change of kind `key` whose `after` holds the key's name and
-         *     role, and its `tenant` and `grants` when it has them, never the
-         *     secret. A key's name is never reused in the project, revoked keys
-         *     included: a taken name answers 409, and so does a former name of a
-         *     renamed key, whose budgets count the calls made under it. `evals` and
-         *     `catalog` are the callers of bobr's own eval runs and catalog probes:
-         *     a key with either name answers 400. With
-         *     `dry_run=true`, the request is
+         *     role, and its `client`, `tenant` and `grants` when it has them, never
+         *     the secret. A `client` out of its pattern answers 400. A key's name
+         *     is never reused in the project, revoked keys included: a taken name
+         *     answers 409, and so does a former name of a renamed key, whose budgets
+         *     count the calls made under it. `evals` and `catalog` are the callers
+         *     of bobr's own eval runs and catalog probes: a key with either name
+         *     answers 400. With `dry_run=true`, the request is
          *     checked the same way, no key is minted, nothing is stored, and the
          *     answer is 200 with the change the write would make, with `id` 0.
          */
@@ -736,9 +736,9 @@ export interface paths {
         /**
          * Revoke an API key
          * @description Writes a change of kind `key` whose `before` holds the key's name and
-         *     role, and its `tenant` and `grants` when it has them, never the
-         *     secret. Revoking a revoked key writes nothing and answers the key as
-         *     it is, with or without `dry_run`. With `dry_run=true`, nothing is
+         *     role, and its `client`, `tenant` and `grants` when it has them, never
+         *     the secret. Revoking a revoked key writes nothing and answers the key
+         *     as it is, with or without `dry_run`. With `dry_run=true`, nothing is
          *     written and the answer is the change the revoke would make, with `id`
          *     0.
          */
@@ -762,16 +762,16 @@ export interface paths {
         /**
          * Rename an API key
          * @description Renames a key in one transaction. The key keeps working: its secret,
-         *     id, role, tenant and grants stay as they are. A key's name is the
-         *     `caller` of every call it makes, so the rename also moves what
+         *     id, role, client, tenant and grants stay as they are. A key's name is
+         *     the `caller` of every call it makes, so the rename also moves what
          *     counts its calls:
          *
          *     - The key's change history moves to the new name, so its versions
          *       continue, and the old name is recorded as a former name of kind
          *       `key`.
          *     - One change of kind `key` under the new name holds the key's name
-         *       and role, and its `tenant` and `grants` when it has them, in
-         *       `before` and `after`, and the old name in `renamed_from`.
+         *       and role, and its `client`, `tenant` and `grants` when it has them,
+         *       in `before` and `after`, and the old name in `renamed_from`.
          *     - Every live budget whose `match.caller` or `exclude.caller` names
          *       the old name is rewritten to the new name and gets
          *       `former_names.caller` old -> new, so the calls made before the
@@ -813,8 +813,9 @@ export interface paths {
          * Revoke many API keys at once
          * @description Revokes every live key named, in one transaction: every key is
          *     revoked, or none is. Each revoke writes a change of kind `key` whose
-         *     `before` holds the key's name and role, and its `tenant` and `grants`
-         *     when it has them, and whose `after` is null, as a single revoke does.
+         *     `before` holds the key's name and role, and its `client`, `tenant` and
+         *     `grants` when it has them, and whose `after` is null, as a single
+         *     revoke does.
          *     When two or more keys change, the changes share one change set, titled
          *     like "Revoke 3 keys", whose note is the request's reason. A key
          *     already revoked is answered as it is, with no change. A batch that
@@ -843,10 +844,10 @@ export interface paths {
          * Give many API keys one role at once
          * @description Sets the role of every key named, in one transaction: every key
          *     changes, or none does. Each change writes a change of kind `key` whose
-         *     `before` and `after` hold the key's name and role, and its `tenant`
-         *     and `grants` when it has them. When two or more keys change, the
-         *     changes share one change set, titled like "Set the role of 3 keys to
-         *     read", whose note is the request's reason. A key already at the role
+         *     `before` and `after` hold the key's name and role, and its `client`,
+         *     `tenant` and `grants` when it has them. When two or more keys change,
+         *     the changes share one change set, titled like "Set the role of 3 keys
+         *     to read", whose note is the request's reason. A key already at the role
          *     is unchanged. A revoked key keeps its role, and a key with a `tenant`
          *     or `grants` takes only `call` or `change`: either refuses the batch
          *     with 400. A batch that would leave the project with no live admin key
@@ -4896,13 +4897,58 @@ export interface paths {
          * Create or replace a saved view
          * @description A personal view needs `read`; a shared one (`shared=true`) needs
          *     `change`. A view is not a config change: this takes no
-         *     `X-Bobr-Reason` and has no dry run.
+         *     `X-Bobr-Reason` and has no dry run. A dashboard is a view whose
+         *     `page` is `dashboard`: it sends `charts` and no `query`, and the
+         *     list sent replaces the stored one. With `expected_updated_at`, the
+         *     `updated_at` the client read, the write fails with `conflict` (409)
+         *     unless the stored view still has it: a view written or deleted since
+         *     is not replaced. Read the view again and send the change again.
+         *     With `expected_absent` true, the write only creates: it fails with
+         *     `conflict` when a view of this owner and name is stored, so a client
+         *     that makes a new view, or puts a deleted one back, never replaces
+         *     one that someone else stored meanwhile. A write takes one of the two,
+         *     not both. Without either the write replaces whatever is stored. A
+         *     dashboard never replaces a view of one query of the same owner and
+         *     name, nor the reverse: that answers `conflict` too, with a message
+         *     that says which the stored one is. A view read at the address
+         *     without `shared` can be the project's shared one (GET falls back to
+         *     it): a write there with its `expected_updated_at` answers `conflict`
+         *     with a message that says the view is the project's, and is sent
+         *     again with `shared=true`. With any other `expected_updated_at`,
+         *     while the caller has no view of the name and the project has a
+         *     shared one, either the caller's own view was deleted since it was
+         *     read or the shared one was written since. The server cannot tell the
+         *     two apart, so the `conflict` says both: "Your own view NAME was
+         *     deleted, or the project's view NAME changed since it was read. Read
+         *     it again." When the project has no shared view of the name, the view
+         *     read was the caller's own, deleted since, and the `conflict` says so.
          */
         put: operations["putView"];
         post?: never;
         /**
          * Delete a saved view
-         * @description A shared view (`shared=true`) needs `change`.
+         * @description A shared view (`shared=true`) needs `change`. The answer holds the
+         *     view as it was stored, so a client can put back exactly what it
+         *     deleted. With `expected_updated_at`, the `updated_at` the client
+         *     read, the delete fails with `conflict` (409) when the view was
+         *     written since: read it again before deleting it. One that is empty
+         *     or no time answers `invalid` (400), and nothing is deleted. A view
+         *     read at the address without `shared` can be the project's shared one
+         *     (GET falls back to it): a delete there, of a name the caller has no
+         *     view of, answers `conflict` too, with a message that says the view
+         *     is the project's, and deletes nothing. Send it again with
+         *     `shared=true`. With an `expected_updated_at` that is not the shared
+         *     view's, either the caller's own view was deleted since it was read
+         *     or the shared one was written since: that answers `conflict` too,
+         *     with the message a write there gets ("Your own view NAME was
+         *     deleted, or the project's view NAME changed since it was read. Read
+         *     it again."), and deletes nothing. A name that neither the caller nor
+         *     the project has a view of answers `not_found` (404), and so does a
+         *     view of the caller's own that was deleted since it was read when the
+         *     project has no shared one of the name, also under a preset's name.
+         *     A preset cannot be deleted: its name answers `forbidden` (403) with
+         *     `shared=true`, and without it when the caller has no view of the
+         *     name and sends no `expected_updated_at`.
          */
         delete: operations["deleteView"];
         options?: never;
@@ -10257,6 +10303,13 @@ export interface components {
              *     it out.
              */
             last_used_at?: string;
+            /**
+             * @description The client the key was made for, such as `claude-code`, as its
+             *     creator named it. Absent when none was given. It is set at
+             *     creation and never changes, and bobr checks nothing against it:
+             *     the app lists a key with a client as an agent, whatever its role.
+             */
+            client?: string;
             /** @description The tenant the key is bound to; absent when it is not bound. */
             tenant?: string;
             /** @description What the key may do beyond its role. */
@@ -11029,6 +11082,8 @@ export interface components {
         CreateKeyRequest: {
             name: string;
             role: components["schemas"]["Role4Key"];
+            /** @description The client the key is made for, such as `claude-code`. 1 to 64 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit. It is kept on the key and in its change rows. */
+            client?: string;
             /** @description Binds the key to this tenant, so it acts only for it. Absent leaves it unbound. */
             tenant?: string;
             /** @description What the key may do beyond its role; call and change keys only. */
@@ -16153,17 +16208,34 @@ export interface components {
             values: string[];
             negate?: boolean;
         };
-        /** @description A saved query and the page it opens. `owner` is empty for a shared view. A preset, which bobr ships and nobody saved, has no `updated_at`. */
+        /** @description A saved query and the page it opens, or a dashboard. `owner` is empty for a shared view. A preset, which bobr ships and nobody saved, has no `updated_at`. A dashboard (`page` is `dashboard`) holds `charts` and an empty `query`. */
         View: {
             project: string;
             name: string;
             owner: string;
             /** @enum {string} */
-            page: "analytics" | "calls" | "traces";
+            page: "analytics" | "calls" | "traces" | "dashboard";
             query: components["schemas"]["QuerySpec"];
+            /** @description The charts of a dashboard, in its order. Absent on any other view and on a dashboard with no chart. */
+            charts?: components["schemas"]["DashboardChart"][];
             /** Format: date-time */
             updated_at?: string;
             updated_by: string;
+        };
+        /** @description One chart of a dashboard. Its `query` follows the rules of a view's query. */
+        DashboardChart: {
+            title: string;
+            /**
+             * @description How the chart draws its query.
+             * @enum {string}
+             */
+            type: "line" | "bar" | "number" | "table";
+            query: components["schemas"]["QuerySpec"];
+            /**
+             * @description The columns of the dashboard's two-column grid the chart takes.
+             * @enum {integer}
+             */
+            span: 1 | 2;
         };
         /** @description The state of one series of one alert. `series` is empty without `by`. */
         AlertState: {
@@ -16298,14 +16370,26 @@ export interface components {
         ViewList: {
             views: components["schemas"]["View"][];
         };
+        /** @description A view sends `query`. A dashboard (`page` is `dashboard`) sends `charts` and no `query`, or an empty one. */
         ViewInput: {
             /** @enum {string} */
-            page: "analytics" | "calls" | "traces";
-            query: components["schemas"]["QuerySpec"];
+            page: "analytics" | "calls" | "traces" | "dashboard";
+            query?: components["schemas"]["QuerySpec"];
+            /** @description The charts of a dashboard, in its order; the list replaces the stored one. Only a dashboard takes them. */
+            charts?: components["schemas"]["DashboardChart"][];
+            /**
+             * Format: date-time
+             * @description Write only if the stored view's `updated_at` is this, as the client read it. A view written or deleted since answers 409.
+             */
+            expected_updated_at?: string;
+            /** @description `true`: write only if no view of this owner and name is stored. One that is answers 409. Not beside `expected_updated_at`. */
+            expected_absent?: boolean;
         };
         ViewDeleted: {
             name: string;
             deleted: boolean;
+            /** @description The view as it was stored when it was deleted. */
+            view?: components["schemas"]["View"];
         };
         AlertList: {
             alerts: components["schemas"]["AlertStatus"][];
@@ -16537,6 +16621,25 @@ export interface components {
             tools: string[];
             agents: string[];
             failed_steps: string[];
+            /**
+             * @description Whether a step at the top of the trace's tree failed itself: a span
+             *     with no parent (when every span has one, the root), or, in a trace
+             *     with no span, a call. A top span around one call to bobr and nothing
+             *     else fails with that call. A trace whose `status` is `error` and
+             *     whose `root_status` is `ok` went on after the steps that failed.
+             *     Left out of a summary stored before bobr kept it, until the
+             *     summary job rebuilds it. One whose rebuild failed stays without
+             *     it until a new span or call of its trace is stored.
+             * @enum {string}
+             */
+            root_status?: "ok" | "error";
+            /**
+             * @description The name of the step the trace failed in: of its failed steps the
+             *     deepest, then the one that started first, as `failing` of the trace
+             *     orders them. Left out when no step failed, and of a summary stored
+             *     before bobr kept it.
+             */
+            first_failed_step?: string;
             /** @description The trace reached `max_spans_per_trace`, so later spans were dropped. */
             truncated: boolean;
             /** @description A span or ledger row of the trace is sensitive. */
@@ -26414,6 +26517,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
         };
     };
     deleteView: {
@@ -26425,6 +26529,8 @@ export interface operations {
                  *     the preset.
                  */
                 shared?: boolean;
+                /** @description Delete only when the stored view's `updated_at` is this, as the client read it. Leave it out to delete whatever is stored; an empty value answers `invalid` (400). */
+                expected_updated_at?: string;
             };
             header?: never;
             path: {
@@ -26435,7 +26541,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted. */
+            /** @description Deleted, with the view as it was stored. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -26448,6 +26554,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     listAlerts: {

@@ -1,0 +1,12 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A list's result in words (ResultWord.tsx). Not under a page's root: the runs, the suites and the experiments lists
+   draw the same part. */
+/* the word, then its detail in the secondary tone, on one line */
+.resw{display:inline-flex;align-items:baseline;gap:6px;min-width:0;white-space:nowrap}
+.resw-d{color:var(--muted);font-variant-numeric:tabular-nums}
+/* the score a result read is the number of the cell: the text's own tone, also after a word that stands back */
+.resw-d b{font-weight:500;font-variant-numeric:tabular-nums;color:var(--text)}
+/* a result that decides nothing stands back */
+.resw.quiet .resw-w{color:var(--muted)}

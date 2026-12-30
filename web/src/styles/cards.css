@@ -1,0 +1,223 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The cards of the kit: Snippet, RadioCards, TemplateGrid, ChartCard and StatTile. */
+
+/* Snippet: code on the well, with tabs or a file name over it and a copy button. A value bobr filled in is marked. */
+.snip{min-width:0;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
+.snip-h{display:flex;align-items:center;gap:14px;height:38px;min-width:0;padding:0 6px 0 14px;border-bottom:1px solid var(--line)}
+.snip-h .tabs.btabs{min-width:0;box-shadow:none}
+.snip-h .btabs .tab{height:38px;font-size:13px}
+.snip-file{min-width:0;font-family:var(--mono);font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.snip-sp{flex:1}
+.snip-h .ibtn{width:26px;height:26px;border-radius:6px}
+.snip-h .ibtn svg{width:14px;height:14px}
+.snip-code{margin:0;padding:12px 14px;font-family:var(--mono);font-size:12px;line-height:1.65;color:var(--text-2);overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-variant-numeric:normal;tab-size:2}
+.snip-code:focus-visible{outline-offset:-2px}
+.snip-code mark{padding:1px 3px;border-radius:4px;background:var(--sel);color:var(--text);font-weight:500}
+/* code that holds something shown only now (Snippet once): a chip beside the copy button, and the value itself in
+   amber, apart from the values that can be read again */
+.snip-once{flex:none}
+.snip-code mark.once{background:var(--amber-bg);color:var(--amber)}
+
+/* RadioCards: a choice between kinds. The picked card is ringed, and its own fields open inside it. */
+.rcards{display:flex;flex-direction:column;gap:8px;min-width:0}
+.rcard{border-radius:10px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);transition:background-color 150ms var(--ease)}
+.rcard:hover{background:var(--focus-tint)}
+.rcard.on{background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--violet)}
+.rcard-h{display:flex;align-items:flex-start;gap:10px;padding:11px 14px;cursor:pointer}
+.rcard-h input{-webkit-appearance:none;appearance:none;width:16px;height:16px;margin:2px 0 0;border-radius:99px;box-shadow:inset 0 0 0 1.5px var(--line-strong);flex:none;cursor:pointer}
+.rcard-h input:checked{box-shadow:inset 0 0 0 5px var(--violet)}
+.rcard-h > svg{margin-top:2px;color:var(--muted)}
+/* a word longer than the card (an address in a hint) breaks inside it */
+.rcard-t{display:flex;flex-direction:column;gap:1px;min-width:0;line-height:1.4;overflow-wrap:anywhere}
+.rcard-t b{font-size:13.5px;font-weight:500}
+.rcard-t small{font-size:12.5px;color:var(--muted)}
+.rcard-b{display:flex;flex-direction:column;gap:12px;padding:2px 14px 14px 40px}
+/* a card that cannot be picked: its name fades, the reason under it stays readable */
+.rcard.off .rcard-h,.rcard.off input{cursor:default}
+.rcard.off .rcard-t b,.rcard.off input,.rcard.off .rcard-h > svg{opacity:.45}
+.rcard.off:hover{background:var(--surface)}
+/* RadioCards in a row (layout "row"): a few short choices side by side, equal in width and in height; the label
+   fills its card, so the whole card takes the press */
+.rcards-row{flex-direction:row;align-items:stretch}
+.rcards-row > .rcard{display:flex;flex:1 1 0;flex-direction:column;min-width:0}
+.rcards-row .rcard-h{flex:1}
+/* RadioCards as pills (pill): each choice is its icon and its label in a pill as high as a field, as wide as its
+   words, and the row wraps. There is no radio dot: the radio is still the pill's control, for the keyboard and a
+   screen reader, clipped to nothing, and the pill shows its focus ring. The chosen pill has the violet ring and a
+   violet icon; a pill that is off fades as a card does. The chosen pill's own fields open under the row. */
+.rcards-pill{flex-direction:row;flex-wrap:wrap;align-items:center}
+.rcards-pill > .rcard{position:relative;display:inline-flex;flex:none;flex-direction:row;min-width:0;max-width:100%;border-radius:8px;color:var(--text-2)}
+.rcards-pill > .rcard:hover{background:var(--hover)}
+.rcards-pill > .rcard.off:hover{background:var(--surface)}
+.rcards-pill > .rcard.on{box-shadow:inset 0 0 0 1.5px var(--violet);color:var(--text)}
+.rcards-pill .rcard-h{flex:0 1 auto;align-items:center;gap:7px;height:32px;min-width:0;padding:0 12px 0 10px}
+.rcards-pill .rcard-h input{position:absolute;width:1px;height:1px;margin:-1px;box-shadow:none;clip-path:inset(50%)}
+.rcards-pill .rcard-h > svg{flex:none;margin-top:0}
+.rcards-pill > .rcard.on .rcard-h > svg{color:var(--violet)}
+.rcards-pill .rcard-t b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rcards-pill > .rcard:has(input:focus-visible){outline:2px solid var(--focus);outline-offset:2px}
+.rcards-pill > .rcard-b{flex:1 1 100%;min-width:0;padding:6px 0 0}
+
+/* TemplateGrid: starting points as cards under their heading, two to a row, and "from scratch" as one more card
+   in a narrower column of its own */
+.tpl{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:32px;align-items:start}
+.tpl.only{grid-template-columns:minmax(0,1fr)}
+.tpl-col{display:flex;flex-direction:column;gap:12px;min-width:0}
+.tpl-col > h3{margin:0;font-size:13.5px;font-weight:600}
+.tgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
+.tgrid.c1{grid-template-columns:minmax(0,1fr)}
+.tcard{display:flex;align-items:flex-start;gap:12px;min-width:0;min-height:76px;padding:14px;border:0;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card);color:inherit;font:inherit;text-align:left;transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
+.tcard:hover{background:var(--focus-tint);box-shadow:0 0 0 1px var(--line-strong),var(--sh-card)}
+.tcard-kind{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2);flex:none}
+.tcard-t{display:flex;flex-direction:column;gap:2px;min-width:0;line-height:1.4;overflow-wrap:anywhere}
+.tcard-t b{font-size:13.5px;font-weight:500}
+.tcard-t small{font-size:12.5px;color:var(--muted)}
+/* a template that leaves the page (TemplateGrid leaves): the kit's arrow at the card's end, as high as the
+   title's line, so it stands on that line whatever the hint takes */
+.tcard-go{display:inline-flex;align-items:center;flex:none;height:19px;margin-left:auto;color:var(--muted)}
+.tcard:hover .tcard-go{color:var(--text)}
+/* a template that cannot be used (TemplateGrid disabled): its icon and its title are faint, it has no hover, and
+   its second line, the reason, is read at its full color */
+.tcard.off{cursor:default}
+.tcard.off .tcard-kind,.tcard.off .tcard-t b{opacity:.5}
+.tcard.off:hover{background:var(--surface);box-shadow:var(--sh-card)}
+/* the card for an empty form (scratch) is a card like the ones beside it: the same edge and fill at rest and the
+   same hover. A ring of its own, in the color of an input's outline, read as the picked card. Its icon is level
+   with the icons of the cards beside it: the card starts its parts at the top, as they do. A label with no hint
+   under it sits beside the middle of its icon, in a box as tall as the icon, and the icon's tile has no fill. */
+.tcard.scratch .tcard-t{justify-content:center;min-height:36px}
+/* the picked card (on): the one whose sheet is open over the grid. Violet says picked; the ring stays under the pointer. */
+.tcard.on,.tcard.on:hover,.tcard.scratch.on,.tcard.scratch.on:hover{box-shadow:0 0 0 1.5px var(--violet)}
+.tcard.scratch .tcard-kind{background:transparent}
+
+/* ChartCard: the frame of a chart, on the well. The title and its one-line subtitle, then at the right the chart's
+   total, the caller's actions and the expand control; the chart, with its own legend under its plot. */
+.cgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.cgrid > .span2{grid-column:1 / -1}
+.cc{display:flex;flex-direction:column;min-width:0;padding:14px 16px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);--ch-ground:var(--well)}
+.cc-h{display:flex;align-items:flex-start;gap:8px;min-width:0;margin-bottom:12px}
+.cc-t{min-width:0}
+.cc-t h3{margin:0;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* the subtitle is one line where the card has the room, and wraps on a phone, where a sentence (where a budget
+   alerts) was cut at the card's edge */
+.cc-t p{margin:1px 0 0;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* the spacer takes no gap of its own: the title has all the room the total leaves */
+.cc-sp{flex:1;margin-left:-8px}
+/* the total: what the chart adds up to, on the title's line; a link when it leads to the calls behind it */
+.cc-v{flex:none;font-size:13px;font-weight:500;line-height:20px;color:var(--text);white-space:nowrap;font-variant-numeric:tabular-nums}
+a.cc-v:hover{text-decoration:underline;text-underline-offset:3px}
+.cc-h > .cc-v + .ibtn{margin-left:4px}
+.cc-h > .cc-v + .cc-a{margin-left:2px}
+.cc-h > .ibtn{width:26px;height:26px;border-radius:6px;margin:-5px -8px 0 0}
+.cc-h > .ibtn svg{width:14px;height:14px}
+/* the caller's actions: a box as tall as the expand control and lifted as far, so both share a center line */
+.cc-a{display:inline-flex;align-items:center;gap:4px;flex:none;height:26px;margin-top:-5px;font-size:12.5px;white-space:nowrap}
+.cc-h > .cc-a + .ibtn{margin-left:2px}
+.cc-b{display:flex;flex-direction:column;flex:1;min-width:0}
+/* the chart's plot takes the height the card has left (it is drawn over its box, which is as high as the chart
+   asks at least), so two cards in a row end their legends on one line */
+.cc-b > .ch{display:flex;flex-direction:column;flex:1}
+.cc-b > .ch > .ch-plot{position:relative;flex:1 0 auto}
+.cc-b > .ch > .ch-plot > svg{position:absolute;top:0;left:0}
+/* loading: the plot's four gridlines and a bar where the legend will be, so the card keeps its size when the chart arrives */
+.cc-load{position:relative;flex:1;min-height:150px;margin:10px 6px 56px 44px;background:linear-gradient(to bottom,var(--line) 1px,transparent 1px) 0 0/100% calc((100% - 1px) / 3)}
+.cc-load::before,.cc-load::after{content:"";position:absolute;left:-44px;height:10px;border-radius:5px;background:var(--track);animation:cc-wait 1.2s ease-in-out infinite alternate}
+.cc-load::before{top:-5px;width:28px;box-shadow:0 50px 0 var(--track),0 100px 0 var(--track)}
+.cc-load::after{bottom:-44px;width:min(220px,60%)}
+@keyframes cc-wait{to{opacity:.45}}
+/* the plot drawn last, kept while the next one loads, with its total and its legend: dimmed, and nothing in it
+   takes the pointer, so no tooltip or link of the old range opens */
+.cc-stale{opacity:.45;pointer-events:none;transition:opacity 150ms var(--ease)}
+/* the state box holds a sentence, the kit's ErrorState or its EmptyState; these outrank kit.css's .empty.sm */
+.cc > .cc-b > .cc-state{flex:1;min-height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:16px;text-align:center;font-size:13px;color:var(--muted)}
+.cc > .cc-b > .cc-state > .empty{padding:6px 0}
+/* the legend slot of a plot with no legend of its own; a LineChart or a BarChart draws its legend itself */
+/* the card's caption, a line on how to read the chart, is set as the legend slot's line was */
+.cc-legend,.cc-cap{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:12px;font-size:12px;color:var(--text-2)}
+
+/* StatTile: one number, with what it changed by under it. A number is never cut silently. The tile is a container,
+   and the value knows how many digits wide it is (--ch, from StatTile): --fit is the largest size at which that many
+   digits, .65em each, fit the tile. The value is drawn at 22px, at 18px when --fit is under 22px and at 15px when
+   it is under 18px; after that it wraps at a space, and a word that still does not fit ends in an ellipsis, with
+   the whole number in the value's tooltip. Its line keeps the height of the full size, so a row of tiles stays
+   level. The line under the value wraps: the change, then what it is against. A container takes its width from
+   where it sits, never from its text: a tile belongs in .tiles or another grid or flex track that sizes it. */
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.tile{display:flex;flex-direction:column;gap:2px;min-width:0;padding:13px 16px 14px;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card);color:inherit;overflow:hidden;container-type:inline-size;transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
+a.tile:hover{background:var(--focus-tint);box-shadow:0 0 0 1px var(--line-strong),var(--sh-card)}
+.tile-l{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+/* a tile that is a link: a chevron at every width, darker under the pointer and on keyboard focus, never the arrow
+   of a link that leaves the app. It shows at rest: a tile that hid it until hover read as a plain number. */
+.tile-l .go{margin-left:auto;color:var(--faint);transition:color 150ms var(--ease)}
+a.tile:hover .go,a.tile:focus-visible .go{color:var(--muted)}
+.tile-v{--top:22px;--fit:calc(100cqi / var(--ch,1) / .65);font-size:var(--top);font-weight:600;letter-spacing:-.015em;line-height:calc(var(--top) * 1.3);overflow:hidden;text-overflow:ellipsis}
+@supports (width:1cqi){
+  .tile-v{font-size:calc(15px + clamp(0px,(var(--fit) - 18px)*999,3px) + clamp(0px,(var(--fit) - var(--top))*999,var(--top) - 18px))}
+}
+.tile-d{display:flex;flex-wrap:wrap;align-items:center;gap:0 5px;min-height:19px;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.tile-d b{font-weight:500;color:var(--text-2)}
+.tile-d b.good{color:var(--green)}
+.tile-d b.bad{color:var(--red)}
+.tile.blank .tile-v{color:var(--faint)}
+/* a value that is itself the news (StatTile's tone): red is failing, amber a warning, green passing */
+.tile-v.fail{color:var(--red)}
+.tile-v.warn{color:var(--amber)}
+.tile-v.ok{color:var(--green)}
+/* a tile's number and its change tick over: tabular figures, which tokens.css no longer sets on the body */
+.tile-v,.tile-d{font-variant-numeric:tabular-nums}
+.tile-load{display:block;width:72px;height:14px;margin:8px 0 26px;border-radius:5px;background:var(--track);animation:cc-wait 1.2s ease-in-out infinite alternate}
+/* a tile told to draw its note beside its change (StatTile noteBeside): the two caption lines share a row, a dot
+   after the first, "−4.1% · 13,040 before", and the note takes the next row only in a tile too narrow for
+   both. The label and the number keep a row each. */
+.tile.beside{flex-flow:row wrap;align-content:flex-start;gap:2px 5px}
+.tile.beside > :not(.tile-d){flex:0 0 100%}
+.tile.beside > .tile-d{flex-wrap:nowrap;white-space:nowrap}
+.tile.beside > .tile-d:not(:last-child)::after{content:"\00b7"}
+/* such a tile of 139 to 160px (two across on a phone, four at 1024px): the line is a little smaller and closer, so
+   an amount in dollars ("−13.3% · $866.83 before") keeps it whole */
+@container (max-width:160px){
+  .tile.beside > .tile-d{gap:0 3px;font-size:11.5px}
+  .tile.beside > .tile-d + .tile-d{margin:0 -4px 0 -2px}
+}
+
+/* under 1024px four tiles across cut their numbers: two across, down to a phone */
+@media (max-width:1023px){
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* a phone */
+@media (max-width:767px){
+  /* a snippet's header wraps: a file name that does not fit beside the tabs takes a line of its own under them, and
+     the copy button stays at its corner */
+  .snip-h{position:relative;flex-wrap:wrap;gap:0 14px;height:auto;min-height:38px;padding-right:40px}
+  .snip-h .tabs.btabs,.snip-file{max-width:100%}
+  /* the tabs still end on the header's line, as they do in a header of a fixed height */
+  .snip-h .tabs.btabs{margin-bottom:-1px}
+  .snip-file{line-height:30px}
+  .snip-sp{display:none}
+  .snip-h .ibtn{position:absolute;top:6px;right:6px}
+  /* the shown-once chip keeps its place beside the copy button, and the tabs end before it */
+  .snip-once{position:absolute;top:9px;right:40px}
+  .snip-h:has(> .snip-once){padding-right:130px}
+  /* a 26px button takes a tap 5px around it (kit.css grows the hit area of every icon button) */
+  .snip-h .ibtn::after,.cc-h .ibtn::after{inset:-5px}
+  /* the total takes a tap 7px above and below it */
+  a.cc-v{position:relative}
+  a.cc-v::after{content:"";position:absolute;inset:-7px -4px}
+  /* a chart card's subtitle wraps here: one line cut a sentence at the card's edge */
+  .cc-t p{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+  .rcard-b{padding-left:14px}
+  .rcards-row{flex-direction:column}
+  /* pills stay pills: they wrap in their row, 32px high as on a wide screen, which a finger can press */
+  .rcards-row.rcards-pill{flex-direction:row}
+  .rcards-pill > .rcard-b{padding-left:0}
+  .tpl{grid-template-columns:minmax(0,1fr);gap:24px}
+  /* in the phone's one column "Start from scratch" leads: after the templates it is a screen or more down */
+  .tpl > .tpl-col + .tpl-col{order:-1}
+  .tgrid{grid-template-columns:minmax(0,1fr)}
+  .cgrid{grid-template-columns:minmax(0,1fr)}
+  .tile{padding:12px 12px 12px 14px}
+  .tile-v{--top:20px}
+}

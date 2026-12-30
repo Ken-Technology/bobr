@@ -10,6 +10,7 @@ import type { ApiObject, CallRow, ModelSpec } from '../../api/types';
 import { code } from '../../lib/describeChange';
 import { useApi } from '../../lib/useApi';
 import { ChangeLine } from '../../ui/ChangeLine';
+import { Section } from '../../ui/form';
 import { RouteView, takenOrder } from '../../ui/RouteView';
 import { errorWords } from './calls';
 
@@ -35,10 +36,8 @@ export function CallRoute({ attempts }: { attempts: CallRow[] }) {
       + `or the route has changed since. Those vendors are drawn as ${code(name)} has them now.`
     : `The route of ${code(name)} as it is now: it may have changed since this call ran.`;
   return (
-    <>
-      <h3 className="ps-h">Route</h3>
-      <p className="muted cr-now"><ChangeLine text={now} /></p>
+    <Section title="Route" hint={<ChangeLine text={now} />}>
       <RouteView route={route} model={name} lane={lane} vendors={order} attempts={tries} modelPrice={spec.price} />
-    </>
+    </Section>
   );
 }

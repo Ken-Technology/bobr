@@ -14,6 +14,12 @@ export const RESULT_WORDS: Record<RunVerdict['result'], string> = { passed: 'Pas
 
 export const RESULT_TONE: Record<RunVerdict['result'], 'ok' | 'fail' | 'warn'> = { passed: 'ok', failed: 'fail', undecided: 'warn' };
 
+// resultTone is the tone a result is drawn in: green for a pass, red for a fail, and none for an undecided one,
+// which is neither a warning nor stale: amber is kept for those.
+export function resultTone(result: RunVerdict['result']): 'ok' | 'fail' | 'neutral' {
+  return result === 'passed' ? 'ok' : result === 'failed' ? 'fail' : 'neutral';
+}
+
 // headlineVerdict is the verdict the page leads with: the first whose role is candidate, else the first
 // (a lone candidate is the run's baseline), as the server picks it for a list.
 export function headlineVerdict(vs: RunVerdict[] | undefined): RunVerdict | undefined {
@@ -143,4 +149,37 @@ export function whyLines(v: RunVerdict): string[] {
 export function sentenceReason(v: RunVerdict): VerdictReason | undefined {
   if (v.against === 'none') return v.reasons.find((r) => r.code === 'no_bar' || r.code === 'is_baseline');
   return v.reasons.find(holdsBack);
+}
+
+// SHORT says in a few words a line that keeps a verdict undecided, for a list's row: the row has the room for
+// "no baseline", not for a sentence. The words follow a score on the row's line, so they start small.
+const SHORT: Partial<Record<VerdictReason['code'], (r: VerdictReason) => string>> = {
+  run_running: () => 'still running',
+  run_paused_daily_cap: () => 'paused by the daily cap',
+  run_paused: () => 'paused',
+  run_cap_reached: () => 'spend cap reached',
+  run_stopped: () => 'stopped early',
+  run_failed: () => 'the run failed',
+  imported_run: () => 'imported',
+  baseline_imported: () => 'imported baseline',
+  wrong_split: (r) => (r.split ? `${r.split} split` : 'another split'),
+  no_suite: () => 'no suite',
+  no_score_counts: () => 'no score counts',
+  no_summary: () => 'no numbers yet',
+  grader_errors: () => 'too many unscored answers',
+  generation_errors: () => 'too many errors',
+  too_few_cases: () => 'too few cases',
+  no_bar: () => 'no baseline',
+  is_baseline: () => 'is the baseline',
+};
+
+// undecidedWhy is why nothing decided a verdict, in a few words: the line its sentence gives (sentenceReason, the
+// one the run's page leads with), by its code. It is never empty. A line with no short words (a newer server's
+// code) is the gate's own text. With no line at all it says what is true of the verdict: it has no bar ("no
+// baseline"), no score was read, or nothing blocks and the interval alone leaves it open ("inside the noise").
+export function undecidedWhy(v: RunVerdict): string {
+  const r = sentenceReason(v);
+  if (r) return (Object.hasOwn(SHORT, r.code) ? SHORT[r.code]?.(r) : undefined) ?? clause(r.text);
+  if (v.against === 'none') return 'no baseline';
+  return v.score === null ? 'no score to read' : 'inside the noise';
 }

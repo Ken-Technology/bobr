@@ -7,6 +7,7 @@
 import {
   type HTMLAttributes,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactElement,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -19,9 +20,11 @@ import {
   useState,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { decimal } from '../lib/format';
-import { Button, IconButton } from './kit';
+import { count, decimal } from '../lib/format';
+import { Chip } from './Chip';
+import { Button, Icon, IconButton } from './kit';
 import { NoteField } from './NoteField';
+import { useSideScroll } from './sideScroll';
 import '../styles/form.css';
 
 function cx(...names: (string | false | null | undefined)[]): string {
@@ -82,25 +85,41 @@ export function Switch({ checked, onChange, label, hint, disabled, className, ..
   );
 }
 
-// Select is a native select for a short, fixed list of choices. value '' shows the placeholder, unless an
-// option has the value '' (an "All of them" choice): then it shows that option. A value that is not among
-// the options (one the server added later, or the CLI wrote) shows as an extra option, "embedding (not in
-// this list)", so the select never claims the first option is set.
+// NOT_SET is how every kit field says a value nobody set: a select with nothing picked, the first choice of a
+// ThinkingSelect. A form that names an empty choice of its own uses the same words.
+export const NOT_SET = 'Not set';
+
+// Select is a native select for a short, fixed list of choices. value '' shows the placeholder (NOT_SET
+// when the caller names none), unless an option has the value '' (an "All of them" choice): then it shows
+// that option. A value that is not among the options (one the server added later, or the CLI wrote) shows
+// as an extra option, "embedding (not in this list)", so the select never claims the first option is set.
+// An option may name a group: options that follow each other under one name are drawn under it, as the
+// browser draws a group of options, and one with no group stands alone.
 export function Select<T extends string>({ value, options, onChange, placeholder, disabled, className, ...rest }: {
   value: T | '';
-  options: { value: T; label: string; disabled?: boolean }[];
+  options: { value: T; label: string; disabled?: boolean; group?: string }[];
   // NoInfer: T comes from value and options, so a state setter passes as onChange.
   onChange(v: NoInfer<T>): void;
   placeholder?: string;
   disabled?: boolean;
 } & Omit<SelectHTMLAttributes<HTMLSelectElement>, 'value' | 'defaultValue' | 'onChange' | 'multiple'>): ReactElement {
   const empty = value === '' && !options.some((o) => o.value === '');
+  // runs are the options in order, those that follow each other under one group's name together.
+  const runs: { group?: string; options: typeof options }[] = [];
+  for (const o of options) {
+    const last = runs[runs.length - 1];
+    if (o.group && last?.group === o.group) last.options.push(o);
+    else runs.push({ group: o.group, options: [o] });
+  }
+  const option = (o: (typeof options)[number]) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>;
   return (
     <select {...rest} className={cx('input', 'sel-in', empty && 'sel-ph', className)} value={value} disabled={disabled}
       onChange={(e) => onChange(e.target.value as T)}>
-      {empty && <option value="" disabled hidden>{placeholder ?? ''}</option>}
+      {empty && <option value="" disabled hidden>{placeholder ?? NOT_SET}</option>}
       {value !== '' && !options.some((o) => o.value === value) && <option value={value}>{value} (not in this list)</option>}
-      {options.map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>)}
+      {runs.map((r) => (r.group
+        ? <optgroup key={`${r.group} ${r.options[0].value}`} label={r.group}>{r.options.map(option)}</optgroup>
+        : option(r.options[0])))}
     </select>
   );
 }
@@ -121,11 +140,14 @@ const decimals = (n: number) => (decimal(n).split('.')[1] ?? '').length;
 // never reports NaN: it takes only digits, a leading minus and, unless integer, one point. A value
 // outside min..max is kept and marked invalid, not clamped. above is an exclusive lower bound, for
 // "more than 0" (a limit, a price, a weight): a value at or below it is marked invalid the same way.
-// The arrow keys step it by step, within the bounds.
-export function NumberField({ value, onChange, unit, min, max, above, step, integer, placeholder, disabled, className, ...props }: {
+// The arrow keys step it by step, within the bounds. prefix is drawn inside the field before the number
+// ("$"), as unit is after it. readOnly only shows the value: its text can be selected and copied, and no
+// key changes it.
+export function NumberField({ value, onChange, unit, prefix, min, max, above, step, integer, placeholder, disabled, readOnly, className, ...props }: {
   value: number | null;
   onChange(v: number | null): void;
   unit?: string;
+  prefix?: string;
   min?: number;
   max?: number;
   above?: number;
@@ -133,7 +155,8 @@ export function NumberField({ value, onChange, unit, min, max, above, step, inte
   integer?: boolean;
   placeholder?: string;
   disabled?: boolean;
-} & Omit<HTMLAttributes<HTMLDivElement>, 'onChange'>): ReactElement {
+  readOnly?: boolean;
+} & Omit<HTMLAttributes<HTMLDivElement>, 'onChange' | 'prefix'>): ReactElement {
   const [a, rest] = named(props);
   const auto = useId();
   const id = a.id ?? auto;
@@ -163,13 +186,14 @@ export function NumberField({ value, onChange, unit, min, max, above, step, inte
   };
 
   return (
-    <div {...rest} className={cx('numf', bad && 'bad', disabled && 'off', className)} onMouseDown={(e) => {
+    <div {...rest} className={cx('numf', bad && 'bad', disabled && 'off', readOnly && 'ro', className)} onMouseDown={(e) => {
       rest.onMouseDown?.(e);
-      // A press on the unit goes to the input.
+      // A press on the prefix or the unit goes to the input.
       if (e.target === field.current || disabled) return;
       e.preventDefault();
       field.current?.focus();
     }}>
+      {prefix && <span className="numf-u pre" id={`${id}-pre`}>{prefix}</span>}
       <input
         ref={field}
         id={id}
@@ -183,17 +207,18 @@ export function NumberField({ value, onChange, unit, min, max, above, step, inte
         aria-valuemax={max}
         aria-label={a.label}
         aria-labelledby={a.labelledBy}
-        aria-describedby={ids(a.describedBy, unit && `${id}-unit`)}
+        aria-describedby={ids(a.describedBy, prefix && `${id}-pre`, unit && `${id}-unit`)}
         aria-invalid={bad || undefined}
         value={shown}
         placeholder={placeholder}
         disabled={disabled}
+        readOnly={readOnly}
         onChange={(e) => type(e.target.value)}
         onBlur={() => setText(showNumber(value))}
         onKeyDown={(e) => {
           if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
           e.preventDefault();
-          stepBy(e.key === 'ArrowUp' ? 1 : -1);
+          if (!readOnly) stepBy(e.key === 'ArrowUp' ? 1 : -1);
         }}
       />
       {unit && <span className="numf-u" id={`${id}-unit`}>{unit}</span>}
@@ -225,35 +250,122 @@ export function TextArea({ value, onChange, rows = 3, mono, placeholder, disable
   );
 }
 
-// Section is one titled block of a form: its title, a line that says what the fields are for, then
-// the fields. aside sits right of the title, for a count or a reset button.
-export function Section({ title, hint, aside, children, className, ...rest }: {
-  title: string;
+// Section is one titled block of a form or of a detail: its title, a line that says what the fields are
+// for, then the fields. title is text or a node (a name in the code font, a word with a Term). aside sits
+// right of the title, for a count, a reset button, a format switch or a copy button. With fold the title is
+// a button that hides and shows the hint and the body; the body stays drawn while closed, so a field keeps
+// what was typed. defaultOpen (true) is the first state; open makes the caller the keeper of the state, told
+// of each press through onOpenChange.
+//
+// number draws the section as a step: its place among the numbered sections around it, in a small disc
+// before the title. The stylesheet counts (a CSS counter), so a step that is not drawn takes no number, and
+// no caller writes a digit. The count starts over in each sheet, dialog and drawer; on a page, the element
+// around the steps carries the class fsec-steps.
+//
+// foldNote says what a closed fold holds ("2 set"), in a small chip after its title. It is drawn only while
+// the fold is closed, and it describes the title's button without being part of its name.
+//
+// problem says something is wrong in the section: true, or the problem's own text. A fold with a problem is
+// open, from the draw that sets it (so its field can be seen and take the focus in that same draw), and stays
+// open while the problem is set: a press does not close it over one. Once the problem is gone it stays open
+// until a press. A problem that is text is said in a red line over the fields, in a section that does not fold
+// too. A caller that keeps the state (open) is told through onOpenChange that the fold opened.
+//
+// A fold opens inside a read-only form too. A disabled fieldset (the object editor's, for a reader who may
+// not edit) turns every button inside it off, so there the title is a button by role, which no fieldset
+// reaches: what the fold holds can always be read.
+export function Section({ title, hint, aside, fold, defaultOpen = true, open, onOpenChange, number, foldNote, problem, children, className, ...rest }: {
+  title: ReactNode;
   hint?: ReactNode;
   aside?: ReactNode;
+  fold?: boolean;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?(open: boolean): void;
+  number?: boolean;
+  foldNote?: ReactNode;
+  problem?: boolean | string;
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>): ReactElement {
   const id = useId();
+  const root = useRef<HTMLElement>(null);
+  const [own, setOwn] = useState(defaultOpen);
+  const wrong = problem !== undefined && problem !== false && problem !== '';
+  // Opened while drawing, not in an effect: an editor puts the focus in the field in a layout effect of this draw.
+  if (fold && wrong && !own) setOwn(true);
+  // A caller that keeps the state hears of it once per problem, after the draw.
+  const told = useRef(false);
+  const tell = useRef(onOpenChange);
+  tell.current = onOpenChange;
+  useEffect(() => {
+    if (!fold || !wrong) told.current = false;
+    else if (!told.current && open === false) {
+      told.current = true;
+      tell.current?.(true);
+    }
+  }, [fold, wrong, open]);
+  // held: a disabled fieldset around the section holds its buttons off. Read after each draw, before the
+  // browser paints, as the editor turns its fieldset off and on (while a check runs).
+  const [held, setHeld] = useState(false);
+  useLayoutEffect(() => {
+    if (!fold) return;
+    const off = !!root.current?.closest('fieldset:disabled');
+    if (off !== held) setHeld(off);
+  });
+  const shown = !fold || wrong || (open ?? own);
+  const toggle = () => {
+    if (wrong) return;
+    if (open === undefined) setOwn(!shown);
+    onOpenChange?.(!shown);
+  };
+  const noted = fold && !shown && foldNote !== undefined && foldNote !== null && foldNote !== false && foldNote !== '';
+  const press = {
+    className: 'fsec-tg', 'aria-expanded': shown, 'aria-controls': `${id}-body`, 'aria-describedby': noted ? `${id}-note` : undefined, onClick: toggle,
+  };
+  const inside = (
+    <>
+      <Icon name="chev" size={14} />
+      {title}
+    </>
+  );
   return (
-    <section {...rest} className={cx('fsec', className)} aria-labelledby={id}>
+    <section {...rest} ref={root} className={cx('fsec', fold && 'fold', !shown && 'closed', number && 'numbered', className)} aria-labelledby={id}>
       <div className="fsec-h">
-        <h3 id={id}>{title}</h3>
+        <h3 id={id}>
+          {!fold ? title : held ? (
+            <span {...press} role="button" tabIndex={0} onKeyDown={(e) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return;
+              // Space would scroll the form.
+              e.preventDefault();
+              toggle();
+            }}>
+              {inside}
+            </span>
+          ) : <button type="button" {...press}>{inside}</button>}
+        </h3>
+        {noted && <Chip size="sm" id={`${id}-note`} className="fsec-note">{foldNote}</Chip>}
         {aside}
       </div>
-      {hint && <div className="fsec-d">{hint}</div>}
-      <div className="fsec-body">{children}</div>
+      {hint && <div className="fsec-d" hidden={!shown}>{hint}</div>}
+      <div id={`${id}-body`} className="fsec-body" hidden={!shown}>
+        {typeof problem === 'string' && problem !== '' && <div className="field-err fsec-err" role="alert">{problem}</div>}
+        {children}
+      </div>
     </section>
   );
 }
 
 // ButtonTabs are underline tabs that switch a view in place (kit's Tabs are links that change the
 // address). The arrow keys, Home and End move between them. Tabs wider than their row scroll sideways
-// inside it, never the page, and the picked one is kept in view. controls names the panels: tab v is
-// `${controls}-${v}-tab` and controls the element `${controls}-${v}`, which the caller draws as
+// inside it, never the page: the picked one is kept in view, and an edge with more past it fades.
+// controls names the panels: tab v is `${controls}-${v}-tab` and controls the element `${controls}-${v}`,
+// which the caller draws as
 // <div role="tabpanel" id={`${controls}-${v}`} aria-labelledby={`${controls}-${v}-tab`}>.
+// A tab's count (how many things its view holds) is drawn after its label as a page tab's is: faint, in the
+// tab's color on the picked tab, and no number for a zero or for a tab that gives none.
 export function ButtonTabs<T extends string>({ value, tabs, onChange, label, controls, className, ...rest }: {
   value: T;
-  tabs: { value: T; label: string }[];
+  tabs: { value: T; label: string; count?: number }[];
   onChange(v: NoInfer<T>): void;
   label: string;
   controls?: string;
@@ -261,18 +373,9 @@ export function ButtonTabs<T extends string>({ value, tabs, onChange, label, con
   // With a value no tab has, the first tab is the one Tab reaches.
   const on = tabs.some((t) => t.value === value) ? value : tabs[0]?.value;
   const strip = useRef<HTMLDivElement>(null);
-  // Tabs wider than their row scroll sideways inside it (form.css): the picked one is brought into view
-  // there, with room for a bit of the next, and the page itself never moves.
-  useLayoutEffect(() => {
-    const row = strip.current;
-    const tab = row?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!row || !tab || row.scrollWidth <= row.clientWidth) return;
-    const r = row.getBoundingClientRect();
-    const t = tab.getBoundingClientRect();
-    if (t.right > r.right) row.scrollLeft += t.right - r.right + 24;
-    else if (t.left < r.left) row.scrollLeft -= r.left - t.left + 24;
-    if (row.scrollLeft < 0) row.scrollLeft = 0;
-  }, [value]);
+  // Tabs wider than their row scroll sideways inside it (form.css) as a page's do: the picked one is brought into
+  // view there, and an edge with more past it fades.
+  const more = useSideScroll(strip, '.tab.on', value);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const at = tabs.findIndex((t) => t.value === on);
     const moves: Partial<Record<string, number>> = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 };
@@ -284,12 +387,13 @@ export function ButtonTabs<T extends string>({ value, tabs, onChange, label, con
     e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[i]?.focus();
   };
   return (
-    <div {...rest} ref={strip} role="tablist" aria-label={label} className={cx('tabs', 'btabs', className)} onKeyDown={onKeyDown}>
+    <div {...rest} ref={strip} role="tablist" aria-label={label} className={cx('tabs', 'btabs', className)} data-more={more} onKeyDown={onKeyDown}>
       {tabs.map((t) => (
         <button key={t.value} type="button" role="tab" aria-selected={t.value === value} tabIndex={t.value === on ? 0 : -1}
           id={controls && `${controls}-${t.value}-tab`} aria-controls={controls && `${controls}-${t.value}`}
           className={cx('tab', t.value === value && 'on')} onClick={() => onChange(t.value)}>
           {t.label}
+          {!!t.count && <>{' '}<span className="n">{count(t.count)}</span></>}
         </button>
       ))}
     </div>
@@ -599,8 +703,11 @@ export function RowList<T>({ rows, onChange, render, blank, addLabel, label, reo
 // one-line explanation; Escape hides it. The hover is a pointer moving over the word itself: a word drawn
 // under a pointer that has not moved (a drawer opening where Edit was clicked) gets a mouseenter from the
 // browser, and its tip would cover the field below. The explanation sits beside the word, not in it, so a
-// screen reader says it once, as the word's description. With href the word is a link to that address (a
-// page header's link to a report), which a Term cannot sit inside.
+// screen reader says it once, as the word's description. A press on the word shows it too, as a phone has no
+// pointer to move: the press is the word's own, so a row that opens on a press stays where it is, and the
+// explanation hides when the focus or the pointer leaves, on Escape and on a scroll. With href the word is a
+// link to that address (a page header's link to a report), which a Term cannot sit inside; a press there
+// follows the link.
 export function Term({ help, href, children, className, ...rest }: { help: string; href?: string; children: ReactNode } & HTMLAttributes<HTMLSpanElement>): ReactElement {
   const id = useId();
   const word = useRef<HTMLElement>(null);
@@ -625,6 +732,11 @@ export function Term({ help, href, children, className, ...rest }: { help: strin
         onMouseMove: () => !open && setOpen(true),
         onMouseLeave: () => document.activeElement !== word.current && setOpen(false),
         onFocus: () => setOpen(true), onBlur: () => setOpen(false),
+        onClick: href ? undefined : (e: MouseEvent) => {
+          // Inside a button or a link the press is that control's: it goes on, and the word explains itself too.
+          if (!(e.currentTarget as Element).closest('a,button,summary')) e.stopPropagation();
+          setOpen(true);
+        },
         onKeyDown: (e: KeyboardEvent) => {
           if (e.key !== 'Escape' || !open) return;
           e.preventDefault();

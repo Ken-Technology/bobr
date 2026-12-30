@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { andList, code, describeChange, namesIn, ordinal, timeSpan } from './describeChange';
+import { OVER } from '../screens/alerts/alerts';
+import { andList, asReview, code, describeChange, namesIn, ordinal, timeSpan } from './describeChange';
+import source from './describeChange.ts?raw';
 
 // withTZ runs f in time zone tz: the tests run on Node, which reads TZ again when it is set.
 function withTZ<T>(tz: string, f: () => T): T {
@@ -76,7 +78,7 @@ describe('describeChange', () => {
       'Cleared the temperature (was 0.7).',
       'Set the prompt to `support-reply` at label `production`.',
       'Turned on the response cache.',
-      'Set the time a cached response is kept to 1 h.',
+      'Set the time a cached response is kept to 1\u00a0h.',
       'Turned on the capture of request and response text.',
       'Set the eval gate to required.',
     ]);
@@ -122,7 +124,7 @@ describe('describeChange', () => {
       'Raised the concurrency limit of `fake-b` to 32 at once (was 16 at once).',
       'Set the request limit of `fake-b` to 1,200 a minute.',
       'Added `fake-c` to the second tier, as `c-large`.',
-      'Set the timeout of `fake-c` to 30 s.',
+      'Set the timeout of `fake-c` to 30\u00a0s.',
     ]);
   });
 
@@ -143,7 +145,7 @@ describe('describeChange', () => {
     expect(describeChange('model', {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x'}]}]}, {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x'}], pool: {initial: 8, queue_ms: 2000}}]})).toEqual([
       'Made the first tier a pool: its vendors share the load by the limits bobr learns.',
       'Set the limit a new vendor starts at in the first tier to 8 at once.',
-      'Set the longest wait for a free vendor in the first tier to 2.0 s.',
+      'Set the longest wait for a free vendor in the first tier to 2.0\u00a0s.',
     ]);
   });
 
@@ -161,7 +163,7 @@ describe('describeChange', () => {
       'Set the cache read price to $0.30.',
       'Set the thinking levels to low and high.',
       'Now declares tool calls.',
-      'Set the time kept for the last tier to 5.0 s.',
+      'Set the time kept for the last tier to 5.0\u00a0s.',
     ]);
   });
 
@@ -256,7 +258,7 @@ describe('describeChange', () => {
       expect(describeChange('alert', {measure: 'error_rate', window: '5m', condition: {op: '>', value: 0.05}}, {measure: 'error_rate', window: '15m', condition: {op: '>=', value: 0.1}, severity: 'critical', disabled: true, muted_until: '2026-12-20T00:00:00Z'})).toEqual([
         'Muted until Dec 20, 01:00.',
         'Changed the window to 15 minutes (was 5 minutes).',
-        'Changed the condition to at or above 10% (was above 5.0%).',
+        'Changed the condition to at or over 10% (was over 5.0%).',
         'Set the severity to critical.',
         'Turned the alert off.',
       ]);
@@ -331,8 +333,11 @@ describe('the words describeChange shares', () => {
 
   it('says a time in its largest whole unit', () => {
     expect([500, 1500, 30000, 90000, 120000, 3600000, 86400000, 172800000].map(timeSpan)).toEqual(
-      ['500 ms', '1.5 s', '30 s', '90 s', '2 min', '1 h', '1 day', '2 days'],
+      ['500\u00a0ms', '1.5\u00a0s', '30\u00a0s', '1\u00a0min 30\u00a0s', '2\u00a0min', '1\u00a0h', '1 day', '2 days'],
     );
+    // A number never parts from its unit at the end of a line: the no-break space format.ts writes, also for the
+    // minutes and hours duration would write another way ("90 min", not "1 h 30 min").
+    expect([300_000, 5_400_000, 7_200_000, 3_600_000_000].map(timeSpan)).toEqual(['5\u00a0min', '90\u00a0min', '2\u00a0h', '1,000\u00a0h']);
   });
 });
 
@@ -349,7 +354,7 @@ describe('describeChange on a route', () => {
 
   it('says a reorder next to the other lines of the change', () => {
     expect(describeChange('model', two({ timeout_ms: 1000 }), swapped({ timeout_ms: 2000 }))).toEqual([
-      'Raised the timeout of `fake-a` to 2.0 s (was 1.0 s).',
+      'Raised the timeout of `fake-a` to 2.0\u00a0s (was 1.0\u00a0s).',
       'Reordered the vendors inside a tier.',
     ]);
   });
@@ -428,9 +433,18 @@ describe('describeChange in the words of the forms', () => {
       'Created the alert.',
       'Set the measure to `cost_usd`.',
       'Set the window to `1h30m`.',
-      'Set the condition to above 50%.',
+      'Set the condition to over 50%.',
       'Set what it compares with to the window before.',
     ]);
+  });
+
+  it("says an alert's comparison in the alert form's words: over and under, never above and below", () => {
+    const alert = (op: string) => ({measure: 'error_rate', window: '5m', condition: {op, value: 0.05}});
+    const said = (from: string, to: string) => describeChange('alert', alert(from), alert(to));
+    expect(said('>', '<')).toEqual(['Changed the condition to under 5.0% (was over 5.0%).']);
+    expect(said('>=', '<=')).toEqual(['Changed the condition to at or under 5.0% (was at or over 5.0%).']);
+    // The words are the form's own table, so the review of a change and the sentence it was written in agree.
+    for (const op of ['>', '>=', '<', '<=']) expect(said(op === '>' ? '<' : '>', op)[0]).toContain(`to ${OVER[op]} 5.0%`);
   });
 
   it("says a vendor's and the project's upstream rules as the forms offer them", () => {
@@ -520,5 +534,103 @@ describe('namesIn', () => {
     expect([...namesIn(before, after)]).toEqual([]);
     const members = { members: { vendor: 'admin' }, labels: { model: 3 } };
     expect([...namesIn(members, members)]).toEqual([]);
+  });
+});
+
+describe('namesIn: every kind a sentence can name', () => {
+  // kindsOf is the kind of each part a change's sentences write in backticks: undefined is a part namesIn does
+  // not hold, which ChangeLine sets in the code font.
+  const kindsOf = (kind: string, before: unknown, after: unknown) => {
+    const names = namesIn(before, after);
+    const parts = describeChange(kind, before, after).flatMap((l) => l.split('`').filter((_, i) => i % 2 === 1));
+    return Object.fromEntries(parts.map((p) => [p, names.get(p)]));
+  };
+
+  it("an operation's group, model, prompt and vendors, and the model it switches to", () => {
+    const after = { group: 'support', type: 'chat', budget_model: 'small-1', settings: { model: 'large-1', vendors: ['fake-a', 'fake-b'], prompt: { name: 'reply', label: 'production' } } };
+    expect(kindsOf('operation', null, after)).toEqual({
+      support: 'group', 'large-1': 'model', 'fake-a': 'vendor', 'fake-b': 'vendor', reply: 'prompt', 'small-1': 'model',
+      production: undefined,     // a prompt's label is no object of the project
+    });
+  });
+
+  it("an override's tenant, operation and group; its entity is an id", () => {
+    expect(kindsOf('override', null, { tenant: 'tenant-a', entity: 'ticket-7', operation: 'support.reply' })).toEqual({ 'tenant-a': 'tenant', 'ticket-7': undefined, 'support.reply': 'operation' });
+    expect(kindsOf('override', null, { group: 'support' })).toEqual({ support: 'group' });
+  });
+
+  it("a suite's operation and dataset, a judge's rubric and models, a family's model, a model's family", () => {
+    expect(kindsOf('suite', null, { operation: 'support.reply', dataset: 'refunds' })).toEqual({ 'support.reply': 'operation', refunds: 'dataset' });
+    expect(kindsOf('judge', null, { rubric: 'helpful', model: 'large-1', panel: ['small-1', 'large-1'] })).toEqual({ helpful: 'label', 'large-1': 'model', 'small-1': 'model' });
+    expect(kindsOf('family', { current: 'small-1' }, { current: 'large-1' })).toEqual({ 'large-1': 'model', 'small-1': 'model' });
+    expect(kindsOf('model', { family: 'swift' }, { family: 'brisk' })).toEqual({ brisk: 'family', swift: 'family' });
+    expect([...namesIn(null, { scorers: [{ name: 'tone', type: 'judge', judge: 'tone-judge' }], suite: 'nightly' })]).toEqual([['tone-judge', 'judge'], ['nightly', 'suite']]);
+  });
+
+  it("what a budget, a rate limit and an alert count, leave out and notify", () => {
+    const budget = {
+      match: { operation: ['support.reply'], group: ['support'], model: ['large-1'], vendor: ['fake-a'], tenant: ['tenant-a'], caller: ['support-bot'], payer: ['operator'] },
+      exclude: { operation: ['support.tag'] }, notify: ['ops-slack'], switch_to: 'small-1', exempt: [{ models: ['large-1'], until: '2027-01-01' }],
+    };
+    expect(kindsOf('budget', null, budget)).toEqual({
+      'support.reply': 'operation', support: 'group', 'large-1': 'model', 'fake-a': 'vendor', 'tenant-a': 'tenant', 'support-bot': 'caller',
+      operator: undefined,     // who paid is a word of the ledger, not a name
+      'support.tag': 'operation', 'ops-slack': 'channel', 'small-1': 'model', '2027-01-01': undefined,
+    });
+    expect(kindsOf('rate_limit', null, { match: { group: ['support'] }, rpm: 60 })).toEqual({ support: 'group' });
+    expect(kindsOf('alert', null, { measure: 'cost_usd', notify: ['ops-slack'] })).toEqual({ cost_usd: undefined, 'ops-slack': 'channel' });
+    expect(kindsOf('settings', {}, { cache_notify: ['ops-slack'], ab: { notify: ['ab-room'] } })).toEqual({ 'ops-slack': 'channel', 'ab-room': 'channel' });
+  });
+
+  it("the object's own name, when the caller says its kind: a key, a budget, an alert, a judge, a suite", () => {
+    for (const kind of ['key', 'budget', 'alert', 'judge', 'suite', 'dataset', 'prompt', 'group', 'operation'] as const) {
+      expect([...namesIn({ name: 'old-name' }, { name: 'new-name' }, kind)], kind).toEqual([['old-name', kind], ['new-name', kind]]);
+    }
+    expect(describeChange('key', { name: 'helper-old', role: 'change' }, { name: 'support-bot', role: 'change' })).toEqual(['Changed the name to `support-bot` (was `helper-old`).']);
+    // With no kind, or one that is no object with a page (the project's settings), a name field names nothing.
+    expect([...namesIn({ name: 'old-name' }, { name: 'new-name' })]).toEqual([]);
+    expect([...namesIn({ name: 'old-name' }, { name: 'new-name' }, 'settings')]).toEqual([]);
+    // Only the object's own: a variant's name, a scorer's name and a prompt's label are not.
+    expect([...namesIn(null, { variants: [{ name: 'b' }], scorers: [{ name: 'tone' }] }, 'operation')]).toEqual([]);
+  });
+
+  it('leaves a path, an id, a pattern and a catalog identity in the code font', () => {
+    expect([...namesIn(null, { operation: 'support.*', model: 'acme/swift-4', vendor_model: 'b-large', base_url: 'https://example.com/v1', key_ref: 'env:FAKE_KEY' })]).toEqual([]);
+  });
+});
+
+describe('asReview', () => {
+  it('says a change that is not made yet in the present, whatever its verb', () => {
+    expect(asReview(describeChange('alert', null, { measure: 'cost_usd', window: '60m', condition: { op: '>', value: 5 }, disabled: true }))).toEqual([
+      'Creates the alert.', 'Sets the measure to `cost_usd`.', 'Sets the window to 60 minutes.', 'Sets the condition to over $5.00.', 'Turns the alert off.',
+    ]);
+    expect(asReview(describeChange('budget', { limit: 10, hard: true, note: 'a' }, { limit: 20 }))).toEqual([
+      'Raises the limit to $20.00 (was $10.00).', 'Makes the budget soft: it never blocks a call.', 'Clears the note (was "a").',
+    ]);
+    expect(asReview(describeChange('operation', { group: 'support' }, null))).toEqual(['Deletes the operation.']);
+  });
+
+  it('knows the verbs only a bulk sheet writes: a label put on a version, a cap taken from the project', () => {
+    expect(asReview(['Put `staging` on v1.', "Took the project's spend cap again (was $10.00)."])).toEqual([
+      'Puts `staging` on v1.', "Takes the project's spend cap again (was $10.00).",
+    ]);
+  });
+
+  it('gives a verb that names no object the word it', () => {
+    expect(asReview(['Deleted.', 'Revoked.', 'Unmuted.', 'Muted until Dec 19, 00:00.', 'Renamed from `a`.', 'Locked it: only an admin changes it now.'])).toEqual([
+      'Deletes it.', 'Revokes it.', 'Unmutes it.', 'Mutes it until Dec 19, 00:00.', 'Renames it from `a`.', 'Locks it: only an admin changes it now.',
+    ]);
+  });
+
+  it('leaves a sentence that says what is so after the change, and names that look like a verb', () => {
+    const said = ['Now declares streaming.', 'The operation now refuses batch jobs.', '`Set` is no longer a pool.', 'Role read → change.', 'Settings stay.'];
+    expect(asReview(said)).toEqual(said);
+  });
+
+  it('has a present for every verb describeChange starts a sentence with', () => {
+    // The verbs are read from the file itself, so a new sentence in a past tense this table lacks fails here.
+    const starts = new Set([...source.matchAll(/[`'"]([A-Z][a-z]+(?:ed|t|de)) (?:\$|the |its |it|variant |\{)/g)].map((m) => m[1]));
+    expect([...starts].filter((v) => asReview([`${v} the limit.`])[0] === `${v} the limit.`)).toEqual([]);
+    expect(starts.size).toBeGreaterThan(10);
   });
 });

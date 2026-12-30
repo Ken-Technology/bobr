@@ -35,10 +35,18 @@ const SPANS: { value: Span; label: string }[] = [{ value: 'day', label: 'Day' },
 const MAX = 1000; // the server takes at most this many callers and tenants in one write
 const ALERT = 0.8; // the alert of a quota that names none
 
-// nounOf is "3 callers", "2 tenants", "1 caller and 2 tenants".
-function nounOf(callers: number, tenants: number): string {
-  return [callers ? howMany(callers, 'caller') : '', tenants ? howMany(tenants, 'tenant') : ''].filter(Boolean).join(' and ');
+// Noun is what a list calls the callers it sets a quota on, one and many: "agent" and "agents" on the Agents tab.
+type Noun = readonly [one: string, many: string];
+const CALLERS: Noun = ['caller', 'callers'];
+
+// nounOf is "3 callers", "2 tenants", "1 caller and 2 tenants". One caller alone is its name, as the Agents list's
+// other drawers name the one row they act on; mark draws the name (in the code font, for a toast). noun is the
+// list's own word for its callers ("3 agents").
+function nounOf(callers: string[], tenants: number, mark: (name: string) => string = (n) => n, noun: Noun = CALLERS): string {
+  if (callers.length === 1 && !tenants) return mark(callers[0]);
+  return [callers.length ? howMany(callers.length, noun[0], noun[1]) : '', tenants ? howMany(tenants, 'tenant') : ''].filter(Boolean).join(' and ');
 }
+const inCode = (name: string) => `\`${name}\``;
 
 // fromSpec reads a stored budget spec as a quota, for the review's "before", as the server reads one.
 function fromSpec(spec: unknown): QuotaFields | null {
@@ -129,17 +137,17 @@ export function removedResult(r: BulkResult, quotas: Quota[]): BulkResult {
 
 // RemoveQuotaDrawer removes the quota of each caller or tenant: it deletes their quota budgets, as one change set when
 // there are two or more. The review names each one with its quota.
-export function RemoveQuotaDrawer({ quotas, onClose, onApplied }: {
-  quotas: Quota[]; onClose(): void; onApplied(res: BulkResult, message: string): void;
+export function RemoveQuotaDrawer({ quotas, noun: word, onClose, onApplied }: {
+  quotas: Quota[]; noun?: Noun; onClose(): void; onApplied(res: BulkResult, message: string): void;
 }) {
-  const callers = quotas.filter((q) => q.caller !== undefined).length;
-  const noun = nounOf(callers, quotas.length - callers);
+  const callers = quotas.flatMap((q) => (q.caller !== undefined ? [q.caller] : []));
+  const noun = nounOf(callers, quotas.length - callers.length, undefined, word);
   const write = sendWrites(quotas.map((q) => ({ kind: 'budget' as const, name: q.budget, delete: true })), `Remove the quota of ${noun}`);
   return (
     <BulkDrawer title="Remove quota" noun={noun} danger describe={describeQuota}
       send={async (o) => removedResult(await write(o), quotas)}
       applyLabel={(n) => (n === 1 ? 'Remove 1 quota' : `Remove ${count(n)} quotas`)}
-      onClose={onClose} onApplied={(res) => onApplied(res, `Removed the quota of ${noun}.`)}>
+      onClose={onClose} onApplied={(res) => onApplied(res, `Removed the quota of ${nounOf(callers, quotas.length - callers.length, inCode, word)}.`)}>
       <p className="qt-intro">Each one's quota budget is deleted, so a quota no longer counts or limits its calls.</p>
     </BulkDrawer>
   );
@@ -205,8 +213,8 @@ export function holdWarning(models: ApiObject[], limitUsd: number): string | und
   return `${lead} On ${andList(names)} that output alone costs more than ${limit}, so ${over.length === 1 ? 'its' : 'their'} calls are refused ${until}`;
 }
 
-export function QuotaDrawer({ callers = [], tenants = [], quotas, onClose, onApplied }: {
-  callers?: string[]; tenants?: string[]; quotas: Quota[]; onClose(): void; onApplied(res: BulkResult, message: string): void;
+export function QuotaDrawer({ callers = [], tenants = [], quotas, noun: word, onClose, onApplied }: {
+  callers?: string[]; tenants?: string[]; quotas: Quota[]; noun?: Noun; onClose(): void; onApplied(res: BulkResult, message: string): void;
 }) {
   const [start] = useState(() => sameQuota([
     ...callers.map((n) => quotas.find((q) => q.caller === n)),
@@ -228,7 +236,7 @@ export function QuotaDrawer({ callers = [], tenants = [], quotas, onClose, onApp
     limit_usd: limit ?? 0, window: span, alert_at: (alert ?? ALERT * 100) / 100, at_limit: atLimit,
     ...(atLimit === 'switch' && switchTo ? { switch_to: switchTo } : {}),
   };
-  const noun = nounOf(callers.length, tenants.length);
+  const noun = nounOf(callers, tenants.length, undefined, word);
   const until = `until the ${span} starts over`;
   const hint = atLimit === 'block' ? `Calls get an error ${until}.`
     : atLimit === 'switch' ? `Calls go on, on the model below, ${until}.` : 'Calls go on as before; the quota only counts and alerts.';
@@ -236,7 +244,7 @@ export function QuotaDrawer({ callers = [], tenants = [], quotas, onClose, onApp
     <BulkDrawer
       title="Set quota" noun={noun} problem={problem} send={sendQuota(req)} describe={describeQuota}
       onClose={onClose}
-      onApplied={(res) => onApplied(res, `Set a quota of ${limitText(limit ?? 0)} ${perWindow(span)} on ${noun}.`)}
+      onApplied={(res) => onApplied(res, `Set a quota of ${limitText(limit ?? 0)} ${perWindow(span)} on ${nounOf(callers, tenants.length, inCode, word)}.`)}
     >
       <p className="qt-intro">Each one gets its own quota, a budget limited to it. Remove quota takes it off again.</p>
       <Field label="Quota"><NumberField value={limit} onChange={setLimit} unit="USD" above={0} /></Field>
@@ -258,21 +266,22 @@ export function QuotaDrawer({ callers = [], tenants = [], quotas, onClose, onApp
 
 // quotaAction is a list's Set quota: field says whether the rows are callers or tenants, nameOf reads each
 // row's name, quotas are the quotas the list read (for the form's start). A person takes a quota too: a
-// quota is by caller name.
-export function quotaAction<T>(o: { field: 'caller' | 'tenant'; nameOf(t: T): string; quotas: Quota[] }): ListAction<T> {
+// quota is by caller name. noun is the list's word for its callers, one and many, in the drawer's title and the
+// toast; without it they are callers.
+export function quotaAction<T>(o: { field: 'caller' | 'tenant'; nameOf(t: T): string; quotas: Quota[]; noun?: Noun }): ListAction<T> {
   return {
     key: 'quota', label: 'Set quota',
     why: (picked) => (picked.length > MAX ? `Set a quota on at most ${count(MAX)} at once` : undefined),
     Drawer: ({ picked, onClose, onApplied }: ActionProps<T>) => {
       const names = picked.map((t) => o.nameOf(t));
-      return <QuotaDrawer {...(o.field === 'caller' ? { callers: names } : { tenants: names })} quotas={o.quotas} onClose={onClose} onApplied={onApplied} />;
+      return <QuotaDrawer {...(o.field === 'caller' ? { callers: names } : { tenants: names })} quotas={o.quotas} noun={o.noun} onClose={onClose} onApplied={onApplied} />;
     },
   };
 }
 
 // removeQuotaAction is a list's Remove quota: it removes the quota of each ticked row that has one. It sits beside Set
 // quota, not with the bar's danger actions: one step in history undoes it.
-export function removeQuotaAction<T>(o: { field: 'caller' | 'tenant'; nameOf(t: T): string; quotas: Quota[] }): ListAction<T> {
+export function removeQuotaAction<T>(o: { field: 'caller' | 'tenant'; nameOf(t: T): string; quotas: Quota[]; noun?: Noun }): ListAction<T> {
   const of = (picked: T[]) => picked.flatMap((t) => o.quotas.filter((q) => q[o.field] === o.nameOf(t)));
   return {
     key: 'unquota', label: 'Remove quota',
@@ -281,6 +290,6 @@ export function removeQuotaAction<T>(o: { field: 'caller' | 'tenant'; nameOf(t: 
       if (n > MAX) return `Remove at most ${count(MAX)} quotas at once`;
       return n ? undefined : picked.length === 1 ? 'It has no quota' : 'None of these has a quota';
     },
-    Drawer: ({ picked, onClose, onApplied }: ActionProps<T>) => <RemoveQuotaDrawer quotas={of(picked)} onClose={onClose} onApplied={onApplied} />,
+    Drawer: ({ picked, onClose, onApplied }: ActionProps<T>) => <RemoveQuotaDrawer quotas={of(picked)} noun={o.noun} onClose={onClose} onApplied={onApplied} />,
   };
 }

@@ -1,0 +1,40 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* HoverCard (ui/HoverCard.tsx): the small card a record's name opens on hover and on keyboard focus. The kind's
+   tile and the name, a line of measure chips, one sentence, facts as rows, and the ways on at the foot. */
+.hc{position:fixed;z-index:60;width:320px;max-width:calc(100vw - 16px);padding:12px 14px 10px;background:var(--raised);border-radius:12px;box-shadow:var(--sh-menu);font-size:13px;line-height:1.45;color:var(--text-2);text-align:left;white-space:normal;animation:hc-in 160ms var(--ease) backwards}
+@keyframes hc-in{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+/* drawn in place: in the kit, or wherever a page shows the card itself */
+.hc.static{position:relative;z-index:auto;animation:none}
+/* the trigger keeps its own box: the wrapper has none */
+.hc-at{display:contents}
+/* The name wraps to a second line before it is cut (a budget's name holds its caller's), and its tooltip holds all
+   of it. The tile and what stands at the right keep to the name's first line: each is as tall as that line. What
+   stands at the right keeps its own width (a status word, an id chip, which cuts itself): the name gives way. */
+.hc-h{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.hc-h > b{min-width:0;font-size:13.5px;font-weight:600;line-height:1.35;color:var(--text);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.hc-h > b.mono{font-size:13px;font-weight:500}
+.hc-kind{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:var(--hover);color:var(--text-2);flex:none}
+.hc-as{display:inline-flex;align-items:center;gap:6px;flex:none;max-width:60%;min-height:20px;margin-left:auto;font-size:13px;color:var(--text-2);white-space:nowrap}
+.hc-chips{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:10px}
+.hc-l{margin:8px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.hc-rows{display:flex;flex-direction:column;gap:4px;margin-top:10px}
+.hc-row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;min-width:0;font-size:12.5px}
+.hc-row > span:first-child{color:var(--muted)}
+.hc-row > span:last-child{min-width:0;color:var(--text);overflow-wrap:anywhere}
+/* a fact with a bar (an agent's quota: the kit's Meter): the words on the label's line and the bar under them, as
+   wide as the value's column; hc-sub is a line under the bar, muted (what a quota past its limit does) */
+.hc-row .mtr{margin:5px 0 3px}
+.hc-sub{display:block;font-size:12px;color:var(--muted)}
+/* a fact of two parts (what failed, and when): on one line when they fit, the second part muted, and else the
+   second goes to the next line whole, never broken in the middle */
+.hc-pair{display:flex;flex-wrap:wrap;column-gap:6px}
+.hc-pair > span{color:var(--muted);white-space:nowrap}
+/* the foot: the record's page at the left, the calls behind it at the right, quieter */
+.hc-f{display:flex;align-items:center;gap:16px;height:34px;margin:10px -14px -10px;padding:0 14px;border-top:1px solid var(--line);font-size:12.5px;font-weight:500}
+.hc-f a{display:inline-flex;align-items:center;gap:4px;color:var(--text);white-space:nowrap}
+.hc-f a + a{margin-left:auto;color:var(--muted)}
+.hc-f a:hover,.hc-f a:focus-visible{color:var(--text);text-decoration:underline;text-underline-offset:3px}
+/* a link in the card takes the app's focus ring, a little rounded */
+.hc a:focus-visible{border-radius:2px}

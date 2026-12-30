@@ -17,35 +17,56 @@ describe('upstream stylesheet', () => {
     expect(css).toMatch(/\.up \.up-foot \.link\{font-size:inherit\}/);
   });
 
-  it('stacks a rule choice, and each heading over its note, on a phone', () => {
-    const phone = css.slice(css.indexOf('@media (max-width:640px)'));
-    expect(phone).toMatch(/\.up \.up-rules \.seg\{display:flex;flex-direction:column;align-items:stretch;gap:2px;border-radius:10px;overflow:visible\}/);
-    expect(phone).toMatch(/\.up \.up-rules \.seg button\{justify-content:flex-start;height:36px;padding:0 12px;border-radius:8px;white-space:normal;text-align:left\}/);
-    expect(phone).toMatch(/\.up \.card-h\{flex-wrap:wrap\}/);
-    expect(phone).toMatch(/\.up \.card-h > \.up-hint\{flex-basis:100%\}/);
+  it("sets the intro in the size of every page's intro, 13px", () => {
+    expect(css).toMatch(/\.up \.up-lede\{margin:0;font-size:13px;color:var\(--muted\);max-width:72ch;line-height:1\.5\}/);
   });
 
-  it("keeps the vendors' switch and Check now at the right of their heading on a phone", () => {
-    const phone = css.slice(css.lastIndexOf('@media (max-width:640px)'));
+  it('writes the counts of the last 30 days as links in the weight of their line, and breaks no link inside itself', () => {
+    // The kit's inline link is heavier than its sentence; a row of three counts read as three bold words.
+    expect(css).toMatch(/\.up \.up-rules-t \.up-n \.link\{font-size:inherit;font-weight:400\}/);
+    // "1 closed by bobr" wraps as a whole, before or after it: never between its words.
+    expect(css).toMatch(/\.up \.up-n \.link,\.up \.up-foot \.link\{white-space:nowrap\}/);
+  });
+
+  it('switches to its phone layout where the shell does, at 767px, and nowhere else', () => {
+    expect(css.match(/@media \(max-width:\d+px\)/g)).toEqual(['@media (max-width:767px)', '@media (max-width:767px)']);
+    expect(css).not.toMatch(/640px/);
+  });
+
+  it('stacks a rule choice, and each heading over its note, on a phone', () => {
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toMatch(/\.up \.up-rules-t \.dtbl-row > td:has\(\.seg\)\{flex:1 0 100%\}/);
+    expect(phone).toMatch(/\.up \.up-rules-t \.seg\{display:flex;flex-direction:column;align-items:stretch;gap:2px;border-radius:10px;overflow:visible\}/);
+    expect(phone).toMatch(/\.up \.up-rules-t \.seg button\{justify-content:flex-start;height:36px;padding:0 12px;border-radius:8px;white-space:normal;text-align:left\}/);
+    expect(phone).toMatch(/\.up \.card-h\{flex-wrap:wrap\}/);
+    expect(phone).toMatch(/\.up \.card-h > \.up-hint\{flex-basis:100%\}/);
+    // The retirement row's "Not counted" says nothing on a phone.
+    expect(phone).toMatch(/\.up \.up-rules-t \.dtbl-row > td:has\(\.up-skip\)\{display:none\}/);
+  });
+
+  it("keeps the vendors' Check now and menu at the right of their heading, on a phone too", () => {
+    const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
     expect(phone).toMatch(/\.up \.up-h\{align-items:flex-start\}/);
     expect(phone).toMatch(/\.up \.up-hl\{flex-direction:column;align-items:flex-start;gap:2px\}/);
-    expect(phone).toMatch(/\.up \.up-ends\{display:flex;gap:8px\}/);
+    expect(css).toMatch(/\.up \.up-h > \.up-acts\{margin-left:auto\}/);
   });
 
   it('fixes the column widths of "Where bobr looks" on a wide screen, so both tables share one grid', () => {
-    // The grid's fixed columns take 732px: from 1200px wide the details column keeps at least 176px of the card.
+    // The grid's fixed columns take 692px: from 1200px wide the details column keeps at least 216px of the card.
     expect(css).toMatch(/@media \(min-width:1200px\)\{\.up \.up-src \.dtbl\{table-layout:fixed\}\}/);
     expect(css).not.toMatch(/@media \(min-width:768px\)\{\.up \.up-src \.dtbl\{table-layout:fixed\}\}/);
     // A narrower window sizes each table by its words, so the details column never shrinks to nothing under its
     // neighbours and the table never scrolls sideways.
     expect(css).toMatch(/@media \(min-width:768px\) and \(max-width:1199px\)\{\.up \.up-src \.dtbl col\{width:auto !important\}\}/);
-    // Check now is wider than its column's padded box: it keeps to the right edge, as the heading's does.
-    expect(css).toMatch(/@media \(min-width:768px\)\{\.up \.up-src \.dtbl td\.r > \.dtbl-v\{display:flex;justify-content:flex-end\}\}/);
   });
 
-  it('gives Last 30 days room for one or two lines, taken from When', () => {
-    expect(css).toMatch(/\.up \.up-rules tbody th\{font-weight:500;width:28%\}/);
-    expect(css).toMatch(/\.up \.up-rules \.up-n\{width:32%;font-size:13px\}/);
+  it("lets the last row's open menu hang over the table's edge, in place of a scroll inside it", () => {
+    expect(css).toMatch(/\.up \.up-src \.dtbl-wrap\.x:has\(\.more-list\)\{overflow:visible\}/);
+  });
+
+  it("draws the project's rules with the kit's table: no table rules of its own", () => {
+    expect(css).not.toMatch(/\.up-rules[ {,]|\.up-wrap|\.up-lbl|border-collapse/);
+    expect(css).toMatch(/\.up \.up-rules-t \.up-when\{font-weight:500;white-space:normal\}/);
   });
 
   it("sets a vendor's own rule in the text color, heavier than one that follows the project", () => {

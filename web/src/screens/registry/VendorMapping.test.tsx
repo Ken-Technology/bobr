@@ -7,7 +7,7 @@ import type { UserEvent } from '@testing-library/user-event';
 import { type ApiRequest, setTransport } from '../../api/client';
 import { baseFixtures } from '../../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { SessionProvider } from '../../session/session';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
@@ -78,7 +78,7 @@ function routes(log: Log, answer: unknown = PASSED, put?: FixtureRoute['reply'],
 const button = (in_: HTMLElement, name: string | RegExp) => within(in_).getByRole('button', { name }) as HTMLButtonElement;
 const footerOf = (drawer: HTMLElement) => drawer.querySelector('.oe-foot') as HTMLElement;
 const linesOf = (drawer: HTMLElement) => [...drawer.querySelectorAll('.oe-lines li')].map((l) => l.textContent);
-const said = (before: unknown, after: unknown) => describeChange('vendor', before, after).map((l) => l.replaceAll('`', ''));
+const said = (before: unknown, after: unknown) => asReview(describeChange('vendor', before, after)).map((l) => l.replaceAll('`', ''));
 const field = (in_: HTMLElement, label: string) => within(in_).getByLabelText(label) as HTMLInputElement | HTMLTextAreaElement;
 const pre = (in_: HTMLElement, label: string) => within(in_).getByText(label).parentElement!.querySelector('pre')!.textContent!;
 const evaluation = FAKE_J.mapping!.evaluation;
@@ -90,6 +90,8 @@ async function open(answer?: unknown, put?: FixtureRoute['reply'], vendors = VEN
   await app.user.click(await screen.findByRole('button', { name: 'More for vendor fake-j' }));
   await app.user.click(await screen.findByRole('menuitem', { name: 'Mapping' }));
   const drawer = await screen.findByRole('dialog', { name: 'Mapping of fake-j' });
+  // The vendor's name in the title is a name: the text face.
+  expect(within(drawer).getByText('Mapping of fake-j').querySelector('.mono, code')).toBeNull();
   const types = await within(drawer).findByRole('region', { name: 'Call types' });
   const pane = () => within(drawer).getByRole('region', { name: 'Test' });
   const group = (name: string) => within(types).getByRole('group', { name });
@@ -98,7 +100,7 @@ async function open(answer?: unknown, put?: FixtureRoute['reply'], vendors = VEN
 
 async function review(user: UserEvent, drawer: HTMLElement) {
   await user.click(button(drawer, 'Review changes'));
-  await within(drawer).findByRole('heading', { name: /^What (changes|it creates)$/ });
+  await within(drawer).findByRole('heading', { name: 'What changes' });
 }
 
 describe('vendors: the Mapping drawer', () => {
@@ -134,7 +136,7 @@ describe('vendors: the Mapping drawer', () => {
   it('runs every sample in the test pane against the form, unsaved', async () => {
     const { user, pane, tests } = await open();
     await user.click(button(pane(), 'Run samples'));
-    expect(await within(pane()).findByText('Passed')).toBeTruthy();
+    expect((await within(pane()).findByText('Passed')).getAttribute('data-tone')).toBe('ok');
     expect(tests).toHaveLength(1);
     expect(JSON.parse(tests[0].body!)).toEqual({ spec: FAKE_J });
     expect(tests[0].headers['X-Bobr-Reason']).toBeUndefined();
@@ -152,8 +154,10 @@ describe('vendors: the Mapping drawer', () => {
   it("shows a failing sample's problem", async () => {
     const { user, pane } = await open(FAILED);
     await user.click(button(pane(), 'Run samples'));
-    expect(await within(pane()).findByText('Failed')).toBeTruthy();
-    expect(within(pane()).getByText(PROBLEM)).toBeTruthy();
+    // A failed sample is red, in the kit's status mark: amber is for a warning.
+    const failed = await within(pane()).findByText('Failed');
+    expect([failed.classList.contains('si-w'), failed.getAttribute('data-tone'), failed.classList.contains('pill')]).toEqual([true, 'fail', false]);
+    expect(within(pane()).getByText(PROBLEM).classList.contains('field-err')).toBe(true);
     expect(within(pane()).queryByText("bobr's answer")).toBeNull();
   });
 
@@ -376,7 +380,8 @@ describe('vendors: the Mapping drawer', () => {
     expect(JSON.parse(pre(pane, "bobr's answer")).verdicts[0].answers[0].boolean).toBe(true);
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Mapping of fake-j' })).toBeNull());
-    await user.click(screen.getByRole('button', { name: 'Add from preset' }));
-    expect((await screen.findAllByRole('option')).length).toBeGreaterThanOrEqual(20);
+    // The presets are the cards of the New vendor sheet: one button each under "Start from a preset".
+    await user.click(screen.getByRole('button', { name: 'New vendor' }));
+    expect(within(await screen.findByRole('group', { name: 'Start from a preset' })).getAllByRole('button').length).toBeGreaterThanOrEqual(20);
   });
 });

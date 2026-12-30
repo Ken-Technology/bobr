@@ -3,22 +3,77 @@
 
 /* The vendor list (Vendors.tsx) and its bulk drawers (VendorsBulk.tsx). Under .rg like registry.css. */
 
-/* The list: short values stay on one line, the extra headers sit under the key, and the host under the adapter
-   (cut where it does not fit; its title holds the whole URL). The table fits the shared 1000px page. "Needs you"
-   is an amber pill that opens the inbox: it waits on a person. A row's More menu drops below the table, so the table's sideways scroll lets it
-   out while it is open. */
+/* The list: it runs edge to edge under its toolbar, in the kit's list body. A row is one line: a cell that holds
+   more than one thing (vb-one) keeps them on a line, and a part marked vb-cut is cut with an ellipsis; a tooltip
+   holds all of it. Privacy is the column that gives way: it takes the room the other columns leave (Vendors.tsx
+   gives it width 100%, and max-width 0 lets it be narrower than its pills), so a long claim is cut and the list
+   does not scroll sideways for it. Under 1440px a row has no room for the host beside the adapter's tag, and
+   the column's header says Adapter alone and the count's Models alone, and the list leaves whole columns out
+   (Vendors.tsx: Key and headers under 1600px, then On a price change under 1280px), so from 1024px up the row fits
+   beside the sidebar, and from 1280px up the first privacy claim is read whole in its short form. */
 .rg .vb-nw{white-space:nowrap}
-.rg .vb-sub{display:block;font-size:12px;white-space:nowrap}
-.rg .vb-host{max-width:220px;overflow:hidden;text-overflow:ellipsis}
-.rg .vb-needs{color:var(--amber)}
-.rg a.vb-needs{margin-top:3px;text-decoration:none}
-.rg a.vb-needs:hover{box-shadow:inset 0 0 0 1px var(--amber)}
+.rg .vb-one{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
+.rg .vb-one > *{flex:none}
+.rg .vb-one > .vb-cut{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.rg .vb-host,.rg .vb-where{font-size:12px}
+/* Why a row's mark is not green: plain text after the vendor's name, on its line, and a second thing of it: muted,
+   a size down, and 12px from the name (the table's 6px and 6px more), so the two do not read as one name. A window
+   from 768px to 1151px has no room for it beside the columns that stay: the mark's tooltip says it there. */
+.rg .vb-why{margin-left:6px;color:var(--muted);font-size:12.5px;font-weight:400;white-space:nowrap}
+@media (min-width:768px) and (max-width:1151px){
+  .rg .vb-list .vb-why{display:none}
+}
+/* A change that waits says so with its mark and "Needs you" on every row that has one, which takes room the first
+   privacy claim was read whole in: 8px at each side of a cell, not the table's 10px, gives it back from 1152px up,
+   as the Operations list tightens its own cells (operations.css). The kit's table has no tighter cell to ask for. */
+@media (min-width:768px){
+  .rg .vb-list .dtbl :is(th,td):not(:first-child){padding-left:8px}
+  .rg .vb-list .dtbl :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:8px}
+}
+.rg .vb-host{max-width:220px}
+.rg .vb-list .rg-badges{flex-wrap:nowrap;padding:0}
+.rg .vb-list .rg-badges > .pill:first-child{flex:0 1 auto;min-width:0;display:block;line-height:20px;overflow:hidden;text-overflow:ellipsis}
+.rg .vb-list .rg-priv{white-space:nowrap}
 .rg .vb-list .dtbl-wrap.x:has(.more-list){overflow:visible}
+@media (min-width:1024px){
+  .rg .vb-list td:has(> .dtbl-v > .rg-priv){max-width:0}
+  .rg .vb-list .dtbl-v:has(> .rg-priv){overflow:hidden}
+}
+/* Narrower than 1024px the other columns leave Privacy nothing: its first pill is cut at a fixed width, and the
+   list scrolls sideways as a table too wide for its page does. */
+@media (min-width:768px) and (max-width:1023px){
+  .rg .vb-list .rg-badges > .pill:first-child{max-width:112px}
+}
+@media (min-width:768px) and (max-width:1439px){
+  .rg .vb-list .vb-ad > :is(.vb-host,.vb-where),.rg .vb-list .vb-hosth,.rg .vb-list .vb-your{display:none}
+  .rg .vb-list .vb-m{display:inline-block}
+  .rg .vb-list .vb-m::first-letter{text-transform:uppercase}
+}
+/* A phone row is two lines: the name, then the adapter and the last change. The host and where the adapter runs
+   are on the vendor's page. */
+@media (max-width:767px){
+  .rg .vb-list .vb-host,.rg .vb-list .vb-where{display:none}
+  /* the row's menu makes its first line 30px tall: the checkbox sits on that line's middle, as the mark does */
+  .rg .vb-list .dtbl-row:has(> .dtbl-aside .more) > .dtbl-ck{top:6px}
+}
 
-/* The drawers: the Now block of Price setting, and Rotate key's warning and hint. */
+/* The New vendor sheet (VendorPreset.tsx): a sentence over the cards. The picked preset's fields are the kit's
+   sections, as the vendor form's are; what stopped Continue is said above them. */
+.rg .vb-presets{display:flex;flex-direction:column;gap:16px;padding-top:20px}
+.rg .vb-pproblem{margin-top:16px}
+
+/* A vendor's page (VendorPage.tsx): its More menu is wrapped, so it opens from the button's right edge on a phone
+   too, where Edit sits beside it. */
+.rg .vb-more{display:inline-flex}
+
+/* The line over a vendor's list card when its checks fail (VendorListFailing.tsx) is the kit's amber note; the
+   page gives it the cards' gap. A Prices card that starts with the price rule draws no rule over it. */
+.rg .vb-listfail{margin-top:16px}
+.rg .cb > .rg-rule:first-child{margin-top:0;padding-top:0;border-top:0}
+
+/* The drawers: the Now block of Price setting, and Rotate key's hint. Its warning is the kit's amber note. */
 .rg .vb-block{display:flex;flex-direction:column;gap:6px}
 .rg .vb-l{margin:0;font-size:12.5px;font-weight:500;color:var(--text-2)}
 .rg .vb-now{list-style:none;margin:0;padding:8px 12px;display:flex;flex-direction:column;gap:4px;border-radius:8px;background:var(--well);font-size:13px}
 .rg .vb-now li{display:flex;justify-content:space-between;gap:12px;color:var(--text-2)}
-.rg .vb-warn{margin:0;padding:10px 12px;border-radius:6px;background:var(--amber-bg);font-size:13px}
 .rg .vb-hint{margin:-6px 0 0;font-size:12.5px;color:var(--muted)}

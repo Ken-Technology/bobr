@@ -1,29 +1,40 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The Suites tab (Suites.tsx). Every rule sits under .ev-page, the page's root; the moved parts (the last score,
-   the trend, the judge chips) keep their rules in evals.css. */
-.ev-page .su-card{overflow:hidden}
-.ev-page .su-name{display:flex;flex-direction:column;min-width:0}
-.ev-page .su-link{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ev-page .su-op{font-size:12px;font-weight:400}
-.ev-page .su-res{gap:2px}
-/* The two buttons stack when the table is short of room, so its last column stays inside the card at 1280 wide. */
-.ev-page .su-acts{display:inline-flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
-/* A name or a short phrase stays on one line: a mono name breaks at its dashes otherwise. */
+/* The Suites tab (Suites.tsx). Every rule sits under .ev-page, the page's root. The toolbar, the list's box, the
+   table, the chips, the row's menu and the docked bulk bar are the kit's: nothing here names a class of theirs.
+   A row is one line, so each cell's own part stays on one line and a long name ends in an ellipsis. */
+.ev-page .su-link{display:block;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A name or a short phrase stays on one line: a name breaks at its dashes otherwise. */
 .ev-page .su-nw{white-space:nowrap}
-/* Wider than a phone, a judge chip drops its state under its name when the Judges column is short of room, and the
-   trend its latest score under its line, so the table's last column stays inside the card at 1280 wide, where the
-   page body is the app's width; on one line the chip is the round chip evals.css draws. */
-@media (min-width:768px){
-  .ev-page .su-card .ev-jc{flex-wrap:wrap;height:auto;min-height:24px;row-gap:2px;padding-block:2px;border-radius:12px}
-  .ev-page .su-card .ev-tr{flex-wrap:wrap;row-gap:2px}
-}
 
-/* On a phone a judge chip fits the card: its name ends in an ellipsis, its status stays whole. */
-@media (max-width:767px){
-  .ev-page .su-card .ev-sj{min-width:0;max-width:100%}
-  .ev-page .su-card .ev-jc{min-width:0;max-width:100%}
-  .ev-page .su-card .ev-jc > .mono{min-width:0;overflow:hidden;text-overflow:ellipsis}
-  .ev-page .su-card .ev-jc > .pill{flex:none}
+/* the last result: its word, the score, its range and what the score read, a link to the run. The word and what
+   follows it are the runs list's part (result-word.css); the score is in the text's own tone. Violet is for
+   selection and focus: the score underlines on hover. */
+.ev-page .su-res{display:inline-flex;align-items:baseline;gap:6px;min-width:0;white-space:nowrap;border-radius:6px}
+.ev-page .su-res .resw-d{display:inline-flex;align-items:baseline;gap:6px}
+.ev-page .su-res b{font-weight:500;font-variant-numeric:tabular-nums;color:var(--text)}
+.ev-page .su-res:hover b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.ev-page .su-ri{font-variant-numeric:tabular-nums}
+.ev-page .su-rm{font-size:12.5px}
+
+/* the trend: one line in the text's grey, a dot on the latest run */
+.ev-page .su-tr{display:inline-flex;align-items:center}
+.ev-page .su-trend{display:block;flex:none;overflow:visible}
+.ev-page .su-tl{fill:none;stroke:var(--text-2);stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}
+.ev-page .su-tp{fill:var(--text-2)}
+
+/* the judges: the first as its tag (the link) and the kit's word for its state in plain text, the rest as "+N" */
+.ev-page .su-js{display:inline-flex;align-items:center;gap:8px;min-width:0;white-space:nowrap}
+.ev-page .su-jc{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.ev-page .su-jw{color:var(--muted)}
+
+/* Under 1440px the row has no room for all of it on one line: the last result keeps its word and its score, and
+   leaves the interval and what the score read to the run's page and to the link's title, which holds the verdict's
+   sentence. The judge beside it says in words when its scores do not count. */
+@media (max-width:1439px){
+  .ev-page .su-ri,.ev-page .su-rm{display:none}
 }
+/* on a phone the menu's button does not make the card's first line taller than the name: the status mark stands at the
+   height of a line of text */
+@media (max-width:767px){.ev-page .su-list .dtbl-row > .dtbl-aside{margin-block:-6px}}
